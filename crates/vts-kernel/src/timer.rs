@@ -3,7 +3,7 @@
 //! the CPU from `wfi`; channels 0 and 2 belong to the GPU firmware (FreeBSD
 //! uses channel 3 for the same reason).
 
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use vts_board::intc::Irq;
 use vts_board::systimer::{self, Arm};
@@ -25,11 +25,47 @@ pub const IRQ: Irq = Irq::Gpu(3);
 /// Wake-up interrupts taken.
 pub static WAKEUPS: AtomicU32 = AtomicU32::new(0);
 
-/// Clear a stale match and enable the interrupt (IRQs still masked on the
-/// CPU until the caller unmasks them).
-pub fn init() {
+/// Set once the boot check has seen the wake-up interrupt arrive. Until
+/// then `sleep_until` never waits in `wfi`, so a missing interrupt cannot
+/// hang the CPU.
+static WAKEUP_WORKS: AtomicBool = AtomicBool::new(false);
+
+/// Why the wake-up interrupt does not work.
+#[derive(Debug)]
+pub enum WakeupError {
+    /// The compare channel never matched.
+    NoMatch,
+    /// It matched, but the interrupt controller did not show it pending.
+    NotRouted,
+}
+
+/// How long the boot check polls for the test match.
+const CHECK_US: u64 = 20_000;
+
+/// Clear a stale match, enable the interrupt, and check with IRQs still
+/// masked on the CPU that a match 1 ms ahead reaches the interrupt
+/// controller (bounded poll). On failure `delay_ms` busy-waits instead.
+pub fn init() -> Result<(), WakeupError> {
     write(CS, MATCH_3);
     irq::enable(IRQ);
+    let start = now();
+    write(C3, (start + 1000) as u32);
+    cpu::dmb();
+    while now() - start < CHECK_US {
+        if irq::pending() == Some(IRQ) {
+            write(CS, MATCH_3);
+            cpu::dmb();
+            WAKEUP_WORKS.store(true, Ordering::Relaxed);
+            return Ok(());
+        }
+    }
+    let matched = read(CS) & MATCH_3 != 0;
+    write(CS, MATCH_3);
+    Err(if matched {
+        WakeupError::NotRouted
+    } else {
+        WakeupError::NoMatch
+    })
 }
 
 /// Microseconds since boot, 64 bits (does not wrap).
@@ -63,12 +99,17 @@ pub fn on_interrupt() {
 }
 
 /// Sleep until `deadline` (microseconds, as [`now`]), any interrupt, or
-/// at most `MAX_SLEEP_US`, whichever comes first. Called with IRQs
-/// unmasked; returns with them unmasked.
+/// at most `MAX_SLEEP_US`, whichever comes first. May return early;
+/// callers check the time. Leaves the IRQ mask as it found it. Returns at
+/// once if the boot check failed.
 pub fn sleep_until(deadline: u64) {
+    if !WAKEUP_WORKS.load(Ordering::Relaxed) {
+        return;
+    }
     // Mask IRQs while arming, so the wake-up cannot be taken between the
     // check and `wfi`; `wfi` still wakes on a masked pending interrupt,
     // which is then taken when IRQs are unmasked again.
+    let was_masked = cpu::irq_masked();
     cpu::disable_irq();
     if let Arm::Compare(value) = systimer::compare(deadline, now()) {
         write(C3, value);
@@ -77,11 +118,19 @@ pub fn sleep_until(deadline: u64) {
             cpu::wait_for_interrupt();
         }
     }
-    cpu::enable_irq();
+    if was_masked {
+        // The interrupt will not be taken: acknowledge the match here so
+        // it does not stay pending.
+        write(CS, MATCH_3);
+        cpu::dmb();
+    } else {
+        cpu::enable_irq();
+    }
 }
 
-/// Wait `ms` milliseconds, sleeping between interrupts. For the boot-time
-/// display test; the main loop will use timer-queue entries instead.
+/// Wait `ms` milliseconds, sleeping between interrupts (or busy-waiting
+/// if the wake-up interrupt does not work). For the boot-time display
+/// test; the main loop will use timer-queue entries instead.
 pub fn delay_ms(ms: u32) {
     let end = now() + u64::from(ms) * 1000;
     while now() < end {
