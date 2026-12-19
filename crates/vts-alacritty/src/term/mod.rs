@@ -794,6 +794,25 @@ impl<T> Term<T> {
         self.mark_fully_damaged();
     }
 
+    /// Move the cursor `delta` lines down (negative: up) to `column`, for CUU, CUD, CNL and CPL.
+    ///
+    /// Modified for VTS1176: the cursor stops at the scroll region's top or bottom margin when it
+    /// starts inside the region, as the DEC VT100 User Guide specifies for CUU and CUD, and the
+    /// target line is absolute, so origin mode does not offset it a second time.
+    fn move_vertical(&mut self, delta: i32, column: Column) {
+        let line = self.grid.cursor.point.line;
+        let region = &self.scroll_region;
+        let top = if line >= region.start { region.start } else { Line(0) };
+        let bottom = if line < region.end { region.end - 1 } else { self.bottommost_line() };
+        let target = cmp::min(cmp::max(Line(line.0.saturating_add(delta)), top), bottom);
+
+        self.damage_cursor();
+        self.grid.cursor.point.line = target;
+        self.grid.cursor.point.column = cmp::min(column, self.last_column());
+        self.damage_cursor();
+        self.grid.cursor.input_needs_wrap = false;
+    }
+
     fn deccolm(&mut self)
     where
         T: EventListener,
@@ -1220,18 +1239,16 @@ impl<T: EventListener> Handler for Term<T> {
     fn move_up(&mut self, lines: usize) {
         trace!("Moving up: {lines}");
 
-        let line = self.grid.cursor.point.line - lines;
         let column = self.grid.cursor.point.column;
-        self.goto(line.0, column.0)
+        self.move_vertical(-(lines as i32), column);
     }
 
     #[inline]
     fn move_down(&mut self, lines: usize) {
         trace!("Moving down: {lines}");
 
-        let line = self.grid.cursor.point.line + lines;
         let column = self.grid.cursor.point.column;
-        self.goto(line.0, column.0)
+        self.move_vertical(lines as i32, column);
     }
 
     #[inline]
@@ -1354,16 +1371,14 @@ impl<T: EventListener> Handler for Term<T> {
     fn move_down_and_cr(&mut self, lines: usize) {
         trace!("Moving down and cr: {lines}");
 
-        let line = self.grid.cursor.point.line + lines;
-        self.goto(line.0, 0)
+        self.move_vertical(lines as i32, Column(0));
     }
 
     #[inline]
     fn move_up_and_cr(&mut self, lines: usize) {
         trace!("Moving up and cr: {lines}");
 
-        let line = self.grid.cursor.point.line - lines;
-        self.goto(line.0, 0)
+        self.move_vertical(-(lines as i32), Column(0));
     }
 
     /// Insert tab at cursor position.
@@ -3303,5 +3318,38 @@ mod tests {
         assert_eq!(version_number("0.1.2-dev"), 1_02);
         assert_eq!(version_number("1.2.3-dev"), 1_02_03);
         assert_eq!(version_number("999.99.99"), 9_99_99_99);
+    }
+
+    // Added for VTS1176: CUU/CUD stop at the scroll region margins (DEC VT100 User Guide), also
+    // in origin mode.
+    #[test]
+    fn vertical_moves_stop_at_scroll_margins() {
+        let size = TermSize::new(5, 10);
+        let mut term = Term::new(Config::default(), &size, VoidListener);
+
+        // Region lines 2..=5 (0-based), cursor inside it.
+        term.set_scrolling_region(3, Some(6));
+        term.goto(4, 0);
+        term.move_up(10);
+        assert_eq!(term.grid.cursor.point.line, Line(2));
+        term.move_down(10);
+        assert_eq!(term.grid.cursor.point.line, Line(5));
+
+        // Outside the region the whole screen applies.
+        term.goto(0, 0);
+        term.move_up(3);
+        assert_eq!(term.grid.cursor.point.line, Line(0));
+        term.goto(8, 0);
+        term.move_down(10);
+        assert_eq!(term.grid.cursor.point.line, Line(9));
+
+        // Origin mode: positions are relative to the region, moves are not offset again.
+        term.set_private_mode(NamedPrivateMode::Origin.into());
+        term.goto(2, 3);
+        assert_eq!(term.grid.cursor.point, Point::new(Line(4), Column(3)));
+        term.move_up(1);
+        assert_eq!(term.grid.cursor.point, Point::new(Line(3), Column(3)));
+        term.move_down_and_cr(1);
+        assert_eq!(term.grid.cursor.point, Point::new(Line(4), Column(0)));
     }
 }
