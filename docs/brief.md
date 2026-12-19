@@ -91,6 +91,8 @@ The screen and keyboard always win: every source of outside work (network, USB, 
 
 The budgets are starting values for the 700 MHz ARM11 and get tuned against measurements on the real board.
 
+Done 19 Dec 2026: the interrupt controller (`vts_board::intc`, from the datasheet), an IRQ entry that saves the caller-saved core and VFP registers, and a handler that serves at most 16 sources per interrupt and disables and counts any source without a handler. System timer channel 3 (channels 0 and 2 belong to the GPU) wakes the CPU from `wfi`: arming masks IRQs, treats deadlines closer than 5 µs as expired, re-reads the counter after writing the compare value so a match that has already passed never leaves the CPU asleep for 71 minutes, and caps one sleep at 250 ms so the loop always comes round to kick the watchdog. The timer queue (`vts_board::timerq`) holds a fixed number of entries, one per timer id.
+
 **How each threat is handled**
 
 - **Ping floods and junk traffic.** The LAN9512’s hardware MAC filter drops frames not addressed to us. Receive work is capped per frame, and ICMP echo and ARP replies are rate-limited (10 per second). A flood fills the 64-frame ring and is tail-dropped; keyboard and screen run anyway because they come first.
@@ -148,7 +150,7 @@ FreeBSD is the main donor for low-level code: it supported the Pi 1 from 2012, a
 | --- | --- | --- |
 | `bcm2835_mbox.c`, `bcm2835_mbox_prop.h` | GPU mailbox: framebuffer setup, clocks, power, board info | Port to Rust, small |
 | `bcm2835_fb.c`, `bcm2835_fbd.c` | Framebuffer allocation via mailbox | Port to Rust |
-| `bcm2835_intr.c` | Interrupt controller | Port to Rust |
+| `bcm2835_intr.c` | Interrupt controller | Not needed (decided 19 Dec 2026): written from the datasheet, chapter 7, which describes the pending registers and the shortcut masking in full |
 | `bcm2835_rng.c` | Hardware random number generator | Port to Rust |
 | `bcm2835_wdog.c` | Watchdog and reset | Port to Rust |
 | `bcm2835_dma.c` | DMA engine (later: fast scroll and fill) | Port at milestone 7 |
