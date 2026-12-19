@@ -4,7 +4,7 @@
 //! data follows xkeyboard-config's symbol files (`us`, `latin` + `gb`,
 //! `latin` + `pl`, `ua` "unicode" on top of `ua` "legacy"), which describe
 //! the layouts people use on Linux and match the Windows ones closely.
-//! Dead keys are left out (they give nothing) until compose is supported.
+//! Dead keys give nothing until compose is supported.
 //!
 //! Keys are USB HID usage IDs. Like xkb, the US backslash key (0x31) and
 //! the ISO key next to Enter (Non-US #, 0x32) give the same characters; the
@@ -53,16 +53,30 @@ impl Layout {
     /// The characters of `key` at levels 1 to 4 (plain, Shift, AltGr,
     /// AltGr+Shift). `None` where the level gives nothing.
     pub fn levels(self, key: u8) -> [Option<char>; 4] {
-        let row = match self {
-            Layout::Us => return us(key),
+        if self == Layout::Us {
+            return us(key);
+        }
+        match self.row(key) {
+            Some(row) => row.map(|c| (c != NONE && c != DEAD).then_some(c)),
+            None if key == usage::SPACE => [Some(' '), Some(' '), None, None],
+            None => [None; 4],
+        }
+    }
+
+    /// Whether `key` has an AltGr level (3 or 4) in this layout, a dead
+    /// one included. Like xkb's two-level keys, keys without one ignore
+    /// AltGr and give their plain or shifted character.
+    pub fn has_altgr_levels(self, key: u8) -> bool {
+        self.has_altgr() && self.row(key).is_some_and(|r| r[2] != NONE || r[3] != NONE)
+    }
+
+    /// The table row of `key` on a layout with AltGr.
+    fn row(self, key: u8) -> Option<[char; 4]> {
+        match self {
+            Layout::Us => None,
             Layout::Uk => find(UK, key).or_else(|| find(LATIN, key)),
             Layout::Polish => find(PL, key).or_else(|| find(LATIN, key)),
             Layout::Ukrainian => find(UA, key),
-        };
-        match row {
-            Some(row) => row.map(|c| (c != NONE).then_some(c)),
-            None if key == usage::SPACE => [Some(' '), Some(' '), None, None],
-            None => [None; 4],
         }
     }
 
@@ -73,8 +87,13 @@ impl Layout {
     }
 }
 
-/// Marks a level that gives nothing.
+/// Marks a level the key does not have.
 const NONE: char = '\0';
+
+/// Marks a dead key level. It gives nothing until compose is supported,
+/// but unlike [`NONE`] it counts as a level: AltGr on such a key does not
+/// fall back to the plain characters.
+const DEAD: char = '\u{1}';
 
 type Row = (u8, [char; 4]);
 
@@ -123,7 +142,7 @@ const fn k(letter: u8) -> u8 {
 }
 
 /// xkb `latin` "basic": the US characters on levels 1 and 2 and the
-/// AltGr characters UK and Polish inherit. Dead keys are `NONE`.
+/// AltGr characters UK and Polish inherit. Dead keys are `DEAD`.
 #[rustfmt::skip]
 const LATIN: &[Row] = &[
     (AE01, ['1', '!', '¹', '¡']),
@@ -137,7 +156,7 @@ const LATIN: &[Row] = &[
     (AE09, ['9', '(', ']', '±']),
     (AE10, ['0', ')', '}', '°']),
     (AE11, ['-', '_', '\\', '¿']),
-    (AE12, ['=', '+', NONE, NONE]),
+    (AE12, ['=', '+', DEAD, DEAD]),
     (k(b'q'), ['q', 'Q', '@', 'Ω']),
     (k(b'w'), ['w', 'W', 'ſ', '§']),
     (k(b'e'), ['e', 'E', 'e', 'E']),
@@ -148,22 +167,22 @@ const LATIN: &[Row] = &[
     (k(b'i'), ['i', 'I', '→', 'ı']),
     (k(b'o'), ['o', 'O', 'ø', 'Ø']),
     (k(b'p'), ['p', 'P', 'þ', 'Þ']),
-    (AD11, ['[', '{', NONE, NONE]),
-    (AD12, [']', '}', NONE, NONE]),
+    (AD11, ['[', '{', DEAD, DEAD]),
+    (AD12, [']', '}', DEAD, DEAD]),
     (k(b'a'), ['a', 'A', 'æ', 'Æ']),
     (k(b's'), ['s', 'S', 'ß', 'ẞ']),
     (k(b'd'), ['d', 'D', 'ð', 'Ð']),
     (k(b'f'), ['f', 'F', 'đ', 'ª']),
     (k(b'g'), ['g', 'G', 'ŋ', 'Ŋ']),
     (k(b'h'), ['h', 'H', 'ħ', 'Ħ']),
-    (k(b'j'), ['j', 'J', NONE, NONE]),
+    (k(b'j'), ['j', 'J', DEAD, DEAD]),
     (k(b'k'), ['k', 'K', 'ĸ', '&']),
     (k(b'l'), ['l', 'L', 'ł', 'Ł']),
-    (AC10, [';', ':', NONE, NONE]),
-    (AC11, ['\'', '"', NONE, NONE]),
+    (AC10, [';', ':', DEAD, DEAD]),
+    (AC11, ['\'', '"', DEAD, DEAD]),
     (TLDE, ['`', '~', '¬', '¬']),
-    (BKSL, ['\\', '|', NONE, NONE]),
-    (ISO_HASH, ['\\', '|', NONE, NONE]),
+    (BKSL, ['\\', '|', DEAD, DEAD]),
+    (ISO_HASH, ['\\', '|', DEAD, DEAD]),
     (k(b'z'), ['z', 'Z', '«', '<']),
     (k(b'x'), ['x', 'X', '»', '>']),
     (k(b'c'), ['c', 'C', '¢', '©']),
@@ -173,7 +192,7 @@ const LATIN: &[Row] = &[
     (k(b'm'), ['m', 'M', 'µ', 'º']),
     (AB08, [',', '<', '•', '×']),
     (AB09, ['.', '>', '·', '÷']),
-    (AB10, ['/', '?', NONE, NONE]),
+    (AB10, ['/', '?', DEAD, DEAD]),
     // xkb `us` maps the ISO key like the backslash key.
     (LSGT, ['\\', '|', NONE, NONE]),
 ];
@@ -185,9 +204,9 @@ const UK: &[Row] = &[
     (AE02, ['2', '"', '²', '⅛']),
     (AE03, ['3', '£', '³', '£']),
     (AE04, ['4', '$', '€', '¼']),
-    (AC11, ['\'', '@', NONE, NONE]),
-    (BKSL, ['#', '~', NONE, NONE]),
-    (ISO_HASH, ['#', '~', NONE, NONE]),
+    (AC11, ['\'', '@', DEAD, DEAD]),
+    (BKSL, ['#', '~', DEAD, DEAD]),
+    (ISO_HASH, ['#', '~', DEAD, DEAD]),
     (LSGT, ['\\', '|', '|', '¦']),
 ];
 
@@ -358,6 +377,22 @@ mod tests {
                 assert!(l[0].is_some() && l[1].is_some(), "{layout:?} {key:#x}");
             }
         }
+    }
+
+    #[test]
+    fn altgr_levels_count_dead_keys_but_not_missing_ones() {
+        // Two-level keys: AltGr is ignored.
+        assert!(!Layout::Ukrainian.has_altgr_levels(k(b'i'))); // ш
+        assert!(!Layout::Ukrainian.has_altgr_levels(usage::SPACE));
+        assert!(!Layout::Uk.has_altgr_levels(usage::SPACE));
+        assert!(!Layout::Us.has_altgr_levels(k(b'q')));
+        // Keys with a level 3 or 4, dead or not.
+        assert!(Layout::Ukrainian.has_altgr_levels(k(b'u'))); // ґ
+        assert!(Layout::Ukrainian.has_altgr_levels(AE01)); // ¹, no level 4
+        assert!(Layout::Polish.has_altgr_levels(usage::SPACE));
+        assert!(Layout::Uk.has_altgr_levels(AC11)); // dead circumflex
+        assert_eq!(at(Layout::Uk, AC11)[2..], [None, None]);
+        assert!(Layout::Polish.has_altgr_levels(AD11)); // dead diaeresis
     }
 
     #[test]

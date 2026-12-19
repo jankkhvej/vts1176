@@ -225,6 +225,10 @@ pub struct KeyEncoder {
     pub caps_lock: bool,
     /// Ctrl+Shift or Alt+Shift is held and nothing else was pressed.
     chord: bool,
+    /// The key that was pressed as the switch key (Space of GUI+Space, or
+    /// Caps Lock) and is still held. Its repeats send nothing, even after
+    /// the modifier is let go.
+    switch_held: Option<u8>,
 }
 
 impl Default for KeyEncoder {
@@ -253,6 +257,7 @@ impl KeyEncoder {
             switch,
             caps_lock: false,
             chord: false,
+            switch_held: None,
         }
     }
 
@@ -278,27 +283,28 @@ impl KeyEncoder {
     /// Whether `ev` is (part of) the switch key. Switches when it
     /// completes; such events send nothing to the host.
     fn switch_key(&mut self, ev: &KeyEvent) -> bool {
+        if self.switch_held == Some(ev.usage) {
+            self.switch_held = None;
+            if !ev.pressed {
+                // Release of the key that switched: swallowed like its press.
+                return true;
+            }
+            // A fresh press means the release was missed (keyboard
+            // unplugged): handle it as a new key.
+        }
         let m = ev.modifiers;
         let pair = match self.switch {
-            SwitchKey::GuiSpace => {
-                return if ev.usage == usage::SPACE && m.gui() {
-                    if ev.pressed {
-                        self.next_layout();
-                    }
-                    true
+            SwitchKey::GuiSpace | SwitchKey::CapsLock => {
+                let key = if self.switch == SwitchKey::GuiSpace {
+                    ev.usage == usage::SPACE && m.gui()
                 } else {
-                    false
+                    ev.usage == usage::CAPS_LOCK && !m.shift()
                 };
-            }
-            SwitchKey::CapsLock => {
-                return if ev.usage == usage::CAPS_LOCK && !m.shift() {
-                    if ev.pressed {
-                        self.next_layout();
-                    }
-                    true
-                } else {
-                    false
-                };
+                if key && ev.pressed {
+                    self.switch_held = Some(ev.usage);
+                    self.next_layout();
+                }
+                return key;
             }
             SwitchKey::CtrlShift => m.ctrl() && m.shift() && !m.alt() && !m.gui(),
             SwitchKey::AltShift => {
@@ -320,8 +326,12 @@ impl KeyEncoder {
     }
 
     /// Bytes for an autorepeat of `ev`. Like [`encode`](Self::encode),
-    /// but a held switch key does not keep switching.
+    /// but a held switch key neither keeps switching nor types, even if
+    /// its modifier was let go first.
     pub fn encode_repeat(&mut self, ev: &KeyEvent, modes: KeyModes) -> KeyBytes {
+        if self.switch_held == Some(ev.usage) {
+            return KeyBytes::default();
+        }
         let switch = match self.switch {
             SwitchKey::GuiSpace => ev.usage == usage::SPACE && ev.modifiers.gui(),
             SwitchKey::CapsLock => ev.usage == usage::CAPS_LOCK,
@@ -381,7 +391,8 @@ impl KeyEncoder {
     }
 
     /// The character a key produces in the active layout, or `None` for
-    /// keys that do not produce one. Caps Lock acts like Shift on letters:
+    /// keys that do not produce one. AltGr on a key without AltGr levels
+    /// is ignored, as in xkb. Caps Lock acts like Shift on letters:
     /// pairs whose shifted character is the upper case of the plain one,
     /// on either AltGr level.
     fn character(&self, key: u8, m: Modifiers, altgr: bool) -> Option<char> {
@@ -391,8 +402,9 @@ impl KeyEncoder {
         if let Some(ch) = keypad_character(key) {
             return Some(ch);
         }
-        let levels = self.layout().levels(key);
-        let (plain, shifted) = if altgr {
+        let layout = self.layout();
+        let levels = layout.levels(key);
+        let (plain, shifted) = if altgr && layout.has_altgr_levels(key) {
             (levels[2], levels[3])
         } else {
             (levels[0], levels[1])
@@ -744,6 +756,55 @@ mod tests {
         assert_eq!(e.layout(), Layout::Us);
         // Plain space still types.
         assert_eq!(typed(&mut e, usage::SPACE, 0), " ");
+    }
+
+    #[test]
+    fn held_switch_space_does_not_type_after_gui_is_released() {
+        let mut e = KeyEncoder::new(&[Layout::Us, Layout::Uk], SwitchKey::GuiSpace);
+        let mut repeat = Autorepeat::default();
+        fn feed(e: &mut KeyEncoder, r: &mut Autorepeat, ev: KeyEvent, t: u64) -> KeyBytes {
+            r.on_event(&ev, t);
+            e.encode(&ev, KeyModes::default())
+        }
+        let r = &mut repeat;
+        assert!(feed(&mut e, r, press(usage::LEFT_GUI, GUI), 0).is_empty());
+        assert!(feed(&mut e, r, press(usage::SPACE, GUI), 0).is_empty());
+        assert_eq!(e.layout(), Layout::Uk);
+        // GUI goes up first; Space stays down past the repeat delay.
+        assert!(feed(&mut e, r, release(usage::LEFT_GUI, 0), 10).is_empty());
+        let held = r.poll(REPEAT_DELAY_US + 1).expect("space repeats");
+        assert!(!held.modifiers.gui());
+        assert!(e.encode_repeat(&held, KeyModes::default()).is_empty());
+        assert!(feed(&mut e, r, release(usage::SPACE, 0), REPEAT_DELAY_US + 2).is_empty());
+        assert_eq!(e.layout(), Layout::Uk);
+        // The next Space types again.
+        assert_eq!(typed(&mut e, usage::SPACE, 0), " ");
+    }
+
+    #[test]
+    fn missed_release_of_the_switch_key_loses_no_press() {
+        let mut e = KeyEncoder::new(&[Layout::Us, Layout::Uk], SwitchKey::GuiSpace);
+        typed(&mut e, usage::SPACE, GUI);
+        // No release (keyboard unplugged), then a plain Space.
+        assert_eq!(typed(&mut e, usage::SPACE, 0), " ");
+        let mut caps = KeyEncoder::new(&[Layout::Us, Layout::Uk], SwitchKey::CapsLock);
+        typed(&mut caps, usage::CAPS_LOCK, 0);
+        assert_eq!(caps.layout(), Layout::Uk);
+        typed(&mut caps, usage::CAPS_LOCK, 0);
+        assert_eq!(caps.layout(), Layout::Us);
+    }
+
+    #[test]
+    fn altgr_on_two_level_keys_gives_the_plain_character() {
+        let mut ua = KeyEncoder::single(Layout::Ukrainian);
+        assert_eq!(typed(&mut ua, letter(b'i'), RALT), "ш");
+        assert_eq!(typed(&mut ua, letter(b'i'), RALT | SHIFT), "Ш");
+        assert_eq!(typed(&mut ua, usage::SPACE, RALT), " ");
+        assert_eq!(typed(&mut ua, letter(b'u'), RALT), "ґ");
+        let mut uk = KeyEncoder::single(Layout::Uk);
+        assert_eq!(typed(&mut uk, usage::SPACE, RALT), " ");
+        // Dead keys still give nothing.
+        assert_eq!(typed(&mut uk, usage::APOSTROPHE, RALT), "");
     }
 
     #[test]
