@@ -1,7 +1,10 @@
-use std::cmp::max;
-use std::mem;
-use std::mem::MaybeUninit;
-use std::ops::{Index, IndexMut};
+// Modified for VTS1176: builds without std (core and alloc only).
+
+use alloc::vec::Vec;
+use core::cmp::max;
+use core::mem;
+use core::mem::MaybeUninit;
+use core::ops::{Index, IndexMut};
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -26,7 +29,7 @@ const MAX_CACHE_SIZE: usize = 1_000;
 /// manually.
 ///
 /// [`slice::rotate_left`]: https://doc.rust-lang.org/std/primitive.slice.html#method.rotate_left
-/// [`Deref`]: std::ops::Deref
+/// [`Deref`]: core::ops::Deref
 /// [`zero`]: #structfield.zero
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -270,6 +273,7 @@ mod tests {
     use crate::grid::storage::{MAX_CACHE_SIZE, Storage};
     use crate::index::{Column, Line};
     use crate::term::cell::Flags;
+    use alloc::vec;
 
     impl GridCell for char {
         fn is_empty(&self) -> bool {
@@ -738,7 +742,7 @@ mod tests {
             filled_row('4'),
             filled_row('5'),
         ];
-        let expected_init_size = std::cmp::max(init_size, MAX_CACHE_SIZE);
+        let expected_init_size = core::cmp::max(init_size, MAX_CACHE_SIZE);
         expected_inner.append(&mut vec![filled_row('\0'); expected_init_size]);
         let expected_storage = Storage { inner: expected_inner, zero: 0, visible_lines: 0, len: 9 };
 

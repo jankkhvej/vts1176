@@ -1,8 +1,10 @@
+// Modified for VTS1176: builds without std (core and alloc only).
 //! Defines the Row type which makes up lines in the grid.
 
-use std::cmp::{max, min};
-use std::ops::{Index, IndexMut, Range, RangeFrom, RangeFull, RangeTo, RangeToInclusive};
-use std::{ptr, slice};
+use alloc::vec::Vec;
+use core::cmp::{max, min};
+use core::ops::{Index, IndexMut, Range, RangeFrom, RangeFull, RangeTo, RangeToInclusive};
+use core::{ptr, slice};
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -164,7 +166,7 @@ impl<T> Row<T> {
         self.occ = self.occ.saturating_sub(at);
 
         let mut split = self.inner.split_off(at);
-        std::mem::swap(&mut split, &mut self.inner);
+        core::mem::swap(&mut split, &mut self.inner);
         split
     }
 }

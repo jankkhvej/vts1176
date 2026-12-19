@@ -1,9 +1,10 @@
+// Modified for VTS1176: builds without std (core and alloc only).
 //! Line and Column newtypes for strongly typed tty/grid/terminal APIs.
 
 /// Indexing types and implementations for Grid and Line.
-use std::cmp::{Ord, Ordering, max, min};
-use std::fmt;
-use std::ops::{Add, AddAssign, Deref, Sub, SubAssign};
+use core::cmp::{Ord, Ordering, max, min};
+use core::fmt;
+use core::ops::{Add, AddAssign, Deref, Sub, SubAssign};
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};

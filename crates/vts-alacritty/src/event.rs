@@ -1,7 +1,9 @@
-use std::borrow::Cow;
-use std::fmt::{self, Debug, Formatter};
-use std::process::ExitStatus;
-use std::sync::Arc;
+// Modified for VTS1176: no_std; Event::ChildExit (std::process) is removed.
+
+use alloc::borrow::Cow;
+use alloc::string::String;
+use alloc::sync::Arc;
+use core::fmt::{self, Debug, Formatter};
 
 use crate::term::ClipboardType;
 use crate::vte::ansi::Rgb;
@@ -53,9 +55,6 @@ pub enum Event {
 
     /// Shutdown request.
     Exit,
-
-    /// Child process exited.
-    ChildExit(ExitStatus),
 }
 
 impl Debug for Event {
@@ -73,7 +72,6 @@ impl Debug for Event {
             Event::Wakeup => write!(f, "Wakeup"),
             Event::Bell => write!(f, "Bell"),
             Event::Exit => write!(f, "Exit"),
-            Event::ChildExit(status) => write!(f, "ChildExit({status:?})"),
         }
     }
 }

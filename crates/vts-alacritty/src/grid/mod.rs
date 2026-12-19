@@ -1,7 +1,8 @@
+// Modified for VTS1176: builds without std (core and alloc only).
 //! A specialized 2D grid implementation optimized for use in a terminal.
 
-use std::cmp::{max, min};
-use std::ops::{Bound, Deref, Index, IndexMut, Range, RangeBounds};
+use core::cmp::{max, min};
+use core::ops::{Bound, Deref, Index, IndexMut, Range, RangeBounds};
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};

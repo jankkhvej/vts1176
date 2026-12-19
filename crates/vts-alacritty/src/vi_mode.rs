@@ -1,4 +1,6 @@
-use std::cmp::min;
+// Modified for VTS1176: builds without std (core and alloc only).
+
+use core::cmp::min;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};

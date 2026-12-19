@@ -1,5 +1,10 @@
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+// Modified for VTS1176: builds without std (core and alloc only).
+
+use alloc::borrow::ToOwned;
+use alloc::string::{String, ToString};
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use bitflags::bitflags;
 #[cfg(feature = "serde")]
@@ -292,7 +297,7 @@ impl LineLength for grid::Row<Cell> {
 mod tests {
     use super::*;
 
-    use std::mem;
+    use core::mem;
 
     use crate::grid::Row;
     use crate::index::Column;

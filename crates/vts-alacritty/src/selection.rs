@@ -1,3 +1,4 @@
+// Modified for VTS1176: builds without std (core and alloc only).
 //! State management for a selection in the grid.
 //!
 //! A selection should start when the mouse is clicked, and it should be
@@ -5,9 +6,9 @@
 //! when text is added/removed/scrolled on the screen. The selection should
 //! also be cleared if the user clicks off of the selection.
 
-use std::cmp::min;
-use std::mem;
-use std::ops::{Bound, Range, RangeBounds};
+use core::cmp::min;
+use core::mem;
+use core::ops::{Bound, Range, RangeBounds};
 
 use crate::grid::{Dimensions, GridCell, Indexed};
 use crate::index::{Boundary, Column, Line, Point, Side};

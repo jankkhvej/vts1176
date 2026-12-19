@@ -1,7 +1,9 @@
+// Modified for VTS1176: builds without std (core and alloc only).
 //! Grid resize and reflow.
 
-use std::cmp::{Ordering, max, min};
-use std::mem;
+use alloc::vec::Vec;
+use core::cmp::{Ordering, max, min};
+use core::mem;
 
 use crate::index::{Boundary, Column, Line};
 use crate::term::cell::{Flags, ResetDiscriminant};

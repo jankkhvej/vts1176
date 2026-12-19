@@ -1,8 +1,13 @@
+// Modified for VTS1176: builds without std (core and alloc only).
 //! Exports the `Term` type which is a high-level API for the Grid.
 
-use std::ops::{Index, IndexMut, Range};
-use std::sync::Arc;
-use std::{cmp, mem, ptr, slice, str};
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::String;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::ops::{Index, IndexMut, Range};
+use core::{cmp, mem, ptr, slice, str};
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -2454,7 +2459,7 @@ pub mod test {
     /// # Examples
     ///
     /// ```rust
-    /// use alacritty_terminal::term::test::mock_term;
+    /// use vts_alacritty::term::test::mock_term;
     ///
     /// // Create a terminal with the following cells:
     /// //
@@ -2508,7 +2513,7 @@ pub mod test {
 mod tests {
     use super::*;
 
-    use std::mem;
+    use core::mem;
 
     use crate::event::VoidListener;
     use crate::grid::{Grid, Scroll};

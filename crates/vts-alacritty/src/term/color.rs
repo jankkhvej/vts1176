@@ -1,4 +1,6 @@
-use std::ops::{Index, IndexMut};
+// Modified for VTS1176: builds without std (core and alloc only).
+
+use core::ops::{Index, IndexMut};
 
 use crate::vte::ansi::{NamedColor, Rgb};
 
