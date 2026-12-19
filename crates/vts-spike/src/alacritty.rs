@@ -1,0 +1,216 @@
+//! The `alacritty_terminal` fork behind [`Screen`].
+
+use alloc::rc::Rc;
+use core::cell::RefCell;
+use core::time::Duration;
+
+use vts_alacritty::event::{Event, EventListener, WindowSize};
+use vts_alacritty::grid::Dimensions;
+use vts_alacritty::index::{Column, Line};
+use vts_alacritty::term::cell::Flags;
+use vts_alacritty::term::color::Colors;
+use vts_alacritty::term::{Config, Term, TermMode};
+use vts_alacritty::vte::ansi::{self, NamedColor, Processor, Timeout};
+use vts_core::keyboard::KeyModes;
+use vts_core::screen::{self, Color, Screen, Style};
+use vts_core::{Cell, Rgb};
+
+use crate::reply::Replies;
+
+/// Lines of scrollback kept by the engine (not shown yet).
+const SCROLLBACK: usize = 1000;
+
+pub struct Alacritty {
+    term: Term<Listener>,
+    parser: Processor<NoSync>,
+    shared: Rc<RefCell<Shared>>,
+}
+
+/// State the event listener writes and the adapter reads. The listener only
+/// gets `&self`, hence the `RefCell`.
+#[derive(Default)]
+struct Shared {
+    replies: Replies,
+    /// Cell size in pixels, for text-area size reports (CSI 14 t).
+    cell_px: (u16, u16),
+    size: (u16, u16),
+}
+
+struct Listener(Rc<RefCell<Shared>>);
+
+impl EventListener for Listener {
+    fn send_event(&self, event: Event) {
+        let mut s = self.0.borrow_mut();
+        match event {
+            Event::PtyWrite(text) => s.replies.push(text.as_bytes()),
+            Event::TextAreaSizeRequest(format) => {
+                let text = format(WindowSize {
+                    num_cols: s.size.0,
+                    num_lines: s.size.1,
+                    cell_width: s.cell_px.0,
+                    cell_height: s.cell_px.1,
+                });
+                s.replies.push(text.as_bytes());
+            }
+            Event::ColorRequest(index, format) => {
+                let c = match index {
+                    0..=255 => screen::palette(index as u8),
+                    256 => screen::DEFAULT_FG,
+                    _ => screen::DEFAULT_BG,
+                };
+                let text = format(ansi::Rgb {
+                    r: c.r,
+                    g: c.g,
+                    b: c.b,
+                });
+                s.replies.push(text.as_bytes());
+            }
+            // Title, bell, clipboard and the rest are not used yet.
+            _ => {}
+        }
+    }
+}
+
+/// Synchronized updates (mode 2026) are not buffered: everything is
+/// processed at once. The main loop's parser budget already keeps
+/// intermediate states off the screen.
+#[derive(Default)]
+struct NoSync;
+
+impl Timeout for NoSync {
+    fn set_timeout(&mut self, _: Duration) {}
+    fn clear_timeout(&mut self) {}
+    fn pending_timeout(&self) -> bool {
+        false
+    }
+}
+
+struct Size(u16, u16);
+
+impl Dimensions for Size {
+    fn total_lines(&self) -> usize {
+        self.1 as usize
+    }
+    fn screen_lines(&self) -> usize {
+        self.1 as usize
+    }
+    fn columns(&self) -> usize {
+        self.0 as usize
+    }
+}
+
+impl Alacritty {
+    /// A screen of `cols` x `rows` cells; `cell_px` is the cell size in
+    /// pixels (width, height), reported to hosts that ask.
+    pub fn new(cols: u16, rows: u16, cell_px: (u16, u16)) -> Self {
+        let (cols, rows) = (cols.max(1), rows.max(1));
+        let shared = Rc::new(RefCell::new(Shared {
+            cell_px,
+            size: (cols, rows),
+            ..Default::default()
+        }));
+        let config = Config {
+            scrolling_history: SCROLLBACK,
+            ..Config::default()
+        };
+        let term = Term::new(config, &Size(cols, rows), Listener(shared.clone()));
+        Alacritty {
+            term,
+            parser: Processor::new(),
+            shared,
+        }
+    }
+
+    /// Answers dropped because the reply queue was full.
+    pub fn dropped_replies(&self) -> u64 {
+        self.shared.borrow().replies.dropped
+    }
+}
+
+fn color(c: ansi::Color, colors: &Colors) -> Color {
+    let indexed = |i: usize| match colors[i] {
+        Some(c) => Color::Rgb(Rgb {
+            r: c.r,
+            g: c.g,
+            b: c.b,
+        }),
+        None if i < 256 => Color::Indexed(i as u8),
+        None => Color::Default,
+    };
+    match c {
+        ansi::Color::Spec(c) => Color::Rgb(Rgb {
+            r: c.r,
+            g: c.g,
+            b: c.b,
+        }),
+        ansi::Color::Indexed(i) => indexed(i as usize),
+        ansi::Color::Named(n) => match n {
+            NamedColor::Foreground
+            | NamedColor::Background
+            | NamedColor::BrightForeground
+            | NamedColor::DimForeground
+            | NamedColor::Cursor => indexed(n as usize),
+            // Dim colours are drawn at normal intensity for now.
+            n if (n as usize) >= NamedColor::DimBlack as usize => {
+                indexed(n as usize - NamedColor::DimBlack as usize)
+            }
+            n => indexed(n as usize),
+        },
+    }
+}
+
+impl Screen for Alacritty {
+    fn feed(&mut self, bytes: &[u8]) {
+        self.parser.advance(&mut self.term, bytes);
+    }
+
+    fn size(&self) -> (u16, u16) {
+        (self.term.columns() as u16, self.term.screen_lines() as u16)
+    }
+
+    fn resize(&mut self, cols: u16, rows: u16) {
+        let (cols, rows) = (cols.max(1), rows.max(1));
+        self.shared.borrow_mut().size = (cols, rows);
+        self.term.resize(Size(cols, rows));
+    }
+
+    fn cell(&self, col: u16, row: u16) -> Cell {
+        let (cols, rows) = self.size();
+        if col >= cols || row >= rows {
+            return Cell::default();
+        }
+        let c = &self.term.grid()[Line(row as i32)][Column(col as usize)];
+        let spacer = Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER;
+        // Tabs leave a '\t' in the cell they jump from (for copying text).
+        let ch = if c.flags.intersects(spacer) || c.c == '\t' {
+            ' '
+        } else {
+            c.c
+        };
+        let style = Style {
+            bold: c.flags.contains(Flags::BOLD),
+            inverse: c.flags.contains(Flags::INVERSE),
+            hidden: c.flags.contains(Flags::HIDDEN),
+        };
+        let colors = self.term.colors();
+        screen::resolve(ch, color(c.fg, colors), color(c.bg, colors), style)
+    }
+
+    fn cursor(&self) -> Option<(u16, u16)> {
+        if !self.term.mode().contains(TermMode::SHOW_CURSOR) {
+            return None;
+        }
+        let p = self.term.grid().cursor.point;
+        Some((p.column.0 as u16, p.line.0 as u16))
+    }
+
+    fn key_modes(&self) -> KeyModes {
+        KeyModes {
+            app_cursor: self.term.mode().contains(TermMode::APP_CURSOR),
+        }
+    }
+
+    fn take_reply(&mut self, buf: &mut [u8]) -> usize {
+        self.shared.borrow_mut().replies.take(buf)
+    }
+}

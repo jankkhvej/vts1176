@@ -1,5 +1,17 @@
 # cargo tree --workspace --target armv6-none-eabihf --edges normal,build
 
+vts-alacritty v0.26.0 (./crates/vts-alacritty)
+├── base64 v0.22.1
+├── bitflags v2.13.2
+├── log v0.4.35
+├── unicode-width v0.2.3
+└── vte v0.15.0
+    ├── arrayvec v0.7.9
+    ├── bitflags v2.13.2
+    ├── cursor-icon v1.2.0
+    ├── log v0.4.35
+    └── memchr v2.8.4
+
 vts-core v0.1.0 (./crates/vts-core)
 
 vts-core v0.1.0 (./crates/vts-core)
@@ -12,15 +24,34 @@ vts-desktop v0.1.0 (./crates/vts-desktop)
 │   └── cc v1.14.0
 │       ├── find-msvc-tools v0.1.18
 │       └── shlex v2.0.1
-└── vts-core v0.1.0 (./crates/vts-core)
+├── vts-core v0.1.0 (./crates/vts-core)
+└── vts-spike v0.1.0 (./crates/vts-spike)
+    ├── avt v0.21.0
+    │   └── unicode-width v0.2.3
+    ├── vts-alacritty v0.26.0 (./crates/vts-alacritty) (*)
+    └── vts-core v0.1.0 (./crates/vts-core)
 
 vts-kernel v0.1.0 (./crates/vts-kernel)
 └── vts-core v0.1.0 (./crates/vts-core)
 [build-dependencies]
 └── vts-core v0.1.0 (./crates/vts-core)
+
+vts-spike v0.1.0 (./crates/vts-spike) (*)
 
 # cargo tree --workspace --target aarch64-apple-darwin --edges normal,build
 
+vts-alacritty v0.26.0 (./crates/vts-alacritty)
+├── base64 v0.22.1
+├── bitflags v2.13.2
+├── log v0.4.35
+├── unicode-width v0.2.3
+└── vte v0.15.0
+    ├── arrayvec v0.7.9
+    ├── bitflags v2.13.2
+    ├── cursor-icon v1.2.0
+    ├── log v0.4.35
+    └── memchr v2.8.4
+
 vts-core v0.1.0 (./crates/vts-core)
 
 vts-core v0.1.0 (./crates/vts-core)
@@ -33,9 +64,16 @@ vts-desktop v0.1.0 (./crates/vts-desktop)
 │   └── cc v1.14.0
 │       ├── find-msvc-tools v0.1.18
 │       └── shlex v2.0.1
-└── vts-core v0.1.0 (./crates/vts-core)
+├── vts-core v0.1.0 (./crates/vts-core)
+└── vts-spike v0.1.0 (./crates/vts-spike)
+    ├── avt v0.21.0
+    │   └── unicode-width v0.2.3
+    ├── vts-alacritty v0.26.0 (./crates/vts-alacritty) (*)
+    └── vts-core v0.1.0 (./crates/vts-core)
 
 vts-kernel v0.1.0 (./crates/vts-kernel)
 └── vts-core v0.1.0 (./crates/vts-core)
 [build-dependencies]
 └── vts-core v0.1.0 (./crates/vts-core)
+
+vts-spike v0.1.0 (./crates/vts-spike) (*)

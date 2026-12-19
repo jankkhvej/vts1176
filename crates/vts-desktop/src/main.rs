@@ -2,10 +2,13 @@
 //! to a local shell over a PTY instead of SSH. Same traits and the same loop
 //! order as on the Pi, so most code is tested here first.
 //!
-//! Usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--scale fit|1|2]
+//! Usage: vts-desktop [--core alacritty|avt] [--font 8x16|16x32] [--cols N] [--rows N]
+//!                    [--scale fit|1|2]
+//!        vts-desktop compare ... / replay ...   (spike tools, see compare.rs)
 
-mod plain;
+mod compare;
 mod pty;
+mod render;
 mod window;
 
 use std::ffi::OsString;
@@ -15,10 +18,12 @@ use std::time::{Duration, Instant};
 use minifb::Scale;
 use vts_core::font::{PackedFont, pack_bdf};
 use vts_core::keyboard::{Autorepeat, KeyEncoder, KeyModes, Layout};
+use vts_core::screen::Screen;
 use vts_core::{Display, Keyboard, Transport, TransportError};
+use vts_spike::{Alacritty, Avt};
 
-use plain::PlainScreen;
 use pty::{Pty, Size};
+use render::Renderer;
 use window::Desktop;
 
 const FONT_8X16: &str = include_str!("../../../assets/fonts/terminus/ter-u16n.bdf");
@@ -30,7 +35,15 @@ const PARSER_BUDGET: Duration = Duration::from_millis(4);
 /// dropped and counted.
 const SEND_BUFFER: usize = 4096;
 
+/// Terminal engine under test in the spike.
+#[derive(Clone, Copy)]
+enum Core {
+    Alacritty,
+    Avt,
+}
+
 struct Options {
+    core: Core,
     font: &'static str,
     cols: u16,
     rows: u16,
@@ -39,6 +52,7 @@ struct Options {
 
 fn parse_args() -> Result<Options, String> {
     let mut o = Options {
+        core: Core::Alacritty,
         font: FONT_16X32,
         cols: 128,
         rows: 48,
@@ -48,6 +62,13 @@ fn parse_args() -> Result<Options, String> {
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or(format!("{arg} needs a value"));
         match arg.as_str() {
+            "--core" => {
+                o.core = match value()?.as_str() {
+                    "alacritty" => Core::Alacritty,
+                    "avt" => Core::Avt,
+                    v => return Err(format!("unknown core {v}; use alacritty or avt")),
+                }
+            }
             "--font" => {
                 o.font = match value()?.as_str() {
                     "8x16" => FONT_8X16,
@@ -66,7 +87,7 @@ fn parse_args() -> Result<Options, String> {
                 }
             }
             "-h" | "--help" => {
-                return Err("usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--scale fit|1|2]".into());
+                return Err("usage: vts-desktop [--core alacritty|avt] [--font 8x16|16x32] [--cols N] [--rows N] [--scale fit|1|2]".into());
             }
             _ => return Err(format!("unknown argument {arg}; see --help")),
         }
@@ -82,6 +103,17 @@ fn number(s: &str) -> Result<u16, String> {
 }
 
 fn main() -> ExitCode {
+    let mut args = std::env::args().skip(1);
+    let sub = args.next();
+    if let Some(sub @ ("compare" | "replay")) = sub.as_deref() {
+        return match compare::run(sub == "replay", args.collect()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let opts = match parse_args() {
         Ok(o) => o,
         Err(e) => {
@@ -109,21 +141,23 @@ fn run(opts: Options) -> Result<(), String> {
     let (width, height) = desktop.pixel_size();
 
     let shell = std::env::var_os("SHELL").unwrap_or_else(|| OsString::from("/bin/zsh"));
-    // TERM=dumb until the spike brings a real terminal core: the plain
-    // screen does not act on escape sequences.
     let size = Size {
         cols,
         rows,
         width: width.min(u16::MAX as usize) as u16,
         height: height.min(u16::MAX as usize) as u16,
     };
-    let mut pty =
-        Pty::spawn(&shell, &["-l"], &[("TERM", "dumb")], size).map_err(|e| format!("pty: {e}"))?;
+    let mut pty = Pty::spawn(&shell, &["-l"], &[("TERM", "xterm-256color")], size)
+        .map_err(|e| format!("pty: {e}"))?;
 
-    let mut screen = PlainScreen::new(cols, rows);
+    let cell_px = (font.width() as u16, font.height() as u16);
+    let mut screen: Box<dyn Screen> = match opts.core {
+        Core::Alacritty => Box::new(Alacritty::new(cols, rows, cell_px)),
+        Core::Avt => Box::new(Avt::new(cols, rows)),
+    };
+    let mut renderer = Renderer::new(cols, rows);
     let mut encoder = KeyEncoder::new(Layout::Us);
     let mut repeat = Autorepeat::default();
-    let modes = KeyModes::default();
     let mut send: Vec<u8> = Vec::with_capacity(SEND_BUFFER);
     let mut dropped_send: u64 = 0;
     let mut buf = [0u8; 4096];
@@ -131,6 +165,7 @@ fn run(opts: Options) -> Result<(), String> {
 
     while desktop.is_open() {
         let now_us = start.elapsed().as_micros() as u64;
+        let modes: KeyModes = screen.key_modes();
 
         // 1. Keyboard: drain key events, then at most one autorepeat.
         while let Some(ev) = desktop.poll() {
@@ -161,7 +196,7 @@ fn run(opts: Options) -> Result<(), String> {
         }
 
         // 2. Render changed cells.
-        if screen.render(&mut desktop) {
+        if renderer.render(&*screen, &mut desktop) {
             desktop.present();
         }
 
@@ -170,7 +205,12 @@ fn run(opts: Options) -> Result<(), String> {
         loop {
             match pty.read(&mut buf) {
                 Ok(0) => break,
-                Ok(n) => screen.feed(&buf[..n]),
+                Ok(n) => {
+                    screen.feed(&buf[..n]);
+                    // Answers to host queries go out with the key bytes.
+                    let n = screen.take_reply(&mut buf);
+                    queue(&mut send, &buf[..n], &mut dropped_send);
+                }
                 Err(TransportError::Closed) => return finish(&desktop, dropped_send),
             }
             if parse_start.elapsed() >= PARSER_BUDGET {

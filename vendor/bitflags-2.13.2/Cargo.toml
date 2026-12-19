@@ -15,6 +15,7 @@ rust-version = "1.56.0"
 name = "bitflags"
 version = "2.13.2"
 authors = ["The Rust Project Developers"]
+build = false
 exclude = [
     "/tests",
     "/.github",
@@ -47,6 +48,34 @@ features = ["example_generated"]
 example_generated = []
 serde = ["serde_core"]
 std = []
+
+[lib]
+name = "bitflags"
+path = "src/lib.rs"
+
+[[example]]
+name = "custom_bits_type"
+path = "examples/custom_bits_type.rs"
+
+[[example]]
+name = "custom_derive"
+path = "examples/custom_derive.rs"
+
+[[example]]
+name = "fmt"
+path = "examples/fmt.rs"
+
+[[example]]
+name = "macro_free"
+path = "examples/macro_free.rs"
+
+[[example]]
+name = "serde"
+path = "examples/serde.rs"
+
+[[bench]]
+name = "parse"
+path = "benches/parse.rs"
 
 [dependencies.arbitrary]
 version = "1.0"
@@ -89,6 +118,3 @@ version = "1.0.18"
 [dev-dependencies.zerocopy]
 version = "0.8"
 features = ["derive"]
-
-[lib]
-path = "src/lib.rs"
