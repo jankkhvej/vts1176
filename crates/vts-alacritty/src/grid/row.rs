@@ -1,10 +1,11 @@
-// Modified for VTS1176: builds without std (core and alloc only).
+// Modified for VTS1176: builds without std (core and alloc only); Row::new without unsafe.
+// Changes are marked inline.
 //! Defines the Row type which makes up lines in the grid.
 
 use alloc::vec::Vec;
 use core::cmp::{max, min};
 use core::ops::{Index, IndexMut, Range, RangeFrom, RangeFull, RangeTo, RangeToInclusive};
-use core::{ptr, slice};
+use core::{iter, slice};
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -35,25 +36,10 @@ impl<T: PartialEq> PartialEq for Row<T> {
 impl<T: Default> Row<T> {
     /// Create a new terminal row.
     ///
-    /// Ideally the `template` should be `Copy` in all performance sensitive scenarios.
+    /// Modified for VTS1176: safe version from upstream (alacritty master 3eb1538); 0.26 wrote
+    /// the cells through a raw pointer, undefined behaviour for `columns == 0`.
     pub fn new(columns: usize) -> Row<T> {
-        debug_assert!(columns >= 1);
-
-        let mut inner: Vec<T> = Vec::with_capacity(columns);
-
-        // This is a slightly optimized version of `std::vec::Vec::resize`.
-        unsafe {
-            let mut ptr = inner.as_mut_ptr();
-
-            for _ in 1..columns {
-                ptr::write(ptr, T::default());
-                ptr = ptr.offset(1);
-            }
-            ptr::write(ptr, T::default());
-
-            inner.set_len(columns);
-        }
-
+        let inner = iter::repeat_with(T::default).take(columns).collect();
         Row { inner, occ: 0 }
     }
 
@@ -291,5 +277,19 @@ impl<T> IndexMut<RangeToInclusive<Column>> for Row<T> {
     fn index_mut(&mut self, index: RangeToInclusive<Column>) -> &mut [T] {
         self.occ = max(self.occ, *index.end + 1);
         &mut self.inner[..=(index.end.0)]
+    }
+}
+
+// Modified for VTS1176: Row::new is safe for any width.
+#[cfg(test)]
+mod tests {
+    use super::Row;
+
+    #[test]
+    fn new_row_of_any_width() {
+        assert_eq!(Row::<u8>::new(0).len(), 0);
+        let row = Row::<u8>::new(3);
+        assert_eq!(row.len(), 3);
+        assert!(row.inner.iter().all(|&c| c == 0));
     }
 }
