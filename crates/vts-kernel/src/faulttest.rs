@@ -11,7 +11,7 @@ use core::fmt::Write;
 use core::hint::black_box;
 use core::ptr::{read_volatile, write_volatile};
 
-use crate::{mmu, uart};
+use crate::{console, cpu, mmu, watchdog};
 
 /// A constant to try writing. An immutable `static` always lives in
 /// `.rodata` (a `const` could be copied to the stack).
@@ -21,7 +21,10 @@ static CONSTANT: u32 = 0x5254_4f44;
 static mut RETURN_INSN: [u32; 1] = [0xe12f_ff1e];
 
 pub fn run(name: &str) {
-    let mut out = uart::Console;
+    // Through the boot log, so the board shows on the screen what the test
+    // expects (and "NO FAULT" if the access succeeds); the fault report
+    // then turns the screen red.
+    let mut out = console::Log;
     let _ = write!(out, "fault test {name}: ");
     // SAFETY (all arms): each access is meant to fault and never completes;
     // the fault handler stops the CPU. The addresses are fixed and aligned,
@@ -70,6 +73,19 @@ pub fn run(name: &str) {
             let _ = write!(out, "expect an undefined instruction 0xe7f000f0\r\n");
             // A permanently undefined encoding (ARM ARM, A3.13.1).
             unsafe { core::arch::asm!(".inst 0xe7f000f0") };
+        }
+        "hang" => {
+            let _ = write!(
+                out,
+                "expect the watchdog to restart the board within {} ms\r\n",
+                watchdog::TIMEOUT_MS
+            );
+            // Arm even when the watchdog is off (QEMU resets at once).
+            watchdog::arm();
+            cpu::disable_irq();
+            loop {
+                core::hint::spin_loop();
+            }
         }
         "svc" => {
             let _ = write!(out, "expect a supervisor call\r\n");

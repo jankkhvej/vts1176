@@ -1,16 +1,18 @@
 //! Exception vectors and the fault report.
 //!
-//! The vector table and entry code are in vectors.s. Every exception is
-//! fatal for now: the report goes to the serial console and the CPU stops.
-//! Later the watchdog reboots the board and the next boot screen shows the
-//! reason (brief, Robustness rule 11).
+//! The vector table and entry code are in vectors.s. Every exception but
+//! IRQ is fatal: the reason goes into the reset note, the report to the
+//! serial console and onto the screen (red), held there for a while
+//! (console.rs), and the CPU stops; the watchdog restarts the board and
+//! the next boot shows the reason (brief, Robustness rule 11).
 
 use core::arch::asm;
 use core::fmt::Write;
 
 use vts_board::fault::{self, Exception};
+use vts_board::resetnote::Reason;
 
-use crate::{cpu, uart};
+use crate::{console, note};
 
 // `raw`: the file is plain assembly, its braces are register lists.
 core::arch::global_asm!(include_str!("vectors.s"), options(raw));
@@ -49,14 +51,38 @@ pub struct Frame {
 /// Called from vectors.s on the exception's own stack, interrupts masked.
 #[unsafe(no_mangle)]
 extern "C" fn exception_fault(vector: u32, frame: &Frame) -> ! {
-    let mut out = uart::Console;
+    let mut out = console::Report::start();
+    // The note first, in case the report itself fails. A fault while
+    // reporting another keeps the first one's note.
+    let address = match Exception::from_vector(vector) {
+        Some(Exception::DataAbort) => data_fault_registers().1,
+        Some(Exception::PrefetchAbort) => instruction_fault_registers().1,
+        _ => 0,
+    };
+    if !out.nested() {
+        note::set(Reason::Exception {
+            phase: note::phase(),
+            vector,
+            pc: frame.pc,
+            address,
+        });
+    }
     let name = Exception::from_vector(vector).map_or("unknown exception", Exception::name);
     let _ = write!(
         out,
-        "\r\n*** {name} at pc {:#010x}, in {} mode\r\n",
+        "\r\n*** {name} at pc {:#010x}, in {} mode{}\r\n",
         frame.pc,
-        mode_name(frame.spsr)
+        mode_name(frame.spsr),
+        if out.nested() {
+            ", while reporting another fault"
+        } else {
+            ""
+        }
     );
+    let (step, stage) = note::progress();
+    let _ = write!(out, "    while {}", note::phase().name());
+    let _ = crate::progress(&mut out, note::phase(), step, stage);
+    let _ = write!(out, "\r\n");
     match Exception::from_vector(vector) {
         Some(Exception::DataAbort) => {
             let (dfsr, dfar) = data_fault_registers();
@@ -98,7 +124,7 @@ extern "C" fn exception_fault(vector: u32, frame: &Frame) -> ! {
         frame.sp, frame.lr, frame.spsr
     );
     let _ = write!(out, "stopped.\r\n");
-    cpu::halt()
+    out.hold_then_stop()
 }
 
 const THUMB: u32 = 1 << 5;

@@ -1,0 +1,91 @@
+//! The BCM2835 hardware watchdog (register values in `vts_board::wdog`,
+//! ported from FreeBSD). Armed at boot, kicked once per completed loop
+//! pass; if the loop stalls for the timeout, the board resets (brief,
+//! Robustness rule 11).
+//!
+//! QEMU (raspi1ap, 11.1) resets the machine as soon as the watchdog is
+//! armed instead of after the timeout, so the QEMU scripts boot with
+//! `vts.watchdog=off`.
+
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+use vts_board::wdog;
+
+use crate::cpu;
+use crate::mmio::{PERIPHERAL_BASE, read, write};
+
+const PM: usize = PERIPHERAL_BASE + wdog::PM_OFFSET;
+
+/// Stall time before the reset, for the main loop (brief: 2 s).
+pub const TIMEOUT_MS: u32 = 2000;
+/// The longest stall time the hardware holds (just under 16 s).
+pub const MAX_TIMEOUT_MS: u32 = wdog::MAX_TIMEOUT_MS;
+
+static RUNNING: AtomicBool = AtomicBool::new(false);
+static TIMEOUT: AtomicU32 = AtomicU32::new(TIMEOUT_MS);
+
+/// Arm the watchdog; from now on [`kick`] must come within [`TIMEOUT_MS`].
+pub fn start() {
+    RUNNING.store(true, Ordering::Relaxed);
+    arm();
+}
+
+/// Change the stall time (and restart the countdown if running). For
+/// boot-time test code that waits on the firmware for unbounded times.
+pub fn set_timeout(ms: u32) {
+    TIMEOUT.store(ms, Ordering::Relaxed);
+    kick();
+}
+
+/// Whether the watchdog was started.
+pub fn running() -> bool {
+    RUNNING.load(Ordering::Relaxed)
+}
+
+/// Restart the countdown. Does nothing if the watchdog was not started.
+pub fn kick() {
+    if RUNNING.load(Ordering::Relaxed) {
+        arm();
+    }
+}
+
+/// Arm even if the watchdog is off (the hang test).
+pub fn arm() {
+    write(PM + wdog::WDOG, wdog::wdog(TIMEOUT.load(Ordering::Relaxed)));
+    write(PM + wdog::RSTC, wdog::rstc_arm(read(PM + wdog::RSTC)));
+    cpu::dmb();
+}
+
+/// The power-management registers the watchdog uses, raw.
+#[derive(Clone, Copy)]
+pub struct Registers {
+    /// Reset control.
+    pub rstc: u32,
+    /// Reset status.
+    pub rsts: u32,
+    /// Watchdog time.
+    pub wdog: u32,
+}
+
+impl Registers {
+    /// Milliseconds left in the time field.
+    pub fn remaining_ms(&self) -> u32 {
+        wdog::remaining_ms(self.wdog)
+    }
+}
+
+/// Read the three registers (reads only: safe whether or not the
+/// watchdog was started).
+pub fn registers() -> Registers {
+    Registers {
+        rstc: read(PM + wdog::RSTC),
+        rsts: read(PM + wdog::RSTS),
+        wdog: read(PM + wdog::WDOG),
+    }
+}
+
+/// The reset status register, raw, for the boot log: what its bits mean
+/// after a watchdog reset is still to be learned on the board.
+pub fn reset_status() -> u32 {
+    read(PM + wdog::RSTS)
+}

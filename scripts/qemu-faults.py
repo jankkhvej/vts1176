@@ -7,26 +7,23 @@ serial console to name the right exception, access and fault status. A
 first run without a fault checks that the boot gets past the MMU and that
 a timed sleep wakes up through the timer interrupt.
 
-QEMU's raspi1ap machine starts at address 0 with `-bios` and has no
-firmware to write the command line, so this script loads a branch to
-0x8000 at address 0 and an ATAG list with the command line at 0x100 (where
-the kernel looks when r2 is 0, as on the real board).
+The hang test arms the watchdog and stops; QEMU resets at once (it does
+not model the timeout), and the next boot must say that the last run was
+restarted while running a fault test (the reset note survived the reset),
+hold the boot log on the screen, skip the test (one per power-on) and go
+on to the display test.
 
     scripts/build-kernel.sh && scripts/qemu-faults.py [path/to/kernel.img]
 
-Needs qemu-system-arm and Python 3 (standard library only).
+Needs qemu-system-arm and Python 3 (standard library only); booting is in
+qemu_boot.py.
 """
 
 import pathlib
 import re
-import struct
-import subprocess
 import sys
-import tempfile
-import time
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-TIMEOUT_S = 15
+from qemu_boot import DEFAULT_IMAGE, boot
 
 # Test name -> patterns the report must contain, in order.
 TESTS = {
@@ -39,48 +36,6 @@ TESTS = {
     "undefined": [r"\*\*\* undefined instruction", r"instruction 0xe7f000f0"],
     "svc": [r"\*\*\* supervisor call"],
 }
-
-
-def atags(cmdline: str) -> bytes:
-    """ATAG_CORE, ATAG_CMDLINE, ATAG_NONE."""
-    cmd = cmdline.encode() + b"\0"
-    cmd += b"\0" * (-len(cmd) % 4)
-    data = struct.pack("<5I", 5, 0x54410001, 0, 0, 0)
-    data += struct.pack("<2I", 2 + len(cmd) // 4, 0x54410009) + cmd
-    return data + struct.pack("<2I", 0, 0)
-
-
-def boot(image: pathlib.Path, cmdline: str, until: str) -> str:
-    """Run QEMU until `until` appears on the console or the time is up."""
-    with tempfile.TemporaryDirectory() as tmp:
-        tags = pathlib.Path(tmp) / "atags.bin"
-        tags.write_bytes(atags(cmdline))
-        proc = subprocess.Popen(
-            [
-                "qemu-system-arm", "-M", "raspi1ap", "-bios", str(image),
-                # b 0x8000
-                "-device", "loader,data=0xea001ffe,data-len=4,addr=0x0",
-                "-device", f"loader,file={tags},addr=0x100,force-raw=on",
-                "-display", "none", "-serial", "stdio", "-monitor", "none",
-            ],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-        )
-        out = b""
-        deadline = time.monotonic() + TIMEOUT_S
-        try:
-            import selectors
-            sel = selectors.DefaultSelector()
-            sel.register(proc.stdout, selectors.EVENT_READ)
-            while time.monotonic() < deadline and until.encode() not in out:
-                if sel.select(timeout=0.2):
-                    chunk = proc.stdout.read1(4096)
-                    if not chunk:
-                        break
-                    out += chunk
-        finally:
-            proc.kill()
-            proc.wait()
-        return out.decode(errors="replace").replace("\r\n", "\n")
 
 
 def check(text: str, patterns: list[str]) -> str | None:
@@ -112,14 +67,16 @@ def guard_range(text: str) -> tuple[int, int] | None:
 
 
 def main() -> int:
-    image = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "target" / "kernel.img"
+    image = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_IMAGE
     failed = 0
 
     text = boot(image, "vts.mode=hello", "step 1:")
     # A 10 ms sleep through the timer interrupt: 10-19 ms, at least one
     # wake-up interrupt.
     sleep = r"timer: 10 ms sleep took 1\d{4} us, [1-9]\d* wake-up interrupt"
-    ok = check(text, [r"mmu: on", sleep, r"step 1:"]) is None
+    ok = check(text, [
+        r"mmu: on", r"Last reset: power-on", sleep, r"watchdog: off", r"step 1:",
+    ]) is None
     print(f"{'ok  ' if ok else 'FAIL'} boot without fault")
     if not ok:
         failed += 1
@@ -144,7 +101,22 @@ def main() -> int:
             failed += 1
             print(f"  missing: {missing}")
             print("  " + text.replace("\n", "\n  "))
-    print(f"{len(TESTS) + 1 - failed} passed, {failed} failed")
+    # The hang test: QEMU resets as soon as the watchdog is armed. After
+    # the reset the boot log is held for 8 s, the test is skipped and the
+    # display test runs.
+    text = boot(image, "vts.fault=hang vts.mode=hello", "step 1:", timeout_s=30)
+    first = text.find("expect the watchdog")
+    ok = first >= 0 and check(text[first:], [
+        r"VTS1176", r"Last reset: restarted while running a fault test",
+        r"holding this screen for 8 s",
+        r"fault test hang: skipped, one already ran since power-on", r"step 1:",
+    ]) is None
+    print(f"{'ok  ' if ok else 'FAIL'} hang (watchdog reset, reset note)")
+    if not ok:
+        failed += 1
+        print("  " + text.replace("\n", "\n  "))
+
+    print(f"{len(TESTS) + 2 - failed} passed, {failed} failed")
     return 1 if failed else 0
 
 
