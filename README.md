@@ -84,9 +84,10 @@ cargo run -p vts-desktop -- --script crates/vts-desktop/scripts/layouts.vts --ou
 scripts/build-kernel.sh        # -> target/kernel.img
 scripts/vendor.py              # after a dependency change: re-vendor (needs network)
 scripts/vendor.py --check      # audits complete for every compiled crate (offline)
-scripts/run-qemu.sh            # boot it in QEMU raspi1ap; quit with Ctrl-A X
+scripts/run-qemu.sh            # boot it in QEMU raspi1ap (--cmdline "..."); quit with Ctrl-A X
 scripts/qemu-faults.py         # boot checks (MMU, timer interrupt), then one boot per
-                               # deliberate fault, checking each report
+                               # deliberate fault, checking each report, and the
+                               # watchdog reset note
 ```
 
 On a real Pi 1, copy `target/kernel.img` and `boot/config.txt` to the FAT boot
@@ -120,3 +121,8 @@ licence file sits next to the font.
 [alacritty_terminal](https://github.com/alacritty/alacritty) 0.26.0 and stays
 under the Apache License 2.0 only (its own `LICENSE-APACHE`); each modified file
 says so at its top.
+
+`crates/vts-board/src/wdog.rs` holds watchdog register values ported from
+[FreeBSD](https://www.freebsd.org/)'s `bcm2835_wdog.c` and keeps its BSD
+2-Clause licence and copyright notice. FreeBSD is the main reference for this
+project's Raspberry Pi hardware code.

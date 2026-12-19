@@ -11,7 +11,7 @@ use core::fmt::Write;
 use core::hint::black_box;
 use core::ptr::{read_volatile, write_volatile};
 
-use crate::{mmu, uart};
+use crate::{cpu, mmu, uart, watchdog};
 
 /// A constant to try writing. An immutable `static` always lives in
 /// `.rodata` (a `const` could be copied to the stack).
@@ -70,6 +70,19 @@ pub fn run(name: &str) {
             let _ = write!(out, "expect an undefined instruction 0xe7f000f0\r\n");
             // A permanently undefined encoding (ARM ARM, A3.13.1).
             unsafe { core::arch::asm!(".inst 0xe7f000f0") };
+        }
+        "hang" => {
+            let _ = write!(
+                out,
+                "expect the watchdog to restart the board within {} ms\r\n",
+                watchdog::TIMEOUT_MS
+            );
+            // Arm even when the watchdog is off (QEMU resets at once).
+            watchdog::arm();
+            cpu::disable_irq();
+            loop {
+                core::hint::spin_loop();
+            }
         }
         "svc" => {
             let _ = write!(out, "expect a supervisor call\r\n");

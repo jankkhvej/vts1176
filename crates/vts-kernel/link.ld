@@ -57,6 +57,12 @@ SECTIONS
         __bss_end = .;
     }
 
+    /* Not cleared at boot: the reset note (note.rs) must survive a
+     * watchdog reset. */
+    .noinit (NOLOAD) : ALIGN(4) {
+        *(.noinit .noinit.*)
+    }
+
     /* Not part of the image. Each stack grows down from its top. */
     .stacks (NOLOAD) : ALIGN(PAGE_SIZE) {
         __stacks_start = .;

@@ -6,8 +6,9 @@ use crate::edid::{self, Edid, Source};
 use crate::fb::{self, Framebuffer};
 use crate::surface::{Rotation, Surface};
 use crate::text::Painter;
-use crate::{timer, uart};
+use crate::{note, timer, uart, watchdog};
 use core::fmt::Write;
+use vts_board::resetnote::{Phase, Reason};
 use vts_core::font::PackedFont;
 
 static FONT_8X16: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/font_8x16.bin"));
@@ -98,20 +99,20 @@ const SAMPLES: [&str; 7] = [
 ];
 
 /// Small fixed-size string buffer for formatted lines.
-struct Line {
+pub struct Line {
     buf: [u8; 192],
     len: usize,
 }
 
 impl Line {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Line {
             buf: [0; 192],
             len: 0,
         }
     }
 
-    fn as_str(&self) -> &str {
+    pub fn as_str(&self) -> &str {
         core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
     }
 }
@@ -136,7 +137,8 @@ macro_rules! line {
     }};
 }
 
-pub fn run(mode_label: &str, boot_tags: usize, boot_kind: &str) -> ! {
+pub fn run(mode_label: &str, boot_tags: usize, boot_kind: &str, last_reset: &str) -> ! {
+    note::set(Reason::Running(Phase::DisplayTest));
     let small = PackedFont::new(FONT_8X16).expect("built-in 8x16 font");
     let large = PackedFont::new(FONT_16X32).expect("built-in 16x32 font");
 
@@ -201,7 +203,12 @@ pub fn run(mode_label: &str, boot_tags: usize, boot_kind: &str) -> ! {
                 };
             }
             let Some(fbuf) = current.as_ref() else {
-                timer::delay_ms(SCREEN_MS);
+                // No framebuffer: wait out the screen time a second at a
+                // time, kicking the watchdog.
+                for _ in 0..SCREEN_MS / 1000 {
+                    watchdog::kick();
+                    timer::delay_ms(1000);
+                }
                 continue;
             };
             let font = match screen.font {
@@ -232,9 +239,12 @@ pub fn run(mode_label: &str, boot_tags: usize, boot_kind: &str) -> ! {
                 signal_known: signal.is_some(),
                 mode_label,
                 boot: boot.as_str(),
+                last_reset,
                 edid: edid.as_ref(),
             };
+            watchdog::kick();
             draw(&p, &at, screen, &info);
+            watchdog::kick();
             let draw_ms = timer::now_us().wrapping_sub(start) / 1000;
             let _ = write!(
                 uart::Console,
@@ -288,6 +298,7 @@ fn countdown(p: &Painter, at: &Step, draw_ms: u32, total_ms: u32) {
     let mut left = total_ms / 1000;
     while left > 0 {
         header(p, at, Some(draw_ms), left);
+        watchdog::kick();
         timer::delay_ms(1000);
         left -= 1;
     }
@@ -299,6 +310,7 @@ struct Info<'a> {
     signal_known: bool,
     mode_label: &'a str,
     boot: &'a str,
+    last_reset: &'a str,
     edid: Option<&'a Edid>,
 }
 
@@ -308,6 +320,7 @@ fn draw(p: &Painter, at: &Step, screen: &Screen, info: &Info) {
         signal_known,
         mode_label,
         boot,
+        last_reset,
         edid,
     } = *info;
     let s = p.surface;
@@ -361,6 +374,8 @@ fn draw(p: &Painter, at: &Step, screen: &Screen, info: &Info) {
     p.text(1, row, l.as_str(), GREY, BLACK);
     row += 1;
     p.text(1, row, boot, GREY, BLACK);
+    row += 1;
+    p.text(1, row, last_reset, GREY, BLACK);
     row += 2;
 
     if screen.edid_page {

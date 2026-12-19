@@ -1,0 +1,48 @@
+//! The BCM2835 hardware watchdog (register values in `vts_board::wdog`,
+//! ported from FreeBSD). Armed at boot, kicked once per completed loop
+//! pass; if the loop stalls for the timeout, the board resets (brief,
+//! Robustness rule 11).
+//!
+//! QEMU (raspi1ap, 11.1) resets the machine as soon as the watchdog is
+//! armed instead of after the timeout, so the QEMU scripts boot with
+//! `vts.watchdog=off`.
+
+use core::sync::atomic::{AtomicBool, Ordering};
+
+use vts_board::wdog;
+
+use crate::cpu;
+use crate::mmio::{PERIPHERAL_BASE, read, write};
+
+const PM: usize = PERIPHERAL_BASE + wdog::PM_OFFSET;
+
+/// Stall time before the reset.
+pub const TIMEOUT_MS: u32 = 2000;
+
+static RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// Arm the watchdog; from now on [`kick`] must come within [`TIMEOUT_MS`].
+pub fn start() {
+    RUNNING.store(true, Ordering::Relaxed);
+    arm();
+}
+
+/// Restart the countdown. Does nothing if the watchdog was not started.
+pub fn kick() {
+    if RUNNING.load(Ordering::Relaxed) {
+        arm();
+    }
+}
+
+/// Arm even if the watchdog is off (the hang test).
+pub fn arm() {
+    write(PM + wdog::WDOG, wdog::wdog(TIMEOUT_MS));
+    write(PM + wdog::RSTC, wdog::rstc_arm(read(PM + wdog::RSTC)));
+    cpu::dmb();
+}
+
+/// The reset status register, raw, for the boot log: what its bits mean
+/// after a watchdog reset is still to be learned on the board.
+pub fn reset_status() -> u32 {
+    read(PM + wdog::RSTS)
+}

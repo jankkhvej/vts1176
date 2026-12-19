@@ -21,13 +21,18 @@ mod irq;
 mod mailbox;
 mod mmio;
 mod mmu;
+mod note;
 mod surface;
 mod text;
 mod timer;
 mod uart;
+mod watchdog;
 
 use core::fmt::Write;
 use core::panic::PanicInfo;
+
+use vts_board::fault::Exception;
+use vts_board::resetnote::{Phase, Reason};
 
 core::arch::global_asm!(include_str!("start.s"));
 
@@ -43,6 +48,12 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     uart::write_str("\r\n");
     exceptions::init();
     memory_map();
+    // What the last run left in the reset note; from now on the note says
+    // this run is starting up.
+    let last = note::last();
+    note::set(Reason::Running(Phase::Boot));
+    let last_reset = last_reset_line(last);
+    let _ = write!(uart::Console, "{}\r\n", last_reset.as_str());
     irq::init();
     let wakeup = timer::init();
     cpu::enable_irq();
@@ -66,13 +77,66 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
         uart::Console,
         "r2 = {boot_tags:#x} ({kind}), cmdline: {cmdline:?}\r\n"
     );
+    // QEMU resets as soon as the watchdog is armed; its scripts pass
+    // vts.watchdog=off.
+    if cmdline.and_then(|c| atags::arg(c, "vts.watchdog")) == Some("off") {
+        uart::write_str("watchdog: off (vts.watchdog=off)\r\n");
+    } else {
+        watchdog::start();
+        let _ = write!(
+            uart::Console,
+            "watchdog: on, {} ms (reset status {:#x})\r\n",
+            watchdog::TIMEOUT_MS,
+            watchdog::reset_status()
+        );
+    }
+    // A fault test runs once: after the reset it causes (the watchdog
+    // restarts the stopped board), the boot carries on to the display test,
+    // which shows how the last run ended.
     if let Some(name) = cmdline.and_then(|c| atags::arg(c, "vts.fault")) {
-        faulttest::run(name);
+        if matches!(
+            last,
+            Some(Reason::Exception { .. } | Reason::Running(Phase::FaultTest))
+        ) {
+            let _ = write!(
+                uart::Console,
+                "fault test {name}: skipped, it ended the last run\r\n"
+            );
+        } else {
+            note::set(Reason::Running(Phase::FaultTest));
+            faulttest::run(name);
+        }
     }
     let mode = cmdline
         .and_then(|c| atags::arg(c, "vts.mode"))
         .unwrap_or("not set (no vts.mode in cmdline.txt)");
-    demo::run(mode, boot_tags, kind)
+    demo::run(mode, boot_tags, kind, last_reset.as_str())
+}
+
+/// One line about how the last run ended, for the log and the screen.
+fn last_reset_line(last: Option<Reason>) -> demo::Line {
+    let mut l = demo::Line::new();
+    let _ = match last {
+        None => write!(l, "Last reset: power-on (no note from the last run)"),
+        Some(Reason::Running(phase)) => write!(
+            l,
+            "Last reset: restarted while {} (watchdog or reset button)",
+            phase.name()
+        ),
+        Some(Reason::Exception {
+            vector,
+            pc,
+            address,
+        }) => {
+            let name = Exception::from_vector(vector).map_or("unknown exception", Exception::name);
+            write!(
+                l,
+                "Last reset: after a {name} at pc {pc:#010x}, address {address:#010x}"
+            )
+        }
+        Some(Reason::Panic) => write!(l, "Last reset: after a panic"),
+    };
+    l
 }
 
 /// Ask the firmware how the RAM is split, then build the map and turn on
@@ -138,6 +202,7 @@ fn timer_check(wakeup: Result<(), timer::WakeupError>) {
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
+    note::set(vts_board::resetnote::Reason::Panic);
     let _ = write!(uart::Console, "\r\npanic: {}\r\n", info.message());
     cpu::halt()
 }

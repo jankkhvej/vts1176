@@ -1,16 +1,17 @@
 //! Exception vectors and the fault report.
 //!
-//! The vector table and entry code are in vectors.s. Every exception is
-//! fatal for now: the report goes to the serial console and the CPU stops.
-//! Later the watchdog reboots the board and the next boot screen shows the
-//! reason (brief, Robustness rule 11).
+//! The vector table and entry code are in vectors.s. Every exception but
+//! IRQ is fatal: the reason goes into the reset note, the report to the
+//! serial console, and the CPU stops; the watchdog then restarts the board
+//! and the next boot shows the reason (brief, Robustness rule 11).
 
 use core::arch::asm;
 use core::fmt::Write;
 
 use vts_board::fault::{self, Exception};
+use vts_board::resetnote::Reason;
 
-use crate::{cpu, uart};
+use crate::{cpu, note, uart};
 
 // `raw`: the file is plain assembly, its braces are register lists.
 core::arch::global_asm!(include_str!("vectors.s"), options(raw));
@@ -49,6 +50,17 @@ pub struct Frame {
 /// Called from vectors.s on the exception's own stack, interrupts masked.
 #[unsafe(no_mangle)]
 extern "C" fn exception_fault(vector: u32, frame: &Frame) -> ! {
+    // The note first, in case the report itself fails.
+    let address = match Exception::from_vector(vector) {
+        Some(Exception::DataAbort) => data_fault_registers().1,
+        Some(Exception::PrefetchAbort) => instruction_fault_registers().1,
+        _ => 0,
+    };
+    note::set(Reason::Exception {
+        vector,
+        pc: frame.pc,
+        address,
+    });
     let mut out = uart::Console;
     let name = Exception::from_vector(vector).map_or("unknown exception", Exception::name);
     let _ = write!(
