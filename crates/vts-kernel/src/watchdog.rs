@@ -56,10 +56,32 @@ pub fn arm() {
     cpu::dmb();
 }
 
-/// Milliseconds left before the watchdog resets the board, read from the
-/// hardware (meaningful only while it runs).
-pub fn remaining_ms() -> u32 {
-    wdog::remaining_ms(read(PM + wdog::WDOG))
+/// The power-management registers the watchdog uses, raw.
+#[derive(Clone, Copy)]
+pub struct Registers {
+    /// Reset control.
+    pub rstc: u32,
+    /// Reset status.
+    pub rsts: u32,
+    /// Watchdog time.
+    pub wdog: u32,
+}
+
+impl Registers {
+    /// Milliseconds left in the time field.
+    pub fn remaining_ms(&self) -> u32 {
+        wdog::remaining_ms(self.wdog)
+    }
+}
+
+/// Read the three registers (reads only: safe whether or not the
+/// watchdog was started).
+pub fn registers() -> Registers {
+    Registers {
+        rstc: read(PM + wdog::RSTC),
+        rsts: read(PM + wdog::RSTS),
+        wdog: read(PM + wdog::WDOG),
+    }
 }
 
 /// The reset status register, raw, for the boot log: what its bits mean

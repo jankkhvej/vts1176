@@ -44,6 +44,9 @@ core::arch::global_asm!(include_str!("start.s"));
 /// the ATAG list address (or a device tree, which we do not use yet).
 #[unsafe(no_mangle)]
 extern "C" fn kernel_main(boot_tags: usize) -> ! {
+    // Before anything else touches them: what the firmware left in the
+    // watchdog and reset registers.
+    let pm_at_entry = watchdog::registers();
     uart::init();
     // Serial console output is a developer log, not user-facing UI, so it is
     // English-only and does not go through the string table.
@@ -57,6 +60,14 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     console::init_screen();
     let last_reset = last_reset_line(last, found);
     let _ = write!(console::Log, "{}\r\n", last_reset.as_str());
+    let _ = write!(
+        console::Log,
+        "power management at entry: RSTC {:#010x}, RSTS {:#010x}, WDOG {:#010x} ({} ms)\r\n",
+        pm_at_entry.rstc,
+        pm_at_entry.rsts,
+        pm_at_entry.wdog,
+        pm_at_entry.remaining_ms()
+    );
     irq::init();
     let wakeup = timer::init();
     cpu::enable_irq();

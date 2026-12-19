@@ -212,37 +212,30 @@ pub fn boot_hold_seconds() -> u32 {
 /// the watchdog, so it can be read or photographed.
 pub fn hold_boot_log() {
     let end = timer::now() + u64::from(hold_ms(BOOT_HOLD_MS)) * 1000;
-    let mut shown = u64::MAX;
     loop {
         let now = timer::now();
         if now >= end {
             break;
         }
         let left = (end - now).div_ceil(1_000_000);
-        // Read just before the kick: the lowest the countdown gets.
-        let watchdog_left = watchdog::remaining_ms();
-        if left != shown {
-            shown = left;
-            // SAFETY: as in `Log::write_str`.
-            let log = unsafe { &*core::ptr::addr_of!(BOOT_LOG) };
-            if let Some(fb) = log.fb.as_ref() {
-                let mut l = Line::new();
-                let _ = write!(l, " | holding this screen, {left} s left");
-                watchdog_state(&mut l, watchdog_left);
-                BootLog::title(&BootLog::painter(fb), l.as_str());
-            }
+        // The title every pass, with the registers read just before the
+        // kick (the lowest the countdown gets), so the last picture before
+        // an unexpected reset shows them.
+        // SAFETY: as in `Log::write_str`.
+        let log = unsafe { &*core::ptr::addr_of!(BOOT_LOG) };
+        if let Some(fb) = log.fb.as_ref() {
+            let mut l = Line::new();
+            let _ = write!(l, " | holding, {left} s left");
+            watchdog_state(&mut l);
+            BootLog::title(&BootLog::painter(fb), l.as_str());
         }
         watchdog::kick();
         timer::delay_ms(KICK_EVERY_MS);
     }
 }
 
-/// How often the holds kick the watchdog. The fault report used to kick
-/// it in a tight loop, and the board reset a few seconds after a fault
-/// although the report counted down a 60 s hold; the boot log hold,
-/// kicking every 250 ms, held its 60 s (19 Dec 2026). So both kick at
-/// this rate.
-const KICK_EVERY_MS: u32 = 250;
+/// How often the holds kick the watchdog and repaint their title.
+const KICK_EVERY_MS: u32 = 200;
 
 /// `" | t N.N s"`: the system timer, to time a reset against the boot
 /// on a video of the screen.
@@ -251,19 +244,20 @@ fn uptime(l: &mut Line) {
     let _ = write!(l, " | t {}.{} s", ms / 1000, ms % 1000 / 100);
 }
 
-/// `" | watchdog N.N s"`: the watchdog's own countdown as last read, so
-/// the screen shows whether kicks take effect.
-fn watchdog_state(l: &mut Line, remaining_ms: u32) {
-    let _ = if watchdog::running() {
-        write!(
-            l,
-            " | watchdog {}.{} s ",
-            remaining_ms / 1000,
-            remaining_ms % 1000 / 100
-        )
-    } else {
-        write!(l, " | watchdog off ")
-    };
+/// `" | wdog on 1.7 s, rstc 0x..."`: whether we started the watchdog,
+/// and its registers as read now (also when it is off, to see whether
+/// anything else arms it).
+fn watchdog_state(l: &mut Line) {
+    let r = watchdog::registers();
+    let ms = r.remaining_ms();
+    let _ = write!(
+        l,
+        " | wdog {} {}.{} s, rstc {:#x} ",
+        if watchdog::running() { "on" } else { "off" },
+        ms / 1000,
+        ms % 1000 / 100,
+        r.rstc
+    );
 }
 
 // The framebuffer on the screen, for the fault report: base 0 = none.
@@ -364,7 +358,6 @@ impl Report {
     pub fn hold_then_stop(self) -> ! {
         let start = timer::now();
         let end = start + u64::from(hold_ms(REPORT_HOLD_MS)) * 1000;
-        let mut shown = u64::MAX;
         let mut next_kick = start;
         loop {
             let now = timer::now();
@@ -375,10 +368,8 @@ impl Report {
                 continue;
             }
             next_kick = now + u64::from(KICK_EVERY_MS) * 1000;
-            let watchdog_left = watchdog::remaining_ms();
             let left = (end - now).div_ceil(1_000_000);
-            if left != shown {
-                shown = left;
+            {
                 if let Some(fb) = self.fb.as_ref() {
                     let surface = Surface {
                         fb,
@@ -391,7 +382,7 @@ impl Report {
                     };
                     let mut l = Line::new();
                     let _ = write!(l, " | stopping in {left} s");
-                    watchdog_state(&mut l, watchdog_left);
+                    watchdog_state(&mut l);
                     Self::title(&p, l.as_str());
                 }
             }
