@@ -99,11 +99,21 @@ impl Dimensions for Size {
     }
 }
 
+/// The engine's smallest screen: a wide character needs two columns
+/// (`MIN_COLUMNS`); with one, writing one indexes past the row.
+fn clamp_size(cols: u16, rows: u16) -> (u16, u16) {
+    use vts_alacritty::term::{MIN_COLUMNS, MIN_SCREEN_LINES};
+    (
+        cols.max(MIN_COLUMNS as u16),
+        rows.max(MIN_SCREEN_LINES as u16),
+    )
+}
+
 impl Alacritty {
     /// A screen of `cols` x `rows` cells; `cell_px` is the cell size in
     /// pixels (width, height), reported to hosts that ask.
     pub fn new(cols: u16, rows: u16, cell_px: (u16, u16)) -> Self {
-        let (cols, rows) = (cols.max(1), rows.max(1));
+        let (cols, rows) = clamp_size(cols, rows);
         let shared = Rc::new(RefCell::new(Shared {
             cell_px,
             size: (cols, rows),
@@ -176,7 +186,7 @@ impl Screen for Alacritty {
     }
 
     fn resize(&mut self, cols: u16, rows: u16) {
-        let (cols, rows) = (cols.max(1), rows.max(1));
+        let (cols, rows) = clamp_size(cols, rows);
         self.shared.borrow_mut().size = (cols, rows);
         self.term.resize(Size(cols, rows));
     }

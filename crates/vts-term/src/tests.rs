@@ -319,3 +319,13 @@ fn combining_marks_per_cell_are_capped() {
         Some(vts_alacritty::term::cell::MAX_ZEROWIDTH)
     );
 }
+
+#[test]
+fn one_column_screen_takes_wide_characters() {
+    let mut s = engine(1, 2);
+    assert_eq!(s.size(), (2, 2));
+    s.feed("中中a".as_bytes());
+    s.resize(1, 1);
+    assert_eq!(s.size(), (2, 1));
+    s.feed("中".as_bytes());
+}

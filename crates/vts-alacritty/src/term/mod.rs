@@ -1,6 +1,7 @@
 // Modified for VTS1176: builds without std (core and alloc only); CUU/CUD stop at the scroll
-// region margins; DECSCNM (reverse screen) is tracked as a mode; scrollback can be dropped to
-// free memory. Changes are marked inline.
+// region margins; DECSCNM (reverse screen) is tracked as a mode; blinking text; scrollback can
+// be dropped to free memory; fixes from upstream master (keyboard mode stack, ED 1); CBT stops
+// when no tab stop is left. Changes are marked inline (the doc test's crate path too).
 //! Exports the `Term` type which is a high-level API for the Grid.
 
 use alloc::borrow::ToOwned;
@@ -1278,6 +1279,7 @@ impl<T: EventListener> Handler for Term<T> {
         trace!("Moving up: {lines}");
 
         let column = self.grid.cursor.point.column;
+        // Modified for VTS1176: see move_vertical.
         self.move_vertical(-(lines as i32), column);
     }
 
@@ -1286,6 +1288,7 @@ impl<T: EventListener> Handler for Term<T> {
         trace!("Moving down: {lines}");
 
         let column = self.grid.cursor.point.column;
+        // Modified for VTS1176: see move_vertical.
         self.move_vertical(lines as i32, column);
     }
 
@@ -1353,7 +1356,9 @@ impl<T: EventListener> Handler for Term<T> {
         trace!("Pushing `{mode:?}` keyboard mode into the stack");
 
         if self.keyboard_mode_stack.len() >= KEYBOARD_MODE_STACK_MAX_DEPTH {
-            let removed = self.title_stack.remove(0);
+            // Modified for VTS1176: upstream fix (alacritty master 3eb1538), 0.26 removed from
+            // the title stack here.
+            let removed = self.keyboard_mode_stack.remove(0);
             trace!(
                 "Removing '{removed:?}' from bottom of keyboard mode stack that exceeds its \
                  maximum depth"
@@ -1409,6 +1414,7 @@ impl<T: EventListener> Handler for Term<T> {
     fn move_down_and_cr(&mut self, lines: usize) {
         trace!("Moving down and cr: {lines}");
 
+        // Modified for VTS1176: see move_vertical.
         self.move_vertical(lines as i32, Column(0));
     }
 
@@ -1416,6 +1422,7 @@ impl<T: EventListener> Handler for Term<T> {
     fn move_up_and_cr(&mut self, lines: usize) {
         trace!("Moving up and cr: {lines}");
 
+        // Modified for VTS1176: see move_vertical.
         self.move_vertical(-(lines as i32), Column(0));
     }
 
@@ -1639,6 +1646,12 @@ impl<T: EventListener> Handler for Term<T> {
                     break;
                 }
             }
+
+            // Modified for VTS1176: no tab stop to the left, so further counts cannot move
+            // either (upstream loops on, up to 65,535 times over the whole line).
+            if col == self.grid.cursor.point.column {
+                break;
+            }
             self.grid.cursor.point.column = col;
         }
 
@@ -1816,7 +1829,9 @@ impl<T: EventListener> Handler for Term<T> {
                 let cursor = self.grid.cursor.point;
 
                 // If clearing more than one line.
-                if cursor.line > 1 {
+                // Modified for VTS1176: upstream fix (alacritty master 3eb1538), 0.26 had `> 1`
+                // and left line 0 when the cursor was on line 1.
+                if cursor.line > 0 {
                     // Fully clear all lines before the current line.
                     self.grid.reset_region(..cursor.line);
                 }
@@ -2530,6 +2545,7 @@ pub mod test {
     /// # Examples
     ///
     /// ```rust
+    /// // Modified for VTS1176: crate name.
     /// use vts_alacritty::term::test::mock_term;
     ///
     /// // Create a terminal with the following cells:
@@ -2591,8 +2607,8 @@ mod tests {
     use crate::index::{Column, Point, Side};
     use crate::selection::{Selection, SelectionType};
     use crate::term::cell::{Cell, Flags};
-    use crate::term::test::TermSize;
-    use crate::vte::ansi::{self, CharsetIndex, Handler, StandardCharset};
+    use crate::term::test::{TermSize, mock_term};
+    use crate::vte::ansi::{self, CharsetIndex, Handler, KeyboardModes, StandardCharset};
 
     #[test]
     fn scroll_display_page_up() {
@@ -3473,5 +3489,50 @@ mod tests {
         assert!(blink(&term));
         term.terminal_attribute(Attr::Reset);
         assert!(!blink(&term));
+    }
+
+    /// From upstream (alacritty master 3eb1538), with the ED 1 fix.
+    #[test]
+    fn clear_screen_above_from_second_line() {
+        let mut term = mock_term("abcd\r\nefgh\r\nijkl");
+        term.goto(1, 2);
+        term.clear_screen(ansi::ClearMode::Above);
+
+        assert_eq!(term.grid[Line(0)][Column(0)].c, ' ');
+        assert_eq!(term.grid[Line(0)][Column(3)].c, ' ');
+        assert_eq!(term.grid[Line(1)][Column(0)].c, ' ');
+        assert_eq!(term.grid[Line(1)][Column(2)].c, ' ');
+        assert_eq!(term.grid[Line(1)][Column(3)].c, 'h');
+        assert_eq!(term.grid[Line(2)][Column(0)].c, 'i');
+    }
+
+    /// Modified for VTS1176: a full keyboard mode stack drops its own oldest entry; 0.26
+    /// removed from the (empty) title stack and panicked.
+    #[test]
+    fn keyboard_mode_stack_is_capped() {
+        let size = TermSize::new(5, 10);
+        let config = Config { kitty_keyboard: true, ..Config::default() };
+        let mut term = Term::new(config, &size, VoidListener);
+        for _ in 0..KEYBOARD_MODE_STACK_MAX_DEPTH + 10 {
+            term.push_keyboard_mode(KeyboardModes::DISAMBIGUATE_ESC_CODES);
+        }
+        assert_eq!(term.keyboard_mode_stack.len(), KEYBOARD_MODE_STACK_MAX_DEPTH);
+        assert!(term.title_stack.is_empty());
+    }
+
+    /// Modified for VTS1176: CBT stops once no tab stop is left to the left.
+    #[test]
+    fn backward_tabs_stop_without_tab_stops() {
+        let mut term = mock_term("abcdefgh");
+        term.clear_tabs(ansi::TabulationClearMode::All);
+        term.goto(0, 6);
+        term.move_backward_tabs(u16::MAX);
+        assert_eq!(term.grid.cursor.point.column, Column(6));
+
+        // With tab stops it still moves as far as they go.
+        let mut term = mock_term("abcdefghijklmnopqrstu");
+        term.goto(0, 20);
+        term.move_backward_tabs(u16::MAX);
+        assert_eq!(term.grid.cursor.point.column, Column(0));
     }
 }
