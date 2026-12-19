@@ -7,6 +7,7 @@ kernel = [
     "--package", "vts-kernel",
     "--target", "armv6-none-eabihf",
     "--release",
+    "--locked",
     "-Zbuild-std=core,alloc",
     "-Zbuild-std-features=compiler-builtins-mem",
 ]
@@ -17,3 +18,13 @@ rustflags = [
     # out of the image so it is reproducible and holds no local paths.
     "-Zlocation-detail=none",
 ]
+
+# All crates come from vendor/ (scripts/vendor.py), never from the network.
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "vendor"
+
+[net]
+offline = true

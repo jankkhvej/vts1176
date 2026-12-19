@@ -1,0 +1,73 @@
+# Audit record for every vendored crate that is compiled (not a stub).
+# scripts/vendor.py checks that each one has an entry whose crate, version
+# and checksum match Cargo.lock.
+#
+# review:
+#   full     every line of the crate was read
+#   partial  some parts were read; `notes` says which
+#   none     only checked for build-time code (build.rs, proc-macros)
+#
+# Crates linked into kernel.img must be `full`. A new version needs a new
+# entry, written after reading the diff from the audited one.
+
+[[audit]]
+crate = "minifb"
+version = "0.29.1"
+checksum = "8b5c6facc93a196163e75f7959f6f9753f0bbbd15d5b9acd31c6a26409bc56a9"
+date = "2026-12-19"
+review = "partial"
+used-by = "vts-desktop (macOS harness only)"
+notes = """
+build.rs read in full: compiles src/native/macosx/{MacMiniFB,OSXWindow,\
+OSXWindowFrameView}.m with cc and links Metal and MetalKit. The Objective-C \
+(1,740 lines) was searched for network, URL and process-launch calls: none. \
+OSXWindow.m flagsChanged read: reports no Caps Lock (worked around in \
+vts-desktop). Rust sources not read."""
+
+[[audit]]
+crate = "raw-window-handle"
+version = "0.6.2"
+checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
+date = "2026-12-19"
+review = "none"
+used-by = "vts-desktop (via minifb)"
+notes = "No build.rs, no proc-macro."
+
+[[audit]]
+crate = "web-time"
+version = "1.1.0"
+checksum = "5a6580f308b1fad9207618087a65c04e7a10bc77e02c8e84e9b00dd4b12fa0bb"
+date = "2026-12-19"
+review = "none"
+used-by = "vts-desktop (via minifb)"
+notes = "No build.rs, no proc-macro."
+
+[[audit]]
+crate = "cc"
+version = "1.14.0"
+checksum = "e2c83b047f9bcb5587644e37662f4d130495e397921920a78a9f7508bb9f9fc9"
+date = "2026-12-19"
+review = "partial"
+used-by = "minifb build script (runs on the developer's machine)"
+notes = """
+No build.rs, no proc-macro. The 13,114 lines were searched for network \
+access (none) and process launches (Command::new: compilers and archivers \
+only). Not read line by line."""
+
+[[audit]]
+crate = "find-msvc-tools"
+version = "0.1.18"
+checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
+date = "2026-12-19"
+review = "partial"
+used-by = "minifb build script, via cc"
+notes = "No build.rs, no proc-macro. Searched for network access: none (URLs only in test data). Windows-only logic."
+
+[[audit]]
+crate = "shlex"
+version = "2.0.1"
+checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+date = "2026-12-19"
+review = "partial"
+used-by = "minifb build script, via cc"
+notes = "No build.rs, no proc-macro. Searched for network access: none. Contains unsafe UTF-8 conversions (from_utf8_unchecked), not reviewed."
