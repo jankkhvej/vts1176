@@ -73,6 +73,8 @@ cargo build                    # core and desktop harness (host)
 cargo test
 cargo run -p vts-desktop       # harness: your $SHELL in a window (macOS)
 cargo run -p vts-desktop -- --font 8x16 --cols 80 --rows 24 --scale 1
+cargo run -p vts-desktop -- --script crates/vts-desktop/scripts/vttest-1-2.vts --out /tmp/vttest
+                               # headless: vttest menus 1-2, snapshots as text + PNG
 scripts/build-kernel.sh        # -> target/kernel.img
 scripts/vendor.py              # after a dependency change: re-vendor (needs network)
 scripts/vendor.py --check      # audits complete for every compiled crate (offline)

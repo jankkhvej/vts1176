@@ -70,6 +70,10 @@ the real geometry, `LINESxMIN.MAX` columns. For the default 128x48 window:
 vttest's default `24x80.132` the 132-column screens of menu 1 are drawn
 wrongly.
 
+The harness can also run vttest without a window: `vts-desktop --script
+crates/vts-desktop/scripts/vttest-1-2.vts --out DIR` types the menu choices
+and RETURNs and saves every screen of menus 1 and 2 as text and PNG.
+
 ## Follow-ups
 
 - Report the CUU/CUD margin and origin-mode bug upstream, with the fork's

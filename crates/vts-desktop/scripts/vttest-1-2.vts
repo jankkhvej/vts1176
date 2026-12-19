@@ -1,0 +1,80 @@
+# vttest menus 1 (cursor movement) and 2 (screen features) at the default
+# 128x48 grid. Run from the repository root:
+#   cargo run -p vts-desktop -- --script crates/vts-desktop/scripts/vttest-1-2.vts --out /tmp/vttest
+run vttest 48x128.128
+wait 500
+snap 00-main
+
+# Menu 1: 6 screens, then back to the main menu.
+send 1\r
+wait 400
+snap m1-01
+send \r
+wait 400
+snap m1-02
+send \r
+wait 400
+snap m1-03
+send \r
+wait 400
+snap m1-04
+send \r
+wait 400
+snap m1-05
+send \r
+wait 400
+snap m1-06
+send \r
+wait 400
+
+# Menu 2: 15 screens, then back to the main menu.
+send 2\r
+wait 400
+snap m2-01
+send \r
+wait 400
+snap m2-02
+send \r
+wait 400
+snap m2-03
+send \r
+wait 400
+snap m2-04
+send \r
+wait 400
+snap m2-05
+send \r
+wait 400
+snap m2-06
+send \r
+wait 400
+snap m2-07
+send \r
+wait 400
+snap m2-08
+send \r
+wait 400
+snap m2-09
+send \r
+wait 400
+snap m2-10
+send \r
+wait 400
+snap m2-11
+send \r
+wait 400
+snap m2-12
+send \r
+wait 400
+snap m2-13
+send \r
+wait 400
+snap m2-14
+send \r
+wait 400
+snap m2-15
+send \r
+wait 400
+
+send 0\r
+wait 300

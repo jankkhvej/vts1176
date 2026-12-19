@@ -2,13 +2,21 @@
 //! to a local shell over a PTY instead of SSH. Same traits and the same loop
 //! order as on the Pi, so most code is tested here first.
 //!
-//! Usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--scale fit|1|2]
+//! Usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--scale fit|1|2] [--script FILE --out DIR]
+//!
+//! With `--script`, no window opens: the script (see `script.rs`) runs a
+//! program, types into it and saves screen snapshots into the `--out`
+//! directory.
 
+mod canvas;
+mod png;
 mod pty;
 mod render;
+mod script;
 mod window;
 
 use std::ffi::OsString;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
@@ -37,6 +45,8 @@ struct Options {
     cols: u16,
     rows: u16,
     scale: Scale,
+    script: Option<PathBuf>,
+    out: Option<PathBuf>,
 }
 
 fn parse_args() -> Result<Options, String> {
@@ -45,6 +55,8 @@ fn parse_args() -> Result<Options, String> {
         cols: 128,
         rows: 48,
         scale: Scale::FitScreen,
+        script: None,
+        out: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -67,11 +79,16 @@ fn parse_args() -> Result<Options, String> {
                     v => return Err(format!("unknown scale {v}; use fit, 1 or 2")),
                 }
             }
+            "--script" => o.script = Some(PathBuf::from(value()?)),
+            "--out" => o.out = Some(PathBuf::from(value()?)),
             "-h" | "--help" => {
-                return Err("usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--scale fit|1|2]".into());
+                return Err("usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--scale fit|1|2] [--script FILE --out DIR]".into());
             }
             _ => return Err(format!("unknown argument {arg}; see --help")),
         }
+    }
+    if o.script.is_some() != o.out.is_some() {
+        return Err("--script and --out go together".into());
     }
     Ok(o)
 }
@@ -104,6 +121,9 @@ fn run(opts: Options) -> Result<(), String> {
     let packed = pack_bdf(opts.font).map_err(|e| format!("font: {e:?}"))?;
     let font =
         PackedFont::new(Box::leak(packed.into_boxed_slice())).ok_or("font: bad packed data")?;
+    if let (Some(path), Some(out)) = (&opts.script, &opts.out) {
+        return script::run(path, out, font, opts.cols, opts.rows);
+    }
 
     let mut desktop = Desktop::new(vts_core::NAME, font, opts.cols, opts.rows, opts.scale)
         .map_err(|e| format!("window: {e}"))?;
