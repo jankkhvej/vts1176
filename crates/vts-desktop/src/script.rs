@@ -8,21 +8,26 @@
 //! - `wait [MS]` reads output until there has been none for MS
 //!   milliseconds (default 300), at most 10 seconds.
 //! - `snap NAME` writes `NAME.txt` (characters and cursor) and `NAME.png`.
+//!
+//! While the script runs, the screen is also drawn the way the main loop
+//! draws it: after every read, only what changed. At each `snap` that
+//! picture must equal a full redraw, which checks the engine's change
+//! reports and the renderer's shadow copy. Blinking text is drawn in its
+//! visible phase.
 
 use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use vts_core::font::PackedFont;
+use vts_core::render::{Fonts, Renderer, Rotation};
 use vts_core::screen::Screen;
-use vts_core::{Transport, TransportError};
+use vts_core::{Cell, Transport, TransportError};
 use vts_term::Alacritty;
 
 use crate::canvas::Canvas;
 use crate::png;
 use crate::pty::{Pty, Size};
-use crate::render::Renderer;
 
 const DEFAULT_WAIT_MS: u64 = 300;
 const MAX_WAIT: Duration = Duration::from_secs(10);
@@ -35,13 +40,23 @@ struct Session {
 pub fn run(
     script: &Path,
     out: &Path,
-    font: PackedFont<'static>,
+    fonts: Fonts<'static>,
     cols: u16,
     rows: u16,
+    rotation: Rotation,
 ) -> Result<(), String> {
     let text = fs::read_to_string(script).map_err(|e| format!("{}: {e}", script.display()))?;
     fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let mut canvas = Canvas::new(font, cols, rows);
+    let font = fonts.normal;
+    let (width, height) = crate::framebuffer_size(&font, cols, rows, rotation);
+    let mut shadow = vec![Cell::default(); cols as usize * rows as usize];
+    let size = (width as u32, height as u32);
+    let renderer =
+        Renderer::new(fonts, rotation, size, cols, rows, &mut shadow).ok_or("grid does not fit")?;
+    let mut live = Live {
+        renderer,
+        canvas: Canvas::new(width, height),
+    };
     let mut session: Option<Session> = None;
 
     for (n, line) in text.lines().enumerate() {
@@ -62,8 +77,8 @@ pub fn run(
             let size = Size {
                 cols,
                 rows,
-                width: canvas.width.min(u16::MAX as usize) as u16,
-                height: canvas.height.min(u16::MAX as usize) as u16,
+                width: (cols as u32 * font.width()).min(u16::MAX as u32) as u16,
+                height: (rows as u32 * font.height()).min(u16::MAX as u32) as u16,
             };
             let pty = Pty::spawn(
                 OsStr::new(program),
@@ -72,10 +87,7 @@ pub fn run(
                 size,
             )
             .map_err(|e| at(format!("run {program}: {e}")))?;
-            let cell_px = (
-                (canvas.width / cols as usize) as u16,
-                (canvas.height / rows as usize) as u16,
-            );
+            let cell_px = (font.width() as u16, font.height() as u16);
             let screen = Alacritty::new(cols, rows, cell_px);
             session = Some(Session { pty, screen });
             continue;
@@ -95,13 +107,13 @@ pub fn run(
                     arg.parse()
                         .map_err(|_| at(format!("wait: bad number {arg}")))?
                 };
-                pump(s, Duration::from_millis(ms)).map_err(at)?;
+                pump(s, &mut live, Duration::from_millis(ms)).map_err(at)?;
             }
             "snap" => {
                 if arg.is_empty() || arg.contains('/') {
                     return Err(at("snap: give a plain file name".into()));
                 }
-                snap(&s.screen, &mut canvas, out, arg).map_err(at)?;
+                snap(&mut s.screen, &mut live, fonts, rotation, out, arg).map_err(at)?;
             }
             _ => return Err(at(format!("unknown command {cmd}"))),
         }
@@ -109,9 +121,15 @@ pub fn run(
     Ok(())
 }
 
+/// The screen as the main loop would show it, drawn after every read.
+struct Live<'a> {
+    renderer: Renderer<'a>,
+    canvas: Canvas,
+}
+
 /// Feed program output to the screen (sending its answers back) until it
 /// has been quiet for `idle`, the program closed the PTY, or `MAX_WAIT`.
-fn pump(s: &mut Session, idle: Duration) -> Result<(), String> {
+fn pump(s: &mut Session, live: &mut Live<'_>, idle: Duration) -> Result<(), String> {
     let start = Instant::now();
     let mut last = Instant::now();
     let mut buf = [0u8; 4096];
@@ -120,6 +138,7 @@ fn pump(s: &mut Session, idle: Duration) -> Result<(), String> {
             Ok(0) => std::thread::sleep(Duration::from_millis(5)),
             Ok(n) => {
                 s.screen.feed(&buf[..n]);
+                live.renderer.render(&mut s.screen, &mut live.canvas, 0);
                 let n = s.screen.take_reply(&mut buf);
                 write_all(&mut s.pty, &buf[..n])?;
                 last = Instant::now();
@@ -143,7 +162,14 @@ fn write_all(pty: &mut Pty, mut bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn snap(screen: &Alacritty, canvas: &mut Canvas, out: &Path, name: &str) -> Result<(), String> {
+fn snap(
+    screen: &mut Alacritty,
+    live: &mut Live<'_>,
+    fonts: Fonts<'static>,
+    rotation: Rotation,
+    out: &Path,
+    name: &str,
+) -> Result<(), String> {
     let (cols, rows) = screen.size();
     let mut text = String::new();
     for row in 0..rows {
@@ -158,8 +184,27 @@ fn snap(screen: &Alacritty, canvas: &mut Canvas, out: &Path, name: &str) -> Resu
     let txt = out.join(format!("{name}.txt"));
     fs::write(&txt, text).map_err(|e| format!("{}: {e}", txt.display()))?;
 
+    live.renderer.render(screen, &mut live.canvas, 0);
+
     // A fresh renderer draws every cell.
-    Renderer::new(cols, rows).render(screen, canvas);
+    let mut canvas = Canvas::new(live.canvas.width, live.canvas.height);
+    let mut shadow = vec![Cell::default(); cols as usize * rows as usize];
+    let size = (canvas.width as u32, canvas.height as u32);
+    let mut renderer = Renderer::new(fonts, rotation, size, cols, rows, &mut shadow)
+        .ok_or("snap: grid does not fit")?;
+    renderer.render(screen, &mut canvas, 0);
+    write_png(out, name, &canvas)?;
+    if live.canvas.pixels != canvas.pixels {
+        let live_name = format!("{name}-live");
+        write_png(out, &live_name, &live.canvas)?;
+        return Err(format!(
+            "snap: the incrementally drawn screen differs from a full redraw (see {live_name}.png)"
+        ));
+    }
+    Ok(())
+}
+
+fn write_png(out: &Path, name: &str, canvas: &Canvas) -> Result<(), String> {
     let png = out.join(format!("{name}.png"));
     let data = png::encode(&canvas.pixels, canvas.width, canvas.height);
     fs::write(&png, data).map_err(|e| format!("{}: {e}", png.display()))

@@ -6,7 +6,7 @@
 //! engine underneath can change without touching them.
 
 use crate::keyboard::KeyModes;
-use crate::{Cell, Rgb};
+use crate::{Attrs, Cell, Rgb};
 
 /// Terminal state fed by host output.
 ///
@@ -29,6 +29,15 @@ pub trait Screen {
     /// range positions give a blank cell.
     fn cell(&self, col: u16, row: u16) -> Cell;
 
+    /// Report what changed since the last call, then forget it. Calls
+    /// `mark` once per changed span, or once with [`Damage::All`]. The
+    /// cursor's old and new cells count as changed.
+    fn take_damage(&mut self, mark: &mut dyn FnMut(Damage));
+
+    /// The default background as drawn now (DECSCNM applied), for the
+    /// margins around the grid.
+    fn background(&self) -> Rgb;
+
     /// Cursor position, or `None` while the host has hidden it.
     fn cursor(&self) -> Option<(u16, u16)>;
 
@@ -39,6 +48,15 @@ pub trait Screen {
     /// position reports...) into `buf`. Returns how many bytes were copied;
     /// the rest stays queued for the next call.
     fn take_reply(&mut self, buf: &mut [u8]) -> usize;
+}
+
+/// Cells that changed, as [`Screen::take_damage`] reports them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Damage {
+    /// Anything may have changed.
+    All,
+    /// Columns `left..=right` of `row` may have changed.
+    Span { row: u16, left: u16, right: u16 },
 }
 
 /// A colour as terminal state stores it, before it is resolved for drawing.
@@ -52,12 +70,18 @@ pub enum Color {
     Rgb(Rgb),
 }
 
-/// Attributes that change how a cell's colours are resolved.
+/// Attributes as terminal state stores them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Style {
     pub bold: bool,
+    /// Faint (SGR 2): the foreground at two thirds of its intensity.
+    pub dim: bool,
     pub inverse: bool,
     pub hidden: bool,
+    pub underline: bool,
+    pub double_underline: bool,
+    pub strike: bool,
+    pub blink: bool,
     /// The whole screen is in reverse video (DECSCNM): the default
     /// foreground and background swap, as in xterm. Explicit colours stay.
     pub reverse_screen: bool,
@@ -112,10 +136,11 @@ pub fn palette(i: u8) -> Rgb {
     }
 }
 
-/// Resolve stored colours and attributes into the colours to draw.
+/// Resolve stored colours and attributes into what to draw.
 ///
 /// Bold text in one of the first eight palette colours is drawn in its
-/// bright variant, as xterm does by default (`boldColors`).
+/// bright variant, as xterm does by default (`boldColors`), and with the
+/// bold font. Hidden text keeps only its background.
 pub fn resolve(ch: char, fg: Color, bg: Color, style: Style) -> Cell {
     let (default_fg, default_bg) = if style.reverse_screen {
         (DEFAULT_BG, DEFAULT_FG)
@@ -133,11 +158,38 @@ pub fn resolve(ch: char, fg: Color, bg: Color, style: Style) -> Cell {
         Color::Indexed(i) => palette(i),
         Color::Rgb(c) => c,
     };
-    let (mut fg, bg) = if style.inverse { (bg, fg) } else { (fg, bg) };
+    let fg = if style.dim { dim(fg) } else { fg };
+    let (fg, bg) = if style.inverse { (bg, fg) } else { (fg, bg) };
     if style.hidden {
-        fg = bg;
+        return Cell {
+            ch: ' ',
+            fg: bg,
+            bg,
+            attrs: Attrs::default(),
+        };
     }
-    Cell { ch, fg, bg }
+    let flags = [
+        (style.bold, Attrs::BOLD),
+        (style.underline, Attrs::UNDERLINE),
+        (style.double_underline, Attrs::DOUBLE_UNDERLINE),
+        (style.strike, Attrs::STRIKE),
+        (style.blink, Attrs::BLINK),
+    ];
+    let attrs = flags
+        .iter()
+        .filter(|(on, _)| *on)
+        .fold(0, |acc, (_, bit)| acc | bit);
+    Cell {
+        ch,
+        fg,
+        bg,
+        attrs: Attrs(attrs),
+    }
+}
+
+fn dim(c: Rgb) -> Rgb {
+    let f = |v: u8| (v as u16 * 2 / 3) as u8;
+    rgb(f(c.r), f(c.g), f(c.b))
 }
 
 #[cfg(test)]
@@ -177,6 +229,34 @@ mod tests {
         };
         let c = resolve('x', Color::Indexed(2), Color::Indexed(4), hidden);
         assert_eq!(c.fg, c.bg);
+    }
+
+    #[test]
+    fn resolve_sets_attrs_and_dims() {
+        let style = Style {
+            bold: true,
+            underline: true,
+            blink: true,
+            ..Style::default()
+        };
+        let c = resolve('x', Color::Default, Color::Default, style);
+        assert_eq!(
+            c.attrs,
+            Attrs(Attrs::BOLD | Attrs::UNDERLINE | Attrs::BLINK)
+        );
+        let dim = Style {
+            dim: true,
+            ..Style::default()
+        };
+        let c = resolve('x', Color::Indexed(15), Color::Default, dim);
+        assert_eq!(c.fg, rgb(170, 170, 170));
+        // Hidden text keeps no character and no lines.
+        let hidden = Style {
+            hidden: true,
+            ..style
+        };
+        let c = resolve('x', Color::Default, Color::Indexed(4), hidden);
+        assert_eq!((c.ch, c.attrs, c.fg), (' ', Attrs::default(), palette(4)));
     }
 
     #[test]

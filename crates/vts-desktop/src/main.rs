@@ -2,7 +2,11 @@
 //! to a local shell over a PTY instead of SSH. Same traits and the same loop
 //! order as on the Pi, so most code is tested here first.
 //!
-//! Usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--scale fit|1|2] [--script FILE --out DIR]
+//! Usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--rotate 0|90|180|270]
+//!                    [--scale fit|1|2] [--script FILE --out DIR]
+//!
+//! With `--rotate`, the window shows the framebuffer as the Pi would send
+//! it to a display mounted that way round (the picture is turned).
 //!
 //! With `--script`, no window opens: the script (see `script.rs`) runs a
 //! program, types into it and saves screen snapshots into the `--out`
@@ -11,7 +15,6 @@
 mod canvas;
 mod png;
 mod pty;
-mod render;
 mod script;
 mod window;
 
@@ -23,16 +26,23 @@ use std::time::{Duration, Instant};
 use minifb::Scale;
 use vts_core::font::{PackedFont, pack_bdf};
 use vts_core::keyboard::{Autorepeat, KeyEncoder, KeyModes, Layout};
+use vts_core::render::{Fonts, Renderer, Rotation};
 use vts_core::screen::Screen;
-use vts_core::{Display, Keyboard, Transport, TransportError};
+use vts_core::{Cell, Display, Keyboard, Transport, TransportError};
 use vts_term::Alacritty;
 
 use pty::{Pty, Size};
-use render::Renderer;
 use window::Desktop;
 
-const FONT_8X16: &str = include_str!("../../../assets/fonts/terminus/ter-u16n.bdf");
-const FONT_16X32: &str = include_str!("../../../assets/fonts/terminus/ter-u32n.bdf");
+/// Terminus BDF sources: (normal, bold).
+const FONT_8X16: (&str, &str) = (
+    include_str!("../../../assets/fonts/terminus/ter-u16n.bdf"),
+    include_str!("../../../assets/fonts/terminus/ter-u16b.bdf"),
+);
+const FONT_16X32: (&str, &str) = (
+    include_str!("../../../assets/fonts/terminus/ter-u32n.bdf"),
+    include_str!("../../../assets/fonts/terminus/ter-u32b.bdf"),
+);
 
 /// Phase 3 budget per frame (terminal parser), as in the brief.
 const PARSER_BUDGET: Duration = Duration::from_millis(4);
@@ -41,9 +51,10 @@ const PARSER_BUDGET: Duration = Duration::from_millis(4);
 const SEND_BUFFER: usize = 4096;
 
 struct Options {
-    font: &'static str,
+    font: (&'static str, &'static str),
     cols: u16,
     rows: u16,
+    rotation: Rotation,
     scale: Scale,
     script: Option<PathBuf>,
     out: Option<PathBuf>,
@@ -54,6 +65,7 @@ fn parse_args() -> Result<Options, String> {
         font: FONT_16X32,
         cols: 128,
         rows: 48,
+        rotation: Rotation::R0,
         scale: Scale::FitScreen,
         script: None,
         out: None,
@@ -71,6 +83,14 @@ fn parse_args() -> Result<Options, String> {
             }
             "--cols" => o.cols = number(&value()?)?,
             "--rows" => o.rows = number(&value()?)?,
+            "--rotate" => {
+                let v = value()?;
+                o.rotation = v
+                    .parse()
+                    .ok()
+                    .and_then(Rotation::from_degrees)
+                    .ok_or(format!("unknown rotation {v}; use 0, 90, 180 or 270"))?;
+            }
             "--scale" => {
                 o.scale = match value()?.as_str() {
                     "fit" => Scale::FitScreen,
@@ -82,7 +102,7 @@ fn parse_args() -> Result<Options, String> {
             "--script" => o.script = Some(PathBuf::from(value()?)),
             "--out" => o.out = Some(PathBuf::from(value()?)),
             "-h" | "--help" => {
-                return Err("usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--scale fit|1|2] [--script FILE --out DIR]".into());
+                return Err("usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--rotate 0|90|180|270] [--scale fit|1|2] [--script FILE --out DIR]".into());
             }
             _ => return Err(format!("unknown argument {arg}; see --help")),
         }
@@ -117,32 +137,61 @@ fn main() -> ExitCode {
     }
 }
 
+fn pack(src: &str) -> Result<PackedFont<'static>, String> {
+    let packed = pack_bdf(src).map_err(|e| format!("font: {e:?}"))?;
+    PackedFont::new(Box::leak(packed.into_boxed_slice())).ok_or("font: bad packed data".into())
+}
+
+/// Physical framebuffer size for a grid of `cols` x `rows` cells, turned
+/// by `rotation`.
+pub fn framebuffer_size(
+    font: &PackedFont<'_>,
+    cols: u16,
+    rows: u16,
+    rotation: Rotation,
+) -> (usize, usize) {
+    let logical = (cols as u32 * font.width(), rows as u32 * font.height());
+    let (w, h) = rotation.logical(logical);
+    (w as usize, h as usize)
+}
+
 fn run(opts: Options) -> Result<(), String> {
-    let packed = pack_bdf(opts.font).map_err(|e| format!("font: {e:?}"))?;
-    let font =
-        PackedFont::new(Box::leak(packed.into_boxed_slice())).ok_or("font: bad packed data")?;
+    let fonts = Fonts {
+        normal: pack(opts.font.0)?,
+        bold: Some(pack(opts.font.1)?),
+    };
+    let (cols, rows) = (opts.cols, opts.rows);
     if let (Some(path), Some(out)) = (&opts.script, &opts.out) {
-        return script::run(path, out, font, opts.cols, opts.rows);
+        return script::run(path, out, fonts, cols, rows, opts.rotation);
     }
 
-    let mut desktop = Desktop::new(vts_core::NAME, font, opts.cols, opts.rows, opts.scale)
+    let font = fonts.normal;
+    let (width, height) = framebuffer_size(&font, cols, rows, opts.rotation);
+    let mut desktop = Desktop::new(vts_core::NAME, width, height, opts.scale)
         .map_err(|e| format!("window: {e}"))?;
-    let (cols, rows) = desktop.size();
-    let (width, height) = desktop.pixel_size();
+    let mut shadow = vec![Cell::default(); cols as usize * rows as usize];
+    let mut renderer = Renderer::new(
+        fonts,
+        opts.rotation,
+        desktop.size(),
+        cols,
+        rows,
+        &mut shadow,
+    )
+    .ok_or("renderer: grid does not fit")?;
 
     let shell = std::env::var_os("SHELL").unwrap_or_else(|| OsString::from("/bin/zsh"));
     let size = Size {
         cols,
         rows,
-        width: width.min(u16::MAX as usize) as u16,
-        height: height.min(u16::MAX as usize) as u16,
+        width: (cols as u32 * font.width()).min(u16::MAX as u32) as u16,
+        height: (rows as u32 * font.height()).min(u16::MAX as u32) as u16,
     };
     let mut pty = Pty::spawn(&shell, &["-l"], &[("TERM", "xterm-256color")], size)
         .map_err(|e| format!("pty: {e}"))?;
 
     let cell_px = (font.width() as u16, font.height() as u16);
     let mut screen = Alacritty::new(cols, rows, cell_px);
-    let mut renderer = Renderer::new(cols, rows);
     let mut encoder = KeyEncoder::new(Layout::Us);
     let mut repeat = Autorepeat::default();
     let mut send: Vec<u8> = Vec::with_capacity(SEND_BUFFER);
@@ -183,7 +232,7 @@ fn run(opts: Options) -> Result<(), String> {
         }
 
         // 2. Render changed cells.
-        if renderer.render(&screen, &mut desktop) {
+        if renderer.render(&mut screen, &mut desktop, now_us) {
             desktop.present();
         }
 

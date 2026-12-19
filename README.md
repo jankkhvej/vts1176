@@ -73,6 +73,7 @@ cargo build                    # core and desktop harness (host)
 cargo test
 cargo run -p vts-desktop       # harness: your $SHELL in a window (macOS)
 cargo run -p vts-desktop -- --font 8x16 --cols 80 --rows 24 --scale 1
+cargo run -p vts-desktop -- --rotate 270     # picture as the Pi sends it to a turned panel
 cargo run -p vts-desktop -- --script crates/vts-desktop/scripts/vttest-1-2.vts --out /tmp/vttest
                                # headless: vttest menus 1-2, snapshots as text + PNG
 scripts/build-kernel.sh        # -> target/kernel.img

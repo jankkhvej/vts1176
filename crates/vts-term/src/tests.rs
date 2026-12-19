@@ -4,7 +4,8 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use vts_core::screen::{self, Screen};
+use vts_core::Attrs;
+use vts_core::screen::{self, Damage, Screen};
 
 use crate::Alacritty;
 
@@ -113,6 +114,62 @@ fn colours_and_attributes() {
             "{name}: truecolor"
         );
     }
+}
+
+#[test]
+fn drawing_attributes() {
+    let mut s = engine(8, 1);
+    // SGR 4, 4:2 (double underline), 4:3 (curly), 9, 5, 6, then 25 and 1;2.
+    // vte 0.15 reads SGR 21 as "not bold", not as ECMA-48's double underline.
+    s.feed(b"\x1b[4ma\x1b[0;4:2mb\x1b[0;4:3mc\x1b[0;9md\x1b[0;5me\x1b[0;6mf\x1b[25mg\x1b[0;1;2mh");
+    let attrs: Vec<_> = (0..8).map(|c| s.cell(c, 0).attrs).collect();
+    assert_eq!(attrs[0], Attrs(Attrs::UNDERLINE));
+    assert_eq!(attrs[1], Attrs(Attrs::DOUBLE_UNDERLINE));
+    assert_eq!(attrs[2], Attrs(Attrs::UNDERLINE), "curly drawn as single");
+    assert_eq!(attrs[3], Attrs(Attrs::STRIKE));
+    assert_eq!(attrs[4], Attrs(Attrs::BLINK));
+    assert_eq!(attrs[5], Attrs(Attrs::BLINK), "rapid blink");
+    assert_eq!(attrs[6], Attrs::default(), "SGR 25 ends blink");
+    assert_eq!(attrs[7], Attrs(Attrs::BOLD));
+    assert_ne!(s.cell(7, 0).fg, screen::DEFAULT_FG, "dim");
+}
+
+fn damage(s: &mut dyn Screen) -> Vec<Damage> {
+    let mut out = Vec::new();
+    s.take_damage(&mut |d| out.push(d));
+    out
+}
+
+#[test]
+fn damage_is_reported_once() {
+    let mut s = engine(10, 3);
+    assert_eq!(damage(&mut s), [Damage::All], "new screen");
+    assert!(
+        damage(&mut s)
+            .iter()
+            .all(|d| matches!(d, Damage::Span { row: 0, .. }))
+    );
+    s.feed(b"\x1b[2;3Hxy");
+    let d = damage(&mut s);
+    assert!(
+        d.contains(&Damage::Span {
+            row: 1,
+            left: 2,
+            right: 4
+        }),
+        "{d:?}"
+    );
+    // DECSCNM changes every cell.
+    s.feed(b"\x1b[?5h");
+    assert_eq!(damage(&mut s), [Damage::All]);
+}
+
+#[test]
+fn background_follows_reverse_screen() {
+    let mut s = engine(4, 1);
+    assert_eq!(s.background(), screen::DEFAULT_BG);
+    s.feed(b"\x1b[?5h");
+    assert_eq!(s.background(), screen::DEFAULT_FG);
 }
 
 #[test]

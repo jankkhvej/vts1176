@@ -15,6 +15,7 @@ extern crate alloc;
 
 pub mod font;
 pub mod keyboard;
+pub mod render;
 pub mod screen;
 
 /// Product name, shown on the boot screen and in logs. Not translated.
@@ -29,37 +30,65 @@ pub struct Rgb {
     pub b: u8,
 }
 
-/// One character cell as the renderer hands it to a display.
+/// Drawing attributes of a cell, beyond its colours. A bit set; combine
+/// the constants with `|`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Attrs(pub u8);
+
+impl Attrs {
+    /// Drawn with the bold font, if there is one.
+    pub const BOLD: u8 = 1 << 0;
+    /// One underline. Curly, dotted and dashed underlines are drawn like
+    /// this until underline styles are supported.
+    pub const UNDERLINE: u8 = 1 << 1;
+    pub const DOUBLE_UNDERLINE: u8 = 1 << 2;
+    pub const STRIKE: u8 = 1 << 3;
+    /// The character (and its lines) blink; the background stays.
+    pub const BLINK: u8 = 1 << 4;
+
+    pub fn has(self, bit: u8) -> bool {
+        self.0 & bit != 0
+    }
+}
+
+/// One character cell, with its colours resolved for drawing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cell {
     pub ch: char,
     pub fg: Rgb,
     pub bg: Rgb,
+    pub attrs: Attrs,
 }
 
 impl Default for Cell {
     fn default() -> Self {
         Cell {
             ch: ' ',
-            fg: Rgb {
-                r: 0xc0,
-                g: 0xc0,
-                b: 0xc0,
-            },
-            bg: Rgb::default(),
+            fg: screen::DEFAULT_FG,
+            bg: screen::DEFAULT_BG,
+            attrs: Attrs::default(),
         }
     }
 }
 
-/// Output device: a grid of character cells.
+/// Output device: a framebuffer, addressed in its own (physical)
+/// orientation. The renderer ([`render`]) applies screen rotation, so a
+/// display never needs to know about it.
 pub trait Display {
-    /// Grid size in cells: (columns, rows).
-    fn size(&self) -> (u16, u16);
+    /// The device's pixel format (RGB565 on the Pi, 0RGB on the desktop).
+    type Pixel: Copy + Default;
 
-    /// Draw one cell. Out-of-range positions are ignored.
-    fn draw_cell(&mut self, col: u16, row: u16, cell: &Cell);
+    /// Size in pixels: (width, height).
+    fn size(&self) -> (u32, u32);
 
-    /// Make everything drawn since the last call visible.
+    /// Convert a colour to the device's pixel format.
+    fn pixel(&self, c: Rgb) -> Self::Pixel;
+
+    /// Write `pixels` from (x, y) to the right. The caller keeps the span
+    /// inside the framebuffer.
+    fn write_span(&mut self, x: u32, y: u32, pixels: &[Self::Pixel]);
+
+    /// Make everything written since the last call visible.
     fn present(&mut self);
 }
 

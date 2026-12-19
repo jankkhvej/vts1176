@@ -1,27 +1,21 @@
-//! The harness window: a `Display` that draws cells with the packed font
-//! into a pixel buffer, and a `Keyboard` that turns the window's key state
-//! into USB HID key events.
+//! The harness window: a `Display` (a pixel buffer shown in the window)
+//! and a `Keyboard` that turns the window's key state into USB HID key
+//! events.
 
 use std::collections::VecDeque;
 
 use minifb::{Key, KeyRepeat, Scale, Window, WindowOptions};
-use vts_core::font::PackedFont;
 use vts_core::keyboard::usage;
-use vts_core::{Cell, Display, KeyEvent, Keyboard, Modifiers};
+use vts_core::{Display, KeyEvent, Keyboard, Modifiers, Rgb};
 
-use crate::canvas::draw_glyph;
+use crate::canvas::Canvas;
 
 /// Key events waiting for the main loop. Same size as on the Pi.
 const KEY_QUEUE: usize = 64;
 
 pub struct Desktop {
     window: Window,
-    font: PackedFont<'static>,
-    pixels: Vec<u32>,
-    width: usize,
-    height: usize,
-    cols: u16,
-    rows: u16,
+    canvas: Canvas,
     dirty: bool,
     keys: VecDeque<KeyEvent>,
     modifiers: Modifiers,
@@ -32,15 +26,13 @@ pub struct Desktop {
 }
 
 impl Desktop {
+    /// A window of `width` x `height` pixels (the physical display size).
     pub fn new(
         title: &str,
-        font: PackedFont<'static>,
-        cols: u16,
-        rows: u16,
+        width: usize,
+        height: usize,
         scale: Scale,
     ) -> Result<Self, minifb::Error> {
-        let width = cols as usize * font.width() as usize;
-        let height = rows as usize * font.height() as usize;
         let opts = WindowOptions {
             scale,
             ..WindowOptions::default()
@@ -49,22 +41,13 @@ impl Desktop {
         window.set_target_fps(60);
         Ok(Desktop {
             window,
-            font,
-            pixels: vec![0; width * height],
-            width,
-            height,
-            cols,
-            rows,
+            canvas: Canvas::new(width, height),
             dirty: true,
             keys: VecDeque::with_capacity(KEY_QUEUE),
             modifiers: Modifiers::default(),
             caps_lock: false,
             dropped_keys: 0,
         })
-    }
-
-    pub fn pixel_size(&self) -> (usize, usize) {
-        (self.width, self.height)
     }
 
     pub fn is_open(&self) -> bool {
@@ -77,9 +60,8 @@ impl Desktop {
     pub fn pump(&mut self) {
         if self.dirty {
             // An error here means the window is gone; is_open() reports it.
-            let _ = self
-                .window
-                .update_with_buffer(&self.pixels, self.width, self.height);
+            let c = &self.canvas;
+            let _ = self.window.update_with_buffer(&c.pixels, c.width, c.height);
             self.dirty = false;
         } else {
             self.window.update();
@@ -159,15 +141,18 @@ impl Desktop {
 }
 
 impl Display for Desktop {
-    fn size(&self) -> (u16, u16) {
-        (self.cols, self.rows)
+    type Pixel = u32;
+
+    fn size(&self) -> (u32, u32) {
+        self.canvas.size()
     }
 
-    fn draw_cell(&mut self, col: u16, row: u16, cell: &Cell) {
-        if col >= self.cols || row >= self.rows {
-            return;
-        }
-        draw_glyph(&mut self.pixels, self.width, &self.font, col, row, cell);
+    fn pixel(&self, c: Rgb) -> u32 {
+        self.canvas.pixel(c)
+    }
+
+    fn write_span(&mut self, x: u32, y: u32, pixels: &[u32]) {
+        self.canvas.write_span(x, y, pixels);
         self.dirty = true;
     }
 
@@ -194,7 +179,6 @@ unsafe extern "C" {
     fn CGEventSourceFlagsState(state_id: i32) -> u64;
 }
 
-/// minifb's 0RGB pixel.
 /// USB HID usage for a minifb key. minifb names keys by their position on
 /// a US keyboard, which is what HID usages mean too.
 fn hid_usage(key: Key) -> Option<u8> {

@@ -61,6 +61,13 @@ cost is a larger crate tree and about twice the memory, both acceptable on a
   xterm, it swaps the default foreground and background; explicit colours
   stay. Upstream alacritty decided not to support it
   (alacritty/alacritty#8897); vttest's "light background" screens need it.
+  Switching it marks the whole screen as changed, so the renderer redraws
+  every cell.
+- Blinking text: SGR 5 and 6 set a `BLINK` cell flag, SGR 25 clears it
+  (upstream ignores blink). Slow and rapid blink look the same.
+- Known difference kept as is: `vte` 0.15 reads SGR 21 as "not bold"; ECMA-48
+  and xterm define it as double underline. `CSI 4:2 m` gives a double
+  underline.
 
 ## Running vttest in the harness
 
@@ -72,7 +79,10 @@ wrongly.
 
 The harness can also run vttest without a window: `vts-desktop --script
 crates/vts-desktop/scripts/vttest-1-2.vts --out DIR` types the menu choices
-and RETURNs and saves every screen of menus 1 and 2 as text and PNG.
+and RETURNs and saves every screen of menus 1 and 2 as text and PNG. Add
+`--rotate 90` (or 180, 270) to check screen rotation. While the script runs
+the screen is also drawn incrementally, as in the main loop, and each
+snapshot fails if that picture differs from a full redraw.
 
 ## Follow-ups
 
