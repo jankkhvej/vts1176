@@ -2,7 +2,8 @@
 //! should. Chosen with `vts.fault=NAME` on the kernel command line; run by
 //! `scripts/qemu-faults.py`, which checks each report.
 //!
-//! Each test prints what it expects, then does the forbidden thing. The
+//! Each test prints what it expects (with the address, where it is known
+//! only after linking), then does the forbidden thing. The
 //! fault report (exceptions.rs) stops the CPU; if nothing faults, the test
 //! says so and the boot carries on.
 
@@ -12,17 +13,9 @@ use core::ptr::{read_volatile, write_volatile};
 
 use crate::{mmu, uart};
 
-/// The test names, for the boot log and the script.
-pub const NAMES: [&str; 8] = [
-    "text-write",
-    "rodata-write",
-    "null-write",
-    "exec-data",
-    "stack-overflow",
-    "unmapped-read",
-    "undefined",
-    "svc",
-];
+/// A constant to try writing. An immutable `static` always lives in
+/// `.rodata` (a `const` could be copied to the stack).
+static CONSTANT: u32 = 0x5254_4f44;
 
 /// `bx lr`, to be run from a writable (execute-never) place.
 static mut RETURN_INSN: [u32; 1] = [0xe12f_ff1e];
@@ -35,13 +28,13 @@ pub fn run(name: &str) {
     // so the only possible effect is the fault itself.
     match name {
         "text-write" => {
-            let _ = write!(out, "expect a permission fault writing code\r\n");
             let p = run as *const () as *mut u32;
+            let _ = write!(out, "expect a permission fault writing code at {p:#010x?}\r\n");
             unsafe { write_volatile(p, 0) };
         }
         "rodata-write" => {
-            let _ = write!(out, "expect a permission fault writing constants\r\n");
-            let p = NAMES.as_ptr() as *mut u32;
+            let p = core::ptr::addr_of!(CONSTANT) as *mut u32;
+            let _ = write!(out, "expect a permission fault writing constants at {p:#010x?}\r\n");
             unsafe { write_volatile(p, 0) };
         }
         "null-write" => {
