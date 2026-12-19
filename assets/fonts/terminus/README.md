@@ -3,7 +3,9 @@
 Unmodified files from the upstream release tarball:
 
 - `ter-u16n.bdf`: 8x16, normal weight, Unicode
+- `ter-u16b.bdf`: 8x16, bold, Unicode
 - `ter-u32n.bdf`: 16x32, normal weight, Unicode
+- `ter-u32b.bdf`: 16x32, bold, Unicode
 - `OFL.TXT`: licence (SIL Open Font License 1.1, Reserved Font Name
   "Terminus Font")
 
