@@ -1,0 +1,41 @@
+# cargo tree --workspace --target armv6-none-eabihf --edges normal,build
+
+vts-core v0.1.0 (./crates/vts-core)
+
+vts-core v0.1.0 (./crates/vts-core)
+
+vts-desktop v0.1.0 (./crates/vts-desktop)
+├── minifb v0.29.1
+│   ├── raw-window-handle v0.6.2
+│   └── web-time v1.1.0
+│   [build-dependencies]
+│   └── cc v1.14.0
+│       ├── find-msvc-tools v0.1.18
+│       └── shlex v2.0.1
+└── vts-core v0.1.0 (./crates/vts-core)
+
+vts-kernel v0.1.0 (./crates/vts-kernel)
+└── vts-core v0.1.0 (./crates/vts-core)
+[build-dependencies]
+└── vts-core v0.1.0 (./crates/vts-core)
+
+# cargo tree --workspace --target aarch64-apple-darwin --edges normal,build
+
+vts-core v0.1.0 (./crates/vts-core)
+
+vts-core v0.1.0 (./crates/vts-core)
+
+vts-desktop v0.1.0 (./crates/vts-desktop)
+├── minifb v0.29.1
+│   ├── raw-window-handle v0.6.2
+│   └── web-time v1.1.0
+│   [build-dependencies]
+│   └── cc v1.14.0
+│       ├── find-msvc-tools v0.1.18
+│       └── shlex v2.0.1
+└── vts-core v0.1.0 (./crates/vts-core)
+
+vts-kernel v0.1.0 (./crates/vts-kernel)
+└── vts-core v0.1.0 (./crates/vts-core)
+[build-dependencies]
+└── vts-core v0.1.0 (./crates/vts-core)

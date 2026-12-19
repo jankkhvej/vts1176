@@ -44,8 +44,10 @@ The project is MIT OR Apache-2.0.
   it with: name, version, licence, maintainers, transitive deps, `build.rs` /
   proc-macro use, and why it is needed. A dependency that is rejected is
   described publicly only as "not selected"; don't speculate on reasons.
-- All crates are vendored (`cargo vendor`) and builds run `--offline --locked`.
-  `Cargo.lock` is committed. `cargo tree` output is checked in and reviewed.
+- All crates are vendored with `scripts/vendor.py` (`cargo vendor`, then crates
+  that no build for our two platforms uses become stubs) and builds run
+  `--offline --locked`. `Cargo.lock` is committed. `cargo-tree.txt` is checked
+  in and reviewed.
 - C code lives in `third_party/<name>/` with its LICENSE file and a note of the
   upstream commit hash.
 - `cargo-vet` audits each crate version; `cargo-deny` enforces the licence
