@@ -116,6 +116,22 @@ fn colours_and_attributes() {
 }
 
 #[test]
+fn reverse_screen() {
+    let mut s = engine(4, 1);
+    s.feed(b"a\x1b[?5h");
+    assert_eq!(
+        (s.cell(0, 0).fg, s.cell(0, 0).bg),
+        (screen::DEFAULT_BG, screen::DEFAULT_FG)
+    );
+    s.feed(b"\x1b[?5$p");
+    let mut buf = [0u8; 32];
+    let n = s.take_reply(&mut buf);
+    assert_eq!(&buf[..n], b"\x1b[?5;1$y");
+    s.feed(b"\x1b[?5l");
+    assert_eq!(s.cell(0, 0).bg, screen::DEFAULT_BG);
+}
+
+#[test]
 fn decckm_and_cursor_visibility() {
     {
         let (name, mut s) = ("alacritty", engine(4, 2));

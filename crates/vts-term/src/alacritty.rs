@@ -191,6 +191,7 @@ impl Screen for Alacritty {
             bold: c.flags.contains(Flags::BOLD),
             inverse: c.flags.contains(Flags::INVERSE),
             hidden: c.flags.contains(Flags::HIDDEN),
+            reverse_screen: self.term.mode().contains(TermMode::REVERSE_SCREEN),
         };
         let colors = self.term.colors();
         screen::resolve(ch, color(c.fg, colors), color(c.bg, colors), style)

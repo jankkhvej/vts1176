@@ -1,4 +1,5 @@
-// Modified for VTS1176: builds without std (core and alloc only).
+// Modified for VTS1176: builds without std (core and alloc only); CUU/CUD stop at the scroll
+// region margins; DECSCNM (reverse screen) is tracked as a mode. Changes are marked inline.
 //! Exports the `Term` type which is a high-level API for the Grid.
 
 use alloc::borrow::ToOwned;
@@ -82,6 +83,8 @@ bitflags! {
         const REPORT_ALTERNATE_KEYS   = 1 << 20;
         const REPORT_ALL_KEYS_AS_ESC  = 1 << 21;
         const REPORT_ASSOCIATED_TEXT  = 1 << 22;
+        /// Modified for VTS1176: DECSCNM (`CSI ? 5 h`), reverse video for the whole screen.
+        const REVERSE_SCREEN          = 1 << 23;
         const MOUSE_MODE              = Self::MOUSE_REPORT_CLICK.bits() | Self::MOUSE_MOTION.bits() | Self::MOUSE_DRAG.bits();
         const KITTY_KEYBOARD_PROTOCOL = Self::DISAMBIGUATE_ESC_CODES.bits()
                                       | Self::REPORT_EVENT_TYPES.bits()
@@ -1954,6 +1957,11 @@ impl<T: EventListener> Handler for Term<T> {
     fn set_private_mode(&mut self, mode: PrivateMode) {
         let mode = match mode {
             PrivateMode::Named(mode) => mode,
+            // Modified for VTS1176: DECSCNM, which vte has no name for.
+            PrivateMode::Unknown(5) => {
+                self.mode.insert(TermMode::REVERSE_SCREEN);
+                return;
+            },
             PrivateMode::Unknown(mode) => {
                 debug!("Ignoring unknown mode {mode} in set_private_mode");
                 return;
@@ -2017,6 +2025,11 @@ impl<T: EventListener> Handler for Term<T> {
     fn unset_private_mode(&mut self, mode: PrivateMode) {
         let mode = match mode {
             PrivateMode::Named(mode) => mode,
+            // Modified for VTS1176: DECSCNM, which vte has no name for.
+            PrivateMode::Unknown(5) => {
+                self.mode.remove(TermMode::REVERSE_SCREEN);
+                return;
+            },
             PrivateMode::Unknown(mode) => {
                 debug!("Ignoring unknown mode {mode} in unset_private_mode");
                 return;
@@ -2104,6 +2117,8 @@ impl<T: EventListener> Handler for Term<T> {
                 NamedPrivateMode::SyncUpdate => ModeState::Reset,
                 NamedPrivateMode::ColumnMode => ModeState::NotSupported,
             },
+            // Modified for VTS1176: DECSCNM, which vte has no name for.
+            PrivateMode::Unknown(5) => self.mode.contains(TermMode::REVERSE_SCREEN).into(),
             PrivateMode::Unknown(_) => ModeState::NotSupported,
         };
 
@@ -3351,5 +3366,21 @@ mod tests {
         assert_eq!(term.grid.cursor.point, Point::new(Line(3), Column(3)));
         term.move_down_and_cr(1);
         assert_eq!(term.grid.cursor.point, Point::new(Line(4), Column(0)));
+    }
+
+    // Added for VTS1176: DECSCNM is set and reset by `CSI ? 5 h/l` and cleared by RIS.
+    #[test]
+    fn reverse_screen_mode() {
+        let size = TermSize::new(5, 10);
+        let mut term = Term::new(Config::default(), &size, VoidListener);
+
+        term.set_private_mode(PrivateMode::Unknown(5));
+        assert!(term.mode().contains(TermMode::REVERSE_SCREEN));
+        term.unset_private_mode(PrivateMode::Unknown(5));
+        assert!(!term.mode().contains(TermMode::REVERSE_SCREEN));
+
+        term.set_private_mode(PrivateMode::Unknown(5));
+        term.reset_state();
+        assert!(!term.mode().contains(TermMode::REVERSE_SCREEN));
     }
 }

@@ -54,6 +54,22 @@ later milestones need (mouse, kitty keyboard, clipboard, hyperlinks). The
 cost is a larger crate tree and about twice the memory, both acceptable on a
 256 MB board, and a fork to keep in step with upstream.
 
+## Changes in the fork after the decision
+
+- DECSCNM (`CSI ? 5 h/l`, reverse video for the whole screen) is kept as a
+  terminal mode in the fork, answered by DECRQM and cleared by RIS. As in
+  xterm, it swaps the default foreground and background; explicit colours
+  stay. Upstream alacritty decided not to support it
+  (alacritty/alacritty#8897); vttest's "light background" screens need it.
+
+## Running vttest in the harness
+
+The harness grid does not change width on DECCOLM, so vttest must be told
+the real geometry, `LINESxMIN.MAX` columns. For the default 128x48 window:
+`vttest 48x128.128`; with `--cols 80 --rows 24`: `vttest 24x80.80`. With
+vttest's default `24x80.132` the 132-column screens of menu 1 are drawn
+wrongly.
+
 ## Follow-ups
 
 - Report the CUU/CUD margin and origin-mode bug upstream, with the fork's

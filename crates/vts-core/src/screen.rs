@@ -58,6 +58,9 @@ pub struct Style {
     pub bold: bool,
     pub inverse: bool,
     pub hidden: bool,
+    /// The whole screen is in reverse video (DECSCNM): the default
+    /// foreground and background swap, as in xterm. Explicit colours stay.
+    pub reverse_screen: bool,
 }
 
 /// Default foreground: light grey, as on the boot screen.
@@ -114,14 +117,19 @@ pub fn palette(i: u8) -> Rgb {
 /// Bold text in one of the first eight palette colours is drawn in its
 /// bright variant, as xterm does by default (`boldColors`).
 pub fn resolve(ch: char, fg: Color, bg: Color, style: Style) -> Cell {
+    let (default_fg, default_bg) = if style.reverse_screen {
+        (DEFAULT_BG, DEFAULT_FG)
+    } else {
+        (DEFAULT_FG, DEFAULT_BG)
+    };
     let fg = match fg {
-        Color::Default => DEFAULT_FG,
+        Color::Default => default_fg,
         Color::Indexed(i) if style.bold && i < 8 => palette(i + 8),
         Color::Indexed(i) => palette(i),
         Color::Rgb(c) => c,
     };
     let bg = match bg {
-        Color::Default => DEFAULT_BG,
+        Color::Default => default_bg,
         Color::Indexed(i) => palette(i),
         Color::Rgb(c) => c,
     };
@@ -169,5 +177,24 @@ mod tests {
         };
         let c = resolve('x', Color::Indexed(2), Color::Indexed(4), hidden);
         assert_eq!(c.fg, c.bg);
+    }
+
+    #[test]
+    fn reverse_screen_swaps_only_default_colours() {
+        let reverse = Style {
+            reverse_screen: true,
+            ..Style::default()
+        };
+        let c = resolve('x', Color::Default, Color::Default, reverse);
+        assert_eq!((c.fg, c.bg), (DEFAULT_BG, DEFAULT_FG));
+        let c = resolve('x', Color::Indexed(1), Color::Default, reverse);
+        assert_eq!((c.fg, c.bg), (palette(1), DEFAULT_FG));
+        // Inverse text on a reversed screen looks like normal text.
+        let both = Style {
+            inverse: true,
+            ..reverse
+        };
+        let c = resolve('x', Color::Default, Color::Default, both);
+        assert_eq!((c.fg, c.bg), (DEFAULT_FG, DEFAULT_BG));
     }
 }
