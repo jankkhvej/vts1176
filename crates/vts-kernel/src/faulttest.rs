@@ -29,12 +29,18 @@ pub fn run(name: &str) {
     match name {
         "text-write" => {
             let p = run as *const () as *mut u32;
-            let _ = write!(out, "expect a permission fault writing code at {p:#010x?}\r\n");
+            let _ = write!(
+                out,
+                "expect a permission fault writing code at {p:#010x?}\r\n"
+            );
             unsafe { write_volatile(p, 0) };
         }
         "rodata-write" => {
             let p = core::ptr::addr_of!(CONSTANT) as *mut u32;
-            let _ = write!(out, "expect a permission fault writing constants at {p:#010x?}\r\n");
+            let _ = write!(
+                out,
+                "expect a permission fault writing constants at {p:#010x?}\r\n"
+            );
             unsafe { write_volatile(p, 0) };
         }
         "null-write" => {
