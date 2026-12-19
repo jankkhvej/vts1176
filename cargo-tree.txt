@@ -32,6 +32,10 @@ vts-desktop v0.1.0 (./crates/vts-desktop)
     └── vts-core v0.1.0 (./crates/vts-core)
 
 vts-kernel v0.1.0 (./crates/vts-kernel)
+├── rlsf v0.2.3
+│   ├── cfg-if v1.0.5
+│   ├── const-default v1.0.0
+│   └── rustversion v1.0.23 (proc-macro)
 ├── vts-board v0.1.0 (./crates/vts-board)
 └── vts-core v0.1.0 (./crates/vts-core)
 [build-dependencies]
@@ -39,7 +43,7 @@ vts-kernel v0.1.0 (./crates/vts-kernel)
 
 vts-term v0.1.0 (./crates/vts-term) (*)
 
-# cargo tree --workspace --target aarch64-apple-darwin --edges normal,build
+# cargo tree --workspace --exclude vts-kernel --target aarch64-apple-darwin --edges normal,build
 
 vts-alacritty v0.26.0 (./crates/vts-alacritty)
 ├── base64 v0.22.1
@@ -57,8 +61,6 @@ vts-board v0.1.0 (./crates/vts-board)
 
 vts-core v0.1.0 (./crates/vts-core)
 
-vts-core v0.1.0 (./crates/vts-core)
-
 vts-desktop v0.1.0 (./crates/vts-desktop)
 ├── minifb v0.29.1
 │   ├── raw-window-handle v0.6.2
@@ -71,11 +73,5 @@ vts-desktop v0.1.0 (./crates/vts-desktop)
 └── vts-term v0.1.0 (./crates/vts-term)
     ├── vts-alacritty v0.26.0 (./crates/vts-alacritty) (*)
     └── vts-core v0.1.0 (./crates/vts-core)
-
-vts-kernel v0.1.0 (./crates/vts-kernel)
-├── vts-board v0.1.0 (./crates/vts-board)
-└── vts-core v0.1.0 (./crates/vts-core)
-[build-dependencies]
-└── vts-core v0.1.0 (./crates/vts-core)
 
 vts-term v0.1.0 (./crates/vts-term) (*)

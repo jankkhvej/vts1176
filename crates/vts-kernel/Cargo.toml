@@ -13,6 +13,9 @@ test = false
 bench = false
 
 [dependencies]
+# The heap: TLSF (two-level segregated fit), constant-time calls, merges
+# free blocks.
+rlsf = { version = "=0.2.3", default-features = false }
 vts-board.workspace = true
 vts-core.workspace = true
 

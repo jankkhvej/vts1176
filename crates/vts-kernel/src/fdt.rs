@@ -10,13 +10,24 @@ const FDT_PROP: u32 = 3;
 const FDT_NOP: u32 = 4;
 const FDT_END: u32 = 9;
 
-/// Only RAM below this is accepted (256 MB board).
-const RAM_END: usize = 0x1000_0000;
+/// Only RAM below this is accepted (256 MB board). The heap ends here at
+/// the latest, so a device tree is always where [`extent`] can see it.
+pub const RAM_END: usize = 0x1000_0000;
 const MAX_SIZE: usize = 1 << 20;
 
 /// True if `addr` holds a device tree header.
 pub fn is_fdt(addr: usize) -> bool {
     addr != 0 && addr % 4 == 0 && addr + 40 <= RAM_END && be32(addr) == MAGIC
+}
+
+/// The memory a device tree at `addr` occupies (start, end), if there is
+/// one there, so the heap can stay clear of it.
+pub fn extent(addr: usize) -> Option<(usize, usize)> {
+    if !is_fdt(addr) {
+        return None;
+    }
+    let total = be32(addr + 4) as usize;
+    (total <= MAX_SIZE && addr + total <= RAM_END).then_some((addr, addr + total))
 }
 
 /// `/chosen/bootargs`, if `addr` holds a valid device tree with one.
