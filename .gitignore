@@ -34,3 +34,4 @@ known_hosts
 *.pcapng
 captures/
 logs/
+__pycache__/
