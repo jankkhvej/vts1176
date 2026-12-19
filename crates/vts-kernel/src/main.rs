@@ -61,7 +61,8 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     let (last, found) = note::init(arm_ram_end);
     note::set(Reason::Running(Phase::Boot));
     console::init_screen();
-    heap_check(arm_ram_end);
+    // A device tree from the firmware stays out of the heap.
+    heap_check(arm_ram_end, fdt::extent(boot_tags));
     let last_reset = last_reset_line(last, found);
     let _ = write!(console::Log, "{}\r\n", last_reset.as_str());
     let _ = write!(
@@ -247,8 +248,8 @@ fn memory_map() -> Option<u32> {
 }
 
 /// Give the heap its memory, try it once and log the result.
-fn heap_check(arm_ram_end: Option<u32>) {
-    let Some((start, end)) = heap::init(arm_ram_end) else {
+fn heap_check(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) {
+    let Some((start, end)) = heap::init(arm_ram_end, reserved) else {
         let _ = write!(console::Log, "heap: none (ARM memory size unknown)\r\n");
         return;
     };
@@ -265,11 +266,16 @@ fn heap_check(arm_ram_end: Option<u32>) {
     let s = heap::stats().unwrap_or_default();
     let _ = write!(
         console::Log,
-        "heap: {} MB at {start:#x}..{end:#x}, self-test {} (peak {} bytes, {} in use)\r\n",
+        "heap: {} MB at {start:#x}..{end:#x}, self-test {} (peak {} bytes, {} in use){}\r\n",
         (end - start) >> 20,
         if ok && s.in_use == 0 { "ok" } else { "FAILED" },
         s.peak,
-        s.in_use
+        s.in_use,
+        if reserved.is_some() {
+            ", device tree kept out"
+        } else {
+            ""
+        }
     );
 }
 

@@ -87,6 +87,10 @@ allow-build-scripts = [
     # Desktop harness only: compiles minifb's three Objective-C files with
     # cc and links Metal/MetalKit. Read for 0.29.1.
     { crate = "minifb@0.29.1" },
+    # Via rlsf (kernel heap): runs `$RUSTC --version` and writes the
+    # version to OUT_DIR for its proc-macro. Read in full for 1.0.23, as
+    # was the proc-macro itself.
+    { crate = "rustversion@1.0.23" },
 ]
 bypass = []
 

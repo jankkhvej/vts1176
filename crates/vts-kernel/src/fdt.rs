@@ -19,6 +19,16 @@ pub fn is_fdt(addr: usize) -> bool {
     addr != 0 && addr % 4 == 0 && addr + 40 <= RAM_END && be32(addr) == MAGIC
 }
 
+/// The memory a device tree at `addr` occupies (start, end), if there is
+/// one there, so the heap can stay clear of it.
+pub fn extent(addr: usize) -> Option<(usize, usize)> {
+    if !is_fdt(addr) {
+        return None;
+    }
+    let total = be32(addr + 4) as usize;
+    (total <= MAX_SIZE && addr + total <= RAM_END).then_some((addr, addr + total))
+}
+
 /// `/chosen/bootargs`, if `addr` holds a valid device tree with one.
 pub fn bootargs(addr: usize) -> Option<&'static str> {
     if !is_fdt(addr) {
