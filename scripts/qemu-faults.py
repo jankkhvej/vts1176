@@ -5,7 +5,8 @@ Each run passes `vts.fault=NAME` on the kernel command line (see
 crates/vts-kernel/src/faulttest.rs) and expects the fault report on the
 serial console to name the right exception, access and fault status. A
 first run without a fault checks that the boot gets past the MMU and that
-a timed sleep wakes up through the timer interrupt.
+a timed sleep wakes up through the timer interrupt, and that the terminal
+engine check (engine.rs) fills the scrollback, trims it and frees it all.
 
 The hang test arms the watchdog and stops; QEMU resets at once (it does
 not model the timeout), and the next boot must say that the last run was
@@ -80,9 +81,15 @@ def main() -> int:
     sleep = r"timer: 10 ms sleep took 1\d{4} us, [1-9]\d* wake-up interrupt"
     ok = check(text, [
         r"mmu: on", r"heap: \d+ MB at 0x1001000\.\.0x[0-9a-f]+, self-test ok",
-        r"Last reset: power-on", sleep, r"watchdog: off", r"step 1:",
+        r"Last reset: power-on", sleep, r"watchdog: off",
+        # The terminal engine check: scrollback full, nothing dropped
+        # below the heap limit, a trim halves it, and all memory comes back.
+        r"engine: 128x48, .*, 1000 lines of scrollback",
+        r"engine: parsed \d+ KB", r"heap limit \d+ MB, 0 lines dropped",
+        r"engine: trim dropped 500 lines, \d+ -> \d+ KB in use; all freed",
+        r"step 1:",
     ]) is None
-    print(f"{'ok  ' if ok else 'FAIL'} boot without fault")
+    print(f"{'ok  ' if ok else 'FAIL'} boot without fault (and engine check)")
     if not ok:
         failed += 1
         print(text)

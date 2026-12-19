@@ -4,7 +4,8 @@
 //! log on the screen (console.rs), interrupts and the wake-up timer, then
 //! the display test (framebuffer sizes and font scales, see demo.rs). With
 //! `vts.fault=NAME` on the command line, a deliberate fault first
-//! (faulttest.rs), once per power-on.
+//! (faulttest.rs), once per power-on. Before the display test, a check of
+//! the terminal engine logs its memory use and speed (engine.rs).
 
 #![no_std]
 #![no_main]
@@ -16,6 +17,7 @@ mod console;
 mod cpu;
 mod demo;
 mod edid;
+mod engine;
 mod exceptions;
 mod faulttest;
 mod fb;
@@ -155,6 +157,16 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             note::mark_fault_test_done();
             faulttest::run(name);
         }
+    }
+    // If the last run ended inside the engine check (a panic, or a stall
+    // the watchdog caught), skip it once so the board cannot loop.
+    if last.is_some_and(|r| r.reason.phase() == Phase::EngineCheck) {
+        let _ = write!(
+            console::Log,
+            "engine: check skipped, the last run ended in it\r\n"
+        );
+    } else {
+        engine::check();
     }
     let mode = cmdline
         .and_then(|c| atags::arg(c, "vts.mode"))

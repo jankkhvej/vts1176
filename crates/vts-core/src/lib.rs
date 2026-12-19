@@ -18,6 +18,7 @@ pub mod keyboard;
 pub mod layout;
 pub mod memory;
 pub mod render;
+pub mod sample;
 pub mod screen;
 
 /// Product name, shown on the boot screen and in logs. Not translated.

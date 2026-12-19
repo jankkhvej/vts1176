@@ -9,8 +9,9 @@ for the ARM1176JZF-S core inside the BCM2835.
 
 > **Status:** early. `kernel.img` boots on a real Pi 1 Model B, sets up the
 > HDMI framebuffer, reads the display's EDID and runs a display test with the
-> built-in Terminus font, including software screen rotation. On the Pi there
-> is no keyboard, network or terminal yet. A macOS desktop harness runs a local
+> built-in Terminus font, including software screen rotation. The terminal
+> engine is linked in and checked at boot (memory and speed), but nothing
+> draws it yet, and there is no keyboard or network. A macOS desktop harness runs a local
 > shell in a window with the same keyboard code and the chosen terminal engine
 > (a no_std fork of `alacritty_terminal`, `TERM=xterm-256color`). See the
 > [project brief](docs/brief.md).
@@ -54,7 +55,8 @@ crates/vts-alacritty/ no_std fork of alacritty_terminal 0.26 grid and term (Apac
 crates/vts-vte/      fork of the vte 0.15 escape sequence parser (Apache-2.0 OR MIT)
 crates/vts-desktop/  macOS test harness: minifb window + local shell on a PTY
 crates/vts-kernel/   bare-metal kernel.img for the Pi: startup, MMU and caches, exception
-                     report, interrupts, wake-up timer, UART, mailbox, framebuffer
+                     report, interrupts, wake-up timer, UART, mailbox, framebuffer,
+                     heap, boot check of the terminal engine
 assets/fonts/        bundled Terminus BDF files with their licence
 boot/config.txt      config.txt for the SD card boot partition
 scripts/             build and QEMU helpers
