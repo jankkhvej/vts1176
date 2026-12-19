@@ -1,0 +1,41 @@
+# Keyboard layouts end to end: key positions -> encoder -> PTY -> screen.
+# cat echoes what is typed. Expected text in the snapshot:
+#   привіт, Ґанок ї є
+#   zażółć gęślą jaźń
+#   UK: " £ @ ¬ #   (the keys of @ # " ~ \ on a US keyboard)
+run /bin/cat
+wait 300
+layout ua
+type ghbdsn?
+send \x20
+altgr U
+type fyjr
+send \x20
+type ]
+send \x20
+type '
+send \r
+wait 200
+layout pl
+type za
+altgr zolc
+send \x20
+type g
+altgr es
+type l
+altgr a
+send \x20
+type ja
+altgr x
+altgr n
+send \r
+wait 200
+layout uk
+send UK:\x20
+type @ # " ~ \
+send \r
+wait 200
+wait 300
+snap layouts
+send \x04
+wait 300

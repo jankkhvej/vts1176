@@ -17,6 +17,7 @@ Licence policy and review rules: [CLAUDE.md](CLAUDE.md) and
 | `find-msvc-tools` | 0.1.18 | MIT OR Apache-2.0 | crate (build, via `cc`) | `minifb` build script | <https://github.com/rust-lang/cc-rs> | |
 | `shlex` | 2.0.1 | MIT OR Apache-2.0 | crate (build, via `cc`) | `minifb` build script | <https://github.com/comex/rust-shlex> | |
 | `alacritty_terminal` (fork: `crates/vts-alacritty`) | 0.26.0 (crates.io sha256 `bda17746…cf59`, git `94e7c88`) | Apache-2.0 | port | `vts-term` | <https://github.com/alacritty/alacritty> | grid, term, index, selection, vi_mode, event and the non-regex part of term/search, made no_std; each modified file says so at its top. Upstream `rustfmt.toml` kept |
+| xkeyboard-config (`symbols/us`, `latin`, `gb`, `pl`, `ua`) | master as of 2026-12-19 | HPND / MIT-style (COPYING) | reference data | `vts-core` (`layout.rs`) | <https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config> | Key-to-character facts of the US, UK, Polish and Ukrainian ("unicode") layouts, written out as our own tables; no files copied |
 | `vte` | 0.15.0 | Apache-2.0 OR MIT | crate | `vts-alacritty` | <https://github.com/alacritty/vte> | `default-features = false`, feature `ansi` |
 | `arrayvec` | 0.7.9 | MIT OR Apache-2.0 | crate (via `vte`) | `vts-term` | <https://github.com/bluss/arrayvec> | |
 | `memchr` | 2.8.4 | Unlicense OR MIT | crate (via `vte`) | `vts-term` | <https://github.com/BurntSushi/memchr> | |

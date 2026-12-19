@@ -3,7 +3,9 @@
 //! order as on the Pi, so most code is tested here first.
 //!
 //! Usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--rotate 0|90|180|270]
-//!                    [--scale fit|1|2] [--script FILE --out DIR]
+//!                    [--scale fit|1|2] [--layouts us,uk,ua,pl]
+//!                    [--switch gui-space|ctrl-shift|alt-shift|caps-lock]
+//!                    [--script FILE --out DIR]
 //!
 //! With `--rotate`, the window shows the framebuffer as the Pi would send
 //! it to a display mounted that way round (the picture is turned).
@@ -12,6 +14,11 @@
 //! with a whole number of screen pixels per framebuffer pixel where
 //! possible (one each on a Retina screen for a 2048x1536 framebuffer).
 //! `--scale 1` and `--scale 2` give one or two points per pixel.
+//!
+//! `--layouts` lists the keyboard layouts the switch key cycles through
+//! (the first is active at start); the window title shows the active one.
+//! macOS keeps Cmd+Space for Spotlight, so in the harness try another
+//! `--switch` key.
 //!
 //! With `--script`, no window opens: the script (see `script.rs`) runs a
 //! program, types into it and saves screen snapshots into the `--out`
@@ -29,7 +36,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use vts_core::font::{PackedFont, pack_bdf};
-use vts_core::keyboard::{Autorepeat, KeyEncoder, KeyModes, Layout};
+use vts_core::keyboard::{Autorepeat, KeyEncoder, KeyModes, Layout, SwitchKey};
 use vts_core::render::{Fonts, Renderer, Rotation};
 use vts_core::screen::Screen;
 use vts_core::{Cell, Display, Keyboard, Transport, TransportError};
@@ -59,6 +66,8 @@ struct Options {
     cols: u16,
     rows: u16,
     rotation: Rotation,
+    layouts: Vec<Layout>,
+    switch: SwitchKey,
     scale: WindowScale,
     script: Option<PathBuf>,
     out: Option<PathBuf>,
@@ -70,6 +79,8 @@ fn parse_args() -> Result<Options, String> {
         cols: 128,
         rows: 48,
         rotation: Rotation::R0,
+        layouts: vec![Layout::Us],
+        switch: SwitchKey::default(),
         scale: WindowScale::Fit,
         script: None,
         out: None,
@@ -87,6 +98,21 @@ fn parse_args() -> Result<Options, String> {
             }
             "--cols" => o.cols = number(&value()?)?,
             "--rows" => o.rows = number(&value()?)?,
+            "--layouts" => {
+                o.layouts = value()?
+                    .split(',')
+                    .map(|c| {
+                        Layout::from_code(c)
+                            .ok_or(format!("unknown layout {c}; use us, uk, ua or pl"))
+                    })
+                    .collect::<Result<_, _>>()?;
+            }
+            "--switch" => {
+                let v = value()?;
+                o.switch = SwitchKey::from_code(&v).ok_or(format!(
+                    "unknown switch key {v}; use gui-space, ctrl-shift, alt-shift or caps-lock"
+                ))?;
+            }
             "--rotate" => {
                 let v = value()?;
                 o.rotation = v
@@ -106,7 +132,7 @@ fn parse_args() -> Result<Options, String> {
             "--script" => o.script = Some(PathBuf::from(value()?)),
             "--out" => o.out = Some(PathBuf::from(value()?)),
             "-h" | "--help" => {
-                return Err("usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--rotate 0|90|180|270] [--scale fit|1|2] [--script FILE --out DIR]".into());
+                return Err("usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--rotate 0|90|180|270] [--scale fit|1|2] [--layouts us,uk,ua,pl] [--switch gui-space|ctrl-shift|alt-shift|caps-lock] [--script FILE --out DIR]".into());
             }
             _ => return Err(format!("unknown argument {arg}; see --help")),
         }
@@ -201,7 +227,8 @@ fn run(opts: Options) -> Result<(), String> {
 
     let cell_px = (font.width() as u16, font.height() as u16);
     let mut screen = Alacritty::new(cols, rows, cell_px);
-    let mut encoder = KeyEncoder::new(Layout::Us);
+    let mut encoder = KeyEncoder::new(&opts.layouts, opts.switch);
+    let mut shown_layout = None;
     let mut repeat = Autorepeat::default();
     let mut send: Vec<u8> = Vec::with_capacity(SEND_BUFFER);
     let mut dropped_send: u64 = 0;
@@ -221,13 +248,17 @@ fn run(opts: Options) -> Result<(), String> {
                 &mut dropped_send,
             );
         }
+        if shown_layout != Some(encoder.layout()) {
+            shown_layout = Some(encoder.layout());
+            desktop.set_title(&format!("{} [{}]", vts_core::NAME, encoder.layout().code()));
+        }
         // Repeats collapse while the shell is not reading.
         if let Some(ev) = repeat.poll(now_us)
             && send.is_empty()
         {
             queue(
                 &mut send,
-                encoder.encode(&ev, modes).as_bytes(),
+                encoder.encode_repeat(&ev, modes).as_bytes(),
                 &mut dropped_send,
             );
         }

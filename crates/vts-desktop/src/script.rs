@@ -5,6 +5,10 @@
 //!
 //! - `run PROGRAM [ARGS...]` starts the program (first command, once).
 //! - `send TEXT` types TEXT; escapes: `\r`, `\n`, `\e`, `\t`, `\\`, `\xHH`.
+//! - `layout CODE` picks the keyboard layout for `type` (`us` at start).
+//! - `type KEYS` presses the keys that give KEYS on a US keyboard, through
+//!   the key encoder and the current layout (`type ghbdsn` on `ua` types
+//!   "привіт"). `altgr KEYS` does the same with Right Alt held.
 //! - `wait [MS]` reads output until there has been none for MS
 //!   milliseconds (default 300), at most 10 seconds.
 //! - `snap NAME` writes `NAME.txt` (characters and cursor) and `NAME.png`.
@@ -20,9 +24,10 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use vts_core::keyboard::{KeyEncoder, KeyModes, Layout};
 use vts_core::render::{Fonts, Renderer, Rotation};
 use vts_core::screen::Screen;
-use vts_core::{Cell, Transport, TransportError};
+use vts_core::{Cell, KeyEvent, Modifiers, Transport, TransportError};
 use vts_term::Alacritty;
 
 use crate::canvas::Canvas;
@@ -35,6 +40,7 @@ const MAX_WAIT: Duration = Duration::from_secs(10);
 struct Session {
     pty: Pty,
     screen: Alacritty,
+    encoder: KeyEncoder,
 }
 
 pub fn run(
@@ -89,7 +95,11 @@ pub fn run(
             .map_err(|e| at(format!("run {program}: {e}")))?;
             let cell_px = (font.width() as u16, font.height() as u16);
             let screen = Alacritty::new(cols, rows, cell_px);
-            session = Some(Session { pty, screen });
+            session = Some(Session {
+                pty,
+                screen,
+                encoder: KeyEncoder::single(Layout::Us),
+            });
             continue;
         }
         let s = session
@@ -98,6 +108,32 @@ pub fn run(
         match cmd {
             "send" => {
                 let bytes = unescape(arg).map_err(at)?;
+                write_all(&mut s.pty, &bytes).map_err(at)?;
+            }
+            "layout" => {
+                let layout =
+                    Layout::from_code(arg).ok_or_else(|| at(format!("layout: unknown {arg}")))?;
+                s.encoder = KeyEncoder::single(layout);
+            }
+            "type" | "altgr" => {
+                let extra = if cmd == "altgr" {
+                    Modifiers::RIGHT_ALT
+                } else {
+                    0
+                };
+                let mut bytes = Vec::new();
+                for ch in arg.chars() {
+                    let (usage, shift) =
+                        us_key(ch).ok_or_else(|| at(format!("{cmd}: no US key gives {ch:?}")))?;
+                    let modifiers =
+                        Modifiers(extra | if shift { Modifiers::LEFT_SHIFT } else { 0 });
+                    let ev = KeyEvent {
+                        usage,
+                        pressed: true,
+                        modifiers,
+                    };
+                    bytes.extend_from_slice(s.encoder.encode(&ev, KeyModes::default()).as_bytes());
+                }
                 write_all(&mut s.pty, &bytes).map_err(at)?;
             }
             "wait" => {
@@ -210,6 +246,20 @@ fn write_png(out: &Path, name: &str, canvas: &Canvas) -> Result<(), String> {
     fs::write(&png, data).map_err(|e| format!("{}: {e}", png.display()))
 }
 
+/// The key (HID usage) and Shift state that give `ch` on a US keyboard.
+fn us_key(ch: char) -> Option<(u8, bool)> {
+    (0..=u8::MAX).find_map(|usage| {
+        let levels = Layout::Us.levels(usage);
+        if levels[0] == Some(ch) {
+            Some((usage, false))
+        } else if levels[1] == Some(ch) {
+            Some((usage, true))
+        } else {
+            None
+        }
+    })
+}
+
 fn unescape(s: &str) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     let mut chars = s.chars();
@@ -242,6 +292,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn us_keys_for_characters() {
+        use vts_core::keyboard::usage;
+        assert_eq!(us_key('a'), Some((usage::A, false)));
+        assert_eq!(us_key('A'), Some((usage::A, true)));
+        assert_eq!(us_key('@'), Some((usage::KEY_2, true)));
+        assert_eq!(us_key(' '), Some((usage::SPACE, false)));
+        assert_eq!(us_key('é'), None);
+    }
+
+    #[test]
     fn unescape_handles_escapes() {
         assert_eq!(
             unescape(r"1\r\e[A\x7f\\ł").unwrap(),
@@ -249,5 +309,32 @@ mod tests {
         );
         assert!(unescape(r"\q").is_err());
         assert!(unescape(r"\xZZ").is_err());
+    }
+}
+
+#[cfg(test)]
+mod script_tests {
+    use super::*;
+
+    /// The layouts script end to end: key positions through the encoder,
+    /// the PTY and the terminal, compared with the expected screen text.
+    #[test]
+    fn layouts_script_types_the_expected_text() {
+        let fonts = Fonts {
+            normal: crate::pack(crate::FONT_8X16.0).unwrap(),
+            bold: None,
+        };
+        let out = std::env::temp_dir().join(format!("vts-layouts-test-{}", std::process::id()));
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/layouts.vts");
+        run(&script, &out, fonts, 40, 8, Rotation::R0).unwrap();
+        let text = fs::read_to_string(out.join("layouts.txt")).unwrap();
+        let _ = fs::remove_dir_all(&out);
+        let expected = "привіт, Ґанок ї є\n\
+                        привіт, Ґанок ї є\n\
+                        zażółć gęślą jaźń\n\
+                        zażółć gęślą jaźń\n\
+                        UK: \" £ @ ¬ #\n\
+                        UK: \" £ @ ¬ #\n";
+        assert!(text.starts_with(expected), "{text}");
     }
 }
