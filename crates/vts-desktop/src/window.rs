@@ -23,6 +23,8 @@ pub struct Desktop {
     dirty: bool,
     keys: VecDeque<KeyEvent>,
     modifiers: Modifiers,
+    /// Caps Lock state last passed on to the core (see `sync_caps_lock`).
+    caps_lock: bool,
     /// Key events lost because the queue was full.
     pub dropped_keys: u64,
 }
@@ -54,6 +56,7 @@ impl Desktop {
             dirty: true,
             keys: VecDeque::with_capacity(KEY_QUEUE),
             modifiers: Modifiers::default(),
+            caps_lock: false,
             dropped_keys: 0,
         })
     }
@@ -86,6 +89,7 @@ impl Desktop {
     /// without their order. Modifier presses are applied first and modifier
     /// releases last, so Shift+A in one frame still gives "A".
     fn collect_keys(&mut self) {
+        self.sync_caps_lock();
         let pressed = self.window.get_keys_pressed(KeyRepeat::No);
         let released = self.window.get_keys_released();
         let is_mod = |k: &Key| hid_usage(*k).and_then(Modifiers::bit_for).is_some();
@@ -109,10 +113,30 @@ impl Desktop {
         }
     }
 
+    /// minifb 0.29.1 reports no Caps Lock events on macOS (its
+    /// `flagsChanged` handler passes on Ctrl, Shift, Alt and Cmd only, and
+    /// Caps Lock sends no key-down). So read the lock state from the system
+    /// and turn each change into a press and release of the Caps Lock key,
+    /// as a USB keyboard on the Pi sends it. The core keeps the lock state.
+    fn sync_caps_lock(&mut self) {
+        // SAFETY: plain query with no pointers; any state ID is accepted.
+        let flags = unsafe { CGEventSourceFlagsState(COMBINED_SESSION_STATE) };
+        let on = flags & EVENT_FLAG_MASK_ALPHA_SHIFT != 0;
+        if on != self.caps_lock {
+            self.caps_lock = on;
+            self.event(usage::CAPS_LOCK, true);
+            self.event(usage::CAPS_LOCK, false);
+        }
+    }
+
     fn key(&mut self, key: Key, pressed: bool) {
         let Some(usage) = hid_usage(key) else {
             return;
         };
+        self.event(usage, pressed);
+    }
+
+    fn event(&mut self, usage: u8, pressed: bool) {
         if let Some(bit) = Modifiers::bit_for(usage) {
             if pressed {
                 self.modifiers.0 |= bit;
@@ -171,6 +195,18 @@ impl Keyboard for Desktop {
     fn poll(&mut self) -> Option<KeyEvent> {
         self.keys.pop_front()
     }
+}
+
+// CoreGraphics, values from the macOS SDK headers (CGEventSource.h,
+// CGEventTypes.h, IOKit's IOLLEvent.h).
+/// `kCGEventSourceStateCombinedSessionState`
+const COMBINED_SESSION_STATE: i32 = 0;
+/// `kCGEventFlagMaskAlphaShift` (= `NX_ALPHASHIFTMASK`): Caps Lock is on.
+const EVENT_FLAG_MASK_ALPHA_SHIFT: u64 = 0x0001_0000;
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGEventSourceFlagsState(state_id: i32) -> u64;
 }
 
 /// minifb's 0RGB pixel.
