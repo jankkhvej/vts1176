@@ -8,6 +8,11 @@
 //! With `--rotate`, the window shows the framebuffer as the Pi would send
 //! it to a display mounted that way round (the picture is turned).
 //!
+//! `--scale fit` (default) makes the window as large as fits the screen,
+//! with a whole number of screen pixels per framebuffer pixel where
+//! possible (one each on a Retina screen for a 2048x1536 framebuffer).
+//! `--scale 1` and `--scale 2` give one or two points per pixel.
+//!
 //! With `--script`, no window opens: the script (see `script.rs`) runs a
 //! program, types into it and saves screen snapshots into the `--out`
 //! directory.
@@ -23,7 +28,6 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use minifb::Scale;
 use vts_core::font::{PackedFont, pack_bdf};
 use vts_core::keyboard::{Autorepeat, KeyEncoder, KeyModes, Layout};
 use vts_core::render::{Fonts, Renderer, Rotation};
@@ -32,7 +36,7 @@ use vts_core::{Cell, Display, Keyboard, Transport, TransportError};
 use vts_term::Alacritty;
 
 use pty::{Pty, Size};
-use window::Desktop;
+use window::{Desktop, WindowScale};
 
 /// Terminus BDF sources: (normal, bold).
 const FONT_8X16: (&str, &str) = (
@@ -55,7 +59,7 @@ struct Options {
     cols: u16,
     rows: u16,
     rotation: Rotation,
-    scale: Scale,
+    scale: WindowScale,
     script: Option<PathBuf>,
     out: Option<PathBuf>,
 }
@@ -66,7 +70,7 @@ fn parse_args() -> Result<Options, String> {
         cols: 128,
         rows: 48,
         rotation: Rotation::R0,
-        scale: Scale::FitScreen,
+        scale: WindowScale::Fit,
         script: None,
         out: None,
     };
@@ -93,9 +97,9 @@ fn parse_args() -> Result<Options, String> {
             }
             "--scale" => {
                 o.scale = match value()?.as_str() {
-                    "fit" => Scale::FitScreen,
-                    "1" => Scale::X1,
-                    "2" => Scale::X2,
+                    "fit" => WindowScale::Fit,
+                    "1" => WindowScale::Points(1),
+                    "2" => WindowScale::Points(2),
                     v => return Err(format!("unknown scale {v}; use fit, 1 or 2")),
                 }
             }
@@ -167,8 +171,13 @@ fn run(opts: Options) -> Result<(), String> {
 
     let font = fonts.normal;
     let (width, height) = framebuffer_size(&font, cols, rows, opts.rotation);
-    let mut desktop = Desktop::new(vts_core::NAME, width, height, opts.scale)
-        .map_err(|e| format!("window: {e}"))?;
+    let window = window::window_size(
+        (width as u32, height as u32),
+        window::main_screen(),
+        opts.scale,
+    );
+    let mut desktop =
+        Desktop::new(vts_core::NAME, width, height, window).map_err(|e| format!("window: {e}"))?;
     let mut shadow = vec![Cell::default(); cols as usize * rows as usize];
     let mut renderer = Renderer::new(
         fonts,
