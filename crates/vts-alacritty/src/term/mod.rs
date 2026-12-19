@@ -1950,9 +1950,8 @@ impl<T: EventListener> Handler for Term<T> {
             // Modified for VTS1176: blinking text. Slow and rapid blink look the same.
             Attr::BlinkSlow | Attr::BlinkFast => cursor.template.flags.insert(Flags::BLINK),
             Attr::CancelBlink => cursor.template.flags.remove(Flags::BLINK),
-            _ => {
-                debug!("Term got unhandled attr: {attr:?}");
-            },
+            // Modified for VTS1176: with blink handled, every attribute is matched, so the
+            // upstream catch-all arm that logged unhandled ones is gone.
         }
     }
 
@@ -3409,7 +3408,8 @@ mod tests {
     fn blink_attribute() {
         let size = TermSize::new(5, 10);
         let mut term = Term::new(Config::default(), &size, VoidListener);
-        let blink = |term: &Term<VoidListener>| term.grid.cursor.template.flags.contains(Flags::BLINK);
+        let blink =
+            |term: &Term<VoidListener>| term.grid.cursor.template.flags.contains(Flags::BLINK);
 
         term.terminal_attribute(Attr::BlinkSlow);
         assert!(blink(&term));
