@@ -158,7 +158,16 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             faulttest::run(name);
         }
     }
-    engine::check();
+    // If the last run ended inside the engine check (a panic, or a stall
+    // the watchdog caught), skip it once so the board cannot loop.
+    if last.is_some_and(|r| r.reason.phase() == Phase::EngineCheck) {
+        let _ = write!(
+            console::Log,
+            "engine: check skipped, the last run ended in it\r\n"
+        );
+    } else {
+        engine::check();
+    }
     let mode = cmdline
         .and_then(|c| atags::arg(c, "vts.mode"))
         .unwrap_or("not set (no vts.mode in cmdline.txt)");
