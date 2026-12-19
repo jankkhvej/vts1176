@@ -14,6 +14,52 @@ pub fn dmb() {
     unsafe { asm!("mcr p15, 0, {0}, c7, c10, 5", in(reg) 0u32, options(nostack, preserves_flags)) }
 }
 
+/// Data cache line size of the ARM1176JZF-S (TRM, Cache Type Register:
+/// 8 words per line).
+pub const CACHE_LINE: usize = 32;
+
+/// Data synchronization barrier (ARMv6 CP15 form of `dsb`): waits until
+/// all earlier memory accesses and cache operations are complete.
+#[inline(always)]
+pub fn dsb() {
+    // SAFETY: CP15 c7,c10,4 only waits for outstanding memory accesses.
+    unsafe { asm!("mcr p15, 0, {0}, c7, c10, 4", in(reg) 0u32, options(nostack, preserves_flags)) }
+}
+
+/// Write the data cache lines holding `[start, start + len)` back to RAM,
+/// so a DMA master (the GPU) reads what the CPU wrote.
+pub fn clean_dcache(start: usize, len: usize) {
+    for line in lines(start, len) {
+        // SAFETY: CP15 c7,c10,1 cleans one line by address. It changes no
+        // data as seen by the CPU.
+        unsafe {
+            asm!("mcr p15, 0, {0}, c7, c10, 1", in(reg) line, options(nostack, preserves_flags))
+        }
+    }
+    dsb();
+}
+
+/// Drop the data cache lines holding `[start, start + len)`, so the CPU
+/// next reads what a DMA master wrote to RAM. Dirty data in those lines is
+/// lost: the range must cover whole lines that the CPU has not written to
+/// since the last [`clean_dcache`].
+pub fn invalidate_dcache(start: usize, len: usize) {
+    debug_assert!(start.is_multiple_of(CACHE_LINE) && len.is_multiple_of(CACHE_LINE));
+    for line in lines(start, len) {
+        // SAFETY: CP15 c7,c6,1 invalidates one line by address. The caller
+        // owns whole lines (see above), so no other data is discarded.
+        unsafe {
+            asm!("mcr p15, 0, {0}, c7, c6, 1", in(reg) line, options(nostack, preserves_flags))
+        }
+    }
+    dsb();
+}
+
+fn lines(start: usize, len: usize) -> impl Iterator<Item = usize> {
+    let first = start & !(CACHE_LINE - 1);
+    (first..start + len).step_by(CACHE_LINE)
+}
+
 /// Stop here forever, sleeping until interrupts (which are masked).
 pub fn halt() -> ! {
     loop {

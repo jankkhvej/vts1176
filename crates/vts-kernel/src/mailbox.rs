@@ -5,7 +5,7 @@
 //! mailboxes", "Mailbox property interface") and FreeBSD
 //! `bcm2835_mbox.c` (BSD-2-Clause) for register offsets and flags.
 
-use crate::cpu::dmb;
+use crate::cpu::{self, dmb};
 use crate::mmio::{PERIPHERAL_BASE, read, write};
 
 const MBOX_BASE: usize = PERIPHERAL_BASE + 0xb880;
@@ -40,9 +40,13 @@ pub fn bus_to_arm(bus: u32) -> usize {
 const SPIN_LIMIT: u32 = 10_000_000;
 
 /// A property message buffer. The mailbox passes only the upper 28 bits of
-/// its address, so it must be 16-byte aligned.
-#[repr(C, align(16))]
+/// its address, so it must be 16-byte aligned; it is aligned to a whole
+/// data cache line (and Rust pads its size to the alignment) so the cache
+/// maintenance in [`call`] touches nothing but the message.
+#[repr(C, align(32))]
 pub struct Message<const N: usize>(pub [u32; N]);
+
+const _: () = assert!(align_of::<Message<1>>() == cpu::CACHE_LINE);
 
 /// Send a property message and wait (bounded) for the GPU's answer, which
 /// is written back into `msg`. Returns true if the GPU answered and
@@ -52,10 +56,13 @@ pub fn call<const N: usize>(msg: &mut Message<N>) -> bool {
     words[0] = (N * 4) as u32;
     words[1] = REQUEST;
 
-    // The ARM data cache is still off, so no cache maintenance is needed
-    // here yet. Once caches are on, clean before and invalidate after.
+    // The GPU reads and writes the message in RAM, past the ARM data
+    // cache: write our copy back first, and drop the cached lines before
+    // reading the answer.
     let addr = words.as_ptr() as u32;
     let bus = addr | BUS_SDRAM;
+    let size = size_of::<Message<N>>();
+    cpu::clean_dcache(addr as usize, size);
 
     dmb();
     if !wait_status_clear(STATUS_FULL) {
@@ -71,6 +78,7 @@ pub fn call<const N: usize>(msg: &mut Message<N>) -> bool {
         let reply = read(MBOX_READ);
         if reply & 0xf == CHANNEL_PROPERTY && reply & !0xf == bus {
             dmb();
+            cpu::invalidate_dcache(addr as usize, size);
             // SAFETY: plain read of our own buffer, which the GPU has just
             // finished writing; volatile so the compiler does not reuse a
             // value read before the call.
@@ -79,6 +87,43 @@ pub fn call<const N: usize>(msg: &mut Message<N>) -> bool {
         }
     }
     false
+}
+
+const TAG_GET_ARM_MEMORY: u32 = 0x0001_0005;
+const TAG_GET_VC_MEMORY: u32 = 0x0001_0006;
+
+/// How the firmware split the RAM: the ARM's part (from 0) and the GPU's
+/// part (above it, holding the framebuffer), each as `(base, size)` in
+/// ARM physical addresses. Set by `gpu_mem` in `config.txt`.
+pub struct MemorySplit {
+    pub arm: (u32, u32),
+    pub gpu: (u32, u32),
+}
+
+pub fn memory_split() -> Option<MemorySplit> {
+    let mut msg = Message([
+        0,
+        0,
+        TAG_GET_ARM_MEMORY,
+        8,
+        0,
+        0,
+        0,
+        TAG_GET_VC_MEMORY,
+        8,
+        0,
+        0,
+        0,
+        0, // end tag
+    ]);
+    if !call(&mut msg) {
+        return None;
+    }
+    let m = &msg.0;
+    Some(MemorySplit {
+        arm: (bus_to_arm(m[5]) as u32, m[6]),
+        gpu: (bus_to_arm(m[10]) as u32, m[11]),
+    })
 }
 
 fn wait_status_clear(mask: u32) -> bool {

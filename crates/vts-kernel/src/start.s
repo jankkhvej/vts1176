@@ -2,17 +2,30 @@
 // supervisor mode, with r0 = 0, r1 = machine type, r2 = ATAGS/DTB address.
 // r2 is passed on to kernel_main; r0 and r1 are ignored.
 //
-// Steps: mask interrupts, set the stack, clear .bss, enable the VFP unit
-// (the hard-float ABI may use VFP registers anywhere), call kernel_main.
-// MMU and caches come later, from Rust.
+// Steps: mask interrupts, set a stack for each processor mode we use,
+// clear .bss, enable the VFP unit (the hard-float ABI may use VFP registers
+// anywhere), call kernel_main. MMU, caches and the exception vectors are
+// set up from Rust (mmu.rs, exceptions.rs).
 
     .section .text.boot, "ax"
     .arm
     .global _start
 _start:
-    cpsid   if, #0x13               // mask IRQ + FIQ, supervisor mode
     // r2 must survive until kernel_main: the code below uses r4-r6 only.
 
+    // Stacks, each with a guard page below it (link.ld). CPS switches mode
+    // with IRQ and FIQ masked. FIQ is never enabled; should one arrive, its
+    // handler only reports it, like an undefined instruction, so the two
+    // share a stack.
+    cpsid   if, #0x1b               // undefined instruction mode
+    ldr     sp, =__und_stack_top
+    cps     #0x11                   // FIQ mode
+    ldr     sp, =__und_stack_top
+    cps     #0x17                   // abort mode
+    ldr     sp, =__abt_stack_top
+    cps     #0x12                   // IRQ mode
+    ldr     sp, =__irq_stack_top
+    cps     #0x13                   // supervisor mode: the kernel runs here
     ldr     sp, =__stack_top
 
     // Clear .bss (both ends are 4-byte aligned by the linker script).

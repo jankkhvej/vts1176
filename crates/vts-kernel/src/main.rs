@@ -1,7 +1,9 @@
 //! VTS1176 kernel for the Raspberry Pi 1 Model B.
 //!
-//! Boot, print the product name on the serial console, then run the
-//! display test (framebuffer sizes and font scales, see demo.rs).
+//! Boot: exception vectors, the memory map with MMU and caches, then the
+//! display test (framebuffer sizes and font scales, see demo.rs). With
+//! `vts.fault=NAME` on the command line, a deliberate fault first
+//! (faulttest.rs).
 
 #![no_std]
 #![no_main]
@@ -10,10 +12,13 @@ mod atags;
 mod cpu;
 mod demo;
 mod edid;
+mod exceptions;
+mod faulttest;
 mod fb;
 mod fdt;
 mod mailbox;
 mod mmio;
+mod mmu;
 mod surface;
 mod text;
 mod timer;
@@ -34,6 +39,8 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     // English-only and does not go through the string table.
     uart::write_str(vts_core::NAME);
     uart::write_str("\r\n");
+    exceptions::init();
+    memory_map();
 
     // The firmware passes either an ATAG list or a device tree in r2.
     let (kind, cmdline) = if fdt::is_fdt(boot_tags) {
@@ -53,10 +60,45 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
         uart::Console,
         "r2 = {boot_tags:#x} ({kind}), cmdline: {cmdline:?}\r\n"
     );
+    if let Some(name) = cmdline.and_then(|c| atags::arg(c, "vts.fault")) {
+        faulttest::run(name);
+    }
     let mode = cmdline
         .and_then(|c| atags::arg(c, "vts.mode"))
         .unwrap_or("not set (no vts.mode in cmdline.txt)");
     demo::run(mode, boot_tags, kind)
+}
+
+/// Ask the firmware how the RAM is split, then build the map and turn on
+/// the MMU and caches. Without the split only the kernel and the
+/// peripherals are mapped, and the display test will fault.
+fn memory_map() {
+    let split = mailbox::memory_split();
+    match &split {
+        Some(s) => {
+            let _ = write!(
+                uart::Console,
+                "memory: ARM {:#x}+{:#x}, GPU {:#x}+{:#x}\r\n",
+                s.arm.0,
+                s.arm.1,
+                s.gpu.0,
+                s.gpu.1
+            );
+        }
+        None => uart::write_str("memory: no answer from the firmware\r\n"),
+    }
+    match mmu::init(split.as_ref()) {
+        Ok(tables) => {
+            let _ = write!(
+                uart::Console,
+                "mmu: on, {tables} page table(s), control {:#010x}\r\n",
+                mmu::control_register()
+            );
+        }
+        Err(e) => {
+            let _ = write!(uart::Console, "mmu: not enabled: {e:?}\r\n");
+        }
+    }
 }
 
 #[panic_handler]
