@@ -189,7 +189,7 @@ Every line that ends up in `kernel.img` is code someone on the project has read,
 3. **Every import and update is reviewed.** `cargo-vet` records an audit for each crate version we use; updating a crate means reviewing the diff before the audit entry changes. `cargo-deny` checks licenses, bans unwanted crates and duplicate versions, and checks RustSec advisories in CI.
 4. **No unreviewed build-time code.** Build scripts (`build.rs`) and procedural macros run on the developer’s machine with full access, so a crate that has either is allowed only after its build-time code is read, and `cargo-deny` lists the allowed ones. Where a dependency’s derive macro is only a convenience, it is turned off.
 5. **Reproducible builds.** A pinned nightly toolchain (`rust-toolchain.toml`), fixed build flags and no timestamps in the image, so two clean builds produce a byte-identical `kernel.img`. CI publishes the image hash with each release.
-6. **Signed commits and protected history.** Commits and release tags are signed, the main branch requires review and blocks force-pushes, and CI actions are pinned by commit hash.
+6. **Signed commits and protected history.** Commits and release tags are signed, the main branch blocks force-pushes and deletion, and CI actions are pinned by commit hash.
 7. **Secrets stay on the device.** The SSH private key is generated on the Pi and never leaves the SD card; the repo and CI never hold keys or host names.
 
 ## Boot flow and setup menu
