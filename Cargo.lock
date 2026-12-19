@@ -429,19 +429,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "579a42fc0b8e0c63b76519a339be31bed574929511fa53c1a3acae26eb258f29"
 
 [[package]]
-name = "vte"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5924018406ce0063cd67f8e008104968b74b563ee1b85dde3ed1f7cb87d3dbd"
-dependencies = [
- "arrayvec",
- "bitflags 2.13.2",
- "cursor-icon",
- "log",
- "memchr",
-]
-
-[[package]]
 name = "vts-alacritty"
 version = "0.26.0"
 dependencies = [
@@ -449,7 +436,7 @@ dependencies = [
  "bitflags 2.13.2",
  "log",
  "unicode-width",
- "vte",
+ "vts-vte",
 ]
 
 [[package]]
@@ -484,6 +471,17 @@ version = "0.1.0"
 dependencies = [
  "vts-alacritty",
  "vts-core",
+]
+
+[[package]]
+name = "vts-vte"
+version = "0.15.0"
+dependencies = [
+ "arrayvec",
+ "bitflags 2.13.2",
+ "cursor-icon",
+ "log",
+ "memchr",
 ]
 
 [[package]]

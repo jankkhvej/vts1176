@@ -73,30 +73,6 @@ used-by = "minifb build script, via cc"
 notes = "No build.rs, no proc-macro. Searched for network access: none. Contains unsafe UTF-8 conversions (from_utf8_unchecked), not reviewed."
 
 [[audit]]
-crate = "vte"
-version = "0.15.0"
-checksum = "a5924018406ce0063cd67f8e008104968b74b563ee1b85dde3ed1f7cb87d3dbd"
-date = "2026-12-20"
-review = "full"
-used-by = "vts-alacritty (desktop harness for now, via vts-term)"
-notes = """
-Read in full: everything compiled for armv6-none-eabihf with default \
-features off and only `ansi`: src/lib.rs (the parser state machine), \
-src/params.rs and src/ansi.rs (Processor and the Handler dispatch), \
-without the tests and the std-only StdSyncHandler and float Rgb helpers. \
-Fixed limits: 2 intermediates, 32 params, 16 OSC params, a 1,024-byte \
-OSC buffer (extra bytes dropped); the parser itself does not allocate. \
-Five unsafe blocks in lib.rs (OSC parameter slices, UTF-8 fast paths) \
-checked: sound. Known issues: parse_legacy_color (ansi.rs:217-220) \
-shifts by 4 * (digits - 1), which overflows for an OSC 4/10/11/12 colour \
-component of 9 or more hex digits on 32-bit and panics when overflow \
-checks are on (debug builds; the release profile gives a wrong colour); \
-Processor::new() reserves a 2 MiB sync-update buffer even with a Timeout \
-that never syncs (ansi.rs:261-265); CSI Pn b (REP) repeats up to 65,535 \
-characters in one call. Matches upstream commit 3b3da71c except cargo's \
-packaging files. No build.rs, no proc-macro."""
-
-[[audit]]
 crate = "arrayvec"
 version = "0.7.9"
 checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"

@@ -1,3 +1,6 @@
+// Modified for VTS1176: legacy `#` colours longer than 4 digits per component are rejected;
+// the sync-update buffer is allocated on demand. Changes are marked inline.
+//
 // SPDX-License-Identifier: Apache-2.0
 //
 // This module was originally part of the `alacritty_terminal` crate, which is
@@ -215,6 +218,12 @@ fn parse_legacy_color(color: &[u8]) -> Option<Rgb> {
 
     // Truncate/Fill to two byte precision.
     let color_from_slice = |slice: &[u8]| {
+        // Modified for VTS1176: XParseColor's `#` syntax has 1 to 4 hex digits per component
+        // (Xlib manual, Color Strings). Longer ones made the shift below overflow (9 or more
+        // digits on 32-bit), which panics with overflow checks on.
+        if slice.len() > 4 {
+            return None;
+        }
         let col = usize::from_str_radix(str::from_utf8(slice).ok()?, 16).ok()? << 4;
         Some((col >> (4 * slice.len().saturating_sub(1))) as u8)
     };
@@ -260,7 +269,9 @@ struct SyncState<T: Timeout> {
 
 impl<T: Timeout> Default for SyncState<T> {
     fn default() -> Self {
-        Self { buffer: Vec::with_capacity(SYNC_BUFFER_SIZE), timeout: Default::default() }
+        // Modified for VTS1176: no buffer until a synchronized update needs one (upstream
+        // reserves SYNC_BUFFER_SIZE, 2 MiB, for every Processor).
+        Self { buffer: Vec::new(), timeout: Default::default() }
     }
 }
 
@@ -2250,6 +2261,32 @@ mod tests {
     fn parse_invalid_legacy_rgb_colors() {
         assert_eq!(xparse_color(b"#"), None);
         assert_eq!(xparse_color(b"#f"), None);
+    }
+
+    /// Modified for VTS1176: more than 4 digits per component are invalid, also with
+    /// leading zeros (9 or more overflowed a shift on 32-bit, 17 or more on 64-bit).
+    #[test]
+    fn parse_legacy_rgb_colors_too_long() {
+        assert_eq!(xparse_color(b"#00000000f00000000f00000000f"), None);
+        let mut long = [b'0'; 61];
+        long[0] = b'#';
+        assert_eq!(xparse_color(&long), None);
+        assert_eq!(xparse_color(b"#000010000100001"), None);
+    }
+
+    /// Modified for VTS1176: a new Processor holds no sync buffer; a synchronized update
+    /// still buffers and flushes.
+    #[test]
+    fn sync_buffer_allocated_on_demand() {
+        let mut parser = Processor::<TestSyncHandler>::new();
+        assert_eq!(parser.state.sync_state.buffer.capacity(), 0);
+
+        let mut handler = MockHandler::default();
+        parser.advance(&mut handler, b"\x1b[?2026h");
+        parser.advance(&mut handler, b"abc");
+        assert!(parser.state.sync_state.buffer.capacity() > 0);
+        parser.advance(&mut handler, b"\x1b[?2026l");
+        assert_eq!(parser.sync_bytes_count(), 0);
     }
 
     #[test]

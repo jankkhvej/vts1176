@@ -1,3 +1,7 @@
+# Upstream vte's rustfmt.toml (commit 3b3da71c), so the fork keeps upstream's
+# formatting and diffs against it stay small. One change: wrap_comments is
+# off (upstream: on), because upstream's comments are wider than rustfmt's
+# default comment width and would all be rewrapped.
 format_code_in_doc_comments = true
 group_imports = "StdExternalCrate"
 match_block_trailing_comma = true
@@ -14,4 +18,4 @@ reorder_impl_items = true
 use_try_shorthand = true
 newline_style = "Unix"
 format_strings = true
-wrap_comments = true
+wrap_comments = false

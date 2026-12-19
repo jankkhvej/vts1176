@@ -51,6 +51,7 @@ crates/vts-core/     terminal core (no_std): Display, Keyboard, Transport, Scree
                      font packing, key encoding and autorepeat, xterm palette
 crates/vts-term/     terminal state behind Screen (no_std): the alacritty fork driven by vte
 crates/vts-alacritty/ no_std fork of alacritty_terminal 0.26 grid and term (Apache-2.0)
+crates/vts-vte/      fork of the vte 0.15 escape sequence parser (Apache-2.0 OR MIT)
 crates/vts-desktop/  macOS test harness: minifb window + local shell on a PTY
 crates/vts-kernel/   bare-metal kernel.img for the Pi: startup, MMU and caches, exception
                      report, interrupts, wake-up timer, UART, mailbox, framebuffer
@@ -121,6 +122,10 @@ licence file sits next to the font.
 [alacritty_terminal](https://github.com/alacritty/alacritty) 0.26.0 and stays
 under the Apache License 2.0 only (its own `LICENSE-APACHE`); each modified file
 says so at its top.
+
+`crates/vts-vte` is a modified copy of [vte](https://github.com/alacritty/vte)
+0.15.0 and stays under its own licence, Apache License 2.0 or MIT
+(`LICENSE-APACHE`, `LICENSE-MIT`); each modified file says so at its top.
 
 `crates/vts-board/src/wdog.rs` holds watchdog register values ported from
 [FreeBSD](https://www.freebsd.org/)'s `bcm2835_wdog.c` and keeps its BSD
