@@ -123,7 +123,9 @@ impl BootLog {
     /// The title bar: boot number and `extra`.
     fn title(p: &Painter, extra: &str) {
         let mut l = Line::new();
-        let _ = write!(l, " VTS1176 boot log | boot {}{extra}", note::boot());
+        let _ = write!(l, " VTS1176 boot log | boot {}", note::boot());
+        uptime(&mut l);
+        let _ = l.write_str(extra);
         p.surface
             .fill_rect(0, 0, p.surface.width(), p.cell_height(), AMBER);
         p.text(0, 0, l.as_str(), BLACK, AMBER);
@@ -242,6 +244,13 @@ pub fn hold_boot_log() {
 /// this rate.
 const KICK_EVERY_MS: u32 = 250;
 
+/// `" | t N.N s"`: the system timer, to time a reset against the boot
+/// on a video of the screen.
+fn uptime(l: &mut Line) {
+    let ms = timer::now() / 1000;
+    let _ = write!(l, " | t {}.{} s", ms / 1000, ms % 1000 / 100);
+}
+
 /// `" | watchdog N.N s"`: the watchdog's own countdown as last read, so
 /// the screen shows whether kicks take effect.
 fn watchdog_state(l: &mut Line, remaining_ms: u32) {
@@ -337,10 +346,14 @@ impl Report {
 
     fn title(p: &Painter, extra: &str) {
         let mut l = Line::new();
-        let _ = write!(l, " VTS1176 stopped | boot {}{extra}", note::boot());
+        let _ = write!(l, " VTS1176 stopped | boot {}", note::boot());
+        uptime(&mut l);
+        let _ = l.write_str(extra);
+        // Black, not red, on white: thin red strokes vanished on white in
+        // a video of the panel.
         p.surface
             .fill_rect(0, 0, p.surface.width(), p.cell_height(), WHITE);
-        p.text(0, 0, l.as_str(), RED, WHITE);
+        p.text(0, 0, l.as_str(), BLACK, WHITE);
     }
 
     /// Keep the report on the screen (by default 15 s, or `vts.hold`),
