@@ -29,7 +29,7 @@ TIMEOUT_S = 15
 
 # Test name -> patterns the report must contain, in order.
 TESTS = {
-    "text-write": [r"\*\*\* data abort", r"write to 0x0000[89a-f]", r"permission fault"],
+    "text-write": [r"\*\*\* data abort", r"write to 0x", r"permission fault"],
     "rodata-write": [r"\*\*\* data abort", r"write to 0x", r"permission fault"],
     "null-write": [r"\*\*\* data abort", r"write to 0x00000000: permission fault \(page\)"],
     "exec-data": [r"\*\*\* prefetch abort", r"instruction fetch from 0x", r"permission fault \(page\)"],
@@ -93,6 +93,18 @@ def check(text: str, patterns: list[str]) -> str | None:
     return None
 
 
+def expected_address(text: str) -> int | None:
+    """The target address a test announced ("... at 0x0000b360")."""
+    m = re.search(r"expect [^\n]* at (0x[0-9a-f]+)", text)
+    return int(m.group(1), 16) if m else None
+
+
+def reported_address(text: str) -> int | None:
+    """The data abort address in the report ("write to 0x...")."""
+    m = re.search(r"(?:read of|write to) (0x[0-9a-f]+):", text)
+    return int(m.group(1), 16) if m else None
+
+
 def guard_range(text: str) -> tuple[int, int] | None:
     m = re.search(r"guard page (0x[0-9a-f]+)\.\.(0x[0-9a-f]+)", text)
     return (int(m.group(1), 16), int(m.group(2), 16)) if m else None
@@ -114,10 +126,13 @@ def main() -> int:
         missing = check(text, patterns + [r"stopped\."])
         if missing is None and name == "stack-overflow":
             guard = guard_range(text)
-            m = re.search(r"read of (0x[0-9a-f]+)|write to (0x[0-9a-f]+)", text)
-            addr = int(next(g for g in m.groups() if g), 16) if m else None
+            addr = reported_address(text)
             if not guard or addr is None or not guard[0] <= addr < guard[1]:
                 missing = f"fault address {addr} inside guard page {guard}"
+        if missing is None and name in ("text-write", "rodata-write"):
+            want, got = expected_address(text), reported_address(text)
+            if want is None or want != got:
+                missing = f"fault at the announced address {want}, got {got}"
         if "NO FAULT" in text:
             missing = "a fault (the access succeeded)"
         print(f"{'ok  ' if missing is None else 'FAIL'} {name}")
