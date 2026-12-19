@@ -1,0 +1,24 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/vts-core",
+    "crates/vts-kernel",
+]
+# The kernel only builds for armv6-none-eabihf (see `cargo kernel` in
+# .cargo/config.toml), so plain `cargo build` / `cargo test` skip it.
+default-members = ["crates/vts-core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+vts-core = { path = "crates/vts-core" }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+debug = true

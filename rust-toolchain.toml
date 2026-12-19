@@ -1,0 +1,8 @@
+# Pinned nightly: armv6-none-eabihf is a Tier 3 target with no prebuilt
+# standard library, so core and alloc are rebuilt from source
+# (-Zbuild-std=core,alloc). Changing this date is a dependency change and
+# needs the maintainer's sign-off.
+[toolchain]
+channel = "nightly-2026-12-17"
+components = ["rust-src", "llvm-tools", "rustfmt", "clippy"]
+profile = "minimal"

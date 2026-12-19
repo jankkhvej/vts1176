@@ -1,0 +1,13 @@
+[package]
+name = "vts-core"
+description = "Platform-independent terminal core: traits shared by the Pi kernel and the desktop harness."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Host-side font packing (needs alloc): build scripts and tools only.
+pack = []
+
+[dependencies]

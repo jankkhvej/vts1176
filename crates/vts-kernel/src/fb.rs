@@ -1,0 +1,128 @@
+//! Framebuffer from the GPU firmware.
+//!
+//! The HDMI signal mode is fixed at boot by config.txt. The framebuffer
+//! size is independent: the GPU scales the framebuffer to the signal, so a
+//! smaller framebuffer is upscaled.
+
+use crate::mailbox::{self, Message};
+use core::ptr::write_volatile;
+
+const TAG_RELEASE_BUFFER: u32 = 0x0004_8001;
+const TAG_GET_PHYSICAL_SIZE: u32 = 0x0004_0003;
+const TAG_SET_PHYSICAL_SIZE: u32 = 0x0004_8003;
+const TAG_SET_VIRTUAL_SIZE: u32 = 0x0004_8004;
+const TAG_SET_DEPTH: u32 = 0x0004_8005;
+const TAG_ALLOCATE_BUFFER: u32 = 0x0004_0001;
+const TAG_GET_PITCH: u32 = 0x0004_0008;
+
+/// Used when the firmware reports no display size (no EDID, emulator).
+pub const FALLBACK_SIZE: (u32, u32) = (1024, 768);
+
+/// 16 bits per pixel, RGB565 (see docs/brief.md, display plan).
+const DEPTH: u32 = 16;
+
+pub struct Framebuffer {
+    pub base: usize,
+    pub width: u32,
+    pub height: u32,
+    /// Bytes per line.
+    pub pitch: u32,
+}
+
+#[derive(Debug)]
+pub enum Error {
+    /// The mailbox call failed or timed out.
+    Mailbox,
+    /// The firmware answered but did not give us what we asked for.
+    Rejected,
+}
+
+/// The display size as the firmware sees it (the HDMI mode), if known.
+pub fn display_size() -> Option<(u32, u32)> {
+    let mut msg = Message([0, 0, TAG_GET_PHYSICAL_SIZE, 8, 0, 0, 0, 0]);
+    if !mailbox::call(&mut msg) {
+        return None;
+    }
+    let (w, h) = (msg.0[5], msg.0[6]);
+    if w == 0 || h == 0 { None } else { Some((w, h)) }
+}
+
+/// Ask the firmware for a 16-bit framebuffer of the given size.
+pub fn init(width: u32, height: u32) -> Result<Framebuffer, Error> {
+    #[rustfmt::skip]
+    let mut msg = Message([
+        0, 0,                                         // size, request code
+        TAG_SET_PHYSICAL_SIZE, 8, 0, width, height,   // [2..7)
+        TAG_SET_VIRTUAL_SIZE, 8, 0, width, height,    // [7..12)
+        TAG_SET_DEPTH, 4, 0, DEPTH,                   // [12..16)
+        TAG_ALLOCATE_BUFFER, 8, 0, 16, 0,             // [16..21): align 16 -> base, size
+        TAG_GET_PITCH, 4, 0, 0,                       // [21..25)
+        0,                                            // end tag
+        0, 0, 0,                                      // padding to 16 bytes
+    ]);
+    if !mailbox::call(&mut msg) {
+        return Err(Error::Mailbox);
+    }
+    let m = &msg.0;
+    let (width, height, depth, bus, pitch) = (m[10], m[11], m[15], m[19], m[24]);
+    if depth != DEPTH || bus == 0 || width == 0 || height == 0 || pitch < width * 2 {
+        return Err(Error::Rejected);
+    }
+    Ok(Framebuffer {
+        base: mailbox::bus_to_arm(bus),
+        width,
+        height,
+        pitch,
+    })
+}
+
+/// Give the framebuffer back to the firmware (before allocating another).
+pub fn release(_fb: Framebuffer) {
+    let mut msg = Message([0, 0, TAG_RELEASE_BUFFER, 0, 0, 0, 0, 0]);
+    let _ = mailbox::call(&mut msg);
+}
+
+impl Framebuffer {
+    /// Set one pixel; out-of-range positions are ignored.
+    #[inline]
+    pub fn put(&self, x: u32, y: u32, colour: u16) {
+        if x < self.width && y < self.height {
+            let addr = self.base + (y * self.pitch) as usize + x as usize * 2;
+            // SAFETY: x < width and y < height, and init checked that
+            // pitch >= width * 2, so the address is inside the buffer the
+            // firmware allocated for us.
+            unsafe { write_volatile(addr as *mut u16, colour) }
+        }
+    }
+
+    /// Fill a rectangle, clipped to the framebuffer.
+    pub fn fill_rect(&self, x: u32, y: u32, w: u32, h: u32, colour: u16) {
+        let x_end = x.saturating_add(w).min(self.width);
+        let y_end = y.saturating_add(h).min(self.height);
+        for yy in y..y_end {
+            for xx in x..x_end {
+                self.put(xx, yy, colour);
+            }
+        }
+    }
+
+    pub fn clear(&self, colour: u16) {
+        if self.pitch % 4 != 0 {
+            // Rows not word aligned: fall back to 16-bit writes.
+            self.fill_rect(0, 0, self.width, self.height, colour);
+            return;
+        }
+        let words = self.pitch as usize / 4;
+        let pair = (colour as u32) << 16 | colour as u32;
+        for y in 0..self.height as usize {
+            let row = self.base + y * self.pitch as usize;
+            for i in 0..words {
+                // SAFETY: row + i*4 + 4 <= row + pitch, inside the
+                // allocated buffer (height rows of pitch bytes). Aligned:
+                // the buffer is 16-byte aligned and pitch % 4 == 0 (checked
+                // above); words = pitch / 4 never writes past the row.
+                unsafe { write_volatile((row + i * 4) as *mut u32, pair) }
+            }
+        }
+    }
+}

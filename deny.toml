@@ -1,0 +1,90 @@
+# cargo-deny configuration: licence allowlist, bans, sources and advisories.
+# Run: cargo deny check
+
+[graph]
+all-features = true
+
+[advisories]
+# RustSec advisories; unmaintained and unsound crates fail the check too.
+unmaintained = "all"
+yanked = "deny"
+
+[licenses]
+# Permissive licences allowed without asking (see CLAUDE.md). Weak copyleft
+# (MPL-2.0, LGPL) needs the maintainer's sign-off and is added per crate
+# under [[licenses.exceptions]]. GPL and AGPL are never allowed.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "0BSD",
+    "ISC",
+    "Zlib",
+    "CC0-1.0",
+    "Unlicense",
+]
+confidence-threshold = 0.93
+# The allowlist is policy, not an inventory: unused entries are fine.
+unused-allowed-license = "allow"
+# Per-crate exceptions go here, each with a comment naming the sign-off.
+exceptions = []
+
+[licenses.private]
+# Workspace crates are not published; they are covered by the repo licence.
+ignore = true
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+# Crates that are banned outright, directly or as transitive dependencies.
+# Crypto is not taken from crates: all of it comes from HACL* (vendored C,
+# via FFI), see docs/brief.md. These crate families are not selected.
+deny = [
+    { crate = "aead", reason = "not selected: crypto comes from HACL*" },
+    { crate = "aes", reason = "not selected: crypto comes from HACL*" },
+    { crate = "aes-gcm", reason = "not selected: crypto comes from HACL*" },
+    { crate = "block-buffer", reason = "not selected: crypto comes from HACL*" },
+    { crate = "chacha20", reason = "not selected: crypto comes from HACL*" },
+    { crate = "chacha20poly1305", reason = "not selected: crypto comes from HACL*" },
+    { crate = "cipher", reason = "not selected: crypto comes from HACL*" },
+    { crate = "crypto-bigint", reason = "not selected: crypto comes from HACL*" },
+    { crate = "crypto-common", reason = "not selected: crypto comes from HACL*" },
+    { crate = "ctr", reason = "not selected: crypto comes from HACL*" },
+    { crate = "curve25519-dalek", reason = "not selected: crypto comes from HACL*" },
+    { crate = "digest", reason = "not selected: crypto comes from HACL*" },
+    { crate = "ecdsa", reason = "not selected: crypto comes from HACL*" },
+    { crate = "ed25519", reason = "not selected: crypto comes from HACL*" },
+    { crate = "ed25519-dalek", reason = "not selected: crypto comes from HACL*" },
+    { crate = "elliptic-curve", reason = "not selected: crypto comes from HACL*" },
+    { crate = "hkdf", reason = "not selected: crypto comes from HACL*" },
+    { crate = "hmac", reason = "not selected: crypto comes from HACL*" },
+    { crate = "p256", reason = "not selected: crypto comes from HACL*" },
+    { crate = "pbkdf2", reason = "not selected: crypto comes from HACL*" },
+    { crate = "poly1305", reason = "not selected: crypto comes from HACL*" },
+    { crate = "rsa", reason = "not selected: crypto comes from HACL*" },
+    { crate = "salsa20", reason = "not selected: crypto comes from HACL*" },
+    { crate = "sha1", reason = "not selected: crypto comes from HACL*" },
+    { crate = "sha2", reason = "not selected: crypto comes from HACL*" },
+    { crate = "sha3", reason = "not selected: crypto comes from HACL*" },
+    { crate = "signature", reason = "not selected: crypto comes from HACL*" },
+    { crate = "subtle", reason = "not selected: crypto comes from HACL*" },
+    { crate = "universal-hash", reason = "not selected: crypto comes from HACL*" },
+    { crate = "x25519-dalek", reason = "not selected: crypto comes from HACL*" },
+    { crate = "zeroize", reason = "not selected: crypto comes from HACL*" },
+]
+# Crates whose build.rs or proc-macro code has been read and is allowed to
+# run at build time. Empty: no third-party build-time code yet.
+[bans.build]
+executables = "deny"
+interpreted = "deny"
+allow-build-scripts = []
+bypass = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

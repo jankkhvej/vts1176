@@ -1,0 +1,19 @@
+[package]
+name = "vts-kernel"
+description = "Bare-metal kernel.img for the Raspberry Pi 1 Model B (BCM2835)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "vts-kernel"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+vts-core.workspace = true
+
+[build-dependencies]
+vts-core = { workspace = true, features = ["pack"] }

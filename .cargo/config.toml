@@ -1,0 +1,19 @@
+# Build the Pi kernel:   cargo kernel
+# Build everything else: cargo build / cargo test (host, macOS)
+
+[alias]
+kernel = [
+    "build",
+    "--package", "vts-kernel",
+    "--target", "armv6-none-eabihf",
+    "--release",
+    "-Zbuild-std=core,alloc",
+    "-Zbuild-std-features=compiler-builtins-mem",
+]
+
+[target.armv6-none-eabihf]
+rustflags = [
+    # Panic messages carry source paths; keep the rebuilt core/alloc paths
+    # out of the image so it is reproducible and holds no local paths.
+    "-Zlocation-detail=none",
+]

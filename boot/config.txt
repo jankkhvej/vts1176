@@ -1,0 +1,43 @@
+# VTS1176 boot configuration for the Raspberry Pi 1 Model B.
+#
+# Copy this file to the FAT boot partition of the SD card together with the
+# Raspberry Pi firmware (bootcode.bin, start.elf, fixup.dat) and kernel.img.
+
+# Our image, loaded as a 32-bit kernel. 0x8000 is the firmware default for
+# 32-bit kernels; it is stated here because the linker script depends on it.
+kernel=kernel.img
+kernel_address=0x8000
+
+# Serial console on the PL011 (UART0), GPIO 14/15, 115200 8N1. The kernel
+# programs the baud divisors for a 48 MHz UART clock, so pin it here
+# (48 MHz is also the firmware default).
+enable_uart=1
+init_uart_clock=48000000
+init_uart_baud=115200
+
+# Uncomment to get the firmware's own boot log on the serial console.
+#uart_2ndstage=1
+
+# Always drive HDMI, even if the display's hotplug signal or EDID is not
+# seen at power-on, and use the whole screen (no black overscan border).
+hdmi_force_hotplug=1
+disable_overscan=1
+
+# Display: the 9.7" iPad panel (1536x2048 portrait) at its native resolution,
+# 30 Hz with CVT reduced blanking. The panel's own 60 Hz mode needs a
+# 213.7 MHz pixel clock, above what the Pi 1 can output. Tested on the
+# board; see "Display plan" in docs/brief.md.
+hdmi_cvt=1536 2048 30 1 0 0 1
+hdmi_group=2
+hdmi_mode=87
+max_framebuffer_width=1536
+max_framebuffer_height=2048
+
+# Fallback: 768x1024 at 60 Hz, which the panel's driver board scales up
+# exactly 2x. Use these three lines instead of the block above.
+#hdmi_cvt=768 1024 60 1 0 0 1
+#hdmi_group=2
+#hdmi_mode=87
+
+# Any other HDMI display: delete the display lines above and the firmware
+# picks the display's preferred mode from its EDID.
