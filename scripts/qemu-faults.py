@@ -35,6 +35,10 @@ TESTS = {
     "unmapped-read": [r"\*\*\* data abort", r"read of 0x30000000: translation fault \(section\)"],
     "undefined": [r"\*\*\* undefined instruction", r"instruction 0xe7f000f0"],
     "svc": [r"\*\*\* supervisor call"],
+    "out-of-memory": [
+        r"\*\*\* panic", r"memory allocation of 1048576 bytes \(aligned to 1 byte\) failed",
+        r"heap: \d+ of \d+ bytes in use, peak \d+, [1-9]\d* refused",
+    ],
 }
 
 
@@ -75,7 +79,8 @@ def main() -> int:
     # wake-up interrupt.
     sleep = r"timer: 10 ms sleep took 1\d{4} us, [1-9]\d* wake-up interrupt"
     ok = check(text, [
-        r"mmu: on", r"Last reset: power-on", sleep, r"watchdog: off", r"step 1:",
+        r"mmu: on", r"heap: \d+ MB at 0x1001000\.\.0x[0-9a-f]+, self-test ok",
+        r"Last reset: power-on", sleep, r"watchdog: off", r"step 1:",
     ]) is None
     print(f"{'ok  ' if ok else 'FAIL'} boot without fault")
     if not ok:

@@ -8,6 +8,7 @@
 #![no_std]
 
 pub mod fault;
+pub mod heap;
 pub mod intc;
 pub mod mmu;
 pub mod resetnote;

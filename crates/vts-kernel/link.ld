@@ -100,3 +100,6 @@ ASSERT(__text_end % PAGE_SIZE == 0 && __rodata_end % PAGE_SIZE == 0
 ASSERT(__und_stack_top % 8 == 0 && __abt_stack_top % 8 == 0
        && __irq_stack_top % 8 == 0 && __stack_top % 8 == 0,
        "stacks must be 8-byte aligned")
+/* The reset note's high copy sits at 16 MB and the heap above it
+ * (note.rs, heap.rs); the image and its stacks must stay below. */
+ASSERT(__kernel_end <= 0x01000000, "kernel image and stacks must end below 16 MB")
