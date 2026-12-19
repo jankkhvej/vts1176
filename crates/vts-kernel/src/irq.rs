@@ -23,6 +23,38 @@ const MAX_PER_IRQ: u32 = 16;
 pub static SERVED: AtomicU32 = AtomicU32::new(0);
 /// Sources that fired with no handler and were disabled.
 pub static STRAY: AtomicU32 = AtomicU32::new(0);
+/// The first of them, as [`encode`]d, or `NO_STRAY`. ARM-local sources 6
+/// and 7 are the controller's "illegal access" reports: a bad peripheral
+/// access of ours, so this is worth showing.
+static FIRST_STRAY: AtomicU32 = AtomicU32::new(NO_STRAY);
+const NO_STRAY: u32 = u32::MAX;
+
+fn encode(irq: Irq) -> u32 {
+    match irq {
+        Irq::Gpu(n) => u32::from(n),
+        Irq::Arm(n) => 64 + u32::from(n),
+    }
+}
+
+/// The first source disabled as stray, if any.
+pub fn first_stray() -> Option<Irq> {
+    match FIRST_STRAY.load(Ordering::Relaxed) {
+        NO_STRAY => None,
+        n if n >= 64 => Some(Irq::Arm((n - 64) as u8)),
+        n => Some(Irq::Gpu(n as u8)),
+    }
+}
+
+/// The next pending source, without serving it. For polling with IRQs
+/// masked (the boot check in timer.rs).
+pub fn pending() -> Option<Irq> {
+    let basic = read(BASE + reg::PENDING_BASIC);
+    intc::next_pending(
+        basic,
+        || read(BASE + reg::PENDING_1),
+        || read(BASE + reg::PENDING_2),
+    )
+}
 
 /// All sources off, FIQ off. Call before IRQs are unmasked on the CPU.
 pub fn init() {
@@ -52,10 +84,7 @@ extern "C" fn irq_handler() {
     // interrupt came (BCM2835 ARM Peripherals 1.3).
     cpu::dmb();
     for _ in 0..MAX_PER_IRQ {
-        let basic = read(BASE + reg::PENDING_BASIC);
-        let pending_1 = || read(BASE + reg::PENDING_1);
-        let pending_2 = || read(BASE + reg::PENDING_2);
-        let Some(irq) = intc::next_pending(basic, pending_1, pending_2) else {
+        let Some(irq) = pending() else {
             break;
         };
         // Single core and IRQs do not nest: plain load + store is enough.
@@ -71,6 +100,9 @@ extern "C" fn irq_handler() {
                 STRAY.load(Ordering::Relaxed).wrapping_add(1),
                 Ordering::Relaxed,
             );
+            if FIRST_STRAY.load(Ordering::Relaxed) == NO_STRAY {
+                FIRST_STRAY.store(encode(irq), Ordering::Relaxed);
+            }
         }
     }
     cpu::dmb();

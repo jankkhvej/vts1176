@@ -70,6 +70,15 @@ pub fn enable_irq() {
     unsafe { asm!("cpsie i", options(nostack)) }
 }
 
+/// Whether IRQ is masked on the CPU (CPSR I bit).
+#[inline(always)]
+pub fn irq_masked() -> bool {
+    let cpsr: u32;
+    // SAFETY: reading the CPSR has no side effects.
+    unsafe { asm!("mrs {0}, cpsr", out(reg) cpsr, options(nomem, nostack, preserves_flags)) };
+    cpsr & (1 << 7) != 0
+}
+
 /// Mask IRQ on the CPU.
 #[inline(always)]
 pub fn disable_irq() {

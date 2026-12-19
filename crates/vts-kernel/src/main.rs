@@ -44,9 +44,9 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     exceptions::init();
     memory_map();
     irq::init();
-    timer::init();
+    let wakeup = timer::init();
     cpu::enable_irq();
-    timer_check();
+    timer_check(wakeup);
 
     // The firmware passes either an ATAG list or a device tree in r2.
     let (kind, cmdline) = if fdt::is_fdt(boot_tags) {
@@ -109,7 +109,13 @@ fn memory_map() {
 
 /// Sleep 10 ms through the timer interrupt and report how it went: the
 /// time should be just over 10 ms with at least one wake-up interrupt.
-fn timer_check() {
+fn timer_check(wakeup: Result<(), timer::WakeupError>) {
+    if let Err(e) = wakeup {
+        let _ = write!(
+            uart::Console,
+            "timer: wake-up interrupt not working ({e:?}), waits busy-wait\r\n"
+        );
+    }
     let wakeups = timer::WAKEUPS.load(core::sync::atomic::Ordering::Relaxed);
     let start = timer::now();
     timer::delay_ms(10);
@@ -121,6 +127,13 @@ fn timer_check() {
         uart::Console,
         "timer: 10 ms sleep took {took} us, {woke} wake-up interrupt(s)\r\n"
     );
+    if let Some(irq) = irq::first_stray() {
+        let _ = write!(
+            uart::Console,
+            "irq: {} stray source(s) disabled, first {irq:?}\r\n",
+            irq::STRAY.load(core::sync::atomic::Ordering::Relaxed)
+        );
+    }
 }
 
 #[panic_handler]
