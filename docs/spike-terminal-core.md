@@ -1,0 +1,68 @@
+# Spike: terminal state engine (MVP step 2.3)
+
+_19 Dec 2026. Decision: the no_std fork of `alacritty_terminal` 0.26
+(`crates/vts-alacritty`), driven by `vte` 0.15. `avt` 0.21 was compared and
+not selected._
+
+## Setup
+
+Both engines ran in the desktop harness behind the same small interface
+(`vts_core::screen::Screen`: feed bytes, read cells and cursor, key modes,
+answers to host queries). A harness mode fed one program's output to both at
+once and listed every cell that differed (character and resolved colours).
+Inputs:
+
+- vttest 2.7 (20251205): menus 1 (cursor movement), 2 (screen features),
+  3 (character sets), 6 (terminal reports) and 8 (insert/delete).
+- vim, less and macOS `top` on an 80x24 grid.
+- A generated 9 MB stream (256 colours, Polish and Ukrainian text, screen
+  clears) and a 40 MB single SGR sequence (`CSI 1;1;1;...m`).
+- Unit tests: the same byte streams whole and split one byte per read.
+
+Where the engines disagreed, the expected result was taken from the DEC
+manuals (vt100.net) or worked out from the bytes vttest sent.
+
+## Results
+
+| Check | alacritty fork | avt |
+| --- | --- | --- |
+| vim, less, top | identical screens | identical screens |
+| DECCOLM (`CSI ? 3 l`): VT220 manual says the screen is erased and the cursor homed | yes | ignored, old screen stays |
+| DECSC/DECRC keep the character set (vttest 2, save/restore cursor) | yes | lost: line drawing turns into `q` |
+| DEC Special Graphics 0x5F (blank) | blank | `_` |
+| SGR 8 (concealed) | yes | not supported |
+| CUU/CUD stop at the scroll region margins (VT100 User Guide) | **no** in 0.26.0 and master; fixed in our fork | yes |
+| CUU/CUD in origin mode (DECOM) | **double offset** upstream; fixed in our fork | yes |
+| RI at the top margin (vttest 2, soft scroll down) | yes | wrong lines |
+| Answers DA1, DA2, DSR, colour and size queries | yes, built in | no; our adapter answered DA1, DA2, DSR 5/6 |
+| Input | bytes | text only; our adapter decoded UTF-8 across reads |
+| Mouse reporting, kitty keyboard protocol, OSC 52, OSC 8, underline styles (milestones 1, 3, 9) | present (source search only) | not present (source search only) |
+| Throughput on the Mac, 9 MB stream | about 220 MB/s | about 200 MB/s |
+| Peak heap, 128x48 with 1,000 lines of scrollback | 5.5 MB | 2.6 MB |
+| 40 MB SGR sequence | bounded (2.4 MB) | bounded (0.3 MB) |
+| Parser buffers | OSC 1 KB, 32 params, fixed | OSC 1 KB |
+| Crates added | vte, arrayvec, memchr, bitflags, cursor-icon, log, unicode-width, base64 | unicode-width |
+| Our code to maintain | about 7,000 lines of fork | none beyond an adapter |
+
+Both build for `armv6-none-eabihf` with `core` and `alloc` only.
+
+## Why the fork
+
+It needed one fix (vertical moves and the scroll region) where avt needed
+several, it answers host queries itself, and it already has the pieces the
+later milestones need (mouse, kitty keyboard, clipboard, hyperlinks). The
+cost is a larger crate tree and about twice the memory, both acceptable on a
+256 MB board, and a fork to keep in step with upstream.
+
+## Follow-ups
+
+- Report the CUU/CUD margin and origin-mode bug upstream, with the fork's
+  fix and test.
+- Synchronized updates (mode 2026) are processed at once, not buffered; the
+  parser's time budget already keeps intermediate states off the screen.
+- Everything linked into `kernel.img` must be read in full. Before the
+  kernel runs the terminal, vte, memchr, arrayvec, bitflags, cursor-icon,
+  log, unicode-width, base64 and the fork itself need full reviews, or
+  smaller replacements.
+- Memory on the Pi and the code size of the engine are measured once the
+  kernel has a heap.

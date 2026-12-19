@@ -1,19 +1,15 @@
-//! The same byte streams through both engines, checked against what xterm
-//! shows (xterm ctlseqs and ECMA-48 for the expected results).
+//! Byte streams through the engine, checked against what the DEC manuals,
+//! ECMA-48 and xterm ctlseqs specify.
 
-use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
 use vts_core::screen::{self, Screen};
 
-use crate::{Alacritty, Avt};
+use crate::Alacritty;
 
-fn engines(cols: u16, rows: u16) -> [(&'static str, Box<dyn Screen>); 2] {
-    [
-        ("alacritty", Box::new(Alacritty::new(cols, rows, (8, 16)))),
-        ("avt", Box::new(Avt::new(cols, rows))),
-    ]
+fn engine(cols: u16, rows: u16) -> Alacritty {
+    Alacritty::new(cols, rows, (8, 16))
 }
 
 /// Visible text, one string per row, trailing blanks removed.
@@ -33,20 +29,19 @@ fn reply(s: &mut dyn Screen) -> Vec<u8> {
     buf[..n].to_vec()
 }
 
-/// Feed `input` to both engines, one byte at a time and as one block, and
-/// check the visible text against `expected`.
+/// Feed `input` one byte at a time and as one block, and check the visible
+/// text against `expected`.
 fn check(cols: u16, rows: u16, input: &[u8], expected: &[&str]) {
     for split in [false, true] {
-        for (name, mut s) in engines(cols, rows) {
-            if split {
-                for b in input {
-                    s.feed(core::slice::from_ref(b));
-                }
-            } else {
-                s.feed(input);
+        let mut s = engine(cols, rows);
+        if split {
+            for b in input {
+                s.feed(core::slice::from_ref(b));
             }
-            assert_eq!(text(&*s), expected, "{name}, split bytes: {split}");
+        } else {
+            s.feed(input);
         }
+        assert_eq!(text(&s), expected, "split bytes: {split}");
     }
 }
 
@@ -92,7 +87,8 @@ fn alternate_screen_restores_primary() {
 
 #[test]
 fn colours_and_attributes() {
-    for (name, mut s) in engines(8, 1) {
+    {
+        let (name, mut s) = ("alacritty", engine(8, 1));
         s.feed(b"\x1b[31ma\x1b[1mb\x1b[0;7mc\x1b[38;5;196md\x1b[0;38;2;1;2;3me");
         let cells: Vec<_> = (0..5).map(|c| s.cell(c, 0)).collect();
         assert_eq!(cells[0].fg, screen::palette(1), "{name}: SGR 31");
@@ -121,7 +117,8 @@ fn colours_and_attributes() {
 
 #[test]
 fn decckm_and_cursor_visibility() {
-    for (name, mut s) in engines(4, 2) {
+    {
+        let (name, mut s) = ("alacritty", engine(4, 2));
         assert!(!s.key_modes().app_cursor, "{name}");
         s.feed(b"\x1b[?1h\x1b[?25l");
         assert!(s.key_modes().app_cursor, "{name}: DECCKM set");
@@ -134,22 +131,44 @@ fn decckm_and_cursor_visibility() {
 
 #[test]
 fn answers_queries() {
-    for (name, mut s) in engines(10, 5) {
+    {
+        let (name, mut s) = ("alacritty", engine(10, 5));
         s.feed(b"\x1b[3;4H\x1b[6n");
-        assert_eq!(reply(&mut *s), b"\x1b[3;4R", "{name}: CPR");
+        assert_eq!(reply(&mut s), b"\x1b[3;4R", "{name}: CPR");
         s.feed(b"\x1b[c");
-        assert_eq!(reply(&mut *s), b"\x1b[?6c", "{name}: DA1");
+        assert_eq!(reply(&mut s), b"\x1b[?6c", "{name}: DA1");
         s.feed(b"\x1b[5n");
-        assert_eq!(reply(&mut *s), b"\x1b[0n", "{name}: DSR 5");
+        assert_eq!(reply(&mut s), b"\x1b[0n", "{name}: DSR 5");
     }
 }
 
 #[test]
 fn resize_keeps_text() {
-    for (name, mut s) in engines(6, 2) {
+    {
+        let (name, mut s) = ("alacritty", engine(6, 2));
         s.feed(b"hello");
         s.resize(10, 3);
         assert_eq!(s.size(), (10, 3), "{name}");
-        assert_eq!(text(&*s)[0], "hello", "{name}");
+        assert_eq!(text(&s)[0], "hello", "{name}");
     }
+}
+
+#[test]
+fn vertical_moves_stop_at_margins() {
+    // Region rows 2..=3 (1-based), cursor on row 3: CUU 5 stops at row 2,
+    // then CUD 5 from row 2 stops at row 3 (DEC VT100 User Guide, CUU/CUD).
+    check(
+        8,
+        5,
+        b"\x1b[2;3r\x1b[3;1H\x1b[5AU\x1b[2;5H\x1b[5BD",
+        &["", "U", "    D", "", ""],
+    );
+    // Origin mode: CUP 2;1 is region row 2 (screen row 4), CUU 1 goes to
+    // screen row 3.
+    check(
+        8,
+        8,
+        b"\x1b[3;6r\x1b[?6h\x1b[2;1H\x1b[1AX",
+        &["", "", "X", "", "", "", "", ""],
+    );
 }

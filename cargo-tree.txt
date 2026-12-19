@@ -25,9 +25,7 @@ vts-desktop v0.1.0 (./crates/vts-desktop)
 │       ├── find-msvc-tools v0.1.18
 │       └── shlex v2.0.1
 ├── vts-core v0.1.0 (./crates/vts-core)
-└── vts-spike v0.1.0 (./crates/vts-spike)
-    ├── avt v0.21.0
-    │   └── unicode-width v0.2.3
+└── vts-term v0.1.0 (./crates/vts-term)
     ├── vts-alacritty v0.26.0 (./crates/vts-alacritty) (*)
     └── vts-core v0.1.0 (./crates/vts-core)
 
@@ -36,7 +34,7 @@ vts-kernel v0.1.0 (./crates/vts-kernel)
 [build-dependencies]
 └── vts-core v0.1.0 (./crates/vts-core)
 
-vts-spike v0.1.0 (./crates/vts-spike) (*)
+vts-term v0.1.0 (./crates/vts-term) (*)
 
 # cargo tree --workspace --target aarch64-apple-darwin --edges normal,build
 
@@ -65,9 +63,7 @@ vts-desktop v0.1.0 (./crates/vts-desktop)
 │       ├── find-msvc-tools v0.1.18
 │       └── shlex v2.0.1
 ├── vts-core v0.1.0 (./crates/vts-core)
-└── vts-spike v0.1.0 (./crates/vts-spike)
-    ├── avt v0.21.0
-    │   └── unicode-width v0.2.3
+└── vts-term v0.1.0 (./crates/vts-term)
     ├── vts-alacritty v0.26.0 (./crates/vts-alacritty) (*)
     └── vts-core v0.1.0 (./crates/vts-core)
 
@@ -76,4 +72,4 @@ vts-kernel v0.1.0 (./crates/vts-kernel)
 [build-dependencies]
 └── vts-core v0.1.0 (./crates/vts-core)
 
-vts-spike v0.1.0 (./crates/vts-spike) (*)
+vts-term v0.1.0 (./crates/vts-term) (*)

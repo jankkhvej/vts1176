@@ -1,10 +1,9 @@
 //! The terminal screen as the rest of the core sees it: host output goes in,
 //! character cells come out.
 //!
-//! [`Screen`] is the small interface the terminal-state spike compares the
-//! two candidates behind (an `alacritty_terminal` fork and `avt`). The
-//! renderer, the main loop and the tests use only this trait, so the engine
-//! underneath can change without touching them.
+//! [`Screen`] is implemented by `vts-term` (our `alacritty_terminal` fork).
+//! The renderer, the main loop and the tests use only this trait, so the
+//! engine underneath can change without touching them.
 
 use crate::keyboard::KeyModes;
 use crate::{Cell, Rgb};

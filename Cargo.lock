@@ -9,15 +9,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
-name = "avt"
-version = "0.21.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5388f4bc60842cc41e641528a61f70bf7c5c01ac5b9665704d87c1d495a6eedc"
-dependencies = [
- "unicode-width",
-]
-
-[[package]]
 name = "base64"
 version = "0.22.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -453,7 +444,7 @@ version = "0.1.0"
 dependencies = [
  "minifb",
  "vts-core",
- "vts-spike",
+ "vts-term",
 ]
 
 [[package]]
@@ -464,10 +455,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "vts-spike"
+name = "vts-term"
 version = "0.1.0"
 dependencies = [
- "avt",
  "vts-alacritty",
  "vts-core",
 ]

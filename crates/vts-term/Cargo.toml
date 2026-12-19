@@ -1,0 +1,11 @@
+[package]
+name = "vts-term"
+description = "Terminal state behind vts-core's Screen trait: the vts-alacritty fork driven by vte."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vts-core.workspace = true
+vts-alacritty = { path = "../vts-alacritty" }

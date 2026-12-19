@@ -5,7 +5,7 @@ members = [
     "crates/vts-core",
     "crates/vts-desktop",
     "crates/vts-kernel",
-    "crates/vts-spike",
+    "crates/vts-term",
 ]
 # The kernel only builds for armv6-none-eabihf (see `cargo kernel` in
 # .cargo/config.toml), so plain `cargo build` / `cargo test` skip it.
@@ -13,7 +13,7 @@ default-members = [
     "crates/vts-alacritty",
     "crates/vts-core",
     "crates/vts-desktop",
-    "crates/vts-spike",
+    "crates/vts-term",
 ]
 
 [workspace.package]

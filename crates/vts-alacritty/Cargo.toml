@@ -1,6 +1,6 @@
 [package]
 name = "vts-alacritty"
-description = "no_std fork of the grid and term modules of alacritty_terminal 0.26.0, for the terminal-core spike."
+description = "no_std fork of the grid and term modules of alacritty_terminal 0.26.0."
 version = "0.26.0"
 edition = "2024"
 # The fork keeps upstream's licence, not the workspace's MIT OR Apache-2.0.

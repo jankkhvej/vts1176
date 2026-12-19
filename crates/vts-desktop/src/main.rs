@@ -2,11 +2,8 @@
 //! to a local shell over a PTY instead of SSH. Same traits and the same loop
 //! order as on the Pi, so most code is tested here first.
 //!
-//! Usage: vts-desktop [--core alacritty|avt] [--font 8x16|16x32] [--cols N] [--rows N]
-//!                    [--scale fit|1|2]
-//!        vts-desktop compare ... / replay ...   (spike tools, see compare.rs)
+//! Usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--scale fit|1|2]
 
-mod compare;
 mod pty;
 mod render;
 mod window;
@@ -20,7 +17,7 @@ use vts_core::font::{PackedFont, pack_bdf};
 use vts_core::keyboard::{Autorepeat, KeyEncoder, KeyModes, Layout};
 use vts_core::screen::Screen;
 use vts_core::{Display, Keyboard, Transport, TransportError};
-use vts_spike::{Alacritty, Avt};
+use vts_term::Alacritty;
 
 use pty::{Pty, Size};
 use render::Renderer;
@@ -35,15 +32,7 @@ const PARSER_BUDGET: Duration = Duration::from_millis(4);
 /// dropped and counted.
 const SEND_BUFFER: usize = 4096;
 
-/// Terminal engine under test in the spike.
-#[derive(Clone, Copy)]
-enum Core {
-    Alacritty,
-    Avt,
-}
-
 struct Options {
-    core: Core,
     font: &'static str,
     cols: u16,
     rows: u16,
@@ -52,7 +41,6 @@ struct Options {
 
 fn parse_args() -> Result<Options, String> {
     let mut o = Options {
-        core: Core::Alacritty,
         font: FONT_16X32,
         cols: 128,
         rows: 48,
@@ -62,13 +50,6 @@ fn parse_args() -> Result<Options, String> {
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or(format!("{arg} needs a value"));
         match arg.as_str() {
-            "--core" => {
-                o.core = match value()?.as_str() {
-                    "alacritty" => Core::Alacritty,
-                    "avt" => Core::Avt,
-                    v => return Err(format!("unknown core {v}; use alacritty or avt")),
-                }
-            }
             "--font" => {
                 o.font = match value()?.as_str() {
                     "8x16" => FONT_8X16,
@@ -87,7 +68,7 @@ fn parse_args() -> Result<Options, String> {
                 }
             }
             "-h" | "--help" => {
-                return Err("usage: vts-desktop [--core alacritty|avt] [--font 8x16|16x32] [--cols N] [--rows N] [--scale fit|1|2]".into());
+                return Err("usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--scale fit|1|2]".into());
             }
             _ => return Err(format!("unknown argument {arg}; see --help")),
         }
@@ -103,17 +84,6 @@ fn number(s: &str) -> Result<u16, String> {
 }
 
 fn main() -> ExitCode {
-    let mut args = std::env::args().skip(1);
-    let sub = args.next();
-    if let Some(sub @ ("compare" | "replay")) = sub.as_deref() {
-        return match compare::run(sub == "replay", args.collect()) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(e) => {
-                eprintln!("{e}");
-                ExitCode::FAILURE
-            }
-        };
-    }
     let opts = match parse_args() {
         Ok(o) => o,
         Err(e) => {
@@ -151,10 +121,7 @@ fn run(opts: Options) -> Result<(), String> {
         .map_err(|e| format!("pty: {e}"))?;
 
     let cell_px = (font.width() as u16, font.height() as u16);
-    let mut screen: Box<dyn Screen> = match opts.core {
-        Core::Alacritty => Box::new(Alacritty::new(cols, rows, cell_px)),
-        Core::Avt => Box::new(Avt::new(cols, rows)),
-    };
+    let mut screen = Alacritty::new(cols, rows, cell_px);
     let mut renderer = Renderer::new(cols, rows);
     let mut encoder = KeyEncoder::new(Layout::Us);
     let mut repeat = Autorepeat::default();
@@ -196,7 +163,7 @@ fn run(opts: Options) -> Result<(), String> {
         }
 
         // 2. Render changed cells.
-        if renderer.render(&*screen, &mut desktop) {
+        if renderer.render(&screen, &mut desktop) {
             desktop.present();
         }
 
