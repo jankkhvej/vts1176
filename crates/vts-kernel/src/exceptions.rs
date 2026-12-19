@@ -2,9 +2,9 @@
 //!
 //! The vector table and entry code are in vectors.s. Every exception but
 //! IRQ is fatal: the reason goes into the reset note, the report to the
-//! serial console and onto the screen (red), and the CPU stops; the
-//! watchdog restarts the board after [`HOLD_REPORT_MS`] and the next boot
-//! shows the reason (brief, Robustness rule 11).
+//! serial console and onto the screen (red), held there for a while
+//! (console.rs), and the CPU stops; the watchdog restarts the board and
+//! the next boot shows the reason (brief, Robustness rule 11).
 
 use core::arch::asm;
 use core::fmt::Write;
@@ -12,14 +12,10 @@ use core::fmt::Write;
 use vts_board::fault::{self, Exception};
 use vts_board::resetnote::Reason;
 
-use crate::{console, cpu, note};
+use crate::{console, note};
 
 // `raw`: the file is plain assembly, its braces are register lists.
 core::arch::global_asm!(include_str!("vectors.s"), options(raw));
-
-/// How long a fault or panic report stays on the screen before the
-/// watchdog resets the board (if it runs), so it can be photographed.
-pub const HOLD_REPORT_MS: u32 = 15_000;
 
 unsafe extern "C" {
     static __vectors: u8;
@@ -55,7 +51,7 @@ pub struct Frame {
 /// Called from vectors.s on the exception's own stack, interrupts masked.
 #[unsafe(no_mangle)]
 extern "C" fn exception_fault(vector: u32, frame: &Frame) -> ! {
-    let mut out = console::Report::start(HOLD_REPORT_MS);
+    let mut out = console::Report::start();
     // The note first, in case the report itself fails. A fault while
     // reporting another keeps the first one's note.
     let address = match Exception::from_vector(vector) {
@@ -128,7 +124,7 @@ extern "C" fn exception_fault(vector: u32, frame: &Frame) -> ! {
         frame.sp, frame.lr, frame.spsr
     );
     let _ = write!(out, "stopped.\r\n");
-    cpu::halt()
+    out.hold_then_stop()
 }
 
 const THUMB: u32 = 1 << 5;

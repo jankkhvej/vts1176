@@ -18,6 +18,8 @@ const PM: usize = PERIPHERAL_BASE + wdog::PM_OFFSET;
 
 /// Stall time before the reset, for the main loop (brief: 2 s).
 pub const TIMEOUT_MS: u32 = 2000;
+/// The longest stall time the hardware holds (just under 16 s).
+pub const MAX_TIMEOUT_MS: u32 = wdog::MAX_TIMEOUT_MS;
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static TIMEOUT: AtomicU32 = AtomicU32::new(TIMEOUT_MS);
@@ -33,6 +35,11 @@ pub fn start() {
 pub fn set_timeout(ms: u32) {
     TIMEOUT.store(ms, Ordering::Relaxed);
     kick();
+}
+
+/// Whether the watchdog was started.
+pub fn running() -> bool {
+    RUNNING.load(Ordering::Relaxed)
 }
 
 /// Restart the countdown. Does nothing if the watchdog was not started.

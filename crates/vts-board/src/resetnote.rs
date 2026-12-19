@@ -71,6 +71,9 @@ pub struct Progress {
     /// A fault test has run since the last power-on, so the next boot
     /// skips it whatever ended that run.
     pub fault_test_done: bool,
+    /// Boots since the last one that found no valid note (that one is
+    /// boot 1), so restarts can be told apart on the screen.
+    pub boot: u32,
 }
 
 /// What the last run left: the reason and its progress.
@@ -92,17 +95,17 @@ const FAULT_TEST_DONE: u32 = 1 << 16;
 const STAGE_SHIFT: u32 = 20;
 const STEP_SHIFT: u32 = 24;
 
-/// The note as stored: a magic word, the reason and progress in four
-/// words, and a check word over all of them.
+/// The note as stored: a magic word, the reason and progress in five
+/// words (the last is the boot count), and a check word over all of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub struct Note {
     magic: u32,
-    words: [u32; 4],
+    words: [u32; 5],
     check: u32,
 }
 
-fn check(magic: u32, words: &[u32; 4]) -> u32 {
+fn check(magic: u32, words: &[u32; 5]) -> u32 {
     words
         .iter()
         .fold(magic ^ 0xa5a5_a5a5, |acc, w| acc.rotate_left(7) ^ w)
@@ -129,7 +132,7 @@ impl Note {
         if progress.fault_test_done {
             first |= FAULT_TEST_DONE;
         }
-        let words = [first, rest[0], rest[1], rest[2]];
+        let words = [first, rest[0], rest[1], rest[2], progress.boot];
         Note {
             magic: MAGIC,
             words,
@@ -142,7 +145,7 @@ impl Note {
         if self.magic != MAGIC || self.check != check(self.magic, &self.words) {
             return None;
         }
-        let [first, vector, pc, address] = self.words;
+        let [first, vector, pc, address, boot] = self.words;
         // Bits 19:17 are never set.
         if first & 0x000e_0000 != 0 {
             return None;
@@ -163,6 +166,7 @@ impl Note {
             step: (first >> STEP_SHIFT) as u8,
             stage: (first >> STAGE_SHIFT & 0xf) as u8,
             fault_test_done: first & FAULT_TEST_DONE != 0,
+            boot,
         };
         Some(Record { reason, progress })
     }
@@ -180,11 +184,13 @@ mod tests {
                 step: 17,
                 stage: 3,
                 fault_test_done: true,
+                boot: 2,
             },
             Progress {
                 step: 255,
                 stage: 15,
                 fault_test_done: false,
+                boot: u32::MAX,
             },
         ];
         for reason in [
@@ -220,17 +226,19 @@ mod tests {
             step: 1,
             stage: 200,
             fault_test_done: false,
+            boot: 7,
         };
         let read = Note::new(Reason::Running(Phase::Boot), progress).read();
         assert_eq!(read.map(|r| r.progress.stage), Some(15));
         assert_eq!(read.map(|r| r.progress.step), Some(1));
+        assert_eq!(read.map(|r| r.progress.boot), Some(7));
     }
 
     #[test]
     fn noise_and_damage_are_rejected() {
         let zero = Note {
             magic: 0,
-            words: [0; 4],
+            words: [0; 5],
             check: 0,
         };
         assert_eq!(zero.read(), None);
@@ -249,5 +257,8 @@ mod tests {
         note.words[0] |= 1 << 18;
         note.check = check(MAGIC, &note.words);
         assert_eq!(note.read(), None, "unused bit set");
+        let mut note = Note::new(Reason::Running(Phase::Boot), Progress::default());
+        note.words[4] = 5;
+        assert_eq!(note.read(), None, "boot count changed, check word not");
     }
 }

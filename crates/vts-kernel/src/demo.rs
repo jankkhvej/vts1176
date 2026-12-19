@@ -287,7 +287,8 @@ fn header(p: &Painter, at: &Step, draw_ms: Option<u32>, seconds_left: u32) {
         None => line!("drawing..."),
     };
     let l = line!(
-        " VTS1176 display test | step {}/{} | rotation {} | {} | next in {:>2} s ",
+        " VTS1176 display test | boot {} | step {}/{} | rotation {} | {} | next in {:>2} s ",
+        note::boot(),
         at.index + 1,
         at.total,
         at.rotation.degrees(),

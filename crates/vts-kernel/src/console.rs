@@ -18,7 +18,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use crate::fb::{self, Framebuffer};
 use crate::surface::{Rotation, Surface};
 use crate::text::{self, Line, Painter};
-use crate::{timer, uart, watchdog};
+use crate::{cpu, note, timer, uart, watchdog};
 
 /// The usual landscape mounting of the panel (brief, display plan).
 const ROTATION: Rotation = Rotation::R270;
@@ -120,15 +120,22 @@ impl BootLog {
         self.row += p.wrapped(self.row, line, GREY, BLACK);
     }
 
+    /// The title bar: boot number and `extra`.
+    fn title(p: &Painter, extra: &str) {
+        let mut l = Line::new();
+        let _ = write!(l, " VTS1176 boot log | boot {}{extra}", note::boot());
+        p.surface
+            .fill_rect(0, 0, p.surface.width(), p.cell_height(), AMBER);
+        p.text(0, 0, l.as_str(), BLACK, AMBER);
+    }
+
     /// Clear the screen and paint the newest lines that fit under the title.
     fn repaint(&mut self) {
         let Some(fb) = self.fb.as_ref() else { return };
         let p = Self::painter(fb);
         let (cols, rows) = p.grid();
         fb.clear(BLACK);
-        p.surface
-            .fill_rect(0, 0, p.surface.width(), p.cell_height(), AMBER);
-        p.text(0, 0, " VTS1176 boot log", BLACK, AMBER);
+        Self::title(&p, "");
         let mut first = self.count;
         let mut need = 1;
         while first > 0 && need + rows_for(self.lines[first - 1].as_str(), cols) <= rows {
@@ -171,11 +178,55 @@ pub fn take_framebuffer() -> Option<Framebuffer> {
     unsafe { (*addr_of_mut!(BOOT_LOG)).fb.take() }
 }
 
-/// Keep the screen as it is for `ms` milliseconds, kicking the watchdog,
-/// so it can be read or photographed.
-pub fn hold(ms: u32) {
-    let end = timer::now() + u64::from(ms) * 1000;
-    while timer::now() < end {
+/// How long the boot log and fault reports stay on the screen, from
+/// `vts.hold=SECONDS` (0 = the defaults below).
+static HOLD_MS: AtomicU32 = AtomicU32::new(0);
+/// The boot log after a reset that was not a power-on.
+const BOOT_HOLD_MS: u32 = 8_000;
+/// A fault or panic report, before the watchdog resets the board.
+const REPORT_HOLD_MS: u32 = 15_000;
+/// Longest hold `vts.hold` can ask for.
+const MAX_HOLD_S: u32 = 600;
+
+/// Use `seconds` (capped at 10 minutes) for both holds instead of the
+/// defaults.
+pub fn set_hold(seconds: u32) {
+    HOLD_MS.store(seconds.min(MAX_HOLD_S) * 1000, Ordering::Relaxed);
+}
+
+fn hold_ms(default: u32) -> u32 {
+    match HOLD_MS.load(Ordering::Relaxed) {
+        0 => default,
+        ms => ms,
+    }
+}
+
+/// How long [`hold_boot_log`] holds, in seconds.
+pub fn boot_hold_seconds() -> u32 {
+    hold_ms(BOOT_HOLD_MS) / 1000
+}
+
+/// Keep the boot log on the screen, with a countdown in its title, kicking
+/// the watchdog, so it can be read or photographed.
+pub fn hold_boot_log() {
+    let end = timer::now() + u64::from(hold_ms(BOOT_HOLD_MS)) * 1000;
+    let mut shown = u64::MAX;
+    loop {
+        let now = timer::now();
+        if now >= end {
+            break;
+        }
+        let left = (end - now).div_ceil(1_000_000);
+        if left != shown {
+            shown = left;
+            // SAFETY: as in `Log::write_str`.
+            let log = unsafe { &*core::ptr::addr_of!(BOOT_LOG) };
+            if let Some(fb) = log.fb.as_ref() {
+                let mut l = Line::new();
+                let _ = write!(l, " | holding this screen, {left} s left ");
+                BootLog::title(&BootLog::painter(fb), l.as_str());
+            }
+        }
         watchdog::kick();
         timer::delay_ms(250);
     }
@@ -224,10 +275,10 @@ pub struct Report {
 }
 
 impl Report {
-    /// Start a report. Also gives the watchdog `hold_ms` before it resets
-    /// the board, so the screen can be photographed.
-    pub fn start(hold_ms: u32) -> Report {
-        watchdog::set_timeout(hold_ms);
+    /// Start a report. Gives the watchdog the longest time it has while
+    /// the report is painted; [`Report::hold_then_stop`] ends it.
+    pub fn start() -> Report {
+        watchdog::set_timeout(watchdog::MAX_TIMEOUT_MS);
         let first = !REPORTING.load(Ordering::Relaxed);
         REPORTING.store(true, Ordering::Relaxed);
         let base = TARGET_BASE.load(Ordering::Relaxed) as usize;
@@ -259,6 +310,55 @@ impl Report {
         self.nested
     }
 
+    fn title(p: &Painter, extra: &str) {
+        let mut l = Line::new();
+        let _ = write!(l, " VTS1176 stopped | boot {}{extra}", note::boot());
+        p.surface
+            .fill_rect(0, 0, p.surface.width(), p.cell_height(), WHITE);
+        p.text(0, 0, l.as_str(), RED, WHITE);
+    }
+
+    /// Keep the report on the screen (by default 15 s, or `vts.hold`),
+    /// with a countdown, kicking the watchdog; then stop the CPU and let
+    /// the watchdog (if running) reset the board after its normal time.
+    /// Polls the timer: interrupts are masked on the fatal paths.
+    pub fn hold_then_stop(self) -> ! {
+        let watchdog_on = watchdog::running();
+        let end = timer::now() + u64::from(hold_ms(REPORT_HOLD_MS)) * 1000;
+        let mut shown = u64::MAX;
+        loop {
+            let now = timer::now();
+            if now >= end {
+                break;
+            }
+            let left = (end - now).div_ceil(1_000_000);
+            if left != shown {
+                shown = left;
+                if let Some(fb) = self.fb.as_ref() {
+                    let surface = Surface {
+                        fb,
+                        rotation: self.rotation,
+                    };
+                    let p = Painter {
+                        surface,
+                        font: text::font_for(&surface),
+                        scale: 1,
+                    };
+                    let mut l = Line::new();
+                    let _ = if watchdog_on {
+                        write!(l, " | restart in {left} s ")
+                    } else {
+                        write!(l, " | watchdog off, halting in {left} s ")
+                    };
+                    Self::title(&p, l.as_str());
+                }
+            }
+            watchdog::kick();
+        }
+        watchdog::set_timeout(watchdog::TIMEOUT_MS);
+        cpu::halt()
+    }
+
     fn paint_line(&mut self) {
         let Some(fb) = self.fb.as_ref() else { return };
         let surface = Surface {
@@ -272,9 +372,7 @@ impl Report {
         };
         if !self.cleared {
             fb.clear(RED);
-            p.surface
-                .fill_rect(0, 0, surface.width(), p.cell_height(), WHITE);
-            p.text(0, 0, " VTS1176 stopped", RED, WHITE);
+            Self::title(&p, "");
             self.cleared = true;
         }
         self.row += p.wrapped(self.row, self.line.as_str(), WHITE, RED);

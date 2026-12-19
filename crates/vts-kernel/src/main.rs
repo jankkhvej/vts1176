@@ -93,15 +93,24 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             watchdog::reset_status()
         );
     }
+    // How long the boot log and fault reports stay on the screen.
+    if let Some(s) = cmdline.and_then(|c| atags::arg(c, "vts.hold")) {
+        match s.parse() {
+            Ok(seconds) => console::set_hold(seconds),
+            Err(_) => {
+                let _ = write!(console::Log, "vts.hold={s}: not a number of seconds\r\n");
+            }
+        }
+    }
     // After a reset that was not a power-on, keep the boot log on the
     // screen long enough to photograph it.
     if last.is_some() {
         let _ = write!(
             console::Log,
             "holding this screen for {} s\r\n",
-            HOLD_BOOT_LOG_MS / 1000
+            console::boot_hold_seconds()
         );
-        console::hold(HOLD_BOOT_LOG_MS);
+        console::hold_boot_log();
     }
     // A fault test runs once per power-on: after the reset it causes (the
     // watchdog restarts the stopped board), and after any later one, the
@@ -128,10 +137,6 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
         console::take_framebuffer(),
     )
 }
-
-/// How long the boot log stays on the screen after a reset that was not
-/// a power-on.
-const HOLD_BOOT_LOG_MS: u32 = 8_000;
 
 /// One line about how the last run ended, for the log and the screen.
 /// `found` says which copies of the note held it (see note.rs).
@@ -255,7 +260,7 @@ fn progress(out: &mut impl Write, phase: Phase, step: u8, stage: u8) -> core::fm
 
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
-    let mut out = console::Report::start(exceptions::HOLD_REPORT_MS);
+    let mut out = console::Report::start();
     if !out.nested() {
         note::set(Reason::Panic(note::phase()));
     }
@@ -263,5 +268,5 @@ fn panic(info: &PanicInfo) -> ! {
     let (step, stage) = note::progress();
     let _ = progress(&mut out, note::phase(), step, stage);
     let _ = write!(out, "\r\n    {}\r\nstopped.\r\n", info.message());
-    cpu::halt()
+    out.hold_then_stop()
 }

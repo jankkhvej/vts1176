@@ -31,6 +31,8 @@ static STAGE: AtomicU8 = AtomicU8::new(0);
 /// A fault test has run since the last power-on (carried from note to
 /// note).
 static FAULT_TEST_DONE: AtomicBool = AtomicBool::new(false);
+/// This boot's number since the last boot without a valid note.
+static BOOT: AtomicU32 = AtomicU32::new(1);
 
 /// Which copies of the last run's note were valid.
 #[derive(Clone, Copy)]
@@ -58,10 +60,20 @@ pub fn init(arm_ram_end: Option<u32>) -> (Option<Record>, Found) {
         high: high.is_some(),
     };
     let last = near.or(high);
+    BOOT.store(
+        last.map_or(1, |r| r.progress.boot.wrapping_add(1)),
+        Ordering::Relaxed,
+    );
     if last.is_some_and(|r| r.progress.fault_test_done) {
         FAULT_TEST_DONE.store(true, Ordering::Relaxed);
     }
     (last, found)
+}
+
+/// This boot's number: 1 when no valid note was found, else one more
+/// than the last run's.
+pub fn boot() -> u32 {
+    BOOT.load(Ordering::Relaxed)
 }
 
 /// Whether a fault test has run since the last power-on.
@@ -117,6 +129,7 @@ fn write(reason: Reason) {
         step: STEP.load(Ordering::Relaxed),
         stage: STAGE.load(Ordering::Relaxed),
         fault_test_done: FAULT_TEST_DONE.load(Ordering::Relaxed),
+        boot: BOOT.load(Ordering::Relaxed),
     };
     let note = Note::new(reason, progress);
     // SAFETY: the note is only written here, from the main code or from
