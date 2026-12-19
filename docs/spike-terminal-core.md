@@ -76,8 +76,6 @@ and RETURNs and saves every screen of menus 1 and 2 as text and PNG.
 
 ## Follow-ups
 
-- Report the CUU/CUD margin and origin-mode bug upstream, with the fork's
-  fix and test.
 - Synchronized updates (mode 2026) are processed at once, not buffered; the
   parser's time budget already keeps intermediate states off the screen.
 - Everything linked into `kernel.img` must be read in full. Before the
