@@ -9,8 +9,11 @@ for the ARM1176JZF-S core inside the BCM2835.
 
 > **Status:** early. `kernel.img` boots on a real Pi 1 Model B, sets up the
 > HDMI framebuffer, reads the display's EDID and runs a display test with the
-> built-in Terminus font, including software screen rotation. There is no
-> keyboard, network or terminal yet. See the [project brief](docs/brief.md).
+> built-in Terminus font, including software screen rotation. On the Pi there
+> is no keyboard, network or terminal yet. A macOS desktop harness runs a local
+> shell in a window with the same keyboard code; its screen is still a minimal
+> placeholder until the terminal core is chosen. See the
+> [project brief](docs/brief.md).
 
 ## What it is
 
@@ -42,13 +45,14 @@ host-key pinning, and a setup menu. Later milestones are in the
 ## Repository layout
 
 ```
-crates/vts-core/     terminal core (no_std): Display, Keyboard, Transport traits, font packing
+crates/vts-core/     terminal core (no_std): Display, Keyboard, Transport traits, font packing,
+                     key encoding and autorepeat
+crates/vts-desktop/  macOS test harness: minifb window + local shell on a PTY
 crates/vts-kernel/   bare-metal kernel.img for the Pi: startup, UART, mailbox, framebuffer
 assets/fonts/        bundled Terminus BDF files with their licence
 boot/config.txt      config.txt for the SD card boot partition
 scripts/             build and QEMU helpers
 docs/                project brief and ideas
-crates/vts-desktop/  macOS test harness (window + local PTY) (later)
 third_party/         vendored C code (FreeBSD ports etc.) with upstream hash + license (later)
 vendor/              vendored Rust crates (cargo vendor) (later)
 ```
@@ -56,11 +60,14 @@ vendor/              vendored Rust crates (cargo vendor) (later)
 ## Building
 
 Requires rustup (the pinned nightly in `rust-toolchain.toml` is installed on
-first use) and QEMU for the emulator.
+first use) and QEMU for the emulator. The desktop harness also needs the Xcode
+Command Line Tools: `minifb` compiles a few Objective-C files.
 
 ```sh
-cargo build                    # core (host)
+cargo build                    # core and desktop harness (host)
 cargo test
+cargo run -p vts-desktop       # harness: your $SHELL in a window (macOS)
+cargo run -p vts-desktop -- --font 8x16 --cols 80 --rows 24 --scale 1
 scripts/build-kernel.sh        # -> target/kernel.img
 scripts/run-qemu.sh            # boot it in QEMU raspi1ap; quit with Ctrl-A X
 ```

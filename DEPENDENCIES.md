@@ -10,6 +10,12 @@ Licence policy and review rules: [CLAUDE.md](CLAUDE.md) and
 | Name | Version / commit | Licence | Kind | Used by | Upstream | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | Terminus Font (BDF: `ter-u16n`, `ter-u32n`) | 4.49.1 (tarball sha256 `d961c1b7…ef79`) | OFL-1.1 (Reserved Font Name "Terminus Font") | font | `vts-kernel` (packed at build time, embedded) | <https://terminus-font.sourceforge.net/> | Unmodified BDF + `OFL.TXT` in `assets/fonts/terminus/`; the converted form is not called "Terminus Font" |
+| `minifb` | 0.29.1 | MIT OR Apache-2.0 | crate (dev harness only) | `vts-desktop` | <https://github.com/emoon/rust_minifb> | `default-features = false`. Has a `build.rs`: compiles three Objective-C files with `cc` and links Metal/MetalKit; read and allowed in `deny.toml` |
+| `raw-window-handle` | 0.6.2 | MIT OR Apache-2.0 OR Zlib | crate (via `minifb`) | `vts-desktop` | <https://github.com/rust-windowing/raw-window-handle> | |
+| `web-time` | 1.1.0 | MIT OR Apache-2.0 | crate (via `minifb`) | `vts-desktop` | <https://github.com/daxpedda/web-time> | |
+| `cc` | 1.14.0 | MIT OR Apache-2.0 | crate (build, via `minifb`) | `minifb` build script | <https://github.com/rust-lang/cc-rs> | Pinned in `Cargo.lock` one release behind the newest: 1.15.0 was one day old when `cc` was added |
+| `find-msvc-tools` | 0.1.18 | MIT OR Apache-2.0 | crate (build, via `cc`) | `minifb` build script | <https://github.com/rust-lang/cc-rs> | |
+| `shlex` | 2.0.1 | MIT OR Apache-2.0 | crate (build, via `cc`) | `minifb` build script | <https://github.com/comex/rust-shlex> | |
 
 Kind: `crate` (Rust, vendored), `c` (C code in `third_party/`), `port`
 (code ported into our source, original header kept), `font`, `toolchain`.
