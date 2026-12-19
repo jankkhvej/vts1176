@@ -57,6 +57,7 @@ extern "C" fn exception_fault(vector: u32, frame: &Frame) -> ! {
         _ => 0,
     };
     note::set(Reason::Exception {
+        phase: note::phase(),
         vector,
         pc: frame.pc,
         address,

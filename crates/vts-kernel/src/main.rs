@@ -47,12 +47,12 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     uart::write_str(vts_core::NAME);
     uart::write_str("\r\n");
     exceptions::init();
-    memory_map();
+    let arm_ram_end = memory_map();
     // What the last run left in the reset note; from now on the note says
     // this run is starting up.
-    let last = note::last();
+    let (last, found) = note::init(arm_ram_end);
     note::set(Reason::Running(Phase::Boot));
-    let last_reset = last_reset_line(last);
+    let last_reset = last_reset_line(last, found);
     let _ = write!(uart::Console, "{}\r\n", last_reset.as_str());
     irq::init();
     let wakeup = timer::init();
@@ -96,7 +96,13 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     if let Some(name) = cmdline.and_then(|c| atags::arg(c, "vts.fault")) {
         if matches!(
             last,
-            Some(Reason::Exception { .. } | Reason::Running(Phase::FaultTest))
+            Some(
+                Reason::Running(Phase::FaultTest)
+                    | Reason::Exception {
+                        phase: Phase::FaultTest,
+                        ..
+                    }
+            )
         ) {
             let _ = write!(
                 uart::Console,
@@ -114,7 +120,8 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
 }
 
 /// One line about how the last run ended, for the log and the screen.
-fn last_reset_line(last: Option<Reason>) -> demo::Line {
+/// `found` says which copies of the note held it (see note.rs).
+fn last_reset_line(last: Option<Reason>, found: note::Found) -> demo::Line {
     let mut l = demo::Line::new();
     let _ = match last {
         None => write!(l, "Last reset: power-on (no note from the last run)"),
@@ -124,6 +131,7 @@ fn last_reset_line(last: Option<Reason>) -> demo::Line {
             phase.name()
         ),
         Some(Reason::Exception {
+            phase,
             vector,
             pc,
             address,
@@ -131,18 +139,27 @@ fn last_reset_line(last: Option<Reason>) -> demo::Line {
             let name = Exception::from_vector(vector).map_or("unknown exception", Exception::name);
             write!(
                 l,
-                "Last reset: after a {name} at pc {pc:#010x}, address {address:#010x}"
+                "Last reset: after a {name} at pc {pc:#010x}, address {address:#010x}, while {}",
+                phase.name()
             )
         }
         Some(Reason::Panic) => write!(l, "Last reset: after a panic"),
     };
+    let yes_no = |b| if b { "yes" } else { "no" };
+    let _ = write!(
+        l,
+        " [note near kernel: {}, at 16 MB: {}]",
+        yes_no(found.near),
+        yes_no(found.high)
+    );
     l
 }
 
 /// Ask the firmware how the RAM is split, then build the map and turn on
 /// the MMU and caches. Without the split only the kernel and the
-/// peripherals are mapped, and the display test will fault.
-fn memory_map() {
+/// peripherals are mapped, and the display test will fault. Returns the
+/// end of the ARM's RAM if it is mapped.
+fn memory_map() -> Option<u32> {
     let split = mailbox::memory_split();
     match &split {
         Some(s) => {
@@ -164,9 +181,11 @@ fn memory_map() {
                 "mmu: on, {tables} page table(s), control {:#010x}\r\n",
                 mmu::control_register()
             );
+            split.map(|s| s.arm.0.saturating_add(s.arm.1))
         }
         Err(e) => {
             let _ = write!(uart::Console, "mmu: not enabled: {e:?}\r\n");
+            None
         }
     }
 }

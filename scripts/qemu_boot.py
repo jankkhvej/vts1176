@@ -11,7 +11,10 @@ machine as soon as the watchdog is armed instead of after its timeout.
 
 Interactive (serial on the terminal, quit with Ctrl-A X):
 
-    scripts/qemu_boot.py [--cmdline "vts.mode=..."] [path/to/kernel.img]
+    scripts/qemu_boot.py [--cmdline "vts.mode=..."] [--image path/to/kernel.img] [QEMU options]
+
+Every argument other than --cmdline and --image goes to QEMU unchanged,
+for example `-d int,guest_errors`.
 
 Also imported by qemu-faults.py. Python 3, standard library only.
 """
@@ -76,9 +79,11 @@ def boot(image: pathlib.Path, cmdline: str, until: str, timeout_s: float = 15) -
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--cmdline", default="", help="kernel command line")
-    parser.add_argument("image", nargs="?", default=str(DEFAULT_IMAGE))
+    # No positional arguments and no -h of our own: anything not ours,
+    # options and their values alike, is passed to QEMU in order.
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    parser.add_argument("--cmdline", default="")
+    parser.add_argument("--image", default=str(DEFAULT_IMAGE))
     args, extra = parser.parse_known_args()
     with tempfile.TemporaryDirectory() as tmp:
         tags = pathlib.Path(tmp) / "atags.bin"

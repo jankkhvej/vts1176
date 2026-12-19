@@ -13,8 +13,14 @@ pub enum Reason {
     /// watchdog (or the reset button) restarted a stalled system.
     Running(Phase),
     /// Stopped by a processor exception (`vector` as in `fault::Exception`)
-    /// at `pc`; `address` is the fault address for aborts, else 0.
-    Exception { vector: u32, pc: u32, address: u32 },
+    /// at `pc` while in `phase`; `address` is the fault address for
+    /// aborts, else 0.
+    Exception {
+        phase: Phase,
+        vector: u32,
+        pc: u32,
+        address: u32,
+    },
     /// Stopped by a Rust panic.
     Panic,
 }
@@ -70,10 +76,11 @@ impl Note {
         let words = match reason {
             Reason::Running(phase) => [RUNNING, phase as u32, 0, 0],
             Reason::Exception {
+                phase,
                 vector,
                 pc,
                 address,
-            } => [EXCEPTION, vector, pc, address],
+            } => [EXCEPTION | (phase as u32) << 8, vector, pc, address],
             Reason::Panic => [PANIC, 0, 0, 0],
         };
         Note {
@@ -90,11 +97,13 @@ impl Note {
         }
         match self.words {
             [RUNNING, phase, _, _] => Phase::from_u32(phase).map(Reason::Running),
-            [EXCEPTION, vector, pc, address] => Some(Reason::Exception {
-                vector,
-                pc,
-                address,
-            }),
+            [kind, vector, pc, address] if kind & 0xff == EXCEPTION => Phase::from_u32(kind >> 8)
+                .map(|phase| Reason::Exception {
+                    phase,
+                    vector,
+                    pc,
+                    address,
+                }),
             [PANIC, _, _, _] => Some(Reason::Panic),
             _ => None,
         }
@@ -111,9 +120,16 @@ mod tests {
             Reason::Running(Phase::Boot),
             Reason::Running(Phase::DisplayTest),
             Reason::Exception {
+                phase: Phase::FaultTest,
                 vector: 4,
                 pc: 0xb360,
                 address: 0x4_0e78,
+            },
+            Reason::Exception {
+                phase: Phase::DisplayTest,
+                vector: 1,
+                pc: 0x8000,
+                address: 0,
             },
             Reason::Panic,
         ] {

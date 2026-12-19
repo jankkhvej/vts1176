@@ -7,7 +7,7 @@
 //! armed instead of after the timeout, so the QEMU scripts boot with
 //! `vts.watchdog=off`.
 
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use vts_board::wdog;
 
@@ -16,15 +16,23 @@ use crate::mmio::{PERIPHERAL_BASE, read, write};
 
 const PM: usize = PERIPHERAL_BASE + wdog::PM_OFFSET;
 
-/// Stall time before the reset.
+/// Stall time before the reset, for the main loop (brief: 2 s).
 pub const TIMEOUT_MS: u32 = 2000;
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
+static TIMEOUT: AtomicU32 = AtomicU32::new(TIMEOUT_MS);
 
 /// Arm the watchdog; from now on [`kick`] must come within [`TIMEOUT_MS`].
 pub fn start() {
     RUNNING.store(true, Ordering::Relaxed);
     arm();
+}
+
+/// Change the stall time (and restart the countdown if running). For
+/// boot-time test code that waits on the firmware for unbounded times.
+pub fn set_timeout(ms: u32) {
+    TIMEOUT.store(ms, Ordering::Relaxed);
+    kick();
 }
 
 /// Restart the countdown. Does nothing if the watchdog was not started.
@@ -36,7 +44,7 @@ pub fn kick() {
 
 /// Arm even if the watchdog is off (the hang test).
 pub fn arm() {
-    write(PM + wdog::WDOG, wdog::wdog(TIMEOUT_MS));
+    write(PM + wdog::WDOG, wdog::wdog(TIMEOUT.load(Ordering::Relaxed)));
     write(PM + wdog::RSTC, wdog::rstc_arm(read(PM + wdog::RSTC)));
     cpu::dmb();
 }

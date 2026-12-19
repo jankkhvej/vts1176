@@ -15,6 +15,8 @@ static FONT_8X16: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/font_8x16.bi
 static FONT_16X32: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/font_16x32.bin"));
 
 const SCREEN_MS: u32 = 5_000;
+/// Watchdog stall time while the display test runs.
+const DISPLAY_TEST_WATCHDOG_MS: u32 = 10_000;
 const EDID_SCREEN_MS: u32 = 10_000;
 
 // RGB565 colours.
@@ -139,6 +141,10 @@ macro_rules! line {
 
 pub fn run(mode_label: &str, boot_tags: usize, boot_kind: &str, last_reset: &str) -> ! {
     note::set(Reason::Running(Phase::DisplayTest));
+    // The display test waits on the firmware (EDID, mode changes,
+    // framebuffer allocation) with no time bound of its own, so it gets a
+    // longer watchdog time than the main loop, and kicks at every step.
+    watchdog::set_timeout(DISPLAY_TEST_WATCHDOG_MS);
     let small = PackedFont::new(FONT_8X16).expect("built-in 8x16 font");
     let large = PackedFont::new(FONT_16X32).expect("built-in 16x32 font");
 
@@ -177,6 +183,7 @@ pub fn run(mode_label: &str, boot_tags: usize, boot_kind: &str, last_reset: &str
     let mut current: Option<Framebuffer> = None;
     loop {
         for (step, &(i, rotation)) in steps.iter().enumerate() {
+            watchdog::kick();
             let screen = &SCREENS[i];
             let (w, h) = match screen.size {
                 Size::Native => (sw, sh),
