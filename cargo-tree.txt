@@ -37,7 +37,8 @@ vts-kernel v0.1.0 (./crates/vts-kernel)
 │   ├── const-default v1.0.0
 │   └── rustversion v1.0.23 (proc-macro)
 ├── vts-board v0.1.0 (./crates/vts-board)
-└── vts-core v0.1.0 (./crates/vts-core)
+├── vts-core v0.1.0 (./crates/vts-core)
+└── vts-term v0.1.0 (./crates/vts-term) (*)
 [build-dependencies]
 └── vts-core v0.1.0 (./crates/vts-core)
 

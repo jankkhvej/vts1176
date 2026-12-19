@@ -18,6 +18,8 @@ bench = false
 rlsf = { version = "=0.2.3", default-features = false }
 vts-board.workspace = true
 vts-core.workspace = true
+# The terminal engine: our alacritty_terminal fork driven by our vte copy.
+vts-term = { path = "../vts-term" }
 
 [build-dependencies]
 vts-core = { workspace = true, features = ["pack"] }

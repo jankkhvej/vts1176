@@ -106,6 +106,7 @@ pub fn phase() -> Phase {
     match PHASE.load(Ordering::Relaxed) {
         2 => Phase::DisplayTest,
         3 => Phase::FaultTest,
+        4 => Phase::EngineCheck,
         _ => Phase::Boot,
     }
 }

@@ -88,9 +88,9 @@ snapshot fails if that picture differs from a full redraw.
 
 - Synchronized updates (mode 2026) are processed at once, not buffered; the
   parser's time budget already keeps intermediate states off the screen.
-- Everything linked into `kernel.img` must be read in full. Before the
-  kernel runs the terminal, vte, memchr, arrayvec, bitflags, cursor-icon,
-  log, unicode-width, base64 and the fork itself need full reviews, or
-  smaller replacements.
-- Memory on the Pi and the code size of the engine are measured once the
-  kernel has a heap.
+- Everything linked into `kernel.img` must be read in full. Done 20 Dec
+  2026: vte (now forked into `crates/vts-vte`), memchr, arrayvec, bitflags,
+  cursor-icon, log, unicode-width, base64 and the alacritty fork were
+  reviewed in full (`supply-chain/audits.toml`, issue #20).
+- Memory on the Pi and the code size of the engine: measured on the armv6
+  build, see the brief (Memory pressure).

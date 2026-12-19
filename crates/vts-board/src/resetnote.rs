@@ -41,13 +41,19 @@ pub enum Phase {
     Boot = 1,
     DisplayTest = 2,
     FaultTest = 3,
+    EngineCheck = 4,
 }
 
 impl Phase {
     fn from_u32(n: u32) -> Option<Phase> {
-        [Phase::Boot, Phase::DisplayTest, Phase::FaultTest]
-            .into_iter()
-            .find(|p| *p as u32 == n)
+        [
+            Phase::Boot,
+            Phase::DisplayTest,
+            Phase::FaultTest,
+            Phase::EngineCheck,
+        ]
+        .into_iter()
+        .find(|p| *p as u32 == n)
     }
 
     pub fn name(self) -> &'static str {
@@ -55,6 +61,7 @@ impl Phase {
             Phase::Boot => "starting up",
             Phase::DisplayTest => "running the display test",
             Phase::FaultTest => "running a fault test",
+            Phase::EngineCheck => "checking the terminal engine",
         }
     }
 }
@@ -210,6 +217,8 @@ mod tests {
             },
             Reason::Panic(Phase::Boot),
             Reason::Panic(Phase::DisplayTest),
+            Reason::Running(Phase::EngineCheck),
+            Reason::Panic(Phase::EngineCheck),
         ] {
             for progress in progress {
                 assert_eq!(

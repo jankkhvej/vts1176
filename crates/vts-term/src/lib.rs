@@ -2,8 +2,9 @@
 //! `alacritty_terminal` 0.26 (`vts-alacritty`), driven by `vte` 0.15.
 //!
 //! Chosen in the terminal-core spike (see `docs/spike-terminal-core.md`).
-//! It is a crate of its own, not part of `vts-core`, until the kernel runs a
-//! terminal: everything linked into `kernel.img` must be read in full first.
+//! A crate of its own, apart from `vts-core`, so the engine and its
+//! dependencies stay out of the core; the kernel and the desktop harness
+//! both link it.
 
 #![no_std]
 

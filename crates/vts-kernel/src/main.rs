@@ -4,7 +4,8 @@
 //! log on the screen (console.rs), interrupts and the wake-up timer, then
 //! the display test (framebuffer sizes and font scales, see demo.rs). With
 //! `vts.fault=NAME` on the command line, a deliberate fault first
-//! (faulttest.rs), once per power-on.
+//! (faulttest.rs), once per power-on. Before the display test, a check of
+//! the terminal engine logs its memory use and speed (engine.rs).
 
 #![no_std]
 #![no_main]
@@ -16,6 +17,7 @@ mod console;
 mod cpu;
 mod demo;
 mod edid;
+mod engine;
 mod exceptions;
 mod faulttest;
 mod fb;
@@ -156,6 +158,7 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             faulttest::run(name);
         }
     }
+    engine::check();
     let mode = cmdline
         .and_then(|c| atags::arg(c, "vts.mode"))
         .unwrap_or("not set (no vts.mode in cmdline.txt)");

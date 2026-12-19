@@ -46,6 +46,20 @@ pub fn enforce(screen: &mut dyn Screen, in_use: usize, limit: usize) -> usize {
     if n == 0 { 0 } else { screen.drop_scrollback(n) }
 }
 
+/// One slice of host output: feed `bytes` to `screen`, then [`enforce`]
+/// the limit with the heap's bytes in use as `in_use` reports them after
+/// the feed. This is what the main loop calls for every slice. Returns
+/// the scrollback lines dropped.
+pub fn feed(
+    screen: &mut dyn Screen,
+    bytes: &[u8],
+    limit: usize,
+    in_use: impl FnOnce() -> usize,
+) -> usize {
+    screen.feed(bytes);
+    enforce(screen, in_use(), limit)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -62,6 +76,63 @@ mod tests {
         assert_eq!(lines_to_drop(101, 100, 7), 4);
         assert_eq!(lines_to_drop(101, 100, 1), 1);
         assert_eq!(lines_to_drop(101, 100, 0), 0);
+    }
+
+    /// A screen that only counts: fed bytes become scrollback lines.
+    #[derive(Default)]
+    struct Counter {
+        fed: usize,
+        lines: usize,
+    }
+
+    impl Screen for Counter {
+        fn feed(&mut self, bytes: &[u8]) {
+            self.fed += bytes.len();
+            self.lines += bytes.len();
+        }
+        fn size(&self) -> (u16, u16) {
+            (1, 1)
+        }
+        fn resize(&mut self, _: u16, _: u16) {}
+        fn cell(&self, _: u16, _: u16) -> crate::Cell {
+            crate::Cell::default()
+        }
+        fn take_damage(&mut self, _: &mut dyn FnMut(crate::screen::Damage)) {}
+        fn background(&self) -> crate::Rgb {
+            crate::Rgb::default()
+        }
+        fn cursor(&self) -> Option<(u16, u16)> {
+            None
+        }
+        fn key_modes(&self) -> crate::keyboard::KeyModes {
+            crate::keyboard::KeyModes::default()
+        }
+        fn take_reply(&mut self, _: &mut [u8]) -> usize {
+            0
+        }
+        fn scrollback_lines(&self) -> usize {
+            self.lines
+        }
+        fn drop_scrollback(&mut self, lines: usize) -> usize {
+            let n = lines.min(self.lines);
+            self.lines -= n;
+            n
+        }
+    }
+
+    #[test]
+    fn feed_checks_the_heap_after_the_slice() {
+        let mut s = Counter::default();
+        // Within the limit: nothing dropped.
+        assert_eq!(feed(&mut s, &[0; 10], 100, || 100), 0);
+        assert_eq!((s.fed, s.lines), (10, 10));
+        // The heap is read after the bytes went in: 11 lines, 6 dropped.
+        let mut seen = 0;
+        let dropped = feed(&mut s, &[0; 1], 100, || {
+            seen = 1;
+            101
+        });
+        assert_eq!((seen, dropped, s.lines), (1, 6, 5));
     }
 
     #[test]
