@@ -1,3 +1,4 @@
+// Modified for VTS1176: clippy's lints are left to upstream. Changes are marked inline.
 //! Parser for implementing virtual terminal emulators
 //!
 //! [`Parser`] is implemented according to [Paul Williams' ANSI parser state
@@ -26,7 +27,9 @@
 //! [`Parser`]: struct.Parser.html
 //! [`Perform`]: trait.Perform.html
 //! [Paul Williams' ANSI parser state machine]: https://vt100.net/emu/dec_ansi_parser
-#![deny(clippy::all, clippy::if_not_else, clippy::enum_glob_use)]
+// Modified for VTS1176: upstream denies clippy::all, clippy::if_not_else and
+// clippy::enum_glob_use here; clippy's lints are left to upstream (see Cargo.toml), as
+// newer clippy versions flag upstream code.
 #![cfg_attr(not(feature = "std"), no_std)]
 
 use core::mem::MaybeUninit;

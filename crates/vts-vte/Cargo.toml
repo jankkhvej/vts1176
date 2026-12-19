@@ -1,0 +1,37 @@
+[package]
+name = "vts-vte"
+description = "Fork of vte 0.15.0, the terminal escape sequence parser, with fixes for VTS1176."
+version = "0.15.0"
+# Upstream's edition, so the code builds unchanged.
+edition = "2021"
+# The fork keeps upstream's licence, not the workspace's MIT OR Apache-2.0.
+license = "Apache-2.0 OR MIT"
+publish = false
+
+[lib]
+# Users keep writing `vte::...`.
+name = "vte"
+
+[features]
+ansi = ["log", "cursor-icon", "bitflags"]
+# Modified for VTS1176: no std by default (upstream: ["std"]), so workspace builds and tests
+# use the same no_std parser as the Pi, with its fixed 1,024-byte OSC buffer.
+default = ["ansi"]
+std = ["memchr/std"]
+
+[dependencies]
+arrayvec = { version = "=0.7.9", default-features = false }
+bitflags = { version = "=2.13.2", default-features = false, optional = true }
+cursor-icon = { version = "=1.2.0", default-features = false, optional = true }
+log = { version = "=0.4.35", default-features = false, optional = true }
+memchr = { version = "=2.8.4", default-features = false }
+
+[lints.rust]
+# Upstream's serde derives stay in the source, behind a feature this fork
+# does not have.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("serde"))'] }
+
+[lints.clippy]
+# Upstream code, linted upstream with upstream's clippy. Newer clippy lints
+# are not fixed here, so the diff against upstream stays small.
+all = { level = "allow", priority = -1 }

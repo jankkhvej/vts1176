@@ -5,7 +5,7 @@ vts-alacritty v0.26.0 (./crates/vts-alacritty)
 ├── bitflags v2.13.2
 ├── log v0.4.35
 ├── unicode-width v0.2.3
-└── vte v0.15.0
+└── vts-vte v0.15.0 (./crates/vts-vte)
     ├── arrayvec v0.7.9
     ├── bitflags v2.13.2
     ├── cursor-icon v1.2.0
@@ -43,6 +43,8 @@ vts-kernel v0.1.0 (./crates/vts-kernel)
 
 vts-term v0.1.0 (./crates/vts-term) (*)
 
+vts-vte v0.15.0 (./crates/vts-vte) (*)
+
 # cargo tree --workspace --exclude vts-kernel --target aarch64-apple-darwin --edges normal,build
 
 vts-alacritty v0.26.0 (./crates/vts-alacritty)
@@ -50,7 +52,7 @@ vts-alacritty v0.26.0 (./crates/vts-alacritty)
 ├── bitflags v2.13.2
 ├── log v0.4.35
 ├── unicode-width v0.2.3
-└── vte v0.15.0
+└── vts-vte v0.15.0 (./crates/vts-vte)
     ├── arrayvec v0.7.9
     ├── bitflags v2.13.2
     ├── cursor-icon v1.2.0
@@ -75,3 +77,5 @@ vts-desktop v0.1.0 (./crates/vts-desktop)
     └── vts-core v0.1.0 (./crates/vts-core)
 
 vts-term v0.1.0 (./crates/vts-term) (*)
+
+vts-vte v0.15.0 (./crates/vts-vte) (*)
