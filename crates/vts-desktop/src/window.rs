@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 
-use minifb::{Key, KeyRepeat, Scale, Window, WindowOptions};
+use minifb::{Key, KeyRepeat, Scale, ScaleMode, Window, WindowOptions};
 use vts_core::keyboard::usage;
 use vts_core::{Display, KeyEvent, Keyboard, Modifiers, Rgb};
 
@@ -26,18 +26,20 @@ pub struct Desktop {
 }
 
 impl Desktop {
-    /// A window of `width` x `height` pixels (the physical display size).
+    /// A framebuffer of `width` x `height` pixels, shown in a window of
+    /// `window` points (minifb stretches the picture to the window).
     pub fn new(
         title: &str,
         width: usize,
         height: usize,
-        scale: Scale,
+        window: (usize, usize),
     ) -> Result<Self, minifb::Error> {
         let opts = WindowOptions {
-            scale,
+            scale: Scale::X1,
+            scale_mode: ScaleMode::Stretch,
             ..WindowOptions::default()
         };
-        let mut window = Window::new(title, width, height, opts)?;
+        let mut window = Window::new(title, window.0, window.1, opts)?;
         window.set_target_fps(60);
         Ok(Desktop {
             window,
@@ -167,6 +169,91 @@ impl Keyboard for Desktop {
     }
 }
 
+/// How big the window is, relative to the framebuffer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowScale {
+    /// As large as fits the screen, sharp where possible (see `window_size`).
+    Fit,
+    /// This many points per framebuffer pixel.
+    Points(u32),
+}
+
+/// The main screen: size in points and screen pixels per point (2 on a
+/// Retina screen).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScreenInfo {
+    pub points: (u32, u32),
+    pub pixels_per_point: u32,
+}
+
+/// Room left for the menu bar and the window title, in points.
+const SCREEN_CHROME: u32 = 64;
+
+/// The main screen as CoreGraphics reports it, or `None` if it cannot.
+pub fn main_screen() -> Option<ScreenInfo> {
+    // SAFETY: plain CoreGraphics queries. The mode is checked for NULL,
+    // used only while held and released once.
+    unsafe {
+        let mode = CGDisplayCopyDisplayMode(CGMainDisplayID());
+        if mode.is_null() {
+            return None;
+        }
+        let points = (CGDisplayModeGetWidth(mode), CGDisplayModeGetHeight(mode));
+        let pixel_width = CGDisplayModeGetPixelWidth(mode);
+        CGDisplayModeRelease(mode);
+        if points.0 == 0 || points.1 == 0 {
+            return None;
+        }
+        Some(ScreenInfo {
+            points: (points.0 as u32, points.1 as u32),
+            pixels_per_point: (pixel_width / points.0).max(1) as u32,
+        })
+    }
+}
+
+/// Window size in points for a framebuffer of `fb` pixels.
+///
+/// `Fit` uses the largest whole number of screen pixels per framebuffer
+/// pixel that fits, so the picture stays sharp: on a Retina screen a
+/// 2048x1536 framebuffer gets a 1024x768-point window, one screen pixel per
+/// framebuffer pixel. Only if even that does not fit is the picture scaled
+/// down, keeping its aspect ratio. Without screen information the window
+/// has one point per framebuffer pixel.
+pub fn window_size(
+    fb: (u32, u32),
+    screen: Option<ScreenInfo>,
+    scale: WindowScale,
+) -> (usize, usize) {
+    let points = |n: u32, per_point: u32| {
+        (
+            (fb.0 * n / per_point).max(1) as usize,
+            (fb.1 * n / per_point).max(1) as usize,
+        )
+    };
+    let screen = match (scale, screen) {
+        (WindowScale::Points(n), _) => return points(n, 1),
+        (WindowScale::Fit, None) => return points(1, 1),
+        (WindowScale::Fit, Some(s)) => s,
+    };
+    let ppp = screen.pixels_per_point.max(1);
+    let room = (
+        screen.points.0 * ppp,
+        screen.points.1.saturating_sub(SCREEN_CHROME) * ppp,
+    );
+    let n = (room.0 / fb.0).min(room.1 / fb.1);
+    if n >= 1 {
+        return points(n, ppp);
+    }
+    // Too big even at one screen pixel each: shrink to fit, in points.
+    let (rw, rh) = ((room.0 / ppp) as u64, (room.1 / ppp) as u64);
+    let (fw, fh) = (fb.0 as u64, fb.1 as u64);
+    if rw * fh <= rh * fw {
+        (rw.max(1) as usize, (fh * rw / fw).max(1) as usize)
+    } else {
+        ((fw * rh / fh).max(1) as usize, rh.max(1) as usize)
+    }
+}
+
 // CoreGraphics, values from the macOS SDK headers (CGEventSource.h,
 // CGEventTypes.h, IOKit's IOLLEvent.h).
 /// `kCGEventSourceStateCombinedSessionState`
@@ -177,6 +264,13 @@ const EVENT_FLAG_MASK_ALPHA_SHIFT: u64 = 0x0001_0000;
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGEventSourceFlagsState(state_id: i32) -> u64;
+    // CGDirectDisplay.h: widths and heights in points, pixel sizes in pixels.
+    fn CGMainDisplayID() -> u32;
+    fn CGDisplayCopyDisplayMode(display: u32) -> *mut core::ffi::c_void;
+    fn CGDisplayModeGetWidth(mode: *mut core::ffi::c_void) -> usize;
+    fn CGDisplayModeGetHeight(mode: *mut core::ffi::c_void) -> usize;
+    fn CGDisplayModeGetPixelWidth(mode: *mut core::ffi::c_void) -> usize;
+    fn CGDisplayModeRelease(mode: *mut core::ffi::c_void);
 }
 
 /// USB HID usage for a minifb key. minifb names keys by their position on
@@ -249,6 +343,42 @@ fn hid_usage(key: Key) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const RETINA: ScreenInfo = ScreenInfo {
+        points: (1920, 1280),
+        pixels_per_point: 2,
+    };
+
+    #[test]
+    fn fit_is_pixel_exact_on_retina() {
+        let fit = WindowScale::Fit;
+        assert_eq!(window_size((2048, 1536), Some(RETINA), fit), (1024, 768));
+        assert_eq!(window_size((1536, 2048), Some(RETINA), fit), (768, 1024));
+        // 80x24 at 8x16: 6 screen pixels per framebuffer pixel fit in
+        // 3840x2432 screen pixels (1216 points high after the menu bar).
+        assert_eq!(window_size((640, 384), Some(RETINA), fit), (1920, 1152));
+        // An odd factor still lands on whole points.
+        let small = ScreenInfo {
+            points: (1000, 700),
+            pixels_per_point: 2,
+        };
+        assert_eq!(window_size((640, 384), Some(small), fit), (960, 576));
+    }
+
+    #[test]
+    fn fit_on_a_plain_screen_and_shrinking() {
+        let plain = ScreenInfo {
+            points: (1920, 1080),
+            pixels_per_point: 1,
+        };
+        let fit = WindowScale::Fit;
+        assert_eq!(window_size((640, 384), Some(plain), fit), (1280, 768));
+        // 2048x1536 does not fit 1920x1016 at all: shrink, keep 4:3.
+        assert_eq!(window_size((2048, 1536), Some(plain), fit), (1354, 1016));
+        assert_eq!(window_size((2048, 1536), None, fit), (2048, 1536));
+        let two = WindowScale::Points(2);
+        assert_eq!(window_size((640, 384), Some(RETINA), two), (1280, 768));
+    }
 
     #[test]
     fn key_ranges_map_in_order() {
