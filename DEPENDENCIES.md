@@ -23,12 +23,12 @@ Licence policy and review rules: [CLAUDE.md](CLAUDE.md) and
 | `alacritty_terminal` (fork: `crates/vts-alacritty`) | 0.26.0 (crates.io sha256 `bda17746…cf59`, git `94e7c88`) | Apache-2.0 | port | `vts-term` | <https://github.com/alacritty/alacritty> | grid, term, index, selection, vi_mode, event and the non-regex part of term/search, made no_std; each modified file says so at its top. Upstream `rustfmt.toml` kept |
 | FreeBSD `sys/arm/broadcom/bcm2835/bcm2835_wdog.c` | freebsd-src `68c530a49800a21357e4c744019d4c87ba983525` | BSD-2-Clause | port | `vts-board` (`wdog.rs`) | <https://github.com/freebsd/freebsd-src> | Watchdog register offsets, password and field values only (the BCM2835 datasheet does not document them); original copyright and licence kept at the top of the file |
 | xkeyboard-config (`symbols/us`, `latin`, `gb`, `pl`, `ua`) | master as of 2026-12-19 | HPND / MIT-style (COPYING) | reference data | `vts-core` (`layout.rs`) | <https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config> | Key-to-character facts of the US, UK, Polish and Ukrainian ("unicode") layouts, written out as our own tables; no files copied |
-| `vte` | 0.15.0 | Apache-2.0 OR MIT | crate | `vts-alacritty` | <https://github.com/alacritty/vte> | `default-features = false`, feature `ansi` |
-| `arrayvec` | 0.7.9 | MIT OR Apache-2.0 | crate (via `vte`) | `vts-term` | <https://github.com/bluss/arrayvec> | |
-| `memchr` | 2.8.4 | Unlicense OR MIT | crate (via `vte`) | `vts-term` | <https://github.com/BurntSushi/memchr> | |
-| `bitflags` | 2.13.2 | MIT OR Apache-2.0 | crate (via `vte`, `vts-alacritty`) | `vts-term` | <https://github.com/bitflags/bitflags> | |
-| `cursor-icon` | 1.2.0 | MIT OR Apache-2.0 OR Zlib | crate (via `vte`) | `vts-term` | <https://github.com/rust-windowing/cursor-icon> | |
-| `log` | 0.4.35 | MIT OR Apache-2.0 | crate (via `vte`, `vts-alacritty`) | `vts-term` | <https://github.com/rust-lang/log> | |
+| `vte` (fork: `crates/vts-vte`) | 0.15.0 (crates.io sha256 `a5924018…3dbd`, git `3b3da71c`) | Apache-2.0 OR MIT | port | `vts-alacritty` | <https://github.com/alacritty/vte> | `src/` copied whole; library still named `vte`; built with `default-features = false`, feature `ansi`. Changes marked inline: legacy `#` colours over 4 digits per component rejected (a shift overflowed), sync-update buffer allocated on demand. Upstream `rustfmt.toml` kept, with `wrap_comments` off |
+| `arrayvec` | 0.7.9 | MIT OR Apache-2.0 | crate (via the `vte` fork) | `vts-term` | <https://github.com/bluss/arrayvec> | |
+| `memchr` | 2.8.4 | Unlicense OR MIT | crate (via the `vte` fork) | `vts-term` | <https://github.com/BurntSushi/memchr> | |
+| `bitflags` | 2.13.2 | MIT OR Apache-2.0 | crate (via the `vte` fork, `vts-alacritty`) | `vts-term` | <https://github.com/bitflags/bitflags> | |
+| `cursor-icon` | 1.2.0 | MIT OR Apache-2.0 OR Zlib | crate (via the `vte` fork) | `vts-term` | <https://github.com/rust-windowing/cursor-icon> | |
+| `log` | 0.4.35 | MIT OR Apache-2.0 | crate (via the `vte` fork, `vts-alacritty`) | `vts-term` | <https://github.com/rust-lang/log> | |
 | `unicode-width` | 0.2.3 | MIT OR Apache-2.0 | crate (via `vts-alacritty`) | `vts-term` | <https://github.com/unicode-rs/unicode-width> | |
 | `base64` | 0.22.1 | MIT OR Apache-2.0 | crate (via `vts-alacritty`) | `vts-term` | <https://github.com/marshallpierce/rust-base64> | OSC 52 clipboard payloads; `default-features = false`, feature `alloc` |
 
