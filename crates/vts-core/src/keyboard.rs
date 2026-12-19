@@ -6,9 +6,11 @@
 //! for special keys follow xterm (ctlseqs, "PC-Style Function Keys"), which
 //! is what `TERM=xterm-256color` promises the host.
 //!
-//! Only the US layout exists so far; UK English, Ukrainian and Polish are
-//! added as further [`Layout`] variants.
+//! Characters come from the active [`Layout`] (US, UK, Ukrainian, Polish);
+//! a configurable [`SwitchKey`] moves to the next one. On layouts with
+//! AltGr, Right Alt selects the third and fourth level and is not Alt.
 
+pub use crate::layout::Layout;
 use crate::{KeyEvent, Modifiers};
 
 /// USB HID usage IDs used by name in this crate.
@@ -117,12 +119,47 @@ impl Modifiers {
     }
 }
 
-/// Keyboard layout: which character each key position produces.
+/// The key that switches to the next layout. It works locally and never
+/// reaches the host.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Layout {
+pub enum SwitchKey {
+    /// GUI (Windows or Command key) + Space, as on macOS.
     #[default]
-    Us,
+    GuiSpace,
+    /// Ctrl and Shift pressed together and released with no other key.
+    CtrlShift,
+    /// Alt and Shift pressed together and released with no other key.
+    AltShift,
+    /// Caps Lock; Shift+Caps Lock is then Caps Lock.
+    CapsLock,
 }
+
+impl SwitchKey {
+    /// The choices the setup menu offers.
+    pub const ALL: [SwitchKey; 4] = [
+        SwitchKey::GuiSpace,
+        SwitchKey::CtrlShift,
+        SwitchKey::AltShift,
+        SwitchKey::CapsLock,
+    ];
+
+    /// Name in the configuration file.
+    pub fn code(self) -> &'static str {
+        match self {
+            SwitchKey::GuiSpace => "gui-space",
+            SwitchKey::CtrlShift => "ctrl-shift",
+            SwitchKey::AltShift => "alt-shift",
+            SwitchKey::CapsLock => "caps-lock",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<SwitchKey> {
+        SwitchKey::ALL.into_iter().find(|k| k.code() == code)
+    }
+}
+
+/// Most layouts the switch key cycles through.
+pub const MAX_LAYOUTS: usize = Layout::ALL.len();
 
 /// Terminal modes that change what keys send, set by the host.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -177,18 +214,133 @@ impl KeyBytes {
 const ESC: u8 = 0x1b;
 
 /// Turns key events into bytes for the host. Holds the keyboard state that
-/// outlives a single event (Caps Lock).
-#[derive(Clone, Copy, Debug, Default)]
+/// outlives a single event: Caps Lock, the active layout and a pending
+/// modifier-only switch chord.
+#[derive(Clone, Copy, Debug)]
 pub struct KeyEncoder {
-    pub layout: Layout,
+    layouts: [Layout; MAX_LAYOUTS],
+    count: usize,
+    active: usize,
+    pub switch: SwitchKey,
     pub caps_lock: bool,
+    /// Ctrl+Shift or Alt+Shift is held and nothing else was pressed.
+    chord: bool,
+}
+
+impl Default for KeyEncoder {
+    fn default() -> Self {
+        KeyEncoder::single(Layout::Us)
+    }
 }
 
 impl KeyEncoder {
-    pub fn new(layout: Layout) -> Self {
+    /// An encoder that switches between `layouts` (the first is active;
+    /// duplicates and more than [`MAX_LAYOUTS`] are ignored, and an empty
+    /// list means US).
+    pub fn new(layouts: &[Layout], switch: SwitchKey) -> Self {
+        let mut list = [Layout::Us; MAX_LAYOUTS];
+        let mut count = 0;
+        for &l in layouts {
+            if count < MAX_LAYOUTS && !list[..count].contains(&l) {
+                list[count] = l;
+                count += 1;
+            }
+        }
         KeyEncoder {
-            layout,
+            layouts: list,
+            count: count.max(1),
+            active: 0,
+            switch,
             caps_lock: false,
+            chord: false,
+        }
+    }
+
+    /// An encoder with one layout and the default switch key.
+    pub fn single(layout: Layout) -> Self {
+        KeyEncoder::new(&[layout], SwitchKey::default())
+    }
+
+    /// The active layout.
+    pub fn layout(&self) -> Layout {
+        self.layouts[self.active]
+    }
+
+    /// The layouts the switch key cycles through.
+    pub fn layouts(&self) -> &[Layout] {
+        &self.layouts[..self.count]
+    }
+
+    fn next_layout(&mut self) {
+        self.active = (self.active + 1) % self.count;
+    }
+
+    /// Whether `ev` is (part of) the switch key. Switches when it
+    /// completes; such events send nothing to the host.
+    fn switch_key(&mut self, ev: &KeyEvent) -> bool {
+        let m = ev.modifiers;
+        let pair = match self.switch {
+            SwitchKey::GuiSpace => {
+                return if ev.usage == usage::SPACE && m.gui() {
+                    if ev.pressed {
+                        self.next_layout();
+                    }
+                    true
+                } else {
+                    false
+                };
+            }
+            SwitchKey::CapsLock => {
+                return if ev.usage == usage::CAPS_LOCK && !m.shift() {
+                    if ev.pressed {
+                        self.next_layout();
+                    }
+                    true
+                } else {
+                    false
+                };
+            }
+            SwitchKey::CtrlShift => m.ctrl() && m.shift() && !m.alt() && !m.gui(),
+            SwitchKey::AltShift => {
+                m.0 & Modifiers::LEFT_ALT != 0 && m.shift() && !m.ctrl() && !m.gui()
+            }
+        };
+        if Modifiers::bit_for(ev.usage).is_none() {
+            // Any other key cancels the chord (Ctrl+Shift+C is a shortcut).
+            self.chord = false;
+            return false;
+        }
+        if ev.pressed {
+            self.chord = pair;
+        } else if self.chord {
+            self.chord = false;
+            self.next_layout();
+        }
+        false
+    }
+
+    /// Bytes for an autorepeat of `ev`. Like [`encode`](Self::encode),
+    /// but a held switch key does not keep switching.
+    pub fn encode_repeat(&mut self, ev: &KeyEvent, modes: KeyModes) -> KeyBytes {
+        let switch = match self.switch {
+            SwitchKey::GuiSpace => ev.usage == usage::SPACE && ev.modifiers.gui(),
+            SwitchKey::CapsLock => ev.usage == usage::CAPS_LOCK,
+            SwitchKey::CtrlShift | SwitchKey::AltShift => false,
+        };
+        if switch {
+            KeyBytes::default()
+        } else {
+            self.encode(ev, modes)
+        }
+    }
+
+    /// Modifiers as the host sees them: on layouts with AltGr, Right Alt
+    /// is not Alt.
+    fn host_modifiers(&self, m: Modifiers) -> Modifiers {
+        if self.layout().has_altgr() {
+            Modifiers(m.0 & !Modifiers::RIGHT_ALT)
+        } else {
+            m
         }
     }
 
@@ -196,10 +348,11 @@ impl KeyEncoder {
     /// meaning for the host give an empty result.
     pub fn encode(&mut self, ev: &KeyEvent, modes: KeyModes) -> KeyBytes {
         let mut out = KeyBytes::default();
-        if !ev.pressed {
+        if self.switch_key(ev) || !ev.pressed {
             return out;
         }
-        let m = ev.modifiers;
+        let altgr = self.layout().has_altgr() && ev.modifiers.0 & Modifiers::RIGHT_ALT != 0;
+        let m = self.host_modifiers(ev.modifiers);
         match ev.usage {
             usage::CAPS_LOCK => self.caps_lock = !self.caps_lock,
             usage::ENTER | usage::KP_ENTER => alt_prefixed(&mut out, m, b'\r'),
@@ -219,30 +372,46 @@ impl KeyEncoder {
             usage::PAGE_DOWN => tilde_key(&mut out, m, 6),
             usage::F1..=usage::F12 => function_key(&mut out, m, ev.usage - usage::F1 + 1),
             _ => {
-                if let Some(ch) = self.character(ev.usage, m) {
-                    printable(&mut out, m, ch);
+                if let Some(ch) = self.character(ev.usage, m, altgr) {
+                    printable(&mut out, m, ch, us_character(ev.usage, m));
                 }
             }
         }
         out
     }
 
-    /// The character a key produces in the current layout, or `None` for
-    /// keys that do not produce one.
-    fn character(&self, key: u8, m: Modifiers) -> Option<char> {
+    /// The character a key produces in the active layout, or `None` for
+    /// keys that do not produce one. Caps Lock acts like Shift on letters:
+    /// pairs whose shifted character is the upper case of the plain one,
+    /// on either AltGr level.
+    fn character(&self, key: u8, m: Modifiers, altgr: bool) -> Option<char> {
+        if key == usage::KP_PERIOD {
+            return Some(self.layout().keypad_decimal());
+        }
         if let Some(ch) = keypad_character(key) {
             return Some(ch);
         }
-        let (plain, shifted) = match self.layout {
-            Layout::Us => us_layout(key)?,
-        };
-        let upper = if plain.is_ascii_lowercase() {
-            m.shift() != self.caps_lock
+        let levels = self.layout().levels(key);
+        let (plain, shifted) = if altgr {
+            (levels[2], levels[3])
         } else {
-            m.shift()
+            (levels[0], levels[1])
         };
-        Some(if upper { shifted } else { plain })
+        let is_letter = match (plain, shifted) {
+            (Some(p), Some(s)) => p.is_lowercase() && p.to_uppercase().eq(core::iter::once(s)),
+            _ => false,
+        };
+        let upper = m.shift() != (self.caps_lock && is_letter);
+        if upper { shifted } else { plain }
     }
+}
+
+/// The character a key gives on the US layout, for Ctrl and Alt
+/// combinations on layouts whose character is not ASCII (Ctrl+С on the
+/// Ukrainian layout is Ctrl+C).
+fn us_character(key: u8, m: Modifiers) -> Option<char> {
+    let levels = Layout::Us.levels(key);
+    if m.shift() { levels[1] } else { levels[0] }
 }
 
 /// `ESC` first when Alt is held (xterm's "meta sends escape"), then `b`.
@@ -254,7 +423,13 @@ fn alt_prefixed(out: &mut KeyBytes, m: Modifiers, b: u8) {
 }
 
 /// A printable character, turned into a control code when Ctrl is held.
-fn printable(out: &mut KeyBytes, m: Modifiers, ch: char) {
+/// With Ctrl or Alt, a non-ASCII character is replaced by the key's US
+/// character (`us`), so shortcuts work on any layout.
+fn printable(out: &mut KeyBytes, m: Modifiers, ch: char, us: Option<char>) {
+    let ch = match us {
+        Some(us) if (m.ctrl() || m.alt()) && !ch.is_ascii() => us,
+        _ => ch,
+    };
     if m.alt() {
         out.push(ESC);
     }
@@ -330,37 +505,6 @@ fn keypad_character(key: u8) -> Option<char> {
         usage::KP_PLUS => '+',
         usage::KP_1..=usage::KP_9 => (b'1' + key - usage::KP_1) as char,
         usage::KP_0 => '0',
-        usage::KP_PERIOD => '.',
-        _ => return None,
-    })
-}
-
-/// US layout: (unshifted, shifted) character for each key position.
-fn us_layout(key: u8) -> Option<(char, char)> {
-    const DIGITS: &[u8; 10] = b"1234567890";
-    const SHIFTED_DIGITS: &[u8; 10] = b"!@#$%^&*()";
-    Some(match key {
-        usage::A..=usage::Z => {
-            let c = (b'a' + key - usage::A) as char;
-            (c, c.to_ascii_uppercase())
-        }
-        usage::KEY_1..=usage::KEY_0 => {
-            let i = (key - usage::KEY_1) as usize;
-            (DIGITS[i] as char, SHIFTED_DIGITS[i] as char)
-        }
-        usage::SPACE => (' ', ' '),
-        usage::MINUS => ('-', '_'),
-        usage::EQUAL => ('=', '+'),
-        usage::LEFT_BRACKET => ('[', '{'),
-        usage::RIGHT_BRACKET => (']', '}'),
-        usage::BACKSLASH | usage::NON_US_HASH => ('\\', '|'),
-        usage::SEMICOLON => (';', ':'),
-        usage::APOSTROPHE => ('\'', '"'),
-        usage::GRAVE => ('`', '~'),
-        usage::COMMA => (',', '<'),
-        usage::PERIOD => ('.', '>'),
-        usage::SLASH => ('/', '?'),
-        usage::NON_US_BACKSLASH => ('\\', '|'),
         _ => return None,
     })
 }
@@ -441,7 +585,7 @@ mod tests {
     }
 
     fn enc(key: u8, mods: u8) -> KeyBytes {
-        KeyEncoder::new(Layout::Us).encode(&press(key, mods), KeyModes::default())
+        KeyEncoder::single(Layout::Us).encode(&press(key, mods), KeyModes::default())
     }
 
     const SHIFT: u8 = Modifiers::LEFT_SHIFT;
@@ -460,7 +604,7 @@ mod tests {
 
     #[test]
     fn caps_lock_affects_letters_only() {
-        let mut e = KeyEncoder::new(Layout::Us);
+        let mut e = KeyEncoder::single(Layout::Us);
         let m = KeyModes::default();
         e.encode(&press(usage::CAPS_LOCK, 0), m);
         assert_eq!(e.encode(&press(usage::A, 0), m).as_bytes(), b"A");
@@ -483,7 +627,7 @@ mod tests {
     fn cursor_keys_follow_decckm_and_modifiers() {
         assert_eq!(enc(usage::UP, 0).as_bytes(), b"\x1b[A");
         let app = KeyModes { app_cursor: true };
-        let mut e = KeyEncoder::new(Layout::Us);
+        let mut e = KeyEncoder::single(Layout::Us);
         assert_eq!(e.encode(&press(usage::LEFT, 0), app).as_bytes(), b"\x1bOD");
         assert_eq!(e.encode(&press(usage::HOME, 0), app).as_bytes(), b"\x1bOH");
         assert_eq!(enc(usage::RIGHT, CTRL).as_bytes(), b"\x1b[1;5C");
@@ -506,7 +650,7 @@ mod tests {
 
     #[test]
     fn releases_and_local_keys_send_nothing() {
-        let mut e = KeyEncoder::new(Layout::Us);
+        let mut e = KeyEncoder::single(Layout::Us);
         let release = KeyEvent {
             pressed: false,
             ..press(usage::A, 0)
@@ -515,6 +659,139 @@ mod tests {
         assert!(enc(usage::PRINT_SCREEN, 0).is_empty());
         assert!(enc(usage::F13, 0).is_empty());
         assert!(enc(usage::LEFT_SHIFT, SHIFT).is_empty());
+    }
+
+    const RALT: u8 = Modifiers::RIGHT_ALT;
+    const GUI: u8 = Modifiers::LEFT_GUI;
+
+    fn release(key: u8, mods: u8) -> KeyEvent {
+        KeyEvent {
+            pressed: false,
+            ..press(key, mods)
+        }
+    }
+
+    fn typed(e: &mut KeyEncoder, key: u8, mods: u8) -> alloc::string::String {
+        let b = e.encode(&press(key, mods), KeyModes::default());
+        alloc::string::String::from_utf8(b.as_bytes().to_vec()).unwrap()
+    }
+
+    fn letter(c: u8) -> u8 {
+        usage::A + (c - b'a')
+    }
+
+    #[test]
+    fn layouts_give_their_characters() {
+        let mut pl = KeyEncoder::single(Layout::Polish);
+        assert_eq!(typed(&mut pl, letter(b'a'), RALT), "ą");
+        assert_eq!(typed(&mut pl, letter(b'a'), RALT | SHIFT), "Ą");
+        assert_eq!(typed(&mut pl, letter(b'l'), RALT), "ł");
+        assert_eq!(typed(&mut pl, usage::KP_PERIOD, 0), ",");
+        let mut uk = KeyEncoder::single(Layout::Uk);
+        assert_eq!(typed(&mut uk, usage::KEY_2 + 1, SHIFT), "£");
+        assert_eq!(typed(&mut uk, usage::NON_US_BACKSLASH, 0), "\\");
+        let mut ua = KeyEncoder::single(Layout::Ukrainian);
+        assert_eq!(typed(&mut ua, letter(b'q'), 0), "й");
+        assert_eq!(typed(&mut ua, letter(b'u'), RALT), "ґ");
+        assert_eq!(typed(&mut ua, usage::BACKSLASH, SHIFT), "Ґ");
+        assert_eq!(typed(&mut ua, usage::KP_PERIOD, 0), ".");
+    }
+
+    #[test]
+    fn caps_lock_on_every_layout_and_level() {
+        let mut ua = KeyEncoder::single(Layout::Ukrainian);
+        ua.caps_lock = true;
+        assert_eq!(typed(&mut ua, letter(b'f'), 0), "А");
+        assert_eq!(typed(&mut ua, letter(b'f'), SHIFT), "а");
+        // Not a letter: Caps Lock does nothing.
+        assert_eq!(typed(&mut ua, usage::KEY_2 + 1, 0), "3");
+        assert_eq!(typed(&mut ua, usage::SLASH, 0), ".");
+        let mut pl = KeyEncoder::single(Layout::Polish);
+        pl.caps_lock = true;
+        assert_eq!(typed(&mut pl, letter(b'z'), RALT), "Ż");
+    }
+
+    #[test]
+    fn ctrl_and_alt_use_us_positions_on_cyrillic() {
+        let mut ua = KeyEncoder::single(Layout::Ukrainian);
+        assert_eq!(typed(&mut ua, letter(b'c'), CTRL), "\x03");
+        assert_eq!(typed(&mut ua, letter(b'b'), ALT), "\x1bb");
+        assert_eq!(typed(&mut ua, usage::COMMA, ALT), "\x1b,");
+        // AltGr is not Alt: no ESC prefix, and arrows are plain.
+        let mut pl = KeyEncoder::single(Layout::Polish);
+        assert_eq!(typed(&mut pl, letter(b'e'), RALT), "ę");
+        assert_eq!(typed(&mut pl, usage::UP, RALT), "\x1b[A");
+        // On US, Right Alt is Alt.
+        let mut us = KeyEncoder::single(Layout::Us);
+        assert_eq!(typed(&mut us, letter(b'e'), RALT), "\x1be");
+    }
+
+    #[test]
+    fn gui_space_switches_and_sends_nothing() {
+        let layouts = [Layout::Us, Layout::Ukrainian, Layout::Polish];
+        let mut e = KeyEncoder::new(&layouts, SwitchKey::GuiSpace);
+        assert_eq!(typed(&mut e, usage::SPACE, GUI), "");
+        assert_eq!(e.layout(), Layout::Ukrainian);
+        e.encode(&release(usage::SPACE, GUI), KeyModes::default());
+        assert_eq!(typed(&mut e, letter(b'q'), 0), "й");
+        typed(&mut e, usage::SPACE, GUI);
+        assert_eq!(e.layout(), Layout::Polish);
+        typed(&mut e, usage::SPACE, GUI);
+        assert_eq!(e.layout(), Layout::Us);
+        // A held switch key does not keep switching.
+        let repeat = e.encode_repeat(&press(usage::SPACE, GUI), KeyModes::default());
+        assert!(repeat.is_empty());
+        assert_eq!(e.layout(), Layout::Us);
+        // Plain space still types.
+        assert_eq!(typed(&mut e, usage::SPACE, 0), " ");
+    }
+
+    #[test]
+    fn modifier_chords_switch_on_release_only_when_alone() {
+        let mut e = KeyEncoder::new(&[Layout::Us, Layout::Uk], SwitchKey::CtrlShift);
+        let m = KeyModes::default();
+        e.encode(&press(usage::LEFT_CTRL, CTRL), m);
+        e.encode(&press(usage::LEFT_SHIFT, CTRL | SHIFT), m);
+        assert_eq!(e.layout(), Layout::Us);
+        e.encode(&release(usage::LEFT_SHIFT, CTRL), m);
+        assert_eq!(e.layout(), Layout::Uk);
+        e.encode(&release(usage::LEFT_CTRL, 0), m);
+        assert_eq!(e.layout(), Layout::Uk, "one switch per chord");
+        // Ctrl+Shift+C is a shortcut, not a switch.
+        e.encode(&press(usage::LEFT_CTRL, CTRL), m);
+        e.encode(&press(usage::LEFT_SHIFT, CTRL | SHIFT), m);
+        assert_eq!(typed(&mut e, letter(b'c'), CTRL | SHIFT), "\x03");
+        e.encode(&release(usage::LEFT_SHIFT, CTRL), m);
+        e.encode(&release(usage::LEFT_CTRL, 0), m);
+        assert_eq!(e.layout(), Layout::Uk);
+
+        let mut a = KeyEncoder::new(&[Layout::Us, Layout::Polish], SwitchKey::AltShift);
+        a.encode(&press(usage::LEFT_ALT, ALT), m);
+        a.encode(&press(usage::LEFT_SHIFT, ALT | SHIFT), m);
+        a.encode(&release(usage::LEFT_ALT, SHIFT), m);
+        assert_eq!(a.layout(), Layout::Polish);
+    }
+
+    #[test]
+    fn caps_lock_switch_and_shift_caps_lock() {
+        let mut e = KeyEncoder::new(&[Layout::Us, Layout::Polish], SwitchKey::CapsLock);
+        assert_eq!(typed(&mut e, usage::CAPS_LOCK, 0), "");
+        assert_eq!(e.layout(), Layout::Polish);
+        assert!(!e.caps_lock);
+        typed(&mut e, usage::CAPS_LOCK, SHIFT);
+        assert!(e.caps_lock);
+        assert_eq!(e.layout(), Layout::Polish);
+    }
+
+    #[test]
+    fn layout_list_is_deduplicated_and_never_empty() {
+        let e = KeyEncoder::new(&[Layout::Uk, Layout::Uk, Layout::Us], SwitchKey::GuiSpace);
+        assert_eq!(e.layouts(), [Layout::Uk, Layout::Us]);
+        let e = KeyEncoder::new(&[], SwitchKey::GuiSpace);
+        assert_eq!(e.layouts(), [Layout::Us]);
+        for k in SwitchKey::ALL {
+            assert_eq!(SwitchKey::from_code(k.code()), Some(k));
+        }
     }
 
     #[test]

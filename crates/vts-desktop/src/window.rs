@@ -64,6 +64,10 @@ impl Desktop {
         })
     }
 
+    pub fn set_title(&mut self, title: &str) {
+        self.window.set_title(title);
+    }
+
     pub fn is_open(&self) -> bool {
         self.window.is_open()
     }
