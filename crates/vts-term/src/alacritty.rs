@@ -9,10 +9,10 @@ use vts_alacritty::grid::Dimensions;
 use vts_alacritty::index::{Column, Line};
 use vts_alacritty::term::cell::Flags;
 use vts_alacritty::term::color::Colors;
-use vts_alacritty::term::{Config, Term, TermMode};
+use vts_alacritty::term::{Config, Term, TermDamage, TermMode};
 use vts_alacritty::vte::ansi::{self, NamedColor, Processor, Timeout};
 use vts_core::keyboard::KeyModes;
-use vts_core::screen::{self, Color, Screen, Style};
+use vts_core::screen::{self, Color, Damage, Screen, Style};
 use vts_core::{Cell, Rgb};
 
 use crate::reply::Replies;
@@ -187,14 +187,50 @@ impl Screen for Alacritty {
         } else {
             c.c
         };
+        // Curly, dotted and dashed underlines are drawn as single ones.
+        let single =
+            Flags::UNDERLINE | Flags::UNDERCURL | Flags::DOTTED_UNDERLINE | Flags::DASHED_UNDERLINE;
         let style = Style {
             bold: c.flags.contains(Flags::BOLD),
+            dim: c.flags.contains(Flags::DIM),
             inverse: c.flags.contains(Flags::INVERSE),
             hidden: c.flags.contains(Flags::HIDDEN),
+            underline: c.flags.intersects(single),
+            double_underline: c.flags.contains(Flags::DOUBLE_UNDERLINE),
+            strike: c.flags.contains(Flags::STRIKEOUT),
+            blink: c.flags.contains(Flags::BLINK),
             reverse_screen: self.term.mode().contains(TermMode::REVERSE_SCREEN),
         };
         let colors = self.term.colors();
         screen::resolve(ch, color(c.fg, colors), color(c.bg, colors), style)
+    }
+
+    fn take_damage(&mut self, mark: &mut dyn FnMut(Damage)) {
+        match self.term.damage() {
+            TermDamage::Full => mark(Damage::All),
+            TermDamage::Partial(lines) => {
+                for d in lines {
+                    mark(Damage::Span {
+                        row: d.line as u16,
+                        left: d.left as u16,
+                        right: d.right as u16,
+                    });
+                }
+            }
+        }
+        self.term.reset_damage();
+    }
+
+    fn background(&self) -> Rgb {
+        let bg = color(
+            ansi::Color::Named(NamedColor::Background),
+            self.term.colors(),
+        );
+        let style = Style {
+            reverse_screen: self.term.mode().contains(TermMode::REVERSE_SCREEN),
+            ..Style::default()
+        };
+        screen::resolve(' ', Color::Default, bg, style).bg
     }
 
     fn cursor(&self) -> Option<(u16, u16)> {
