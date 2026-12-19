@@ -167,10 +167,9 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
     pub fn drop_oldest_history(&mut self, count: usize) -> usize {
         let count = min(count, self.history_size());
         if count != 0 {
-            self.raw.shrink_lines(count);
-            // Free the rows, keeping only as many as one growth step would add, so the next
+            // Frees the rows, keeping only as many as one growth step would add, so the next
             // lines reuse them instead of allocating a new step right after the trim.
-            self.raw.truncate_spare(storage::GROW_STEP);
+            self.raw.shrink_lines(count);
             self.display_offset = min(self.display_offset, self.history_size());
         }
         count

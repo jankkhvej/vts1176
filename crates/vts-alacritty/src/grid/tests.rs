@@ -406,8 +406,9 @@ fn drop_oldest_history_keeps_bounded_spares() {
     assert_eq!(grid.history_size(), 100);
     assert_eq!(grid[Line(-100)][Column(0)], 897);
     assert_eq!(grid[Line(3)][Column(0)], 1_000);
+    // Exactly one growth step of spares: neither all of the dropped rows nor none.
     let raw = grid.raw.raw_len();
-    assert!(raw <= grid.raw.len() + storage::GROW_STEP, "raw {raw}");
+    assert_eq!(raw, grid.raw.len() + storage::GROW_STEP);
 
     // New lines reuse the spare rows.
     for _ in 0..storage::GROW_STEP {
@@ -417,4 +418,17 @@ fn drop_oldest_history_keeps_bounded_spares() {
     assert_eq!(grid.history_size(), 100 + storage::GROW_STEP);
     // New lines are blank, not left over from the dropped ones.
     assert_eq!(grid[Line(3)][Column(0)], 0);
+}
+
+// Modified for VTS1176: clearing the history (CSI 3 J) frees its rows too, apart from one
+// growth step of spares.
+#[test]
+fn clear_history_frees_rows() {
+    let mut grid = Grid::<usize>::new(4, 1, 10_000);
+    for _ in 0..999 {
+        grid.scroll_up::<usize>(&(Line(0)..Line(4)), 1);
+    }
+    grid.clear_history();
+    assert_eq!(grid.history_size(), 0);
+    assert_eq!(grid.raw.raw_len(), 4 + storage::GROW_STEP);
 }

@@ -667,8 +667,10 @@ impl<T> Term<T> {
         let dropped = grid.drop_oldest_history(count);
         let moved = grid.display_offset() != offset;
         if dropped != 0 {
-            // A selection may point into the dropped lines.
+            // A selection or the vi mode cursor may point into the dropped lines.
             self.selection = None;
+            self.vi_mode_cursor.point.line =
+                self.vi_mode_cursor.point.line.grid_clamp(self, Boundary::Grid);
         }
         // The view was scrolled into the dropped lines: it now shows other lines.
         if moved && !self.mode.contains(TermMode::ALT_SCREEN) {
@@ -2616,6 +2618,25 @@ mod tests {
         term.scroll_display(Scroll::PageUp);
         assert_eq!(term.vi_mode_cursor.point, Point::new(Line(-2), Column(0)));
         assert_eq!(term.grid.display_offset(), 11);
+    }
+
+    /// Modified for VTS1176: dropping history moves a vi mode cursor out of the dropped lines.
+    #[test]
+    fn drop_history_clamps_vi_mode_cursor() {
+        let size = TermSize::new(5, 10);
+        let mut term = Term::new(Config::default(), &size, VoidListener);
+        for _ in 0..109 {
+            term.newline();
+        }
+        assert_eq!(term.history_lines(), 100);
+        term.grid_mut().scroll_display(Scroll::Top);
+        term.vi_mode_cursor = ViModeCursor::new(Point::new(Line(-90), Column(3)));
+
+        assert_eq!(term.drop_history(60), 60);
+        assert_eq!(term.vi_mode_cursor.point, Point::new(Line(-40), Column(3)));
+        assert_eq!(term.grid.display_offset(), 40);
+        // Indexing at the cursor works.
+        let _ = &term.grid[term.vi_mode_cursor.point];
     }
 
     #[test]

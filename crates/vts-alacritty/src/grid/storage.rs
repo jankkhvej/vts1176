@@ -1,5 +1,5 @@
 // Modified for VTS1176: builds without std (core and alloc only); the buffer grows by
-// GROW_STEP rows at a time; truncate_spare keeps a few spare rows. Changes are marked inline.
+// GROW_STEP rows at a time and keeps at most GROW_STEP spare rows. Changes are marked inline.
 
 use alloc::vec::Vec;
 use core::cmp::{max, min};
@@ -13,13 +13,10 @@ use serde::{Deserialize, Serialize};
 use super::Row;
 use crate::index::Line;
 
-/// Maximum number of buffered lines outside of the grid for performance optimization.
-const MAX_CACHE_SIZE: usize = 1_000;
-
-/// Modified for VTS1176: rows added to the raw buffer at a time when it grows (upstream adds
-/// `MAX_CACHE_SIZE`). On the Pi a row of 128 cells is a few KB, so 1,000 rows at once would be
-/// megabytes allocated and cleared in one go, far over one frame's parser budget, and would
-/// undo much of what a scrollback trim had just freed.
+/// Modified for VTS1176: rows added to the raw buffer at a time when it grows, and the most
+/// spare rows kept after it shrinks (upstream: `MAX_CACHE_SIZE` = 1,000 for both). On the Pi a
+/// row of 128 cells is a few KB, so 1,000 rows would be megabytes allocated and cleared in one
+/// go, far over one frame's parser budget, or kept allocated after the history is gone.
 pub(crate) const GROW_STEP: usize = 64;
 
 /// A ring buffer for optimizing indexing and rotation.
@@ -113,13 +110,17 @@ impl<T> Storage<T> {
     }
 
     /// Shrink the number of lines in the buffer.
+    ///
+    /// Modified for VTS1176: keeps at most GROW_STEP spare rows and frees the rest (upstream
+    /// keeps up to `MAX_CACHE_SIZE` and then frees them all), so every way the history shrinks
+    /// (a trim, CSI 3 J, a smaller limit, a resize) gives memory back.
     #[inline]
     pub fn shrink_lines(&mut self, shrinkage: usize) {
         self.len -= shrinkage;
 
         // Free memory.
-        if self.inner.len() > self.len + MAX_CACHE_SIZE {
-            self.truncate();
+        if self.inner.len() > self.len + GROW_STEP {
+            self.truncate_spare(GROW_STEP);
         }
     }
 
@@ -156,7 +157,7 @@ impl<T> Storage<T> {
         if self.len + additional_rows > self.inner.len() {
             self.rezero();
 
-            // Modified for VTS1176: GROW_STEP instead of MAX_CACHE_SIZE.
+            // Modified for VTS1176: GROW_STEP instead of upstream's MAX_CACHE_SIZE.
             let realloc_size = self.inner.len() + max(additional_rows, GROW_STEP);
             self.inner.resize_with(realloc_size, || Row::new(columns));
         }
