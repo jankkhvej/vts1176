@@ -1,0 +1,36 @@
+# Rust build output
+/target/
+**/*.rs.bk
+
+# Build artifacts for the SD card
+*.img
+*.elf
+*.bin
+*.hex
+/sdcard/
+
+# Secrets and local device config: never commit these
+terminal.toml
+terminal.toml.bak
+*.key
+*.pem
+id_ed25519*
+known_hosts
+.env
+.env.*
+
+# Local Claude Code settings
+.claude/settings.local.json
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
+
+# Captures and logs from the test bench
+*.pcap
+*.pcapng
+captures/
+logs/

@@ -1,0 +1,122 @@
+# VTS1176: rules for working in this repository
+
+Bare-metal (no OS) terminal appliance for the Raspberry Pi 1 Model B (BCM2835,
+ARM1176JZF-S, 256 MB). Rust, `#![no_std]` + `alloc`, target `armv6-none-eabihf`
+(Tier 3, pinned nightly, `-Zbuild-std=core,alloc`). Read `docs/brief.md` before
+starting any work: it is the source of truth for scope, architecture and
+decisions. When a decision changes, update the brief in the same change.
+
+This file is public. Keep it that way: no host names, keys, personal data or
+private notes in the repo, commits, PRs or issues.
+
+## Licensing
+
+The project is MIT OR Apache-2.0.
+
+- Allowed without asking: MIT, Apache-2.0, BSD-2/3-Clause, 0BSD, ISC, Zlib, CC0,
+  public domain. SIL OFL 1.1 only for bundled font files. FreeBSD code under
+  BSD-4-Clause (e.g. `msdosfs`) is allowed; credit it in the README and
+  `DEPENDENCIES.md`.
+- Ask the maintainer first: weak copyleft (MPL-2.0, LGPL, any version).
+- Never: GPL or AGPL in any version, including "GPL-compatible" dual licences
+  where the permissive side is not available.
+- kitty is GPLv3: implement its behaviour from the public protocol documentation
+  only (sw.kovidgoyal.net/kitty). Never read, copy, port or paraphrase kitty
+  source. The same clean-room rule applies to Linux drivers (e.g. `smsc95xx`),
+  U-Boot, Circle and USPi.
+- Hardware behaviour comes from datasheets and specs: BCM2835 ARM Peripherals,
+  Synopsys DWC2 notes, Microchip LAN9512 datasheet, USB 2.0 and HID specs, DEC
+  VT220 manuals, ECMA-48, xterm ctlseqs. Write drivers from these first.
+  FreeBSD BCM2835/USB drivers (BSD-2) are the main code donor and reference;
+  port them through a thin shim. Embedded Xinu is not used (its USB and LAN9512
+  code says it was written from the Linux drivers).
+- Code copied or ported from elsewhere keeps its original licence header and
+  copyright, and is recorded in `DEPENDENCIES.md` with upstream URL, commit hash
+  and licence.
+
+## Dependencies and supply chain
+
+- Reuse permissively licensed code where it exists; don't reinvent. But prefer
+  one well-understood dependency over several, and port small pieces (a register
+  map, a driver) into our own source instead of pulling a crate for them.
+- Never add, update or remove a dependency (Rust crate, C library, vendored
+  file, toolchain version) without the maintainer's explicit sign-off. Propose
+  it with: name, version, licence, maintainers, transitive deps, `build.rs` /
+  proc-macro use, and why it is needed. A dependency that is rejected is
+  described publicly only as "not selected"; don't speculate on reasons.
+- All crates are vendored (`cargo vendor`) and builds run `--offline --locked`.
+  `Cargo.lock` is committed. `cargo tree` output is checked in and reviewed.
+- C code lives in `third_party/<name>/` with its LICENSE file and a note of the
+  upstream commit hash.
+- `cargo-vet` audits each crate version; `cargo-deny` enforces the licence
+  allowlist, bans, duplicate versions and RustSec advisories.
+- `build.rs` and procedural macros run on the developer's machine: allowed only
+  after their code has been read and they are listed as allowed in
+  `deny.toml`. Turn off derive features that are only conveniences.
+- No network access at build time. No `curl | sh`, no git dependencies, no
+  unpinned toolchains or CI actions (pin actions by commit hash).
+- Reproducible builds: pinned nightly in `rust-toolchain.toml`, fixed flags, no
+  timestamps in the image.
+- Secrets never enter the repo: SSH keys are generated on the device and stay on
+  the SD card. `terminal.toml` in the repo is only ever an example with
+  placeholder values.
+
+## Robustness rules (the terminal must never be starved)
+
+The screen and keyboard always win. Ping floods, fast host output, USB hotplug or
+errors, and held keys may slow only themselves.
+
+1. No threads, no async runtime, no RTOS. One superloop with tiny interrupt
+   handlers.
+2. Flat memory: one identity map set at boot (RAM cached, peripherals as device
+   memory, framebuffer normal non-cacheable), never changed. Code is read-only,
+   everything else is execute-never, and each stack has an unmapped guard page
+   below it.
+3. Interrupt handlers only acknowledge hardware and push a few bytes or an index
+   into a fixed ring. No allocation, no unbounded loops, no waiting.
+4. Nothing blocks. Every driver call is a bounded poll. Waits are timer-queue
+   entries, never busy loops.
+5. Every queue is bounded, has an explicit drop policy, and counts its drops on
+   the status screen.
+6. Every loop phase has a time budget measured with the 1 MHz system timer
+   (order: keyboard, render, parser, network, USB housekeeping, timers + `wfi`;
+   budgets in the brief).
+7. Interrupt storms switch the source to polling until its queue drains
+   (NAPI-style). DWC2 start-of-frame interrupts stay off.
+8. Fixed pools for packet and USB buffers, reserved at boot. The heap holds only
+   scrollback and glyphs, each with a hard cap.
+9. Autorepeat is generated locally, capped at 30/s, and collapses when the SSH
+   send buffer is backed up. Never drop a fresh key press or release.
+10. Failing USB devices get reset with back-off (100 ms, 1 s, 10 s) and are
+    powered off after five failures until replugged.
+11. Hardware watchdog kicked once per loop; a 2 s stall reboots and the reason is
+    shown on next boot.
+12. Never write to the SD card while running. Only explicit setup-menu saves and
+    first-use host keys, done write-temp-then-rename, keeping
+    `terminal.toml.bak`.
+
+Keep code simple and readable. Prefer plain, obvious code over clever
+abstractions; keep `unsafe` small, local and commented with its invariant.
+
+## Locales and text
+
+- UTF-8 end to end, from day one.
+- Keyboard layouts in the MVP: US, UK English, Ukrainian, Polish (hotkey switch,
+  chosen in setup).
+- UI strings (boot screen, status line, setup menu) in English, Ukrainian and
+  Polish. Every user-visible string goes through the string table, never
+  hard-coded in one language.
+- The SSH session sends the matching `LANG` (`en_US.UTF-8`, `en_GB.UTF-8`,
+  `uk_UA.UTF-8`, `pl_PL.UTF-8`).
+- MVP font: Terminus (OFL), 8x16 and 16x32, covering Latin, Latin Extended,
+  Cyrillic and Greek.
+
+## Testing
+
+- Terminal core, renderer and setup menu sit behind small traits (`Display`,
+  `Keyboard`, `Transport`) and are tested first in the macOS desktop harness
+  (`minifb` + local PTY) with snapshot tests and `vttest`.
+- QEMU `raspi1ap` for boot, MMU/caches, framebuffer and USB keyboard. QEMU has
+  no LAN9512, so Ethernet is tested on the real board.
+- Real board: HDMI capture card for the screen, Ethernet to the Mac (DHCP + SSH
+  server, Wireshark), 3.3 V serial console on GPIO 14/15.
