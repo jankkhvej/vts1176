@@ -4,7 +4,8 @@
 Each run passes `vts.fault=NAME` on the kernel command line (see
 crates/vts-kernel/src/faulttest.rs) and expects the fault report on the
 serial console to name the right exception, access and fault status. A
-first run without a fault checks that the boot gets past the MMU.
+first run without a fault checks that the boot gets past the MMU and that
+a timed sleep wakes up through the timer interrupt.
 
 QEMU's raspi1ap machine starts at address 0 with `-bios` and has no
 firmware to write the command line, so this script loads a branch to
@@ -115,7 +116,10 @@ def main() -> int:
     failed = 0
 
     text = boot(image, "vts.mode=hello", "step 1:")
-    ok = check(text, [r"mmu: on", r"step 1:"]) is None
+    # A 10 ms sleep through the timer interrupt: 10-19 ms, at least one
+    # wake-up interrupt.
+    sleep = r"timer: 10 ms sleep took 1\d{4} us, [1-9]\d* wake-up interrupt"
+    ok = check(text, [r"mmu: on", sleep, r"step 1:"]) is None
     print(f"{'ok  ' if ok else 'FAIL'} boot without fault")
     if not ok:
         failed += 1

@@ -1,20 +1,139 @@
-//! BCM2835 system timer: a free-running 1 MHz counter (BCM2835 ARM
-//! Peripherals, chapter 12). Only the low 32 bits are used; they wrap
-//! every ~71 minutes, so durations are computed with wrapping arithmetic.
+//! BCM2835 system timer: a free-running 64-bit counter at 1 MHz with
+//! compare channels (BCM2835 ARM Peripherals, chapter 12). Channel 3 wakes
+//! the CPU from `wfi`; channels 0 and 2 belong to the GPU firmware (FreeBSD
+//! uses channel 3 for the same reason).
 
-use crate::mmio::{PERIPHERAL_BASE, read};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-const CLO: usize = PERIPHERAL_BASE + 0x3004;
+use vts_board::intc::Irq;
+use vts_board::systimer::{self, Arm};
 
-/// Microseconds since some point; wraps.
+use crate::mmio::{PERIPHERAL_BASE, read, write};
+use crate::{cpu, irq};
+
+const BASE: usize = PERIPHERAL_BASE + 0x3000;
+const CS: usize = BASE;
+const CLO: usize = BASE + 0x04;
+const CHI: usize = BASE + 0x08;
+const C3: usize = BASE + 0x18;
+/// CS bit for channel 3: set on a match, cleared by writing 1.
+const MATCH_3: u32 = 1 << 3;
+
+/// System timer match 3 is GPU interrupt 3.
+pub const IRQ: Irq = Irq::Gpu(3);
+
+/// Wake-up interrupts taken.
+pub static WAKEUPS: AtomicU32 = AtomicU32::new(0);
+
+/// Set once the boot check has seen the wake-up interrupt arrive. Until
+/// then `sleep_until` never waits in `wfi`, so a missing interrupt cannot
+/// hang the CPU.
+static WAKEUP_WORKS: AtomicBool = AtomicBool::new(false);
+
+/// Why the wake-up interrupt does not work.
+#[derive(Debug)]
+pub enum WakeupError {
+    /// The compare channel never matched.
+    NoMatch,
+    /// It matched, but the interrupt controller did not show it pending.
+    NotRouted,
+}
+
+/// How long the boot check polls for the test match.
+const CHECK_US: u64 = 20_000;
+
+/// Clear a stale match, enable the interrupt, and check with IRQs still
+/// masked on the CPU that a match 1 ms ahead reaches the interrupt
+/// controller (bounded poll). On failure `delay_ms` busy-waits instead.
+pub fn init() -> Result<(), WakeupError> {
+    write(CS, MATCH_3);
+    irq::enable(IRQ);
+    let start = now();
+    write(C3, (start + 1000) as u32);
+    cpu::dmb();
+    while now() - start < CHECK_US {
+        if irq::pending() == Some(IRQ) {
+            write(CS, MATCH_3);
+            cpu::dmb();
+            WAKEUP_WORKS.store(true, Ordering::Relaxed);
+            return Ok(());
+        }
+    }
+    let matched = read(CS) & MATCH_3 != 0;
+    write(CS, MATCH_3);
+    Err(if matched {
+        WakeupError::NotRouted
+    } else {
+        WakeupError::NoMatch
+    })
+}
+
+/// Microseconds since boot, 64 bits (does not wrap).
+pub fn now() -> u64 {
+    // The high word is read before and after the low word; if it changed,
+    // the low word wrapped in between and the pair is read again. Two
+    // carries within three reads are impossible (the low word wraps every
+    // 71 minutes), so the loop runs at most twice.
+    loop {
+        let hi = read(CHI);
+        let lo = read(CLO);
+        if let Some(t) = systimer::combine(hi, lo, read(CHI)) {
+            return t;
+        }
+    }
+}
+
+/// Microseconds since some point; wraps every 71 minutes. For short
+/// measurements.
 pub fn now_us() -> u32 {
     read(CLO)
 }
 
-/// Busy-wait `ms` milliseconds. For the boot-time display test only: the
-/// real main loop uses timer-queue entries, never busy waits.
+/// Called by the IRQ handler: acknowledge the match.
+pub fn on_interrupt() {
+    write(CS, MATCH_3);
+    WAKEUPS.store(
+        WAKEUPS.load(Ordering::Relaxed).wrapping_add(1),
+        Ordering::Relaxed,
+    );
+}
+
+/// Sleep until `deadline` (microseconds, as [`now`]), any interrupt, or
+/// at most `MAX_SLEEP_US`, whichever comes first. May return early;
+/// callers check the time. Leaves the IRQ mask as it found it. Returns at
+/// once if the boot check failed.
+pub fn sleep_until(deadline: u64) {
+    if !WAKEUP_WORKS.load(Ordering::Relaxed) {
+        return;
+    }
+    // Mask IRQs while arming, so the wake-up cannot be taken between the
+    // check and `wfi`; `wfi` still wakes on a masked pending interrupt,
+    // which is then taken when IRQs are unmasked again.
+    let was_masked = cpu::irq_masked();
+    cpu::disable_irq();
+    if let Arm::Compare(value) = systimer::compare(deadline, now()) {
+        write(C3, value);
+        cpu::dmb();
+        if !systimer::missed(value, read(CLO)) {
+            cpu::wait_for_interrupt();
+        }
+    }
+    if was_masked {
+        // The interrupt will not be taken: acknowledge the match here so
+        // it does not stay pending.
+        write(CS, MATCH_3);
+        cpu::dmb();
+    } else {
+        cpu::enable_irq();
+    }
+}
+
+/// Wait `ms` milliseconds, sleeping between interrupts (or busy-waiting
+/// if the wake-up interrupt does not work). For the boot-time display
+/// test; the main loop will use timer-queue entries instead.
 pub fn delay_ms(ms: u32) {
-    let start = now_us();
-    let wait = ms.saturating_mul(1000);
-    while now_us().wrapping_sub(start) < wait {}
+    let end = now() + u64::from(ms) * 1000;
+    while now() < end {
+        sleep_until(end);
+    }
 }

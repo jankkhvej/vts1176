@@ -4,10 +4,10 @@
 // TRM section 3.2.43), so it can live in the read-only code section and
 // address 0 stays read-only data. VBAR needs 32-byte alignment.
 //
-// For now every exception is fatal: the entry code saves the interrupted
-// state on the mode's own stack and calls exception_fault (exceptions.rs),
-// which reports it and stops. IRQ and FIQ are masked, so their entries only
-// run on a bug.
+// IRQ goes to irq_handler (irq.rs) and returns. Every other exception is
+// fatal: the entry code saves the interrupted state on the mode's own stack
+// and calls exception_fault (exceptions.rs), which reports it and stops.
+// FIQ is never enabled, so its entry only runs on a bug.
 
     .section .text.vectors, "ax"
     .arm
@@ -45,8 +45,24 @@ undefined_entry:        fatal 1, 4
 svc_entry:              fatal 2, 4
 prefetch_abort_entry:   fatal 3, 4
 data_abort_entry:       fatal 4, 8
-irq_entry:              fatal 6, 4
 fiq_entry:              fatal 7, 4
+
+// IRQ, taken in IRQ mode with IRQ masked (no nesting). Saves what a Rust
+// function may change (AAPCS: r0-r3, r12, lr; VFP d0-d7 and FPSCR), calls
+// irq_handler, restores, and returns to the interrupted instruction with
+// its CPSR (SPSR_irq). 6 + 16 + 2 words keep sp 8-byte aligned.
+irq_entry:
+    sub     lr, lr, #4
+    push    {r0-r3, r12, lr}
+    vpush   {d0-d7}
+    vmrs    r0, fpscr
+    push    {r0, r1}
+    bl      irq_handler
+    pop     {r0, r1}
+    vmsr    fpscr, r0
+    vpop    {d0-d7}
+    pop     {r0-r3, r12, lr}
+    movs    pc, lr
 
 fatal_common:
     mrs     r1, spsr

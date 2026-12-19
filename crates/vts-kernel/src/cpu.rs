@@ -60,13 +60,45 @@ fn lines(start: usize, len: usize) -> impl Iterator<Item = usize> {
     (first..start + len).step_by(CACHE_LINE)
 }
 
+/// Unmask IRQ on the CPU.
+#[inline(always)]
+pub fn enable_irq() {
+    // SAFETY: only changes the CPSR I bit; the vectors and the IRQ stack
+    // are set up before the first call (start.s, exceptions::init). No
+    // `nomem`: this is also a compiler barrier, so memory accesses stay on
+    // their side of it.
+    unsafe { asm!("cpsie i", options(nostack)) }
+}
+
+/// Whether IRQ is masked on the CPU (CPSR I bit).
+#[inline(always)]
+pub fn irq_masked() -> bool {
+    let cpsr: u32;
+    // SAFETY: reading the CPSR has no side effects.
+    unsafe { asm!("mrs {0}, cpsr", out(reg) cpsr, options(nomem, nostack, preserves_flags)) };
+    cpsr & (1 << 7) != 0
+}
+
+/// Mask IRQ on the CPU.
+#[inline(always)]
+pub fn disable_irq() {
+    // SAFETY: only changes the CPSR I bit. A compiler barrier, as above.
+    unsafe { asm!("cpsid i", options(nostack)) }
+}
+
+/// Sleep until an interrupt is pending (even a masked one).
+#[inline(always)]
+pub fn wait_for_interrupt() {
+    // SAFETY: CP15 c7,c0,4 is wait-for-interrupt. It only stalls the core.
+    unsafe {
+        asm!("mcr p15, 0, {0}, c7, c0, 4", in(reg) 0u32, options(nomem, nostack, preserves_flags))
+    }
+}
+
 /// Stop here forever, sleeping until interrupts (which are masked).
 pub fn halt() -> ! {
+    disable_irq();
     loop {
-        // SAFETY: CP15 c7,c0,4 is wait-for-interrupt. It only stalls the
-        // core until an interrupt is pending.
-        unsafe {
-            asm!("mcr p15, 0, {0}, c7, c0, 4", in(reg) 0u32, options(nomem, nostack, preserves_flags))
-        }
+        wait_for_interrupt();
     }
 }
