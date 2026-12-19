@@ -650,7 +650,6 @@ impl<T> Term<T> {
         RenderableContent::new(self)
     }
 
-    /// Access to the raw grid data structure.
     /// Modified for VTS1176: lines of scrollback in the primary screen's history.
     pub fn history_lines(&self) -> usize {
         self.primary_grid().history_size()
@@ -683,6 +682,7 @@ impl<T> Term<T> {
         if self.mode.contains(TermMode::ALT_SCREEN) { &self.inactive_grid } else { &self.grid }
     }
 
+    /// Access to the raw grid data structure.
     pub fn grid(&self) -> &Grid<Cell> {
         &self.grid
     }
