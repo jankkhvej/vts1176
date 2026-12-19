@@ -175,7 +175,10 @@ const START: usize =
 /// empty and every allocation fails. Returns the region, if any. Call once
 /// at boot, before anything allocates.
 pub fn init(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> Option<(usize, usize)> {
-    let (start, end) = heap_region(START, arm_ram_end? as usize, PAGE as usize, reserved)?;
+    // Not above the RAM the device-tree check covers (only QEMU's 512 MB
+    // machine has more than the Pi 1's 256 MB).
+    let ram_end = (arm_ram_end? as usize).min(crate::fdt::RAM_END);
+    let (start, end) = heap_region(START, ram_end, PAGE as usize, reserved)?;
     HEAP.with(|h| {
         let block = core::ptr::slice_from_raw_parts_mut(start as *mut u8, end - start);
         // SAFETY: start..end is mapped RAM (mmu.rs maps the kernel's end to

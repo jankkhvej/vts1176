@@ -10,8 +10,9 @@ const FDT_PROP: u32 = 3;
 const FDT_NOP: u32 = 4;
 const FDT_END: u32 = 9;
 
-/// Only RAM below this is accepted (256 MB board).
-const RAM_END: usize = 0x1000_0000;
+/// Only RAM below this is accepted (256 MB board). The heap ends here at
+/// the latest, so a device tree is always where [`extent`] can see it.
+pub const RAM_END: usize = 0x1000_0000;
 const MAX_SIZE: usize = 1 << 20;
 
 /// True if `addr` holds a device tree header.
