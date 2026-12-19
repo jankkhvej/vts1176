@@ -3,6 +3,9 @@
 
 [graph]
 all-features = true
+# Only the platforms we build for: the Pi kernel and the macOS desktop
+# harness. Other platforms' optional dependencies are never compiled.
+targets = ["armv6-none-eabihf", "aarch64-apple-darwin"]
 
 [advisories]
 # RustSec advisories; unmaintained and unsound crates fail the check too.
@@ -76,11 +79,15 @@ deny = [
     { crate = "zeroize", reason = "not selected: crypto comes from HACL*" },
 ]
 # Crates whose build.rs or proc-macro code has been read and is allowed to
-# run at build time. Empty: no third-party build-time code yet.
+# run at build time.
 [bans.build]
 executables = "deny"
 interpreted = "deny"
-allow-build-scripts = []
+allow-build-scripts = [
+    # Desktop harness only: compiles minifb's three Objective-C files with
+    # cc and links Metal/MetalKit. Read for 0.29.1.
+    { crate = "minifb@0.29.1" },
+]
 bypass = []
 
 [sources]
