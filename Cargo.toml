@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/vts-alacritty",
+    "crates/vts-board",
     "crates/vts-core",
     "crates/vts-desktop",
     "crates/vts-kernel",
@@ -11,6 +12,7 @@ members = [
 # .cargo/config.toml), so plain `cargo build` / `cargo test` skip it.
 default-members = [
     "crates/vts-alacritty",
+    "crates/vts-board",
     "crates/vts-core",
     "crates/vts-desktop",
     "crates/vts-term",
@@ -23,6 +25,7 @@ license = "MIT OR Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+vts-board = { path = "crates/vts-board" }
 vts-core = { path = "crates/vts-core" }
 
 [profile.release]

@@ -45,12 +45,14 @@ host-key pinning, and a setup menu. Later milestones are in the
 ## Repository layout
 
 ```
+crates/vts-board/    Pi hardware logic tested on the Mac: page tables, fault decoding
 crates/vts-core/     terminal core (no_std): Display, Keyboard, Transport, Screen traits,
                      font packing, key encoding and autorepeat, xterm palette
 crates/vts-term/     terminal state behind Screen (no_std): the alacritty fork driven by vte
 crates/vts-alacritty/ no_std fork of alacritty_terminal 0.26 grid and term (Apache-2.0)
 crates/vts-desktop/  macOS test harness: minifb window + local shell on a PTY
-crates/vts-kernel/   bare-metal kernel.img for the Pi: startup, UART, mailbox, framebuffer
+crates/vts-kernel/   bare-metal kernel.img for the Pi: startup, MMU and caches, exception
+                     report, UART, mailbox, framebuffer
 assets/fonts/        bundled Terminus BDF files with their licence
 boot/config.txt      config.txt for the SD card boot partition
 scripts/             build and QEMU helpers
@@ -82,6 +84,7 @@ scripts/build-kernel.sh        # -> target/kernel.img
 scripts/vendor.py              # after a dependency change: re-vendor (needs network)
 scripts/vendor.py --check      # audits complete for every compiled crate (offline)
 scripts/run-qemu.sh            # boot it in QEMU raspi1ap; quit with Ctrl-A X
+scripts/qemu-faults.py         # boot once per deliberate fault, check each report
 ```
 
 On a real Pi 1, copy `target/kernel.img` and `boot/config.txt` to the FAT boot

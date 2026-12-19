@@ -435,6 +435,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "vts-board"
+version = "0.1.0"
+
+[[package]]
 name = "vts-core"
 version = "0.1.0"
 
@@ -451,6 +455,7 @@ dependencies = [
 name = "vts-kernel"
 version = "0.1.0"
 dependencies = [
+ "vts-board",
  "vts-core",
 ]
 

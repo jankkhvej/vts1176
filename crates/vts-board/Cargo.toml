@@ -1,0 +1,9 @@
+[package]
+name = "vts-board"
+description = "Raspberry Pi 1 hardware logic that needs no hardware: page tables, fault decoding. Tested on the host, used by the kernel."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]

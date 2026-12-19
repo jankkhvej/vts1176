@@ -12,6 +12,8 @@ vts-alacritty v0.26.0 (./crates/vts-alacritty)
     ├── log v0.4.35
     └── memchr v2.8.4
 
+vts-board v0.1.0 (./crates/vts-board)
+
 vts-core v0.1.0 (./crates/vts-core)
 
 vts-core v0.1.0 (./crates/vts-core)
@@ -30,6 +32,7 @@ vts-desktop v0.1.0 (./crates/vts-desktop)
     └── vts-core v0.1.0 (./crates/vts-core)
 
 vts-kernel v0.1.0 (./crates/vts-kernel)
+├── vts-board v0.1.0 (./crates/vts-board)
 └── vts-core v0.1.0 (./crates/vts-core)
 [build-dependencies]
 └── vts-core v0.1.0 (./crates/vts-core)
@@ -50,6 +53,8 @@ vts-alacritty v0.26.0 (./crates/vts-alacritty)
     ├── log v0.4.35
     └── memchr v2.8.4
 
+vts-board v0.1.0 (./crates/vts-board)
+
 vts-core v0.1.0 (./crates/vts-core)
 
 vts-core v0.1.0 (./crates/vts-core)
@@ -68,6 +73,7 @@ vts-desktop v0.1.0 (./crates/vts-desktop)
     └── vts-core v0.1.0 (./crates/vts-core)
 
 vts-kernel v0.1.0 (./crates/vts-kernel)
+├── vts-board v0.1.0 (./crates/vts-board)
 └── vts-core v0.1.0 (./crates/vts-core)
 [build-dependencies]
 └── vts-core v0.1.0 (./crates/vts-core)
