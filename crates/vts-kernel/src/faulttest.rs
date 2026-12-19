@@ -87,6 +87,18 @@ pub fn run(name: &str) {
                 core::hint::spin_loop();
             }
         }
+        "out-of-memory" => {
+            let _ = write!(
+                out,
+                "expect a panic: memory allocation failed, heap full\r\n"
+            );
+            // 1 MB blocks (not written, so it is quick) until the heap is
+            // full; never freed.
+            let mut blocks = alloc::vec::Vec::new();
+            loop {
+                blocks.push(black_box(alloc::vec::Vec::<u8>::with_capacity(1 << 20)));
+            }
+        }
         "svc" => {
             let _ = write!(out, "expect a supervisor call\r\n");
             unsafe { core::arch::asm!("svc #0") };

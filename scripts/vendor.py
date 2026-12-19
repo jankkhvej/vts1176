@@ -90,12 +90,29 @@ def metadata(target: str) -> dict:
     )
 
 
+def reachable(meta: dict, skip: str | None) -> set[str]:
+    """Package ids reachable from the workspace members (all dependency
+    kinds), leaving out the member named `skip`."""
+    pkgs = {p["id"]: p for p in meta["packages"]}
+    nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
+    todo = [i for i in meta["workspace_members"] if pkgs[i]["name"] != skip]
+    seen = set(todo)
+    while todo:
+        for dep in nodes[todo.pop()]["deps"]:
+            if dep["pkg"] not in seen:
+                seen.add(dep["pkg"])
+                todo.append(dep["pkg"])
+    return seen
+
+
 def used_packages() -> set[tuple[str, str]]:
-    """(name, version) of every registry package some build of ours uses."""
+    """(name, version) of every registry package some build of ours uses.
+    The kernel only builds for the Pi, so on the other platforms its own
+    dependencies (and theirs, such as rlsf's libc for unix) do not count."""
     used = set()
     for target in TARGETS:
         meta = metadata(target)
-        ids = {node["id"] for node in meta["resolve"]["nodes"]}
+        ids = reachable(meta, None if target == TARGETS[0] else KERNEL)
         for pkg in meta["packages"]:
             if pkg["id"] in ids and pkg["source"]:
                 used.add((pkg["name"], pkg["version"]))
@@ -240,13 +257,17 @@ def main() -> None:
 
     trees = []
     for target in TARGETS:
+        skip = [] if target == TARGETS[0] else ["--exclude", KERNEL]
         tree = cargo(
-            "tree", "--workspace", "--locked", "--offline",
+            "tree", "--workspace", *skip, "--locked", "--offline",
             "--target", target, "--edges", "normal,build",
         )
         # Local paths stay out of the repository.
         tree = tree.replace(f"({ROOT}/", "(./")
-        trees.append(f"# cargo tree --workspace --target {target} --edges normal,build\n\n{tree}")
+        trees.append(
+            f"# cargo tree --workspace {' '.join(skip)}{' ' if skip else ''}"
+            f"--target {target} --edges normal,build\n\n{tree}"
+        )
     TREE.write_text("\n".join(trees))
 
     print(f"vendor/: {len(kept)} packages kept, {len(stubbed)} stubbed")

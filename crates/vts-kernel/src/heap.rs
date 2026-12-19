@@ -1,0 +1,198 @@
+//! The global allocator: rlsf's TLSF (two-level segregated fit) over the
+//! ARM's RAM above the reset note's high copy.
+//!
+//! Layout of the ARM's RAM: the boot data and the kernel image with its
+//! stacks at the bottom, the free space up to 16 MB (for the fixed packet
+//! and USB pools later), the high copy of the reset note at 16 MB, and the
+//! heap from the next page up to the end of the ARM's RAM, minus a device
+//! tree the firmware may have put there.
+//!
+//! TLSF finds a block and frees one in constant time and merges a freed
+//! block with free neighbours, so memory freed by one size of block (grid
+//! rows before a resize) is usable for any other. The region is the hard
+//! limit; [`Stats`] counts what is in use.
+//!
+//! Only the main code allocates. Interrupt handlers never do (brief, rule
+//! 3); if one did while the main code was inside the allocator, the nested
+//! call is refused (a null pointer, so Rust's out-of-memory panic names the
+//! request) instead of corrupting the heap.
+
+use core::alloc::{GlobalAlloc, Layout};
+use core::cell::UnsafeCell;
+use core::ptr::NonNull;
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+use rlsf::Tlsf;
+use vts_board::heaprange::heap_region;
+use vts_board::mmu::PAGE;
+
+use crate::note;
+
+/// First level: 24 classes of powers of two from 16 bytes, so one free
+/// block (and one pool) can be up to 256 MB, more than the Pi's RAM.
+/// Second level: 16 lists per power of two.
+type Pool = Tlsf<'static, u32, u16, 24, 16>;
+
+/// What the heap has done so far, in bytes as requested (TLSF adds a
+/// header of 8 bytes and rounds each block up to 16).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stats {
+    /// Size of the region.
+    pub size: usize,
+    /// Bytes requested by the blocks now in use.
+    pub in_use: usize,
+    /// The most bytes in use at any one time.
+    pub peak: usize,
+    /// Requests served, and requests refused.
+    pub allocations: u32,
+    pub failures: u32,
+}
+
+struct Heap {
+    pool: Pool,
+    stats: Stats,
+}
+
+impl Heap {
+    fn served(&mut self, layout: Layout) {
+        self.stats.allocations = self.stats.allocations.wrapping_add(1);
+        self.stats.in_use += layout.size();
+        self.stats.peak = self.stats.peak.max(self.stats.in_use);
+    }
+
+    fn refused(&mut self) {
+        self.stats.failures = self.stats.failures.wrapping_add(1);
+    }
+}
+
+struct KernelHeap {
+    heap: UnsafeCell<Heap>,
+    busy: AtomicBool,
+}
+
+// SAFETY: single core; `busy` keeps a nested call (from an interrupt
+// handler) away from the heap while the main code uses it.
+unsafe impl Sync for KernelHeap {}
+
+#[global_allocator]
+static HEAP: KernelHeap = KernelHeap {
+    heap: UnsafeCell::new(Heap {
+        pool: Tlsf::new(),
+        stats: Stats {
+            size: 0,
+            in_use: 0,
+            peak: 0,
+            allocations: 0,
+            failures: 0,
+        },
+    }),
+    busy: AtomicBool::new(false),
+};
+
+/// Nested calls refused (should stay 0).
+pub static NESTED: AtomicU32 = AtomicU32::new(0);
+
+impl KernelHeap {
+    /// Run `f` on the heap, or return `None` if it is already in use.
+    fn with<R>(&self, f: impl FnOnce(&mut Heap) -> R) -> Option<R> {
+        if self.busy.swap(true, Ordering::Acquire) {
+            NESTED.fetch_add(1, Ordering::Relaxed);
+            return None;
+        }
+        // SAFETY: `busy` was false and is now true, so this is the only
+        // reference to the heap until it is cleared below.
+        let r = f(unsafe { &mut *self.heap.get() });
+        self.busy.store(false, Ordering::Release);
+        Some(r)
+    }
+}
+
+// SAFETY: every block comes from the TLSF pool, which hands out distinct
+// blocks of at least the requested size and alignment inside a region of
+// RAM that nothing else uses (see `init`). Blocks are given back with the
+// alignment they were allocated with, as rlsf requires.
+unsafe impl GlobalAlloc for KernelHeap {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        self.with(|h| match h.pool.allocate(layout) {
+            Some(p) => {
+                h.served(layout);
+                p.as_ptr()
+            }
+            None => {
+                h.refused();
+                core::ptr::null_mut()
+            }
+        })
+        .unwrap_or_default()
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        let Some(ptr) = NonNull::new(ptr) else { return };
+        // A block that cannot be freed now (nested call) is leaked, which
+        // is safe.
+        let _ = self.with(|h| {
+            // SAFETY: GlobalAlloc's contract: `ptr` came from this
+            // allocator with this layout.
+            unsafe { h.pool.deallocate(ptr, layout.align()) };
+            h.stats.in_use -= layout.size();
+        });
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        let Some(ptr) = NonNull::new(ptr) else {
+            return core::ptr::null_mut();
+        };
+        // SAFETY: GlobalAlloc's contract: `new_size` with the old alignment
+        // is a valid layout.
+        let new_layout = unsafe { Layout::from_size_align_unchecked(new_size, layout.align()) };
+        self.with(|h| {
+            // SAFETY: `ptr` came from this allocator with `layout`, whose
+            // alignment `new_layout` keeps. Shrinking never fails.
+            match unsafe { h.pool.reallocate(ptr, new_layout) } {
+                Some(p) => {
+                    h.stats.in_use -= layout.size();
+                    h.served(new_layout);
+                    p.as_ptr()
+                }
+                None => {
+                    h.refused();
+                    core::ptr::null_mut()
+                }
+            }
+        })
+        .unwrap_or_default()
+    }
+}
+
+/// Where the heap starts: the first page above the note's high copy.
+const START: usize =
+    (note::HIGH_NOTE + size_of::<vts_board::resetnote::Note>()).next_multiple_of(PAGE as usize);
+
+/// Give the heap its memory: from [`START`] to `arm_ram_end`, clear of
+/// `reserved` (a device tree the firmware left in RAM, see
+/// `vts_board::heaprange`). `arm_ram_end` comes from the
+/// firmware and is mapped as RAM by mmu.rs. Without it the heap stays
+/// empty and every allocation fails. Returns the region, if any. Call once
+/// at boot, before anything allocates.
+pub fn init(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> Option<(usize, usize)> {
+    // Not above the RAM the device-tree check covers (only QEMU's 512 MB
+    // machine has more than the Pi 1's 256 MB).
+    let ram_end = (arm_ram_end? as usize).min(crate::fdt::RAM_END);
+    let (start, end) = heap_region(START, ram_end, PAGE as usize, reserved)?;
+    HEAP.with(|h| {
+        let block = core::ptr::slice_from_raw_parts_mut(start as *mut u8, end - start);
+        // SAFETY: start..end is mapped RAM (mmu.rs maps the kernel's end to
+        // the end of the ARM's RAM), above the kernel, its stacks and the
+        // note's high copy, clear of the device tree, and nothing else uses
+        // it. `start` is not 0.
+        let len = unsafe { h.pool.insert_free_block_ptr(NonNull::new_unchecked(block)) };
+        h.stats.size = len.map_or(0, |l| l.get());
+        (start, end)
+    })
+}
+
+/// The heap's counters, unless the heap is in use right now (a fault or
+/// panic inside the allocator).
+pub fn stats() -> Option<Stats> {
+    HEAP.with(|h| h.stats)
+}

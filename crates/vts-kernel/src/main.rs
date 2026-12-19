@@ -9,6 +9,8 @@
 #![no_std]
 #![no_main]
 
+extern crate alloc;
+
 mod atags;
 mod console;
 mod cpu;
@@ -18,6 +20,7 @@ mod exceptions;
 mod faulttest;
 mod fb;
 mod fdt;
+mod heap;
 mod irq;
 mod mailbox;
 mod mmio;
@@ -58,6 +61,8 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     let (last, found) = note::init(arm_ram_end);
     note::set(Reason::Running(Phase::Boot));
     console::init_screen();
+    // A device tree from the firmware stays out of the heap.
+    heap_check(arm_ram_end, fdt::extent(boot_tags));
     let last_reset = last_reset_line(last, found);
     let _ = write!(console::Log, "{}\r\n", last_reset.as_str());
     let _ = write!(
@@ -242,6 +247,38 @@ fn memory_map() -> Option<u32> {
     }
 }
 
+/// Give the heap its memory, try it once and log the result.
+fn heap_check(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) {
+    let Some((start, end)) = heap::init(arm_ram_end, reserved) else {
+        let _ = write!(console::Log, "heap: none (ARM memory size unknown)\r\n");
+        return;
+    };
+    // A block that grows (and so moves between size classes) and a small
+    // one, then both freed: the heap must be empty again.
+    let mut v = alloc::vec::Vec::new();
+    for i in 0..1000u32 {
+        v.push(i);
+    }
+    let b = alloc::boxed::Box::new(0x5654_5331u32);
+    let sum: u32 = v.iter().sum();
+    let ok = sum == 499_500 && *b == 0x5654_5331;
+    drop((v, b));
+    let s = heap::stats().unwrap_or_default();
+    let _ = write!(
+        console::Log,
+        "heap: {} MB at {start:#x}..{end:#x}, self-test {} (peak {} bytes, {} in use){}\r\n",
+        (end - start) >> 20,
+        if ok && s.in_use == 0 { "ok" } else { "FAILED" },
+        s.peak,
+        s.in_use,
+        if reserved.is_some() {
+            ", device tree kept out"
+        } else {
+            ""
+        }
+    );
+}
+
 /// Sleep 10 ms through the timer interrupt and report how it went: the
 /// time should be just over 10 ms with at least one wake-up interrupt.
 fn timer_check(wakeup: Result<(), timer::WakeupError>) {
@@ -292,6 +329,14 @@ fn panic(info: &PanicInfo) -> ! {
     let _ = write!(out, "\r\n*** panic while {}", note::phase().name());
     let (step, stage) = note::progress();
     let _ = progress(&mut out, note::phase(), step, stage);
-    let _ = write!(out, "\r\n    {}\r\nstopped.\r\n", info.message());
+    let _ = write!(out, "\r\n    {}\r\n", info.message());
+    if let Some(s) = heap::stats() {
+        let _ = write!(
+            out,
+            "heap: {} of {} bytes in use, peak {}, {} refused\r\n",
+            s.in_use, s.size, s.peak, s.failures
+        );
+    }
+    let _ = write!(out, "stopped.\r\n");
     out.hold_then_stop()
 }
