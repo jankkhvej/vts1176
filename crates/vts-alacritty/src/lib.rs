@@ -1,10 +1,8 @@
 // Modified for VTS1176: no_std; the event_loop, tty, sync and thread modules
-// are removed.
+// are removed, and clippy's lints are left to upstream (see Cargo.toml).
 //! Alacritty - The GPU Enhanced Terminal.
 
 #![warn(rust_2018_idioms, future_incompatible)]
-#![deny(clippy::all, clippy::if_not_else, clippy::enum_glob_use)]
-#![cfg_attr(clippy, deny(warnings))]
 #![no_std]
 
 extern crate alloc;
