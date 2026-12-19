@@ -1,15 +1,16 @@
 //! VTS1176 kernel for the Raspberry Pi 1 Model B.
 //!
-//! Boot: exception vectors, the memory map with MMU and caches, interrupts
-//! and the wake-up timer, then the
-//! display test (framebuffer sizes and font scales, see demo.rs). With
+//! Boot: exception vectors, the memory map with MMU and caches, the boot
+//! log on the screen (console.rs), interrupts and the wake-up timer, then
+//! the display test (framebuffer sizes and font scales, see demo.rs). With
 //! `vts.fault=NAME` on the command line, a deliberate fault first
-//! (faulttest.rs).
+//! (faulttest.rs), once per power-on.
 
 #![no_std]
 #![no_main]
 
 mod atags;
+mod console;
 mod cpu;
 mod demo;
 mod edid;
@@ -32,7 +33,9 @@ use core::fmt::Write;
 use core::panic::PanicInfo;
 
 use vts_board::fault::Exception;
-use vts_board::resetnote::{Phase, Reason};
+use vts_board::resetnote::{Phase, Reason, Record};
+
+use crate::text::Line;
 
 core::arch::global_asm!(include_str!("start.s"));
 
@@ -44,16 +47,16 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     uart::init();
     // Serial console output is a developer log, not user-facing UI, so it is
     // English-only and does not go through the string table.
-    uart::write_str(vts_core::NAME);
-    uart::write_str("\r\n");
+    let _ = write!(console::Log, "{}\r\n", vts_core::NAME);
     exceptions::init();
     let arm_ram_end = memory_map();
     // What the last run left in the reset note; from now on the note says
     // this run is starting up.
     let (last, found) = note::init(arm_ram_end);
     note::set(Reason::Running(Phase::Boot));
+    console::init_screen();
     let last_reset = last_reset_line(last, found);
-    let _ = write!(uart::Console, "{}\r\n", last_reset.as_str());
+    let _ = write!(console::Log, "{}\r\n", last_reset.as_str());
     irq::init();
     let wakeup = timer::init();
     cpu::enable_irq();
@@ -74,76 +77,93 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
         }
     };
     let _ = write!(
-        uart::Console,
+        console::Log,
         "r2 = {boot_tags:#x} ({kind}), cmdline: {cmdline:?}\r\n"
     );
     // QEMU resets as soon as the watchdog is armed; its scripts pass
     // vts.watchdog=off.
     if cmdline.and_then(|c| atags::arg(c, "vts.watchdog")) == Some("off") {
-        uart::write_str("watchdog: off (vts.watchdog=off)\r\n");
+        let _ = write!(console::Log, "watchdog: off (vts.watchdog=off)\r\n");
     } else {
         watchdog::start();
         let _ = write!(
-            uart::Console,
+            console::Log,
             "watchdog: on, {} ms (reset status {:#x})\r\n",
             watchdog::TIMEOUT_MS,
             watchdog::reset_status()
         );
     }
-    // A fault test runs once: after the reset it causes (the watchdog
-    // restarts the stopped board), the boot carries on to the display test,
-    // which shows how the last run ended.
+    // After a reset that was not a power-on, keep the boot log on the
+    // screen long enough to photograph it.
+    if last.is_some() {
+        let _ = write!(
+            console::Log,
+            "holding this screen for {} s\r\n",
+            HOLD_BOOT_LOG_MS / 1000
+        );
+        console::hold(HOLD_BOOT_LOG_MS);
+    }
+    // A fault test runs once per power-on: after the reset it causes (the
+    // watchdog restarts the stopped board), and after any later one, the
+    // boot carries on to the display test.
     if let Some(name) = cmdline.and_then(|c| atags::arg(c, "vts.fault")) {
-        if matches!(
-            last,
-            Some(
-                Reason::Running(Phase::FaultTest)
-                    | Reason::Exception {
-                        phase: Phase::FaultTest,
-                        ..
-                    }
-            )
-        ) {
+        if note::fault_test_done() {
             let _ = write!(
-                uart::Console,
-                "fault test {name}: skipped, it ended the last run\r\n"
+                console::Log,
+                "fault test {name}: skipped, one already ran since power-on\r\n"
             );
         } else {
-            note::set(Reason::Running(Phase::FaultTest));
+            note::mark_fault_test_done();
             faulttest::run(name);
         }
     }
     let mode = cmdline
         .and_then(|c| atags::arg(c, "vts.mode"))
         .unwrap_or("not set (no vts.mode in cmdline.txt)");
-    demo::run(mode, boot_tags, kind, last_reset.as_str())
+    demo::run(
+        mode,
+        boot_tags,
+        kind,
+        last_reset.as_str(),
+        console::take_framebuffer(),
+    )
 }
+
+/// How long the boot log stays on the screen after a reset that was not
+/// a power-on.
+const HOLD_BOOT_LOG_MS: u32 = 8_000;
 
 /// One line about how the last run ended, for the log and the screen.
 /// `found` says which copies of the note held it (see note.rs).
-fn last_reset_line(last: Option<Reason>, found: note::Found) -> demo::Line {
-    let mut l = demo::Line::new();
-    let _ = match last {
-        None => write!(l, "Last reset: power-on (no note from the last run)"),
-        Some(Reason::Running(phase)) => write!(
+fn last_reset_line(last: Option<Record>, found: note::Found) -> Line {
+    let mut l = Line::new();
+    let Some(Record { reason, progress }) = last else {
+        let _ = write!(l, "Last reset: power-on (no note from the last run)");
+        return l;
+    };
+    // Where the run was: "while <phase>[, step N (stage)]".
+    let mut at = Line::new();
+    let _ = write!(at, "while {}", reason.phase().name());
+    let _ = self::progress(&mut at, reason.phase(), progress.step, progress.stage);
+    let at = at.as_str();
+    let _ = match reason {
+        Reason::Running(_) => write!(
             l,
-            "Last reset: restarted while {} (watchdog or reset button)",
-            phase.name()
+            "Last reset: restarted {at}, by the watchdog or the reset button"
         ),
-        Some(Reason::Exception {
-            phase,
+        Reason::Exception {
             vector,
             pc,
             address,
-        }) => {
+            ..
+        } => {
             let name = Exception::from_vector(vector).map_or("unknown exception", Exception::name);
             write!(
                 l,
-                "Last reset: after a {name} at pc {pc:#010x}, address {address:#010x}, while {}",
-                phase.name()
+                "Last reset: after a {name} at pc {pc:#010x}, address {address:#010x}, {at}"
             )
         }
-        Some(Reason::Panic) => write!(l, "Last reset: after a panic"),
+        Reason::Panic(_) => write!(l, "Last reset: after a panic {at}"),
     };
     let yes_no = |b| if b { "yes" } else { "no" };
     let _ = write!(
@@ -164,7 +184,7 @@ fn memory_map() -> Option<u32> {
     match &split {
         Some(s) => {
             let _ = write!(
-                uart::Console,
+                console::Log,
                 "memory: ARM {:#x}+{:#x}, GPU {:#x}+{:#x}\r\n",
                 s.arm.0,
                 s.arm.1,
@@ -172,19 +192,21 @@ fn memory_map() -> Option<u32> {
                 s.gpu.1
             );
         }
-        None => uart::write_str("memory: no answer from the firmware\r\n"),
+        None => {
+            let _ = write!(console::Log, "memory: no answer from the firmware\r\n");
+        }
     }
     match mmu::init(split.as_ref()) {
         Ok(tables) => {
             let _ = write!(
-                uart::Console,
+                console::Log,
                 "mmu: on, {tables} page table(s), control {:#010x}\r\n",
                 mmu::control_register()
             );
             split.map(|s| s.arm.0.saturating_add(s.arm.1))
         }
         Err(e) => {
-            let _ = write!(uart::Console, "mmu: not enabled: {e:?}\r\n");
+            let _ = write!(console::Log, "mmu: not enabled: {e:?}\r\n");
             None
         }
     }
@@ -195,7 +217,7 @@ fn memory_map() -> Option<u32> {
 fn timer_check(wakeup: Result<(), timer::WakeupError>) {
     if let Err(e) = wakeup {
         let _ = write!(
-            uart::Console,
+            console::Log,
             "timer: wake-up interrupt not working ({e:?}), waits busy-wait\r\n"
         );
     }
@@ -207,21 +229,39 @@ fn timer_check(wakeup: Result<(), timer::WakeupError>) {
         .load(core::sync::atomic::Ordering::Relaxed)
         .wrapping_sub(wakeups);
     let _ = write!(
-        uart::Console,
+        console::Log,
         "timer: 10 ms sleep took {took} us, {woke} wake-up interrupt(s)\r\n"
     );
     if let Some(irq) = irq::first_stray() {
         let _ = write!(
-            uart::Console,
+            console::Log,
             "irq: {} stray source(s) disabled, first {irq:?}\r\n",
             irq::STRAY.load(core::sync::atomic::Ordering::Relaxed)
         );
     }
 }
 
+/// `, step N (stage)` for the display test's progress, if counted.
+fn progress(out: &mut impl Write, phase: Phase, step: u8, stage: u8) -> core::fmt::Result {
+    if phase != Phase::DisplayTest || step == 0 {
+        return Ok(());
+    }
+    write!(out, ", step {step}")?;
+    match demo::stage_name(stage) {
+        Some(name) => write!(out, " ({name})"),
+        None => Ok(()),
+    }
+}
+
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
-    note::set(vts_board::resetnote::Reason::Panic);
-    let _ = write!(uart::Console, "\r\npanic: {}\r\n", info.message());
+    let mut out = console::Report::start(exceptions::HOLD_REPORT_MS);
+    if !out.nested() {
+        note::set(Reason::Panic(note::phase()));
+    }
+    let _ = write!(out, "\r\n*** panic while {}", note::phase().name());
+    let (step, stage) = note::progress();
+    let _ = progress(&mut out, note::phase(), step, stage);
+    let _ = write!(out, "\r\n    {}\r\nstopped.\r\n", info.message());
     cpu::halt()
 }

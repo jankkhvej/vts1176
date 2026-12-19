@@ -5,14 +5,10 @@
 use crate::edid::{self, Edid, Source};
 use crate::fb::{self, Framebuffer};
 use crate::surface::{Rotation, Surface};
-use crate::text::Painter;
-use crate::{note, timer, uart, watchdog};
+use crate::text::{self, Line, Painter};
+use crate::{console, note, timer, uart, watchdog};
 use core::fmt::Write;
 use vts_board::resetnote::{Phase, Reason};
-use vts_core::font::PackedFont;
-
-static FONT_8X16: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/font_8x16.bin"));
-static FONT_16X32: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/font_16x32.bin"));
 
 const SCREEN_MS: u32 = 5_000;
 /// Watchdog stall time while the display test runs.
@@ -100,37 +96,6 @@ const SAMPLES: [&str; 7] = [
     "└────────┴────────┘  $ ssh user@host  ~/src/vts1176",
 ];
 
-/// Small fixed-size string buffer for formatted lines.
-pub struct Line {
-    buf: [u8; 192],
-    len: usize,
-}
-
-impl Line {
-    pub fn new() -> Self {
-        Line {
-            buf: [0; 192],
-            len: 0,
-        }
-    }
-
-    pub fn as_str(&self) -> &str {
-        core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")
-    }
-}
-
-impl Write for Line {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        for &b in s.as_bytes() {
-            if self.len < self.buf.len() {
-                self.buf[self.len] = b;
-                self.len += 1;
-            }
-        }
-        Ok(())
-    }
-}
-
 macro_rules! line {
     ($($arg:tt)*) => {{
         let mut l = Line::new();
@@ -139,14 +104,37 @@ macro_rules! line {
     }};
 }
 
-pub fn run(mode_label: &str, boot_tags: usize, boot_kind: &str, last_reset: &str) -> ! {
+// Stages of a step, kept in the reset note (see `stage_name`).
+const STAGE_FRAMEBUFFER: u8 = 1;
+const STAGE_DRAWING: u8 = 2;
+const STAGE_WAITING: u8 = 3;
+
+/// What a stage number in the reset note means.
+pub fn stage_name(stage: u8) -> Option<&'static str> {
+    match stage {
+        STAGE_FRAMEBUFFER => Some("getting a framebuffer from the firmware"),
+        STAGE_DRAWING => Some("drawing"),
+        STAGE_WAITING => Some("showing the screen"),
+        _ => None,
+    }
+}
+
+/// Run the test forever. `fb`: a framebuffer to start with (the boot
+/// log's), if any.
+pub fn run(
+    mode_label: &str,
+    boot_tags: usize,
+    boot_kind: &str,
+    last_reset: &str,
+    fb: Option<Framebuffer>,
+) -> ! {
     note::set(Reason::Running(Phase::DisplayTest));
     // The display test waits on the firmware (EDID, mode changes,
     // framebuffer allocation) with no time bound of its own, so it gets a
     // longer watchdog time than the main loop, and kicks at every step.
     watchdog::set_timeout(DISPLAY_TEST_WATCHDOG_MS);
-    let small = PackedFont::new(FONT_8X16).expect("built-in 8x16 font");
-    let large = PackedFont::new(FONT_16X32).expect("built-in 16x32 font");
+    let small = text::small_font();
+    let large = text::large_font();
 
     let signal = fb::display_size();
     let (sw, sh) = signal.unwrap_or(fb::FALLBACK_SIZE);
@@ -180,10 +168,13 @@ pub fn run(mode_label: &str, boot_tags: usize, boot_kind: &str, last_reset: &str
     }
     steps[n] = (4, Rotation::R270);
 
-    let mut current: Option<Framebuffer> = None;
+    let mut current = fb;
     loop {
         for (step, &(i, rotation)) in steps.iter().enumerate() {
             watchdog::kick();
+            // Steps count from 1; fewer than 256 of them.
+            let step_no = (step + 1) as u8;
+            note::set_progress(step_no, STAGE_FRAMEBUFFER);
             let screen = &SCREENS[i];
             let (w, h) = match screen.size {
                 Size::Native => (sw, sh),
@@ -191,6 +182,7 @@ pub fn run(mode_label: &str, boot_tags: usize, boot_kind: &str, last_reset: &str
             };
             if let Some(old) = current.take() {
                 if old.width != w || old.height != h {
+                    console::hide();
                     fb::release(old);
                 } else {
                     current = Some(old);
@@ -210,6 +202,7 @@ pub fn run(mode_label: &str, boot_tags: usize, boot_kind: &str, last_reset: &str
                 };
             }
             let Some(fbuf) = current.as_ref() else {
+                note::set_progress(step_no, STAGE_WAITING);
                 // No framebuffer: wait out the screen time a second at a
                 // time, kicking the watchdog.
                 for _ in 0..SCREEN_MS / 1000 {
@@ -250,8 +243,11 @@ pub fn run(mode_label: &str, boot_tags: usize, boot_kind: &str, last_reset: &str
                 edid: edid.as_ref(),
             };
             watchdog::kick();
+            note::set_progress(step_no, STAGE_DRAWING);
+            console::show(fbuf, rotation);
             draw(&p, &at, screen, &info);
             watchdog::kick();
+            note::set_progress(step_no, STAGE_WAITING);
             let draw_ms = timer::now_us().wrapping_sub(start) / 1000;
             let _ = write!(
                 uart::Console,

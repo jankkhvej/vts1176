@@ -21,8 +21,17 @@ pub enum Reason {
         pc: u32,
         address: u32,
     },
-    /// Stopped by a Rust panic.
-    Panic,
+    /// Stopped by a Rust panic while in this phase.
+    Panic(Phase),
+}
+
+impl Reason {
+    pub fn phase(self) -> Phase {
+        match self {
+            Reason::Running(phase) | Reason::Panic(phase) => phase,
+            Reason::Exception { phase, .. } => phase,
+        }
+    }
 }
 
 /// What the system was doing.
@@ -50,13 +59,41 @@ impl Phase {
     }
 }
 
+/// Where inside its phase the run was, and what it has already done. Kept
+/// next to the reason, so a stall or fault can be placed more exactly.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Progress {
+    /// A step number within the phase (0 = not counted).
+    pub step: u8,
+    /// A stage within the step, 0 to 15 (0 = not counted). What the
+    /// numbers mean is up to the phase.
+    pub stage: u8,
+    /// A fault test has run since the last power-on, so the next boot
+    /// skips it whatever ended that run.
+    pub fault_test_done: bool,
+}
+
+/// What the last run left: the reason and its progress.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Record {
+    pub reason: Reason,
+    pub progress: Progress,
+}
+
 const MAGIC: u32 = 0x5654_5331; // "VTS1"
 const RUNNING: u32 = 1;
 const EXCEPTION: u32 = 2;
 const PANIC: u32 = 3;
 
-/// The note as stored: a magic word, the reason in four words, and a
-/// check word over all of them.
+// The first word: kind in bits 7:0, phase in 15:8, the fault-test flag in
+// bit 16, stage in 23:20, step in 31:24.
+const PHASE_SHIFT: u32 = 8;
+const FAULT_TEST_DONE: u32 = 1 << 16;
+const STAGE_SHIFT: u32 = 20;
+const STEP_SHIFT: u32 = 24;
+
+/// The note as stored: a magic word, the reason and progress in four
+/// words, and a check word over all of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub struct Note {
@@ -72,17 +109,27 @@ fn check(magic: u32, words: &[u32; 4]) -> u32 {
 }
 
 impl Note {
-    pub fn new(reason: Reason) -> Note {
-        let words = match reason {
-            Reason::Running(phase) => [RUNNING, phase as u32, 0, 0],
+    /// The note for `reason` and `progress`. A stage above 15 is stored
+    /// as 15.
+    pub fn new(reason: Reason, progress: Progress) -> Note {
+        let (kind, rest) = match reason {
+            Reason::Running(_) => (RUNNING, [0, 0, 0]),
             Reason::Exception {
-                phase,
                 vector,
                 pc,
                 address,
-            } => [EXCEPTION | (phase as u32) << 8, vector, pc, address],
-            Reason::Panic => [PANIC, 0, 0, 0],
+                ..
+            } => (EXCEPTION, [vector, pc, address]),
+            Reason::Panic(_) => (PANIC, [0, 0, 0]),
         };
+        let mut first = kind
+            | (reason.phase() as u32) << PHASE_SHIFT
+            | u32::from(progress.stage.min(15)) << STAGE_SHIFT
+            | u32::from(progress.step) << STEP_SHIFT;
+        if progress.fault_test_done {
+            first |= FAULT_TEST_DONE;
+        }
+        let words = [first, rest[0], rest[1], rest[2]];
         Note {
             magic: MAGIC,
             words,
@@ -90,23 +137,34 @@ impl Note {
         }
     }
 
-    /// The reason, or `None` for noise (no valid note).
-    pub fn reason(&self) -> Option<Reason> {
+    /// The record, or `None` for noise (no valid note).
+    pub fn read(&self) -> Option<Record> {
         if self.magic != MAGIC || self.check != check(self.magic, &self.words) {
             return None;
         }
-        match self.words {
-            [RUNNING, phase, _, _] => Phase::from_u32(phase).map(Reason::Running),
-            [kind, vector, pc, address] if kind & 0xff == EXCEPTION => Phase::from_u32(kind >> 8)
-                .map(|phase| Reason::Exception {
-                    phase,
-                    vector,
-                    pc,
-                    address,
-                }),
-            [PANIC, _, _, _] => Some(Reason::Panic),
-            _ => None,
+        let [first, vector, pc, address] = self.words;
+        // Bits 19:17 are never set.
+        if first & 0x000e_0000 != 0 {
+            return None;
         }
+        let phase = Phase::from_u32(first >> PHASE_SHIFT & 0xff)?;
+        let reason = match first & 0xff {
+            RUNNING => Reason::Running(phase),
+            EXCEPTION => Reason::Exception {
+                phase,
+                vector,
+                pc,
+                address,
+            },
+            PANIC => Reason::Panic(phase),
+            _ => return None,
+        };
+        let progress = Progress {
+            step: (first >> STEP_SHIFT) as u8,
+            stage: (first >> STAGE_SHIFT & 0xf) as u8,
+            fault_test_done: first & FAULT_TEST_DONE != 0,
+        };
+        Some(Record { reason, progress })
     }
 }
 
@@ -116,6 +174,19 @@ mod tests {
 
     #[test]
     fn round_trip() {
+        let progress = [
+            Progress::default(),
+            Progress {
+                step: 17,
+                stage: 3,
+                fault_test_done: true,
+            },
+            Progress {
+                step: 255,
+                stage: 15,
+                fault_test_done: false,
+            },
+        ];
         for reason in [
             Reason::Running(Phase::Boot),
             Reason::Running(Phase::DisplayTest),
@@ -131,10 +202,28 @@ mod tests {
                 pc: 0x8000,
                 address: 0,
             },
-            Reason::Panic,
+            Reason::Panic(Phase::Boot),
+            Reason::Panic(Phase::DisplayTest),
         ] {
-            assert_eq!(Note::new(reason).reason(), Some(reason));
+            for progress in progress {
+                assert_eq!(
+                    Note::new(reason, progress).read(),
+                    Some(Record { reason, progress })
+                );
+            }
         }
+    }
+
+    #[test]
+    fn stage_is_capped() {
+        let progress = Progress {
+            step: 1,
+            stage: 200,
+            fault_test_done: false,
+        };
+        let read = Note::new(Reason::Running(Phase::Boot), progress).read();
+        assert_eq!(read.map(|r| r.progress.stage), Some(15));
+        assert_eq!(read.map(|r| r.progress.step), Some(1));
     }
 
     #[test]
@@ -144,17 +233,21 @@ mod tests {
             words: [0; 4],
             check: 0,
         };
-        assert_eq!(zero.reason(), None);
-        let mut note = Note::new(Reason::Running(Phase::FaultTest));
-        note.words[1] ^= 1 << 4;
-        assert_eq!(note.reason(), None, "flipped bit");
-        let mut note = Note::new(Reason::Panic);
-        note.words[0] = 9;
+        assert_eq!(zero.read(), None);
+        let mut note = Note::new(Reason::Running(Phase::FaultTest), Progress::default());
+        note.words[0] ^= 1 << 4;
+        assert_eq!(note.read(), None, "flipped bit");
+        let mut note = Note::new(Reason::Panic(Phase::Boot), Progress::default());
+        note.words[0] = note.words[0] & !0xff | 9;
         note.check = check(MAGIC, &note.words);
-        assert_eq!(note.reason(), None, "unknown kind");
-        let mut note = Note::new(Reason::Running(Phase::Boot));
-        note.words[1] = 77;
+        assert_eq!(note.read(), None, "unknown kind");
+        let mut note = Note::new(Reason::Running(Phase::Boot), Progress::default());
+        note.words[0] = note.words[0] & !0xff00 | 77 << 8;
         note.check = check(MAGIC, &note.words);
-        assert_eq!(note.reason(), None, "unknown phase");
+        assert_eq!(note.read(), None, "unknown phase");
+        let mut note = Note::new(Reason::Running(Phase::Boot), Progress::default());
+        note.words[0] |= 1 << 18;
+        note.check = check(MAGIC, &note.words);
+        assert_eq!(note.read(), None, "unused bit set");
     }
 }

@@ -10,7 +10,8 @@ a timed sleep wakes up through the timer interrupt.
 The hang test arms the watchdog and stops; QEMU resets at once (it does
 not model the timeout), and the next boot must say that the last run was
 restarted while running a fault test (the reset note survived the reset),
-skip the test and go on to the display test.
+hold the boot log on the screen, skip the test (one per power-on) and go
+on to the display test.
 
     scripts/build-kernel.sh && scripts/qemu-faults.py [path/to/kernel.img]
 
@@ -100,14 +101,15 @@ def main() -> int:
             failed += 1
             print(f"  missing: {missing}")
             print("  " + text.replace("\n", "\n  "))
-    # The hang test: QEMU resets as soon as the watchdog is armed.
-    first = text.find("expect the watchdog")
-    # After the reset the test is skipped and the display test runs.
-    text = boot(image, "vts.fault=hang vts.mode=hello", "step 1:")
+    # The hang test: QEMU resets as soon as the watchdog is armed. After
+    # the reset the boot log is held for 8 s, the test is skipped and the
+    # display test runs.
+    text = boot(image, "vts.fault=hang vts.mode=hello", "step 1:", timeout_s=30)
     first = text.find("expect the watchdog")
     ok = first >= 0 and check(text[first:], [
         r"VTS1176", r"Last reset: restarted while running a fault test",
-        r"fault test hang: skipped", r"step 1:",
+        r"holding this screen for 8 s",
+        r"fault test hang: skipped, one already ran since power-on", r"step 1:",
     ]) is None
     print(f"{'ok  ' if ok else 'FAIL'} hang (watchdog reset, reset note)")
     if not ok:

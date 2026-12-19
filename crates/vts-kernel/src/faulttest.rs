@@ -11,7 +11,7 @@ use core::fmt::Write;
 use core::hint::black_box;
 use core::ptr::{read_volatile, write_volatile};
 
-use crate::{cpu, fb, mmu, uart, watchdog};
+use crate::{console, cpu, mmu, watchdog};
 
 /// A constant to try writing. An immutable `static` always lives in
 /// `.rodata` (a `const` could be copied to the stack).
@@ -20,21 +20,11 @@ static CONSTANT: u32 = 0x5254_4f44;
 /// `bx lr`, to be run from a writable (execute-never) place.
 static mut RETURN_INSN: [u32; 1] = [0xe12f_ff1e];
 
-/// RGB565 red.
-const RED: u16 = 0xf800;
-
 pub fn run(name: &str) {
-    // The screen turns red just before the fault, so the board shows the
-    // test ran even without a serial console: red that stays means the
-    // watchdog did not restart the board, red that keeps coming back means
-    // each boot ran the test again (the reset note was lost).
-    if let Ok(screen) = fb::display_size()
-        .map(|(w, h)| fb::init(w, h))
-        .unwrap_or_else(|| fb::init(640, 480))
-    {
-        screen.clear(RED);
-    }
-    let mut out = uart::Console;
+    // Through the boot log, so the board shows on the screen what the test
+    // expects (and "NO FAULT" if the access succeeds); the fault report
+    // then turns the screen red.
+    let mut out = console::Log;
     let _ = write!(out, "fault test {name}: ");
     // SAFETY (all arms): each access is meant to fault and never completes;
     // the fault handler stops the CPU. The addresses are fixed and aligned,
