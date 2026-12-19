@@ -71,3 +71,83 @@ date = "2026-12-19"
 review = "partial"
 used-by = "minifb build script, via cc"
 notes = "No build.rs, no proc-macro. Searched for network access: none. Contains unsafe UTF-8 conversions (from_utf8_unchecked), not reviewed."
+
+[[audit]]
+crate = "vte"
+version = "0.15.0"
+checksum = "a5924018406ce0063cd67f8e008104968b74b563ee1b85dde3ed1f7cb87d3dbd"
+date = "2026-12-19"
+review = "partial"
+used-by = "vts-alacritty (desktop harness for now, via vts-term)"
+notes = """
+No build.rs, no proc-macro. Read: the no_std Processor, Timeout trait and sync-update path in src/ansi.rs, and the parser buffer limits in src/lib.rs (OSC raw buffer 1,024 bytes, 2 intermediates, 32 params in src/params.rs). The rest of src/ansi.rs and the state machine not read line by line."""
+
+[[audit]]
+crate = "arrayvec"
+version = "0.7.9"
+checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
+date = "2026-12-19"
+review = "none"
+used-by = "vte"
+notes = """
+No build.rs, no proc-macro."""
+
+[[audit]]
+crate = "memchr"
+version = "2.8.4"
+checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
+date = "2026-12-19"
+review = "none"
+used-by = "vte"
+notes = """
+No build.rs, no proc-macro."""
+
+[[audit]]
+crate = "bitflags"
+version = "2.13.2"
+checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
+date = "2026-12-19"
+review = "none"
+used-by = "vts-alacritty, vte"
+notes = """
+No build.rs, no proc-macro."""
+
+[[audit]]
+crate = "cursor-icon"
+version = "1.2.0"
+checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
+date = "2026-12-19"
+review = "none"
+used-by = "vte `ansi` feature"
+notes = """
+No build.rs, no proc-macro."""
+
+[[audit]]
+crate = "log"
+version = "0.4.35"
+checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+date = "2026-12-19"
+review = "none"
+used-by = "vts-alacritty, vte"
+notes = """
+No build.rs, no proc-macro."""
+
+[[audit]]
+crate = "unicode-width"
+version = "0.2.3"
+checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
+date = "2026-12-19"
+review = "none"
+used-by = "vts-alacritty (desktop harness for now, via vts-term)"
+notes = """
+No build.rs, no proc-macro."""
+
+[[audit]]
+crate = "base64"
+version = "0.22.1"
+checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
+date = "2026-12-19"
+review = "none"
+used-by = "vts-alacritty (OSC 52)"
+notes = """
+No build.rs, no proc-macro."""

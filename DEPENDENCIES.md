@@ -16,6 +16,15 @@ Licence policy and review rules: [CLAUDE.md](CLAUDE.md) and
 | `cc` | 1.14.0 | MIT OR Apache-2.0 | crate (build, via `minifb`) | `minifb` build script | <https://github.com/rust-lang/cc-rs> | Pinned in `Cargo.lock` one release behind the newest: 1.15.0 was one day old when `cc` was added |
 | `find-msvc-tools` | 0.1.18 | MIT OR Apache-2.0 | crate (build, via `cc`) | `minifb` build script | <https://github.com/rust-lang/cc-rs> | |
 | `shlex` | 2.0.1 | MIT OR Apache-2.0 | crate (build, via `cc`) | `minifb` build script | <https://github.com/comex/rust-shlex> | |
+| `alacritty_terminal` (fork: `crates/vts-alacritty`) | 0.26.0 (crates.io sha256 `bda17746…cf59`, git `94e7c88`) | Apache-2.0 | port | `vts-term` | <https://github.com/alacritty/alacritty> | grid, term, index, selection, vi_mode, event and the non-regex part of term/search, made no_std; each modified file says so at its top. Upstream `rustfmt.toml` kept |
+| `vte` | 0.15.0 | Apache-2.0 OR MIT | crate | `vts-alacritty` | <https://github.com/alacritty/vte> | `default-features = false`, feature `ansi` |
+| `arrayvec` | 0.7.9 | MIT OR Apache-2.0 | crate (via `vte`) | `vts-term` | <https://github.com/bluss/arrayvec> | |
+| `memchr` | 2.8.4 | Unlicense OR MIT | crate (via `vte`) | `vts-term` | <https://github.com/BurntSushi/memchr> | |
+| `bitflags` | 2.13.2 | MIT OR Apache-2.0 | crate (via `vte`, `vts-alacritty`) | `vts-term` | <https://github.com/bitflags/bitflags> | |
+| `cursor-icon` | 1.2.0 | MIT OR Apache-2.0 OR Zlib | crate (via `vte`) | `vts-term` | <https://github.com/rust-windowing/cursor-icon> | |
+| `log` | 0.4.35 | MIT OR Apache-2.0 | crate (via `vte`, `vts-alacritty`) | `vts-term` | <https://github.com/rust-lang/log> | |
+| `unicode-width` | 0.2.3 | MIT OR Apache-2.0 | crate (via `vts-alacritty`) | `vts-term` | <https://github.com/unicode-rs/unicode-width> | |
+| `base64` | 0.22.1 | MIT OR Apache-2.0 | crate (via `vts-alacritty`) | `vts-term` | <https://github.com/marshallpierce/rust-base64> | OSC 52 clipboard payloads; `default-features = false`, feature `alloc` |
 
 Kind: `crate` (Rust, vendored), `c` (C code in `third_party/`), `port`
 (code ported into our source, original header kept), `font`, `toolchain`.

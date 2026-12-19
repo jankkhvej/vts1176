@@ -7,7 +7,9 @@ use std::collections::VecDeque;
 use minifb::{Key, KeyRepeat, Scale, Window, WindowOptions};
 use vts_core::font::PackedFont;
 use vts_core::keyboard::usage;
-use vts_core::{Cell, Display, KeyEvent, Keyboard, Modifiers, Rgb};
+use vts_core::{Cell, Display, KeyEvent, Keyboard, Modifiers};
+
+use crate::canvas::draw_glyph;
 
 /// Key events waiting for the main loop. Same size as on the Pi.
 const KEY_QUEUE: usize = 64;
@@ -165,24 +167,7 @@ impl Display for Desktop {
         if col >= self.cols || row >= self.rows {
             return;
         }
-        let (cw, ch) = (self.font.width() as usize, self.font.height() as usize);
-        let (x0, y0) = (col as usize * cw, row as usize * ch);
-        let (fg, bg) = (pixel(cell.fg), pixel(cell.bg));
-        let bitmap = self.font.glyph_or_replacement(cell.ch);
-        let row_bytes = self.font.bytes_per_row();
-        for gy in 0..ch {
-            let line = &mut self.pixels[(y0 + gy) * self.width + x0..][..cw];
-            match bitmap {
-                Some(b) => {
-                    let bits = &b[gy * row_bytes..(gy + 1) * row_bytes];
-                    for (gx, px) in line.iter_mut().enumerate() {
-                        let on = bits[gx / 8] & (0x80 >> (gx % 8)) != 0;
-                        *px = if on { fg } else { bg };
-                    }
-                }
-                None => line.fill(bg),
-            }
-        }
+        draw_glyph(&mut self.pixels, self.width, &self.font, col, row, cell);
         self.dirty = true;
     }
 
@@ -210,10 +195,6 @@ unsafe extern "C" {
 }
 
 /// minifb's 0RGB pixel.
-fn pixel(c: Rgb) -> u32 {
-    (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32
-}
-
 /// USB HID usage for a minifb key. minifb names keys by their position on
 /// a US keyboard, which is what HID usages mean too.
 fn hid_usage(key: Key) -> Option<u8> {

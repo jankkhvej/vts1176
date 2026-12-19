@@ -15,6 +15,7 @@ extern crate alloc;
 
 pub mod font;
 pub mod keyboard;
+pub mod screen;
 
 /// Product name, shown on the boot screen and in logs. Not translated.
 pub const NAME: &str = "VTS1176";

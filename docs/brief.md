@@ -62,7 +62,7 @@ The USB host driver sits under both the keyboard and the LAN9512 Ethernet chip, 
 - **Concurrency:** no threads, no async runtime, no RTOS. One main loop with tiny interrupt handlers, described under Event loop and robustness.
 - **Memory:** flat. One address space where virtual equals physical. The MMU is switched on only because the ARM11 needs it to enable the data cache; it holds one fixed identity map set at boot (RAM cached, peripherals as device memory, framebuffer as normal non-cacheable memory so writes can be buffered; ARMv6 has no separate write-combine type) and never changes. The same map sets access permissions as cheap hardening, using the ARMv6 extended page-table format (`SCTLR.XP = 1`), which adds the execute-never bit: code read-only and executable, read-only data read-only, everything else (data, heap, stacks, peripherals, framebuffer) execute-never, and an unmapped guard page below each stack (one megabyte mapped with small pages for that). Packet and USB buffers come from fixed pools reserved at boot. The heap holds only scrollback and glyphs, each with a hard cap.
 - **Portability:** the terminal core, renderer and setup menu sit behind small traits (`Display`, `Keyboard`, `Transport`), so the same code runs on the Mac test harness and on the Pi.
-- **Terminal core:** `vte` 0.15 (no\_std) for parsing, plus a no\_std fork of `alacritty_terminal` 0.26’s grid and term modules (Apache-2.0; the event loop, PTY, threads and regex search are dropped). `avt` 0.21 (Apache-2.0, asciinema’s terminal model, already no\_std with one dependency and its own parser) is the alternative. A short spike in the desktop harness compares the two on vttest and picks one.
+- **Terminal core (decided 19 Dec 2026):** `vte` 0.15 (no\_std) for parsing, plus a no\_std fork of `alacritty_terminal` 0.26’s grid and term modules in `crates/vts-alacritty` (Apache-2.0; the event loop, PTY, threads and regex search are dropped). The fork also fixes cursor up/down at the scroll-region margins, which upstream gets wrong, and adds DECSCNM (reverse screen), which upstream does not support. `crates/vts-term` puts it behind the `Screen` trait in `vts-core`. A spike in the desktop harness compared it with `avt` 0.21 on vttest, vim, less, top and generated streams; results in [spike-terminal-core.md](spike-terminal-core.md).
 - **Fonts:** one built-in bitmap font compiled into `kernel.img` (Terminus 8x16 and 16x32, converted at build time from the unmodified BDF files), so text works before the SD card driver exists. Once SD and FAT work, any fixed-cell bitmap font (BDF, later PSF2) can be loaded from the card. Any TrueType/OpenType font from the card follows at the Unicode milestone with an on-device rasterizer. Fonts the user puts on their own card are their choice and are not bundled.
 
 ### Event loop and robustness
@@ -108,8 +108,8 @@ Every building block has a permissively licensed candidate or is small enough to
 | --- | --- | --- | --- |
 | Rust target | [`armv6-none-eabihf`](https://doc.rust-lang.org/rustc/platform-support/armv6-none-eabi.html) (Tier 3, core + alloc) | MIT / Apache-2.0 | Use, pinned nightly, `-Zbuild-std` |
 | Escape parser | [`vte`](https://github.com/alacritty/vte) 0.15.0 (no\_std; latest release Feb 2025) | Apache-2.0 OR MIT | Use |
-| Terminal state | [`alacritty_terminal`](https://docs.rs/alacritty_terminal) 0.26 grid and term modules | Apache-2.0 | Fork for no\_std, or the alternative below |
-| Terminal state, alt | [`avt`](https://github.com/asciinema/avt) 0.21 (no\_std + alloc, one dependency) | Apache-2.0 | Compared in a spike |
+| Terminal state | [`alacritty_terminal`](https://docs.rs/alacritty_terminal) 0.26 grid and term modules | Apache-2.0 | Use: no\_std fork in `crates/vts-alacritty` (decided 19 Dec 2026) |
+| Terminal state, alt | [`avt`](https://github.com/asciinema/avt) 0.21 (no\_std + alloc, one dependency) | Apache-2.0 | Not selected after the spike: the fork passed more of vttest and already has mouse reporting, the kitty keyboard protocol, OSC 52 and OSC 8 |
 | TCP/IP | [`smoltcp`](https://github.com/smoltcp-rs/smoltcp) 0.14: DHCPv4, DNS, IPv6 with SLAAC (since 0.13) | 0BSD | Use |
 | SSH | [`sunset`](https://github.com/mkj/sunset) 0.6: no\_std, no alloc, client and server, strict kex | 0BSD | Use as a fork: protocol code kept, all crypto replaced (see below) |
 | SSH, alt | `russh` | Apache-2.0 | Not selected: needs std and Tokio |
@@ -129,7 +129,7 @@ Every building block has a permissively licensed candidate or is small enough to
 
 Excluded outright: Circle and USPi (GPLv3, the usual Pi bare-metal stacks), Linux `smsc95xx` and U-Boot drivers (GPL), kitty source (GPLv3).
 
-Not selected: `os-terminal` and `embedded-term` (no\_std terminal crates); TinyUSB; Embedded Xinu as a reference (the headers of its DWC2 and LAN9512 code say they were written from the Linux drivers); CSUD (unmaintained since about 2013); `embedded-sdmmc` (no rename, which safe saves need, and proc-macro dependencies); ChaN FatFs and `fatfs` (a small FAT32 of our own covers what we need); DejaVu Sans Mono (Bitstream Vera licence, not OFL; Noto Sans Mono instead).
+Not selected: `os-terminal` and `embedded-term` (no\_std terminal crates); `avt` (see the spike); TinyUSB; Embedded Xinu as a reference (the headers of its DWC2 and LAN9512 code say they were written from the Linux drivers); CSUD (unmaintained since about 2013); `embedded-sdmmc` (no rename, which safe saves need, and proc-macro dependencies); ChaN FatFs and `fatfs` (a small FAT32 of our own covers what we need); DejaVu Sans Mono (Bitstream Vera licence, not OFL; Noto Sans Mono instead).
 
 **SSH and crypto.** Crypto is one vendored C library, [HACL\*](https://github.com/hacl-star/hacl-star), whose code is machine-checked for correctness, memory safety and constant-time behaviour, instead of a wide tree of crypto crates. HACL\* is in maintenance mode (fixes only), which suits stable primitives; we vendor the portable C from `dist/` at a pinned commit (`Hacl_Curve25519_51`, which builds on 32-bit ARM with a slower 128-bit arithmetic fallback; the `_64` variant uses x86-64 assembly). Randomness comes straight from the BCM2835 hardware RNG.
 
@@ -245,7 +245,7 @@ Ideas that are not planned yet live in [ideas.md](ideas.md).
 
 Most code is tested on the Mac before it touches the Pi; the Pi is for USB, Ethernet and display timing, which only the real board can prove.
 
-1. **Desktop harness (Mac).** The terminal core, renderer and setup menu build as a normal Rust app that draws into a `minifb` window and talks to a local shell over a PTY. Escape-sequence tests use `vttest` and recorded byte streams compared with expected screen snapshots.
+1. **Desktop harness (Mac).** The terminal core, renderer and setup menu build as a normal Rust app that draws into a `minifb` window and talks to a local shell over a PTY. Escape-sequence tests use `vttest` and recorded byte streams compared with expected screen snapshots. The harness sets `TERM=xterm-256color`. With `--script FILE --out DIR` it runs headless: a script starts a program, types into it and saves screen snapshots (text and PNG), so vttest runs need no one at the keyboard.
 2. **QEMU `raspi1ap` (Mac).** [QEMU](https://qemu.readthedocs.io/en/master/system/arm/raspi.html) (11.2.0, Dec 2026) emulates a Model A+ with 512 MB: the ARM1176 core, UART, system timer, RNG, SD host, DMA, mailbox framebuffer and the DWC2 USB host. Use it for boot, MMU and cache setup and the framebuffer; USB keyboard input on `raspi1ap` is still to be confirmed. It has no Ethernet (no LAN9512), so Ethernet is tested on the real board only.
 3. **Real Pi 1 Model B.** Elgato 4K capture card on the HDMI output to see and record the screen (photos of the panel work in the meantime); Ethernet cable to the Mac’s USB network adapter with a DHCP server and an SSH server on the Mac (macOS Internet Sharing or a small `dnsmasq`); Wireshark on the Mac side to watch DHCP and SSH traffic.
 4. **Logs.** A 3.3 V USB-serial cable (FTDI or CP2102, under 10 EUR) gives boot and USB driver logs on GPIO 14/15. Until one is connected, log to an on-screen debug pane and to UDP syslog once the network is up.
@@ -280,13 +280,12 @@ USB is the risk that decides the project: until the DWC2 host, hub and LAN9512 d
 
 ## Open questions
 
-- [ ] Terminal state: `alacritty_terminal` fork or `avt`. Decided by a spike in the desktop harness.
 - [ ] C compiler for HACL\*: which clang builds the vendored C reproducibly for `armv6-none-eabihf` (the Rust toolchain ships none).
 - [ ] Board revision of the test Pi (0002 or 0003 for rev 1), read with the get-board-revision mailbox tag.
 - [ ] Whether a RAM word survives a watchdog reset, for showing the stall reason after reboot.
 - [ ] Whether `hdmi_blanking=1` puts this panel into standby.
 
-Decided 19 Dec 2026: the USB host stack is our own small core; the test host is the Mac with Remote Login; the first keyboard is a plain one without backlight.
+Decided 19 Dec 2026: the terminal state is the `alacritty_terminal` fork (spike in the desktop harness); the USB host stack is our own small core; the test host is the Mac with Remote Login; the first keyboard is a plain one without backlight.
 
 ## Sources
 

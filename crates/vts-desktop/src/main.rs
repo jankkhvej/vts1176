@@ -2,23 +2,33 @@
 //! to a local shell over a PTY instead of SSH. Same traits and the same loop
 //! order as on the Pi, so most code is tested here first.
 //!
-//! Usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--scale fit|1|2]
+//! Usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--scale fit|1|2] [--script FILE --out DIR]
+//!
+//! With `--script`, no window opens: the script (see `script.rs`) runs a
+//! program, types into it and saves screen snapshots into the `--out`
+//! directory.
 
-mod plain;
+mod canvas;
+mod png;
 mod pty;
+mod render;
+mod script;
 mod window;
 
 use std::ffi::OsString;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use minifb::Scale;
 use vts_core::font::{PackedFont, pack_bdf};
 use vts_core::keyboard::{Autorepeat, KeyEncoder, KeyModes, Layout};
+use vts_core::screen::Screen;
 use vts_core::{Display, Keyboard, Transport, TransportError};
+use vts_term::Alacritty;
 
-use plain::PlainScreen;
 use pty::{Pty, Size};
+use render::Renderer;
 use window::Desktop;
 
 const FONT_8X16: &str = include_str!("../../../assets/fonts/terminus/ter-u16n.bdf");
@@ -35,6 +45,8 @@ struct Options {
     cols: u16,
     rows: u16,
     scale: Scale,
+    script: Option<PathBuf>,
+    out: Option<PathBuf>,
 }
 
 fn parse_args() -> Result<Options, String> {
@@ -43,6 +55,8 @@ fn parse_args() -> Result<Options, String> {
         cols: 128,
         rows: 48,
         scale: Scale::FitScreen,
+        script: None,
+        out: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -65,11 +79,16 @@ fn parse_args() -> Result<Options, String> {
                     v => return Err(format!("unknown scale {v}; use fit, 1 or 2")),
                 }
             }
+            "--script" => o.script = Some(PathBuf::from(value()?)),
+            "--out" => o.out = Some(PathBuf::from(value()?)),
             "-h" | "--help" => {
-                return Err("usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--scale fit|1|2]".into());
+                return Err("usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--scale fit|1|2] [--script FILE --out DIR]".into());
             }
             _ => return Err(format!("unknown argument {arg}; see --help")),
         }
+    }
+    if o.script.is_some() != o.out.is_some() {
+        return Err("--script and --out go together".into());
     }
     Ok(o)
 }
@@ -102,6 +121,9 @@ fn run(opts: Options) -> Result<(), String> {
     let packed = pack_bdf(opts.font).map_err(|e| format!("font: {e:?}"))?;
     let font =
         PackedFont::new(Box::leak(packed.into_boxed_slice())).ok_or("font: bad packed data")?;
+    if let (Some(path), Some(out)) = (&opts.script, &opts.out) {
+        return script::run(path, out, font, opts.cols, opts.rows);
+    }
 
     let mut desktop = Desktop::new(vts_core::NAME, font, opts.cols, opts.rows, opts.scale)
         .map_err(|e| format!("window: {e}"))?;
@@ -109,21 +131,20 @@ fn run(opts: Options) -> Result<(), String> {
     let (width, height) = desktop.pixel_size();
 
     let shell = std::env::var_os("SHELL").unwrap_or_else(|| OsString::from("/bin/zsh"));
-    // TERM=dumb until the spike brings a real terminal core: the plain
-    // screen does not act on escape sequences.
     let size = Size {
         cols,
         rows,
         width: width.min(u16::MAX as usize) as u16,
         height: height.min(u16::MAX as usize) as u16,
     };
-    let mut pty =
-        Pty::spawn(&shell, &["-l"], &[("TERM", "dumb")], size).map_err(|e| format!("pty: {e}"))?;
+    let mut pty = Pty::spawn(&shell, &["-l"], &[("TERM", "xterm-256color")], size)
+        .map_err(|e| format!("pty: {e}"))?;
 
-    let mut screen = PlainScreen::new(cols, rows);
+    let cell_px = (font.width() as u16, font.height() as u16);
+    let mut screen = Alacritty::new(cols, rows, cell_px);
+    let mut renderer = Renderer::new(cols, rows);
     let mut encoder = KeyEncoder::new(Layout::Us);
     let mut repeat = Autorepeat::default();
-    let modes = KeyModes::default();
     let mut send: Vec<u8> = Vec::with_capacity(SEND_BUFFER);
     let mut dropped_send: u64 = 0;
     let mut buf = [0u8; 4096];
@@ -131,6 +152,7 @@ fn run(opts: Options) -> Result<(), String> {
 
     while desktop.is_open() {
         let now_us = start.elapsed().as_micros() as u64;
+        let modes: KeyModes = screen.key_modes();
 
         // 1. Keyboard: drain key events, then at most one autorepeat.
         while let Some(ev) = desktop.poll() {
@@ -161,7 +183,7 @@ fn run(opts: Options) -> Result<(), String> {
         }
 
         // 2. Render changed cells.
-        if screen.render(&mut desktop) {
+        if renderer.render(&screen, &mut desktop) {
             desktop.present();
         }
 
@@ -170,7 +192,12 @@ fn run(opts: Options) -> Result<(), String> {
         loop {
             match pty.read(&mut buf) {
                 Ok(0) => break,
-                Ok(n) => screen.feed(&buf[..n]),
+                Ok(n) => {
+                    screen.feed(&buf[..n]);
+                    // Answers to host queries go out with the key bytes.
+                    let n = screen.take_reply(&mut buf);
+                    queue(&mut send, &buf[..n], &mut dropped_send);
+                }
                 Err(TransportError::Closed) => return finish(&desktop, dropped_send),
             }
             if parse_start.elapsed() >= PARSER_BUDGET {
