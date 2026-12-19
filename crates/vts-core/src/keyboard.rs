@@ -1,0 +1,548 @@
+//! Keyboard: USB HID key events to the bytes a host expects, and local
+//! autorepeat.
+//!
+//! Keys arrive as USB HID usage IDs (Keyboard/Keypad page 0x07, HID Usage
+//! Tables 1.6), the same on the Pi and in the desktop harness. The bytes sent
+//! for special keys follow xterm (ctlseqs, "PC-Style Function Keys"), which
+//! is what `TERM=xterm-256color` promises the host.
+//!
+//! Only the US layout exists so far; UK English, Ukrainian and Polish are
+//! added as further [`Layout`] variants.
+
+use crate::{KeyEvent, Modifiers};
+
+/// USB HID usage IDs used by name in this crate.
+pub mod usage {
+    pub const A: u8 = 0x04;
+    pub const Z: u8 = 0x1d;
+    pub const KEY_1: u8 = 0x1e;
+    pub const KEY_2: u8 = 0x1f;
+    pub const KEY_6: u8 = 0x23;
+    pub const KEY_0: u8 = 0x27;
+    pub const ENTER: u8 = 0x28;
+    pub const ESCAPE: u8 = 0x29;
+    pub const BACKSPACE: u8 = 0x2a;
+    pub const TAB: u8 = 0x2b;
+    pub const SPACE: u8 = 0x2c;
+    pub const MINUS: u8 = 0x2d;
+    pub const EQUAL: u8 = 0x2e;
+    pub const LEFT_BRACKET: u8 = 0x2f;
+    pub const RIGHT_BRACKET: u8 = 0x30;
+    pub const BACKSLASH: u8 = 0x31;
+    pub const NON_US_HASH: u8 = 0x32;
+    pub const SEMICOLON: u8 = 0x33;
+    pub const APOSTROPHE: u8 = 0x34;
+    pub const GRAVE: u8 = 0x35;
+    pub const COMMA: u8 = 0x36;
+    pub const PERIOD: u8 = 0x37;
+    pub const SLASH: u8 = 0x38;
+    pub const CAPS_LOCK: u8 = 0x39;
+    pub const F1: u8 = 0x3a;
+    pub const F12: u8 = 0x45;
+    pub const PRINT_SCREEN: u8 = 0x46;
+    pub const SCROLL_LOCK: u8 = 0x47;
+    pub const PAUSE: u8 = 0x48;
+    pub const INSERT: u8 = 0x49;
+    pub const HOME: u8 = 0x4a;
+    pub const PAGE_UP: u8 = 0x4b;
+    pub const DELETE: u8 = 0x4c;
+    pub const END: u8 = 0x4d;
+    pub const PAGE_DOWN: u8 = 0x4e;
+    pub const RIGHT: u8 = 0x4f;
+    pub const LEFT: u8 = 0x50;
+    pub const DOWN: u8 = 0x51;
+    pub const UP: u8 = 0x52;
+    pub const NUM_LOCK: u8 = 0x53;
+    pub const KP_SLASH: u8 = 0x54;
+    pub const KP_ASTERISK: u8 = 0x55;
+    pub const KP_MINUS: u8 = 0x56;
+    pub const KP_PLUS: u8 = 0x57;
+    pub const KP_ENTER: u8 = 0x58;
+    pub const KP_1: u8 = 0x59;
+    pub const KP_9: u8 = 0x61;
+    pub const KP_0: u8 = 0x62;
+    pub const KP_PERIOD: u8 = 0x63;
+    pub const NON_US_BACKSLASH: u8 = 0x64;
+    pub const APPLICATION: u8 = 0x65;
+    pub const F13: u8 = 0x68;
+    pub const F24: u8 = 0x73;
+    pub const LEFT_CTRL: u8 = 0xe0;
+    pub const LEFT_SHIFT: u8 = 0xe1;
+    pub const LEFT_ALT: u8 = 0xe2;
+    pub const LEFT_GUI: u8 = 0xe3;
+    pub const RIGHT_CTRL: u8 = 0xe4;
+    pub const RIGHT_SHIFT: u8 = 0xe5;
+    pub const RIGHT_ALT: u8 = 0xe6;
+    pub const RIGHT_GUI: u8 = 0xe7;
+}
+
+impl Modifiers {
+    pub const LEFT_CTRL: u8 = 1 << 0;
+    pub const LEFT_SHIFT: u8 = 1 << 1;
+    pub const LEFT_ALT: u8 = 1 << 2;
+    pub const LEFT_GUI: u8 = 1 << 3;
+    pub const RIGHT_CTRL: u8 = 1 << 4;
+    pub const RIGHT_SHIFT: u8 = 1 << 5;
+    pub const RIGHT_ALT: u8 = 1 << 6;
+    pub const RIGHT_GUI: u8 = 1 << 7;
+
+    pub fn ctrl(self) -> bool {
+        self.0 & (Self::LEFT_CTRL | Self::RIGHT_CTRL) != 0
+    }
+
+    pub fn shift(self) -> bool {
+        self.0 & (Self::LEFT_SHIFT | Self::RIGHT_SHIFT) != 0
+    }
+
+    pub fn alt(self) -> bool {
+        self.0 & (Self::LEFT_ALT | Self::RIGHT_ALT) != 0
+    }
+
+    pub fn gui(self) -> bool {
+        self.0 & (Self::LEFT_GUI | Self::RIGHT_GUI) != 0
+    }
+
+    /// The modifier bit a modifier key's usage stands for, if it is one.
+    pub fn bit_for(usage: u8) -> Option<u8> {
+        match usage {
+            usage::LEFT_CTRL..=usage::RIGHT_GUI => Some(1 << (usage - usage::LEFT_CTRL)),
+            _ => None,
+        }
+    }
+
+    /// xterm's modifier parameter: 1 + Shift (1) + Alt (2) + Control (4).
+    /// 1 means no modifier and is never sent.
+    fn xterm_param(self) -> u8 {
+        1 + self.shift() as u8 + 2 * self.alt() as u8 + 4 * self.ctrl() as u8
+    }
+}
+
+/// Keyboard layout: which character each key position produces.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Layout {
+    #[default]
+    Us,
+}
+
+/// Terminal modes that change what keys send, set by the host.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KeyModes {
+    /// DECCKM: cursor keys (and Home/End) send SS3 instead of CSI.
+    pub app_cursor: bool,
+}
+
+/// Bytes for one key press. Long enough for the longest sequence we send
+/// (`ESC [ 2 4 ; 8 ~` is 7 bytes, a 4-byte UTF-8 character with an ESC
+/// prefix is 5).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KeyBytes {
+    buf: [u8; 8],
+    len: u8,
+}
+
+impl KeyBytes {
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.buf[..self.len as usize]
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    fn push(&mut self, b: u8) {
+        // Every sequence built below fits; a longer one would be a bug.
+        self.buf[self.len as usize] = b;
+        self.len += 1;
+    }
+
+    fn push_str(&mut self, s: &[u8]) {
+        for &b in s {
+            self.push(b);
+        }
+    }
+
+    fn push_char(&mut self, ch: char) {
+        let mut utf8 = [0; 4];
+        self.push_str(ch.encode_utf8(&mut utf8).as_bytes());
+    }
+
+    fn push_decimal(&mut self, n: u8) {
+        if n >= 10 {
+            self.push(b'0' + n / 10);
+        }
+        self.push(b'0' + n % 10);
+    }
+}
+
+const ESC: u8 = 0x1b;
+
+/// Turns key events into bytes for the host. Holds the keyboard state that
+/// outlives a single event (Caps Lock).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct KeyEncoder {
+    pub layout: Layout,
+    pub caps_lock: bool,
+}
+
+impl KeyEncoder {
+    pub fn new(layout: Layout) -> Self {
+        KeyEncoder {
+            layout,
+            caps_lock: false,
+        }
+    }
+
+    /// Bytes to send for `ev`. Releases, modifier keys and keys with no
+    /// meaning for the host give an empty result.
+    pub fn encode(&mut self, ev: &KeyEvent, modes: KeyModes) -> KeyBytes {
+        let mut out = KeyBytes::default();
+        if !ev.pressed {
+            return out;
+        }
+        let m = ev.modifiers;
+        match ev.usage {
+            usage::CAPS_LOCK => self.caps_lock = !self.caps_lock,
+            usage::ENTER | usage::KP_ENTER => alt_prefixed(&mut out, m, b'\r'),
+            usage::ESCAPE => alt_prefixed(&mut out, m, ESC),
+            usage::BACKSPACE => alt_prefixed(&mut out, m, 0x7f),
+            usage::TAB if m.shift() => out.push_str(b"\x1b[Z"),
+            usage::TAB => alt_prefixed(&mut out, m, b'\t'),
+            usage::UP => cursor_key(&mut out, m, modes, b'A'),
+            usage::DOWN => cursor_key(&mut out, m, modes, b'B'),
+            usage::RIGHT => cursor_key(&mut out, m, modes, b'C'),
+            usage::LEFT => cursor_key(&mut out, m, modes, b'D'),
+            usage::HOME => cursor_key(&mut out, m, modes, b'H'),
+            usage::END => cursor_key(&mut out, m, modes, b'F'),
+            usage::INSERT => tilde_key(&mut out, m, 2),
+            usage::DELETE => tilde_key(&mut out, m, 3),
+            usage::PAGE_UP => tilde_key(&mut out, m, 5),
+            usage::PAGE_DOWN => tilde_key(&mut out, m, 6),
+            usage::F1..=usage::F12 => function_key(&mut out, m, ev.usage - usage::F1 + 1),
+            _ => {
+                if let Some(ch) = self.character(ev.usage, m) {
+                    printable(&mut out, m, ch);
+                }
+            }
+        }
+        out
+    }
+
+    /// The character a key produces in the current layout, or `None` for
+    /// keys that do not produce one.
+    fn character(&self, key: u8, m: Modifiers) -> Option<char> {
+        if let Some(ch) = keypad_character(key) {
+            return Some(ch);
+        }
+        let (plain, shifted) = match self.layout {
+            Layout::Us => us_layout(key)?,
+        };
+        let upper = if plain.is_ascii_lowercase() {
+            m.shift() != self.caps_lock
+        } else {
+            m.shift()
+        };
+        Some(if upper { shifted } else { plain })
+    }
+}
+
+/// `ESC` first when Alt is held (xterm's "meta sends escape"), then `b`.
+fn alt_prefixed(out: &mut KeyBytes, m: Modifiers, b: u8) {
+    if m.alt() {
+        out.push(ESC);
+    }
+    out.push(b);
+}
+
+/// A printable character, turned into a control code when Ctrl is held.
+fn printable(out: &mut KeyBytes, m: Modifiers, ch: char) {
+    if m.alt() {
+        out.push(ESC);
+    }
+    match (m.ctrl(), control_code(ch)) {
+        (true, Some(code)) => out.push(code),
+        _ => out.push_char(ch),
+    }
+}
+
+/// The C0 control code Ctrl+`ch` sends: the ASCII rule (`@` to `_` and
+/// the letters, masked to their low five bits), plus Ctrl+Space as NUL.
+/// Other characters are sent unchanged.
+fn control_code(ch: char) -> Option<u8> {
+    match ch {
+        '@'..='_' | 'a'..='z' => Some(ch as u8 & 0x1f),
+        ' ' => Some(0x00),
+        _ => None,
+    }
+}
+
+/// Arrows, Home and End: `CSI x`, `SS3 x` in DECCKM, `CSI 1 ; m x` with
+/// modifiers.
+fn cursor_key(out: &mut KeyBytes, m: Modifiers, modes: KeyModes, final_byte: u8) {
+    let param = m.xterm_param();
+    if param > 1 {
+        out.push_str(b"\x1b[1;");
+        out.push_decimal(param);
+    } else if modes.app_cursor {
+        out.push_str(b"\x1bO");
+    } else {
+        out.push_str(b"\x1b[");
+    }
+    out.push(final_byte);
+}
+
+/// Editing keys and F5 and up: `CSI n ~`, or `CSI n ; m ~`.
+fn tilde_key(out: &mut KeyBytes, m: Modifiers, n: u8) {
+    out.push_str(b"\x1b[");
+    out.push_decimal(n);
+    let param = m.xterm_param();
+    if param > 1 {
+        out.push(b';');
+        out.push_decimal(param);
+    }
+    out.push(b'~');
+}
+
+/// F1 to F12. F1-F4 send `SS3 P..S` (`CSI 1 ; m P..S` with modifiers); the
+/// rest `CSI n ~` with xterm's numbering, which skips 16 and 22.
+fn function_key(out: &mut KeyBytes, m: Modifiers, f: u8) {
+    if f <= 4 {
+        let final_byte = b'P' + f - 1;
+        let param = m.xterm_param();
+        if param > 1 {
+            out.push_str(b"\x1b[1;");
+            out.push_decimal(param);
+        } else {
+            out.push_str(b"\x1bO");
+        }
+        out.push(final_byte);
+    } else {
+        const CODES: [u8; 8] = [15, 17, 18, 19, 20, 21, 23, 24];
+        tilde_key(out, m, CODES[(f - 5) as usize]);
+    }
+}
+
+/// Numeric keypad with Num Lock on (application keypad mode comes later).
+fn keypad_character(key: u8) -> Option<char> {
+    Some(match key {
+        usage::KP_SLASH => '/',
+        usage::KP_ASTERISK => '*',
+        usage::KP_MINUS => '-',
+        usage::KP_PLUS => '+',
+        usage::KP_1..=usage::KP_9 => (b'1' + key - usage::KP_1) as char,
+        usage::KP_0 => '0',
+        usage::KP_PERIOD => '.',
+        _ => return None,
+    })
+}
+
+/// US layout: (unshifted, shifted) character for each key position.
+fn us_layout(key: u8) -> Option<(char, char)> {
+    const DIGITS: &[u8; 10] = b"1234567890";
+    const SHIFTED_DIGITS: &[u8; 10] = b"!@#$%^&*()";
+    Some(match key {
+        usage::A..=usage::Z => {
+            let c = (b'a' + key - usage::A) as char;
+            (c, c.to_ascii_uppercase())
+        }
+        usage::KEY_1..=usage::KEY_0 => {
+            let i = (key - usage::KEY_1) as usize;
+            (DIGITS[i] as char, SHIFTED_DIGITS[i] as char)
+        }
+        usage::SPACE => (' ', ' '),
+        usage::MINUS => ('-', '_'),
+        usage::EQUAL => ('=', '+'),
+        usage::LEFT_BRACKET => ('[', '{'),
+        usage::RIGHT_BRACKET => (']', '}'),
+        usage::BACKSLASH | usage::NON_US_HASH => ('\\', '|'),
+        usage::SEMICOLON => (';', ':'),
+        usage::APOSTROPHE => ('\'', '"'),
+        usage::GRAVE => ('`', '~'),
+        usage::COMMA => (',', '<'),
+        usage::PERIOD => ('.', '>'),
+        usage::SLASH => ('/', '?'),
+        usage::NON_US_BACKSLASH => ('\\', '|'),
+        _ => return None,
+    })
+}
+
+/// Delay before a held key starts repeating.
+pub const REPEAT_DELAY_US: u64 = 500_000;
+/// Time between repeats: 30 per second, the cap from the robustness rules.
+pub const REPEAT_INTERVAL_US: u64 = 33_334;
+
+/// Local autorepeat. USB keyboards report only presses and releases, so
+/// repeats are generated here from the system timer.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Autorepeat {
+    held: Option<KeyEvent>,
+    next_us: u64,
+}
+
+impl Autorepeat {
+    /// Track a real key event. A press of a repeatable key starts (or
+    /// takes over) the repeat; releasing that key stops it. Modifier
+    /// changes are carried into later repeats.
+    pub fn on_event(&mut self, ev: &KeyEvent, now_us: u64) {
+        if let Some(held) = &mut self.held {
+            held.modifiers = ev.modifiers;
+            if !ev.pressed && ev.usage == held.usage {
+                self.held = None;
+            }
+        }
+        if ev.pressed && repeats(ev.usage) {
+            self.held = Some(*ev);
+            self.next_us = now_us + REPEAT_DELAY_US;
+        }
+    }
+
+    /// The next repeat, if one is due. Returns at most one event per call
+    /// and drops repeats that were missed, so a slow caller never gets a
+    /// burst.
+    pub fn poll(&mut self, now_us: u64) -> Option<KeyEvent> {
+        let held = self.held?;
+        if now_us < self.next_us {
+            return None;
+        }
+        self.next_us = now_us + REPEAT_INTERVAL_US;
+        Some(held)
+    }
+
+    /// Forget the held key (for example when the keyboard goes away).
+    pub fn stop(&mut self) {
+        self.held = None;
+    }
+}
+
+/// Keys that repeat when held. Modifiers, locks and keys handled locally
+/// (Print Screen, F13 and up) do not.
+fn repeats(key: u8) -> bool {
+    !matches!(
+        key,
+        usage::CAPS_LOCK
+            | usage::NUM_LOCK
+            | usage::SCROLL_LOCK
+            | usage::PRINT_SCREEN
+            | usage::PAUSE
+            | usage::F13..=usage::F24
+            | usage::LEFT_CTRL..=usage::RIGHT_GUI
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn press(key: u8, mods: u8) -> KeyEvent {
+        KeyEvent {
+            usage: key,
+            pressed: true,
+            modifiers: Modifiers(mods),
+        }
+    }
+
+    fn enc(key: u8, mods: u8) -> KeyBytes {
+        KeyEncoder::new(Layout::Us).encode(&press(key, mods), KeyModes::default())
+    }
+
+    const SHIFT: u8 = Modifiers::LEFT_SHIFT;
+    const CTRL: u8 = Modifiers::LEFT_CTRL;
+    const ALT: u8 = Modifiers::LEFT_ALT;
+
+    #[test]
+    fn letters_digits_and_shift() {
+        assert_eq!(enc(usage::A, 0).as_bytes(), b"a");
+        assert_eq!(enc(usage::Z, SHIFT).as_bytes(), b"Z");
+        assert_eq!(enc(usage::KEY_1, SHIFT).as_bytes(), b"!");
+        assert_eq!(enc(usage::KEY_0, 0).as_bytes(), b"0");
+        assert_eq!(enc(usage::GRAVE, SHIFT).as_bytes(), b"~");
+        assert_eq!(enc(usage::KP_1 + 4, 0).as_bytes(), b"5");
+    }
+
+    #[test]
+    fn caps_lock_affects_letters_only() {
+        let mut e = KeyEncoder::new(Layout::Us);
+        let m = KeyModes::default();
+        e.encode(&press(usage::CAPS_LOCK, 0), m);
+        assert_eq!(e.encode(&press(usage::A, 0), m).as_bytes(), b"A");
+        assert_eq!(e.encode(&press(usage::A, SHIFT), m).as_bytes(), b"a");
+        assert_eq!(e.encode(&press(usage::KEY_1, 0), m).as_bytes(), b"1");
+    }
+
+    #[test]
+    fn control_and_alt() {
+        assert_eq!(enc(usage::A + 2, CTRL).as_bytes(), b"\x03");
+        assert_eq!(enc(usage::SPACE, CTRL).as_bytes(), b"\x00");
+        assert_eq!(enc(usage::LEFT_BRACKET, CTRL).as_bytes(), b"\x1b");
+        assert_eq!(enc(usage::A + 1, ALT).as_bytes(), b"\x1bb");
+        assert_eq!(enc(usage::BACKSPACE, 0).as_bytes(), b"\x7f");
+        assert_eq!(enc(usage::ENTER, 0).as_bytes(), b"\r");
+        assert_eq!(enc(usage::TAB, SHIFT).as_bytes(), b"\x1b[Z");
+    }
+
+    #[test]
+    fn cursor_keys_follow_decckm_and_modifiers() {
+        assert_eq!(enc(usage::UP, 0).as_bytes(), b"\x1b[A");
+        let app = KeyModes { app_cursor: true };
+        let mut e = KeyEncoder::new(Layout::Us);
+        assert_eq!(e.encode(&press(usage::LEFT, 0), app).as_bytes(), b"\x1bOD");
+        assert_eq!(e.encode(&press(usage::HOME, 0), app).as_bytes(), b"\x1bOH");
+        assert_eq!(enc(usage::RIGHT, CTRL).as_bytes(), b"\x1b[1;5C");
+        assert_eq!(enc(usage::END, SHIFT | ALT).as_bytes(), b"\x1b[1;4F");
+    }
+
+    #[test]
+    fn function_and_editing_keys() {
+        assert_eq!(enc(usage::F1, 0).as_bytes(), b"\x1bOP");
+        assert_eq!(enc(usage::F1 + 3, CTRL).as_bytes(), b"\x1b[1;5S");
+        assert_eq!(enc(usage::F1 + 4, 0).as_bytes(), b"\x1b[15~");
+        assert_eq!(enc(usage::F1 + 4, SHIFT).as_bytes(), b"\x1b[15;2~");
+        assert_eq!(
+            enc(usage::F12, SHIFT | ALT | CTRL).as_bytes(),
+            b"\x1b[24;8~"
+        );
+        assert_eq!(enc(usage::DELETE, 0).as_bytes(), b"\x1b[3~");
+        assert_eq!(enc(usage::PAGE_DOWN, 0).as_bytes(), b"\x1b[6~");
+    }
+
+    #[test]
+    fn releases_and_local_keys_send_nothing() {
+        let mut e = KeyEncoder::new(Layout::Us);
+        let release = KeyEvent {
+            pressed: false,
+            ..press(usage::A, 0)
+        };
+        assert!(e.encode(&release, KeyModes::default()).is_empty());
+        assert!(enc(usage::PRINT_SCREEN, 0).is_empty());
+        assert!(enc(usage::F13, 0).is_empty());
+        assert!(enc(usage::LEFT_SHIFT, SHIFT).is_empty());
+    }
+
+    #[test]
+    fn autorepeat_delay_rate_and_collapse() {
+        let mut r = Autorepeat::default();
+        r.on_event(&press(usage::SPACE, 0), 0);
+        assert_eq!(r.poll(REPEAT_DELAY_US - 1), None);
+        assert!(r.poll(REPEAT_DELAY_US).is_some());
+        assert_eq!(r.poll(REPEAT_DELAY_US + 1), None);
+        // A caller that comes back late gets one repeat, not a burst.
+        let late = REPEAT_DELAY_US + 10 * REPEAT_INTERVAL_US;
+        assert!(r.poll(late).is_some());
+        assert_eq!(r.poll(late + 1), None);
+        let release = KeyEvent {
+            pressed: false,
+            ..press(usage::SPACE, 0)
+        };
+        r.on_event(&release, late + 2);
+        assert_eq!(r.poll(late + REPEAT_INTERVAL_US * 2), None);
+    }
+
+    #[test]
+    fn modifiers_do_not_repeat_or_cancel() {
+        let mut r = Autorepeat::default();
+        r.on_event(&press(usage::A, 0), 0);
+        r.on_event(&press(usage::LEFT_SHIFT, SHIFT), 1);
+        let ev = r.poll(REPEAT_DELAY_US).expect("still repeating");
+        assert_eq!(ev.usage, usage::A);
+        assert!(ev.modifiers.shift());
+    }
+}
