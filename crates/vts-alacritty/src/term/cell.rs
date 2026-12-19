@@ -1,4 +1,5 @@
-// Modified for VTS1176: builds without std (core and alloc only).
+// Modified for VTS1176: builds without std (core and alloc only); at most MAX_ZEROWIDTH
+// combining characters per cell; blinking text. Changes are marked inline.
 
 use alloc::borrow::ToOwned;
 use alloc::string::{String, ToString};
@@ -122,6 +123,10 @@ impl ResetDiscriminant<Color> for Cell {
     }
 }
 
+/// Modified for VTS1176: the most zerowidth (combining) characters kept in one cell. xterm's
+/// `combiningChars` resource allows 0 to 5 (default 2).
+pub const MAX_ZEROWIDTH: usize = 5;
+
 /// Dynamically allocated cell content.
 ///
 /// This storage is reserved for cell attributes which are rarely set. This allows reducing the
@@ -167,8 +172,14 @@ impl Cell {
     }
 
     /// Write a new zerowidth character to this cell.
+    ///
+    /// Modified for VTS1176: at most [`MAX_ZEROWIDTH`] per cell; more are dropped, so host
+    /// output cannot grow one cell without bound.
     #[inline]
     pub fn push_zerowidth(&mut self, character: char) {
+        if self.zerowidth().is_some_and(|z| z.len() >= MAX_ZEROWIDTH) {
+            return;
+        }
         let extra = self.extra.get_or_insert(Default::default());
         Arc::make_mut(extra).zerowidth.push(character);
     }
@@ -311,6 +322,18 @@ mod tests {
 
         // Ensure that cell size isn't growing by accident.
         assert!(mem::size_of::<Cell>() <= EXPECTED_CELL_SIZE);
+    }
+
+    #[test]
+    fn zerowidth_is_capped() {
+        let mut cell = Cell::default();
+        for c in "\u{301}\u{302}\u{303}\u{304}\u{305}\u{306}\u{307}".chars() {
+            cell.push_zerowidth(c);
+        }
+        assert_eq!(
+            cell.zerowidth(),
+            Some(&['\u{301}', '\u{302}', '\u{303}', '\u{304}', '\u{305}'][..])
+        );
     }
 
     #[test]

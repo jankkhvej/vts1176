@@ -11,7 +11,8 @@ use crate::{Attrs, Cell, Rgb};
 /// Terminal state fed by host output.
 ///
 /// Positions are visible-screen coordinates: column and row from the top
-/// left, starting at 0. Scrollback is not part of this interface yet.
+/// left, starting at 0. Scrollback is not shown yet; it can only be
+/// counted and trimmed (see [`crate::memory`]).
 pub trait Screen {
     /// Process bytes the host sent: text and control sequences. Input may be
     /// split anywhere, including inside a UTF-8 character or an escape
@@ -48,6 +49,19 @@ pub trait Screen {
     /// position reports...) into `buf`. Returns how many bytes were copied;
     /// the rest stays queued for the next call.
     fn take_reply(&mut self, buf: &mut [u8]) -> usize;
+
+    /// Lines of scrollback kept above the screen. None by default.
+    fn scrollback_lines(&self) -> usize {
+        0
+    }
+
+    /// Drop the oldest `lines` lines of scrollback now and free their
+    /// memory; the scrollback's line limit stays. Returns how many were
+    /// dropped.
+    fn drop_scrollback(&mut self, lines: usize) -> usize {
+        let _ = lines;
+        0
+    }
 }
 
 /// Cells that changed, as [`Screen::take_damage`] reports them.

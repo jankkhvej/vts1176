@@ -1,7 +1,8 @@
-// Modified for VTS1176: builds without std (core and alloc only).
+// Modified for VTS1176: builds without std (core and alloc only); the buffer grows by
+// GROW_STEP rows at a time and keeps at most GROW_STEP spare rows. Changes are marked inline.
 
 use alloc::vec::Vec;
-use core::cmp::max;
+use core::cmp::{max, min};
 use core::mem;
 use core::mem::MaybeUninit;
 use core::ops::{Index, IndexMut};
@@ -12,8 +13,11 @@ use serde::{Deserialize, Serialize};
 use super::Row;
 use crate::index::Line;
 
-/// Maximum number of buffered lines outside of the grid for performance optimization.
-const MAX_CACHE_SIZE: usize = 1_000;
+/// Modified for VTS1176: rows added to the raw buffer at a time when it grows, and the most
+/// spare rows kept after it shrinks (upstream: `MAX_CACHE_SIZE` = 1,000 for both). On the Pi a
+/// row of 128 cells is a few KB, so 1,000 rows would be megabytes allocated and cleared in one
+/// go, far over one frame's parser budget, or kept allocated after the history is gone.
+pub(crate) const GROW_STEP: usize = 64;
 
 /// A ring buffer for optimizing indexing and rotation.
 ///
@@ -106,13 +110,17 @@ impl<T> Storage<T> {
     }
 
     /// Shrink the number of lines in the buffer.
+    ///
+    /// Modified for VTS1176: keeps at most GROW_STEP spare rows and frees the rest (upstream
+    /// keeps up to `MAX_CACHE_SIZE` and then frees them all), so every way the history shrinks
+    /// (a trim, CSI 3 J, a smaller limit, a resize) gives memory back.
     #[inline]
     pub fn shrink_lines(&mut self, shrinkage: usize) {
         self.len -= shrinkage;
 
         // Free memory.
-        if self.inner.len() > self.len + MAX_CACHE_SIZE {
-            self.truncate();
+        if self.inner.len() > self.len + GROW_STEP {
+            self.truncate_spare(GROW_STEP);
         }
     }
 
@@ -124,6 +132,22 @@ impl<T> Storage<T> {
         self.inner.truncate(self.len);
     }
 
+    /// Modified for VTS1176: free the invisible rows of the raw buffer except for at most
+    /// `keep`, which stay for the next lines to reuse.
+    #[inline]
+    pub fn truncate_spare(&mut self, keep: usize) {
+        self.rezero();
+
+        let len = min(self.inner.len(), self.len + keep);
+        self.inner.truncate(len);
+    }
+
+    /// Modified for VTS1176: rows allocated in the raw buffer, spare ones included.
+    #[cfg(test)]
+    pub fn raw_len(&self) -> usize {
+        self.inner.len()
+    }
+
     /// Dynamically grow the storage buffer at runtime.
     #[inline]
     pub fn initialize(&mut self, additional_rows: usize, columns: usize)
@@ -133,7 +157,8 @@ impl<T> Storage<T> {
         if self.len + additional_rows > self.inner.len() {
             self.rezero();
 
-            let realloc_size = self.inner.len() + max(additional_rows, MAX_CACHE_SIZE);
+            // Modified for VTS1176: GROW_STEP instead of upstream's MAX_CACHE_SIZE.
+            let realloc_size = self.inner.len() + max(additional_rows, GROW_STEP);
             self.inner.resize_with(realloc_size, || Row::new(columns));
         }
 
@@ -270,7 +295,7 @@ impl<T> IndexMut<Line> for Storage<T> {
 mod tests {
     use crate::grid::GridCell;
     use crate::grid::row::Row;
-    use crate::grid::storage::{MAX_CACHE_SIZE, Storage};
+    use crate::grid::storage::{GROW_STEP, Storage};
     use crate::index::{Column, Line};
     use crate::term::cell::Flags;
     use alloc::vec;
@@ -337,6 +362,25 @@ mod tests {
         assert_eq!(storage.zero, 2);
     }
 
+    /// Modified for VTS1176: truncate_spare frees spare rows beyond `keep`, after rezeroing.
+    #[test]
+    fn truncate_spare() {
+        let mut storage: Storage<char> = Storage {
+            inner: vec![filled_row('-'), filled_row('0'), filled_row('1'), filled_row('2')],
+            zero: 1,
+            visible_lines: 2,
+            len: 4,
+        };
+        storage.shrink_lines(2);
+        storage.truncate_spare(1);
+        assert_eq!(storage.zero, 0);
+        assert_eq!(storage.len, 2);
+        assert_eq!(storage.inner, vec![filled_row('0'), filled_row('1'), filled_row('2')]);
+        // Asking to keep more than there is keeps what there is.
+        storage.truncate_spare(10);
+        assert_eq!(storage.inner.len(), 3);
+    }
+
     /// Grow the buffer one line at the end of the buffer.
     ///
     /// Before:
@@ -349,7 +393,7 @@ mod tests {
     ///   2: -
     ///   3: \0
     ///   ...
-    ///   MAX_CACHE_SIZE: \0
+    ///   GROW_STEP: \0
     #[test]
     fn grow_after_zero() {
         // Setup storage area.
@@ -370,7 +414,7 @@ mod tests {
             visible_lines: 4,
             len: 4,
         };
-        expected.inner.append(&mut vec![filled_row('\0'); MAX_CACHE_SIZE]);
+        expected.inner.append(&mut vec![filled_row('\0'); GROW_STEP]); // Modified for VTS1176.
 
         assert_eq!(storage.visible_lines, expected.visible_lines);
         assert_eq!(storage.inner, expected.inner);
@@ -390,7 +434,7 @@ mod tests {
     ///   2: -
     ///   3: \0
     ///   ...
-    ///   MAX_CACHE_SIZE: \0
+    ///   GROW_STEP: \0
     #[test]
     fn grow_before_zero() {
         // Setup storage area.
@@ -411,7 +455,7 @@ mod tests {
             visible_lines: 4,
             len: 4,
         };
-        expected.inner.append(&mut vec![filled_row('\0'); MAX_CACHE_SIZE]);
+        expected.inner.append(&mut vec![filled_row('\0'); GROW_STEP]); // Modified for VTS1176.
 
         assert_eq!(storage.visible_lines, expected.visible_lines);
         assert_eq!(storage.inner, expected.inner);
@@ -742,7 +786,7 @@ mod tests {
             filled_row('4'),
             filled_row('5'),
         ];
-        let expected_init_size = core::cmp::max(init_size, MAX_CACHE_SIZE);
+        let expected_init_size = core::cmp::max(init_size, GROW_STEP);
         expected_inner.append(&mut vec![filled_row('\0'); expected_init_size]);
         let expected_storage = Storage { inner: expected_inner, zero: 0, visible_lines: 0, len: 9 };
 

@@ -388,3 +388,47 @@ fn wrap_cell(c: char) -> Cell {
     cell.flags.insert(Flags::WRAPLINE);
     cell
 }
+
+// Modified for VTS1176: dropping the oldest history frees rows but keeps up to one growth
+// step of spares, so the next lines do not allocate again straight away.
+#[test]
+fn drop_oldest_history_keeps_bounded_spares() {
+    let mut grid = Grid::<usize>::new(4, 1, 10_000);
+    for i in 0..1_000 {
+        grid.scroll_up::<usize>(&(Line(0)..Line(4)), 1);
+        grid[Line(3)][Column(0)] = i + 1;
+    }
+    assert_eq!(grid.history_size(), 1_000);
+    // Lines that came first are oldest.
+    assert_eq!(grid[Line(-1000)][Column(0)], 0);
+
+    assert_eq!(grid.drop_oldest_history(900), 900);
+    assert_eq!(grid.history_size(), 100);
+    assert_eq!(grid[Line(-100)][Column(0)], 897);
+    assert_eq!(grid[Line(3)][Column(0)], 1_000);
+    // Exactly one growth step of spares: neither all of the dropped rows nor none.
+    let raw = grid.raw.raw_len();
+    assert_eq!(raw, grid.raw.len() + storage::GROW_STEP);
+
+    // New lines reuse the spare rows.
+    for _ in 0..storage::GROW_STEP {
+        grid.scroll_up::<usize>(&(Line(0)..Line(4)), 1);
+    }
+    assert_eq!(grid.raw.raw_len(), raw);
+    assert_eq!(grid.history_size(), 100 + storage::GROW_STEP);
+    // New lines are blank, not left over from the dropped ones.
+    assert_eq!(grid[Line(3)][Column(0)], 0);
+}
+
+// Modified for VTS1176: clearing the history (CSI 3 J) frees its rows too, apart from one
+// growth step of spares.
+#[test]
+fn clear_history_frees_rows() {
+    let mut grid = Grid::<usize>::new(4, 1, 10_000);
+    for _ in 0..999 {
+        grid.scroll_up::<usize>(&(Line(0)..Line(4)), 1);
+    }
+    grid.clear_history();
+    assert_eq!(grid.history_size(), 0);
+    assert_eq!(grid.raw.raw_len(), 4 + storage::GROW_STEP);
+}
