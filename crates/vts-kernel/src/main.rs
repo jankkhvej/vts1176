@@ -106,7 +106,8 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
         );
     }
     // How long the boot log and fault reports stay on the screen.
-    if let Some(s) = cmdline.and_then(|c| atags::arg(c, "vts.hold")) {
+    let hold = cmdline.and_then(|c| atags::arg(c, "vts.hold"));
+    if let Some(s) = hold {
         match s.parse() {
             Ok(seconds) => console::set_hold(seconds),
             Err(_) => {
@@ -114,9 +115,10 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             }
         }
     }
-    // After a reset that was not a power-on, keep the boot log on the
-    // screen long enough to photograph it.
-    if last.is_some() {
+    // After a reset that was not a power-on, or after any boot when
+    // vts.hold is set (to read the reset status after a power-on), keep
+    // the boot log on the screen long enough to photograph it.
+    if last.is_some() || hold.is_some() {
         let _ = write!(
             console::Log,
             "holding this screen for {} s\r\n",
