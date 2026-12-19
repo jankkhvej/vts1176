@@ -1947,6 +1947,9 @@ impl<T: EventListener> Handler for Term<T> {
             Attr::CancelHidden => cursor.template.flags.remove(Flags::HIDDEN),
             Attr::Strike => cursor.template.flags.insert(Flags::STRIKEOUT),
             Attr::CancelStrike => cursor.template.flags.remove(Flags::STRIKEOUT),
+            // Modified for VTS1176: blinking text. Slow and rapid blink look the same.
+            Attr::BlinkSlow | Attr::BlinkFast => cursor.template.flags.insert(Flags::BLINK),
+            Attr::CancelBlink => cursor.template.flags.remove(Flags::BLINK),
             _ => {
                 debug!("Term got unhandled attr: {attr:?}");
             },
@@ -1960,6 +1963,8 @@ impl<T: EventListener> Handler for Term<T> {
             // Modified for VTS1176: DECSCNM, which vte has no name for.
             PrivateMode::Unknown(5) => {
                 self.mode.insert(TermMode::REVERSE_SCREEN);
+                // Every cell's default colours change.
+                self.mark_fully_damaged();
                 return;
             },
             PrivateMode::Unknown(mode) => {
@@ -2028,6 +2033,8 @@ impl<T: EventListener> Handler for Term<T> {
             // Modified for VTS1176: DECSCNM, which vte has no name for.
             PrivateMode::Unknown(5) => {
                 self.mode.remove(TermMode::REVERSE_SCREEN);
+                // Every cell's default colours change.
+                self.mark_fully_damaged();
                 return;
             },
             PrivateMode::Unknown(mode) => {
@@ -3382,5 +3389,35 @@ mod tests {
         term.set_private_mode(PrivateMode::Unknown(5));
         term.reset_state();
         assert!(!term.mode().contains(TermMode::REVERSE_SCREEN));
+    }
+
+    // Added for VTS1176: switching DECSCNM redraws the whole screen.
+    #[test]
+    fn reverse_screen_damages_everything() {
+        let size = TermSize::new(5, 10);
+        let mut term = Term::new(Config::default(), &size, VoidListener);
+        term.reset_damage();
+        term.set_private_mode(PrivateMode::Unknown(5));
+        assert!(matches!(term.damage(), TermDamage::Full));
+        term.reset_damage();
+        term.unset_private_mode(PrivateMode::Unknown(5));
+        assert!(matches!(term.damage(), TermDamage::Full));
+    }
+
+    // Added for VTS1176: SGR 5 and 6 set blink, SGR 25 and SGR 0 clear it.
+    #[test]
+    fn blink_attribute() {
+        let size = TermSize::new(5, 10);
+        let mut term = Term::new(Config::default(), &size, VoidListener);
+        let blink = |term: &Term<VoidListener>| term.grid.cursor.template.flags.contains(Flags::BLINK);
+
+        term.terminal_attribute(Attr::BlinkSlow);
+        assert!(blink(&term));
+        term.terminal_attribute(Attr::CancelBlink);
+        assert!(!blink(&term));
+        term.terminal_attribute(Attr::BlinkFast);
+        assert!(blink(&term));
+        term.terminal_attribute(Attr::Reset);
+        assert!(!blink(&term));
     }
 }
