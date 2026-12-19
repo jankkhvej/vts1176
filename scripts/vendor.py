@@ -16,11 +16,14 @@ stubbed like the rest: core and alloc compile none of them, Cargo only
 needs their manifests.
 
 It also writes cargo-tree.txt: the dependency tree per platform, checked in
-so that every change to it shows up in review.
+so that every change to it shows up in review. Finally it checks
+supply-chain/audits.toml: every compiled crate needs an audit entry matching
+its version and checksum, and crates linked into kernel.img need a full one.
 
 Run from anywhere inside the repository, with network access:
 
-    scripts/vendor.py
+    scripts/vendor.py           # re-vendor, write cargo-tree.txt, check audits
+    scripts/vendor.py --check   # only check audits (offline)
 
 Needs Python 3.11 or newer (tomllib) and nothing outside the standard
 library.
@@ -45,6 +48,10 @@ TARGETS = ["armv6-none-eabihf", "aarch64-apple-darwin"]
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 VENDOR = ROOT / "vendor"
 TREE = ROOT / "cargo-tree.txt"
+AUDITS = ROOT / "supply-chain" / "audits.toml"
+LOCK = ROOT / "Cargo.lock"
+# The crate that becomes kernel.img; everything it links must be read in full.
+KERNEL = "vts-kernel"
 
 # Manifest tables that name files a stub does not have; Cargo checks them.
 DROP_TABLES = {"bin", "example", "test", "bench", "lib"}
@@ -57,10 +64,13 @@ KEY = re.compile(r"^\s*([A-Za-z0-9_-]+)\s*=")
 
 
 def cargo(*args: str) -> str:
-    """Run cargo in the repository root and return its stdout."""
-    return subprocess.run(
-        ["cargo", *args], cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True
-    ).stdout
+    """Run cargo in the repository root and return its stdout. Its progress
+    output is shown only if it fails."""
+    run = subprocess.run(["cargo", *args], cwd=ROOT, capture_output=True, text=True)
+    if run.returncode != 0:
+        sys.stderr.write(run.stderr)
+        raise SystemExit(f"cargo {args[0]} failed")
+    return run.stdout
 
 
 def cargo_sysroot() -> pathlib.Path:
@@ -71,21 +81,83 @@ def cargo_sysroot() -> pathlib.Path:
     return pathlib.Path(out.strip())
 
 
+def metadata(target: str) -> dict:
+    return json.loads(
+        cargo(
+            "metadata", "--format-version", "1", "--locked",
+            "--all-features", "--filter-platform", target,
+        )
+    )
+
+
 def used_packages() -> set[tuple[str, str]]:
     """(name, version) of every registry package some build of ours uses."""
     used = set()
     for target in TARGETS:
-        meta = json.loads(
-            cargo(
-                "metadata", "--format-version", "1", "--locked",
-                "--all-features", "--filter-platform", target,
-            )
-        )
+        meta = metadata(target)
         ids = {node["id"] for node in meta["resolve"]["nodes"]}
         for pkg in meta["packages"]:
             if pkg["id"] in ids and pkg["source"]:
                 used.add((pkg["name"], pkg["version"]))
     return used
+
+
+def kernel_packages() -> set[tuple[str, str]]:
+    """Registry packages linked into kernel.img: reachable from the kernel
+    crate through normal (not build or dev) dependencies on the Pi target."""
+    meta = metadata(TARGETS[0])
+    pkgs = {p["id"]: p for p in meta["packages"]}
+    nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
+    todo = [i for i, p in pkgs.items() if p["name"] == KERNEL and not p["source"]]
+    seen = set()
+    while todo:
+        node = nodes[todo.pop()]
+        for dep in node["deps"]:
+            normal = any(k["kind"] is None for k in dep["dep_kinds"])
+            if normal and dep["pkg"] not in seen:
+                seen.add(dep["pkg"])
+                todo.append(dep["pkg"])
+    return {(pkgs[i]["name"], pkgs[i]["version"]) for i in seen if pkgs[i]["source"]}
+
+
+def check_audits(used: set[tuple[str, str]]) -> list[str]:
+    """Problems with supply-chain/audits.toml; empty if it is complete."""
+    lock = tomllib.loads(LOCK.read_text())
+    checksums = {(p["name"], p["version"]): p.get("checksum") for p in lock["package"]}
+    audits = tomllib.loads(AUDITS.read_text()).get("audit", [])
+    problems = []
+    by_key = {}
+    for i, a in enumerate(audits, 1):
+        if not isinstance(a.get("crate"), str) or not isinstance(a.get("version"), str):
+            problems.append(f"audit entry {i}: needs crate and version")
+            continue
+        by_key[(a["crate"], a["version"])] = a
+    kernel = kernel_packages()
+    for key in sorted(used):
+        name = f"{key[0]} {key[1]}"
+        audit = by_key.get(key)
+        if audit is None:
+            problems.append(f"{name}: no audit entry")
+            continue
+        if audit.get("checksum") != checksums.get(key):
+            problems.append(f"{name}: audit checksum does not match Cargo.lock")
+        if audit.get("review") not in ("full", "partial", "none"):
+            problems.append(f"{name}: review must be full, partial or none")
+        if key in kernel and audit.get("review") != "full":
+            problems.append(f"{name}: linked into kernel.img, needs review = \"full\"")
+    for key in sorted(set(by_key) - used):
+        problems.append(f"{key[0]} {key[1]}: audit entry for a crate that is not used")
+    return problems
+
+
+def report_audits(used: set[tuple[str, str]]) -> None:
+    problems = check_audits(used)
+    if problems:
+        print(f"{AUDITS.relative_to(ROOT)}: {len(problems)} problem(s)")
+        for p in problems:
+            print(f"  {p}")
+        raise SystemExit(1)
+    print(f"{AUDITS.relative_to(ROOT)}: all {len(used)} compiled crates audited")
 
 
 def stub_manifest(text: str) -> str:
@@ -136,6 +208,11 @@ def stub(path: pathlib.Path) -> None:
 
 
 def main() -> None:
+    if sys.argv[1:] == ["--check"]:
+        report_audits(used_packages())
+        return
+    if sys.argv[1:]:
+        raise SystemExit("usage: vendor.py [--check]")
     if VENDOR.exists():
         shutil.rmtree(VENDOR)
     # cargo vendor ignores our [source] replacement by default, so this
@@ -176,6 +253,7 @@ def main() -> None:
     for name in stubbed:
         print(f"  stub: {name}")
     print(f"{TREE.name}: written")
+    report_audits(used)
 
 
 if __name__ == "__main__":
