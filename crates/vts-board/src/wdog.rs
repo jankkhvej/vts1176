@@ -66,6 +66,12 @@ pub fn wdog(ms: u32) -> u32 {
     PASSWORD | ticks as u32
 }
 
+/// Milliseconds left before the reset, from a WDOG value read back (the
+/// time field counts down while the watchdog runs).
+pub fn remaining_ms(value: u32) -> u32 {
+    (u64::from(value & TIME_MASK) * 1000 / TICKS_PER_SECOND) as u32
+}
+
 /// RSTC value that arms the watchdog for a full reset, from the current
 /// RSTC value. Written after WDOG to start it, and again on each kick.
 pub fn rstc_arm(current: u32) -> u32 {
@@ -97,6 +103,15 @@ mod tests {
         // (here 0x34 in bits 23:16) stay; an old password byte read back
         // does not leak through.
         assert_eq!(rstc_arm(0x1234_0031), 0x5a34_0021);
+    }
+
+    #[test]
+    fn remaining_from_read_back() {
+        assert_eq!(remaining_ms(wdog(2000)), 2000);
+        assert_eq!(remaining_ms(0x5a00_8000), 500);
+        // Only the time field counts.
+        assert_eq!(remaining_ms(0xfff0_0000), 0);
+        assert_eq!(remaining_ms(TIME_MASK), MAX_TIMEOUT_MS);
     }
 
     #[test]

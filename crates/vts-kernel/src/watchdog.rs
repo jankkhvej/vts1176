@@ -56,6 +56,12 @@ pub fn arm() {
     cpu::dmb();
 }
 
+/// Milliseconds left before the watchdog resets the board, read from the
+/// hardware (meaningful only while it runs).
+pub fn remaining_ms() -> u32 {
+    wdog::remaining_ms(read(PM + wdog::WDOG))
+}
+
 /// The reset status register, raw, for the boot log: what its bits mean
 /// after a watchdog reset is still to be learned on the board.
 pub fn reset_status() -> u32 {

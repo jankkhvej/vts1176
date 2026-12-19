@@ -217,19 +217,44 @@ pub fn hold_boot_log() {
             break;
         }
         let left = (end - now).div_ceil(1_000_000);
+        // Read just before the kick: the lowest the countdown gets.
+        let watchdog_left = watchdog::remaining_ms();
         if left != shown {
             shown = left;
             // SAFETY: as in `Log::write_str`.
             let log = unsafe { &*core::ptr::addr_of!(BOOT_LOG) };
             if let Some(fb) = log.fb.as_ref() {
                 let mut l = Line::new();
-                let _ = write!(l, " | holding this screen, {left} s left ");
+                let _ = write!(l, " | holding this screen, {left} s left");
+                watchdog_state(&mut l, watchdog_left);
                 BootLog::title(&BootLog::painter(fb), l.as_str());
             }
         }
         watchdog::kick();
-        timer::delay_ms(250);
+        timer::delay_ms(KICK_EVERY_MS);
     }
+}
+
+/// How often the holds kick the watchdog. The fault report used to kick
+/// it in a tight loop, and the board reset a few seconds after a fault
+/// although the report counted down a 60 s hold; the boot log hold,
+/// kicking every 250 ms, held its 60 s (19 Dec 2026). So both kick at
+/// this rate.
+const KICK_EVERY_MS: u32 = 250;
+
+/// `" | watchdog N.N s"`: the watchdog's own countdown as last read, so
+/// the screen shows whether kicks take effect.
+fn watchdog_state(l: &mut Line, remaining_ms: u32) {
+    let _ = if watchdog::running() {
+        write!(
+            l,
+            " | watchdog {}.{} s ",
+            remaining_ms / 1000,
+            remaining_ms % 1000 / 100
+        )
+    } else {
+        write!(l, " | watchdog off ")
+    };
 }
 
 // The framebuffer on the screen, for the fault report: base 0 = none.
@@ -319,18 +344,25 @@ impl Report {
     }
 
     /// Keep the report on the screen (by default 15 s, or `vts.hold`),
-    /// with a countdown, kicking the watchdog; then stop the CPU and let
-    /// the watchdog (if running) reset the board after its normal time.
-    /// Polls the timer: interrupts are masked on the fatal paths.
+    /// with a countdown, kicking the watchdog every [`KICK_EVERY_MS`];
+    /// then stop the CPU and let the watchdog (if running) reset the board
+    /// after its normal time. Polls the timer: interrupts are masked on
+    /// the fatal paths.
     pub fn hold_then_stop(self) -> ! {
-        let watchdog_on = watchdog::running();
-        let end = timer::now() + u64::from(hold_ms(REPORT_HOLD_MS)) * 1000;
+        let start = timer::now();
+        let end = start + u64::from(hold_ms(REPORT_HOLD_MS)) * 1000;
         let mut shown = u64::MAX;
+        let mut next_kick = start;
         loop {
             let now = timer::now();
             if now >= end {
                 break;
             }
+            if now < next_kick {
+                continue;
+            }
+            next_kick = now + u64::from(KICK_EVERY_MS) * 1000;
+            let watchdog_left = watchdog::remaining_ms();
             let left = (end - now).div_ceil(1_000_000);
             if left != shown {
                 shown = left;
@@ -345,11 +377,8 @@ impl Report {
                         scale: 1,
                     };
                     let mut l = Line::new();
-                    let _ = if watchdog_on {
-                        write!(l, " | restart in {left} s ")
-                    } else {
-                        write!(l, " | watchdog off, halting in {left} s ")
-                    };
+                    let _ = write!(l, " | stopping in {left} s");
+                    watchdog_state(&mut l, watchdog_left);
                     Self::title(&p, l.as_str());
                 }
             }

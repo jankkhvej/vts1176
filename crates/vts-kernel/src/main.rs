@@ -76,10 +76,22 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             },
         }
     };
-    let _ = write!(
-        console::Log,
-        "r2 = {boot_tags:#x} ({kind}), cmdline: {cmdline:?}\r\n"
-    );
+    // The firmware puts many words of its own before cmdline.txt; only
+    // ours are shown.
+    let _ = write!(console::Log, "r2 = {boot_tags:#x} ({kind}), cmdline:");
+    match cmdline {
+        Some(c) => {
+            let words = c.split_ascii_whitespace();
+            let others = words.clone().filter(|w| !w.starts_with("vts.")).count();
+            for w in words.filter(|w| w.starts_with("vts.")) {
+                let _ = write!(console::Log, " {w}");
+            }
+            let _ = write!(console::Log, " (+{others} firmware words)\r\n");
+        }
+        None => {
+            let _ = write!(console::Log, " none\r\n");
+        }
+    }
     // QEMU resets as soon as the watchdog is armed; its scripts pass
     // vts.watchdog=off.
     if cmdline.and_then(|c| atags::arg(c, "vts.watchdog")) == Some("off") {
