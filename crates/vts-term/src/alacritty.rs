@@ -121,6 +121,13 @@ impl Alacritty {
         }
     }
 
+    /// The engine's grid, for tests that look past the `Screen` trait
+    /// (scrollback, combining characters).
+    #[cfg(test)]
+    pub(crate) fn grid(&self) -> &vts_alacritty::Grid<vts_alacritty::term::cell::Cell> {
+        self.term.grid()
+    }
+
     /// Answers dropped because the reply queue was full.
     pub fn dropped_replies(&self) -> u64 {
         self.shared.borrow().replies.dropped
@@ -249,5 +256,13 @@ impl Screen for Alacritty {
 
     fn take_reply(&mut self, buf: &mut [u8]) -> usize {
         self.shared.borrow_mut().replies.take(buf)
+    }
+
+    fn scrollback_lines(&self) -> usize {
+        self.term.history_lines()
+    }
+
+    fn drop_scrollback(&mut self, lines: usize) -> usize {
+        self.term.drop_history(lines)
     }
 }

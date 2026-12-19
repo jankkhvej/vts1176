@@ -245,3 +245,77 @@ fn vertical_moves_stop_at_margins() {
         &["", "", "X", "", "", "", "", ""],
     );
 }
+
+/// Text of a line by grid index (negative: scrollback).
+fn grid_line(s: &Alacritty, line: i32) -> String {
+    use vts_alacritty::grid::Dimensions;
+    use vts_alacritty::index::{Column, Line};
+    let grid = s.grid();
+    let line: String = (0..grid.columns())
+        .map(|c| grid[Line(line)][Column(c)].c)
+        .collect();
+    String::from(line.trim_end())
+}
+
+fn numbered_lines(s: &mut Alacritty, n: usize) {
+    for i in 0..n {
+        s.feed(alloc::format!("line {i}\r\n").as_bytes());
+    }
+}
+
+#[test]
+fn scrollback_is_counted_and_dropped_oldest_first() {
+    let mut s = engine(20, 4);
+    numbered_lines(&mut s, 100);
+    // 100 lines and an empty cursor line on a 4-line screen.
+    assert_eq!(s.scrollback_lines(), 97);
+    assert_eq!(grid_line(&s, -97), "line 0");
+    let before = text(&s);
+    assert_eq!(s.drop_scrollback(40), 40);
+    assert_eq!(s.scrollback_lines(), 57);
+    assert_eq!(grid_line(&s, -57), "line 40");
+    assert_eq!(text(&s), before, "the screen is untouched");
+    // More than there is: all of it goes.
+    assert_eq!(s.drop_scrollback(1000), 57);
+    assert_eq!(s.scrollback_lines(), 0);
+    // And it fills again.
+    numbered_lines(&mut s, 10);
+    assert_eq!(s.scrollback_lines(), 10);
+}
+
+#[test]
+fn scrollback_dropped_while_alternate_screen_is_on() {
+    let mut s = engine(20, 4);
+    numbered_lines(&mut s, 50);
+    s.feed(b"\x1b[?1049h");
+    assert_eq!(s.scrollback_lines(), 47);
+    assert_eq!(s.drop_scrollback(7), 7);
+    s.feed(b"\x1b[?1049l");
+    assert_eq!(s.scrollback_lines(), 40);
+    assert_eq!(grid_line(&s, -40), "line 7");
+}
+
+#[test]
+fn memory_budget_halves_the_scrollback() {
+    let mut s = engine(20, 4);
+    numbered_lines(&mut s, 100);
+    assert_eq!(vts_core::memory::enforce(&mut s, 100, 100), 0);
+    assert_eq!(vts_core::memory::enforce(&mut s, 101, 100), 49);
+    assert_eq!(s.scrollback_lines(), 48);
+}
+
+#[test]
+fn combining_marks_per_cell_are_capped() {
+    let mut s = engine(10, 2);
+    s.feed("e".as_bytes());
+    for _ in 0..1000 {
+        s.feed("\u{301}".as_bytes());
+    }
+    use vts_alacritty::index::{Column, Line};
+    let cell = &s.grid()[Line(0)][Column(0)];
+    assert_eq!(cell.c, 'e');
+    assert_eq!(
+        cell.zerowidth().map(<[char]>::len),
+        Some(vts_alacritty::term::cell::MAX_ZEROWIDTH)
+    );
+}

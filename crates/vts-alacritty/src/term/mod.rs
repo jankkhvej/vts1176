@@ -1,5 +1,6 @@
 // Modified for VTS1176: builds without std (core and alloc only); CUU/CUD stop at the scroll
-// region margins; DECSCNM (reverse screen) is tracked as a mode. Changes are marked inline.
+// region margins; DECSCNM (reverse screen) is tracked as a mode; scrollback can be dropped to
+// free memory. Changes are marked inline.
 //! Exports the `Term` type which is a high-level API for the Grid.
 
 use alloc::borrow::ToOwned;
@@ -650,6 +651,38 @@ impl<T> Term<T> {
     }
 
     /// Access to the raw grid data structure.
+    /// Modified for VTS1176: lines of scrollback in the primary screen's history.
+    pub fn history_lines(&self) -> usize {
+        self.primary_grid().history_size()
+    }
+
+    /// Modified for VTS1176: drop the oldest `count` lines of the primary screen's scrollback
+    /// and free their memory (the scrollback limit stays). Returns the lines dropped.
+    pub fn drop_history(&mut self, count: usize) -> usize {
+        let grid = if self.mode.contains(TermMode::ALT_SCREEN) {
+            &mut self.inactive_grid
+        } else {
+            &mut self.grid
+        };
+        let offset = grid.display_offset();
+        let dropped = grid.drop_oldest_history(count);
+        let moved = grid.display_offset() != offset;
+        if dropped != 0 {
+            // A selection may point into the dropped lines.
+            self.selection = None;
+        }
+        // The view was scrolled into the dropped lines: it now shows other lines.
+        if moved && !self.mode.contains(TermMode::ALT_SCREEN) {
+            self.mark_fully_damaged();
+        }
+        dropped
+    }
+
+    /// Modified for VTS1176: the grid that holds the scrollback.
+    fn primary_grid(&self) -> &Grid<Cell> {
+        if self.mode.contains(TermMode::ALT_SCREEN) { &self.inactive_grid } else { &self.grid }
+    }
+
     pub fn grid(&self) -> &Grid<Cell> {
         &self.grid
     }
