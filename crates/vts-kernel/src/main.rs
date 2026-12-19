@@ -1,6 +1,7 @@
 //! VTS1176 kernel for the Raspberry Pi 1 Model B.
 //!
-//! Boot: exception vectors, the memory map with MMU and caches, then the
+//! Boot: exception vectors, the memory map with MMU and caches, interrupts
+//! and the wake-up timer, then the
 //! display test (framebuffer sizes and font scales, see demo.rs). With
 //! `vts.fault=NAME` on the command line, a deliberate fault first
 //! (faulttest.rs).
@@ -16,6 +17,7 @@ mod exceptions;
 mod faulttest;
 mod fb;
 mod fdt;
+mod irq;
 mod mailbox;
 mod mmio;
 mod mmu;
@@ -41,6 +43,10 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     uart::write_str("\r\n");
     exceptions::init();
     memory_map();
+    irq::init();
+    timer::init();
+    cpu::enable_irq();
+    timer_check();
 
     // The firmware passes either an ATAG list or a device tree in r2.
     let (kind, cmdline) = if fdt::is_fdt(boot_tags) {
@@ -99,6 +105,22 @@ fn memory_map() {
             let _ = write!(uart::Console, "mmu: not enabled: {e:?}\r\n");
         }
     }
+}
+
+/// Sleep 10 ms through the timer interrupt and report how it went: the
+/// time should be just over 10 ms with at least one wake-up interrupt.
+fn timer_check() {
+    let wakeups = timer::WAKEUPS.load(core::sync::atomic::Ordering::Relaxed);
+    let start = timer::now();
+    timer::delay_ms(10);
+    let took = timer::now() - start;
+    let woke = timer::WAKEUPS
+        .load(core::sync::atomic::Ordering::Relaxed)
+        .wrapping_sub(wakeups);
+    let _ = write!(
+        uart::Console,
+        "timer: 10 ms sleep took {took} us, {woke} wake-up interrupt(s)\r\n"
+    );
 }
 
 #[panic_handler]
