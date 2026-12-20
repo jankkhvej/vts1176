@@ -11,6 +11,7 @@ pub mod fault;
 pub mod heaprange;
 pub mod intc;
 pub mod mmu;
+pub mod phases;
 pub mod resetnote;
 pub mod systimer;
 pub mod timerq;

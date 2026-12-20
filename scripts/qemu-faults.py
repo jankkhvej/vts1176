@@ -5,14 +5,16 @@ Each run passes `vts.fault=NAME` on the kernel command line (see
 crates/vts-kernel/src/faulttest.rs) and expects the fault report on the
 serial console to name the right exception, access and fault status. A
 first run without a fault checks that the boot gets past the MMU and that
-a timed sleep wakes up through the timer interrupt, and that the terminal
-engine check (engine.rs) fills the scrollback, trims it and frees it all.
+a timed sleep wakes up through the timer interrupt, that the terminal
+engine check (engine.rs) fills the scrollback, trims it and frees it all,
+and that the main loop (mainloop.rs) runs and logs its timings. One more
+run checks that `vts.run=display-test` still starts the display test.
 
 The hang test arms the watchdog and stops; QEMU resets at once (it does
 not model the timeout), and the next boot must say that the last run was
 restarted while running a fault test (the reset note survived the reset),
 hold the boot log on the screen, skip the test (one per power-on) and go
-on to the display test.
+on to the main loop.
 
     scripts/build-kernel.sh && scripts/qemu-faults.py [path/to/kernel.img]
 
@@ -75,7 +77,8 @@ def main() -> int:
     image = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_IMAGE
     failed = 0
 
-    text = boot(image, "vts.mode=hello", "step 1:")
+    main_loop = r"main loop: render avg \d+ max \d+ us \(\d+ runs, 0 overruns\)"
+    text = boot(image, "vts.mode=hello", "timer overflows", timeout_s=30)
     # A 10 ms sleep through the timer interrupt: 10-19 ms, at least one
     # wake-up interrupt.
     sleep = r"timer: 10 ms sleep took 1\d{4} us, [1-9]\d* wake-up interrupt"
@@ -87,9 +90,9 @@ def main() -> int:
         r"engine: 128x48, .*, 1000 lines of scrollback",
         r"engine: parsed \d+ KB", r"heap limit \d+ MB, 0 lines dropped",
         r"engine: trim dropped 500 lines, \d+ -> \d+ KB in use; all freed",
-        r"step 1:",
+        r"main loop: \d+x\d+ framebuffer, rotation 270, \d+x\d+ cells", main_loop,
     ]) is None
-    print(f"{'ok  ' if ok else 'FAIL'} boot without fault (and engine check)")
+    print(f"{'ok  ' if ok else 'FAIL'} boot without fault (engine check, main loop)")
     if not ok:
         failed += 1
         print(text)
@@ -113,22 +116,29 @@ def main() -> int:
             failed += 1
             print(f"  missing: {missing}")
             print("  " + text.replace("\n", "\n  "))
+    text = boot(image, "vts.run=display-test vts.mode=hello", "step 1:")
+    ok = check(text, [r"Last reset: power-on", r"step 1:"]) is None
+    print(f"{'ok  ' if ok else 'FAIL'} display test (vts.run=display-test)")
+    if not ok:
+        failed += 1
+        print("  " + text.replace("\n", "\n  "))
+
     # The hang test: QEMU resets as soon as the watchdog is armed. After
     # the reset the boot log is held for 8 s, the test is skipped and the
-    # display test runs.
-    text = boot(image, "vts.fault=hang vts.mode=hello", "step 1:", timeout_s=30)
+    # main loop runs.
+    text = boot(image, "vts.fault=hang vts.mode=hello", "timer overflows", timeout_s=40)
     first = text.find("expect the watchdog")
     ok = first >= 0 and check(text[first:], [
         r"VTS1176", r"Last reset: restarted while running a fault test",
         r"holding this screen for 8 s",
-        r"fault test hang: skipped, one already ran since power-on", r"step 1:",
+        r"fault test hang: skipped, one already ran since power-on", main_loop,
     ]) is None
     print(f"{'ok  ' if ok else 'FAIL'} hang (watchdog reset, reset note)")
     if not ok:
         failed += 1
         print("  " + text.replace("\n", "\n  "))
 
-    print(f"{len(TESTS) + 2 - failed} passed, {failed} failed")
+    print(f"{len(TESTS) + 3 - failed} passed, {failed} failed")
     return 1 if failed else 0
 
 

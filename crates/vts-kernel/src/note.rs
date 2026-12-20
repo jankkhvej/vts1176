@@ -103,12 +103,7 @@ pub fn progress() -> (u8, u8) {
 
 /// The phase of this run.
 pub fn phase() -> Phase {
-    match PHASE.load(Ordering::Relaxed) {
-        2 => Phase::DisplayTest,
-        3 => Phase::FaultTest,
-        4 => Phase::EngineCheck,
-        _ => Phase::Boot,
-    }
+    Phase::from_u32(PHASE.load(Ordering::Relaxed)).unwrap_or(Phase::Boot)
 }
 
 /// Record `reason` in both copies, written through to RAM at once (data

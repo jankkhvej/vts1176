@@ -9,6 +9,7 @@ use crate::text::{self, Line, Painter};
 use crate::{console, note, timer, uart, watchdog};
 use core::fmt::Write;
 use vts_board::resetnote::{Phase, Reason};
+use vts_core::sample::SAMPLES;
 
 const SCREEN_MS: u32 = 5_000;
 /// Watchdog stall time while the display test runs.
@@ -84,16 +85,6 @@ const SCREENS: [Screen; 5] = [
         scale: 1,
         edid_page: true,
     },
-];
-
-const SAMPLES: [&str; 7] = [
-    "The quick brown fox jumps over the lazy dog. 0123456789 !@#$%^&*()[]{}",
-    "Zażółć gęślą jaźń. ZAŻÓŁĆ GĘŚLĄ JAŹŃ.",
-    "Жебракують філософи при ґанку церкви в Гадячі, ще й шатро їхнє п’яне знаємо.",
-    "Ξεσκεπάζω την ψυχοφθόρα βδελυγμία.",
-    "┌────────┬────────┐  ░░▒▒▓▓██  ←↑→↓  •·°±×÷",
-    "│ VT220  │ kitty  │  il1I| O0o  rn m  ,.;:",
-    "└────────┴────────┘  $ ssh user@host  ~/src/vts1176",
 ];
 
 macro_rules! line {

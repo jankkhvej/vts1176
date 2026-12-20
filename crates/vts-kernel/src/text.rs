@@ -8,6 +8,8 @@ use vts_core::font::PackedFont;
 
 static FONT_8X16: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/font_8x16.bin"));
 static FONT_16X32: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/font_16x32.bin"));
+static FONT_8X16_BOLD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/font_8x16_bold.bin"));
+static FONT_16X32_BOLD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/font_16x32_bold.bin"));
 
 /// Terminus 8x16, built in.
 pub fn small_font() -> PackedFont<'static> {
@@ -17,6 +19,16 @@ pub fn small_font() -> PackedFont<'static> {
 /// Terminus 16x32, built in.
 pub fn large_font() -> PackedFont<'static> {
     PackedFont::new(FONT_16X32).expect("built-in 16x32 font")
+}
+
+/// Terminus 8x16 and 16x32 bold, built in, for the terminal.
+pub fn bold_font(large: bool) -> PackedFont<'static> {
+    let data = if large {
+        FONT_16X32_BOLD
+    } else {
+        FONT_8X16_BOLD
+    };
+    PackedFont::new(data).expect("built-in bold font")
 }
 
 /// The font for plain text on a surface: 16x32 on big screens (at least
