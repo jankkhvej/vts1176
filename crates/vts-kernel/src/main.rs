@@ -7,7 +7,8 @@
 //! `vts.fault=NAME` on the command line, a deliberate fault first
 //! (faulttest.rs), once per power-on. `vts.run=display-test` runs the
 //! display test (framebuffer sizes and font scales, see demo.rs) instead
-//! of the main loop; `vts.rotate=0|90|180|270` turns the terminal (270 by
+//! of the main loop, `vts.run=pan-test` the smooth-scroll experiment
+//! (pan.rs); `vts.rotate=0|90|180|270` turns the terminal (270 by
 //! default, the panel's landscape mounting).
 
 #![no_std]
@@ -33,6 +34,7 @@ mod mainloop;
 mod mmio;
 mod mmu;
 mod note;
+mod pan;
 mod surface;
 mod text;
 mod timer;
@@ -186,6 +188,9 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             last_reset.as_str(),
             console::take_framebuffer(),
         )
+    }
+    if arg("vts.run") == Some("pan-test") {
+        pan::run(console::take_framebuffer())
     }
     let rotation = match arg("vts.rotate") {
         None => Rotation::R270,

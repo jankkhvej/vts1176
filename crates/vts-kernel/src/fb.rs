@@ -14,6 +14,8 @@ const TAG_SET_VIRTUAL_SIZE: u32 = 0x0004_8004;
 const TAG_SET_DEPTH: u32 = 0x0004_8005;
 const TAG_ALLOCATE_BUFFER: u32 = 0x0004_0001;
 const TAG_GET_PITCH: u32 = 0x0004_0008;
+const TAG_TEST_VIRTUAL_OFFSET: u32 = 0x0004_4009;
+const TAG_SET_VIRTUAL_OFFSET: u32 = 0x0004_8009;
 
 /// Used when the firmware reports no display size (no EDID, emulator).
 pub const FALLBACK_SIZE: (u32, u32) = (1024, 768);
@@ -49,11 +51,19 @@ pub fn display_size() -> Option<(u32, u32)> {
 
 /// Ask the firmware for a 16-bit framebuffer of the given size.
 pub fn init(width: u32, height: u32) -> Result<Framebuffer, Error> {
+    init_virtual((width, height), (width, height))
+}
+
+/// A 16-bit framebuffer of `virt` pixels, of which the display shows a
+/// window of `phys` (moved with [`set_offset`]). The result describes the
+/// whole virtual buffer.
+pub fn init_virtual(phys: (u32, u32), virt: (u32, u32)) -> Result<Framebuffer, Error> {
+    let ((width, height), (vw, vh)) = (phys, virt);
     #[rustfmt::skip]
     let mut msg = Message([
         0, 0,                                         // size, request code
         TAG_SET_PHYSICAL_SIZE, 8, 0, width, height,   // [2..7)
-        TAG_SET_VIRTUAL_SIZE, 8, 0, width, height,    // [7..12)
+        TAG_SET_VIRTUAL_SIZE, 8, 0, vw, vh,           // [7..12)
         TAG_SET_DEPTH, 4, 0, DEPTH,                   // [12..16)
         TAG_ALLOCATE_BUFFER, 8, 0, 16, 0,             // [16..21): align 16 -> base, size
         TAG_GET_PITCH, 4, 0, 0,                       // [21..25)
@@ -74,6 +84,26 @@ pub fn init(width: u32, height: u32) -> Result<Framebuffer, Error> {
         height,
         pitch,
     })
+}
+
+/// Ask the firmware whether the display window can start at (x, y) of
+/// the virtual buffer, without moving it. Returns its answer, which is
+/// the offset it would use (mailbox property interface: the response may
+/// differ from the request).
+pub fn test_offset(x: u32, y: u32) -> Option<(u32, u32)> {
+    offset_call(TAG_TEST_VIRTUAL_OFFSET, x, y)
+}
+
+/// Move the display window to (x, y) of the virtual buffer. Returns the
+/// offset the firmware reports back, which may differ (the old offset, or
+/// 0 if not supported).
+pub fn set_offset(x: u32, y: u32) -> Option<(u32, u32)> {
+    offset_call(TAG_SET_VIRTUAL_OFFSET, x, y)
+}
+
+fn offset_call(tag: u32, x: u32, y: u32) -> Option<(u32, u32)> {
+    let mut msg = Message([0, 0, tag, 8, 0, x, y, 0]);
+    mailbox::call(&mut msg).then_some((msg.0[5], msg.0[6]))
 }
 
 /// Give the framebuffer back to the firmware (before allocating another).
