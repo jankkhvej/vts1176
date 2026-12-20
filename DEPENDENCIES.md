@@ -16,7 +16,7 @@ Licence policy and review rules: [CLAUDE.md](CLAUDE.md) and
 | `cc` | 1.14.0 | MIT OR Apache-2.0 | crate (build, via `minifb`) | `minifb` build script | <https://github.com/rust-lang/cc-rs> | Pinned in `Cargo.lock` one release behind the newest: 1.15.0 was one day old when `cc` was added |
 | `find-msvc-tools` | 0.1.18 | MIT OR Apache-2.0 | crate (build, via `cc`) | `minifb` build script | <https://github.com/rust-lang/cc-rs> | |
 | `shlex` | 2.0.1 | MIT OR Apache-2.0 | crate (build, via `cc`) | `minifb` build script | <https://github.com/comex/rust-shlex> | |
-| `rlsf` | 0.2.3 | MIT OR Apache-2.0 | crate | `vts-kernel` (the heap) | <https://github.com/yvt/rlsf> | TLSF allocator: constant-time calls, merges free blocks. Read in full (what is compiled for the Pi) |
+| `rlsf` | 0.2.3 | MIT OR Apache-2.0 | crate | `vts-kernel` (the heap) | <https://github.com/yvt/rlsf> | TLSF allocator: constant-time calls, merges free blocks. Read in full (what is compiled for the Pi). The crate package has no licence files; their texts are in `licenses/rlsf/` |
 | `cfg-if` | 1.0.5 | MIT OR Apache-2.0 | crate (via `rlsf`) | `vts-kernel` | <https://github.com/rust-lang/cfg-if> | |
 | `const-default` | 1.0.0 | MIT | crate (via `rlsf`) | `vts-kernel` | <https://github.com/AerialX/const-default.rs> | Default features off |
 | `rustversion` | 1.0.23 | MIT OR Apache-2.0 | crate (proc-macro, via `rlsf`) | `rlsf` at build time | <https://github.com/dtolnay/rustversion> | Has a `build.rs` (runs `rustc --version`); read and allowed in `deny.toml` |
