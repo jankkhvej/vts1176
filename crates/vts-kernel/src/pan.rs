@@ -13,6 +13,14 @@
 //! passes the end of the ring it jumps back by the ring's size and shows
 //! the same picture, so wrapping costs nothing.
 //!
+//! Before allocating, the firmware is asked which virtual widths it would
+//! accept (test tag 0x00044004), and the answers are logged. If it gives a
+//! narrower buffer than asked (on the board it capped the width at twice
+//! the display's, 20 Dec 2026), the ring is cut to fit, down to exactly the
+//! screen's lines: then each new line is drawn into the slot of the line
+//! at the top of the window, which shows it there for up to a frame before
+//! the move. Narrower than that, the test stops.
+//!
 //! Logged and drawn into each new line: how long each set-offset call
 //! takes (if the firmware waits for the next frame, about a frame time),
 //! and what the firmware answers. The video of the panel shows whether
@@ -48,10 +56,25 @@ const DARK: u16 = 0x2104;
 const GREY: u16 = 0xc618;
 const AMBER: u16 = 0xfd20;
 
-pub fn run(fb: Option<Framebuffer>) -> ! {
+/// How long a failure stays on the screen when the test runs `once`.
+const FAIL_HOLD_MS: u32 = 20_000;
+
+/// Run the test. With `once`, go through each speed one time, release the
+/// framebuffer and return (`vts.run=all`); otherwise run until reset. A
+/// failure is shown on the screen, for 20 s with `once`, else for good.
+pub fn run(fb: Option<Framebuffer>, once: bool) {
+    let size = fb::display_size().unwrap_or(fb::FALLBACK_SIZE);
+    if let Err(why) = test(fb, size, once) {
+        fail(size, why.as_str(), once);
+    }
+}
+
+// Test code, called once: the reason for stopping is a line on the
+// stack, not a boxed one on the heap.
+#[allow(clippy::result_large_err)]
+fn test(fb: Option<Framebuffer>, (pw, ph): (u32, u32), once: bool) -> Result<(), Line> {
     note::set(Reason::Running(Phase::DisplayTest));
     watchdog::set_timeout(WATCHDOG_MS);
-    let (pw, ph) = fb::display_size().unwrap_or(fb::FALLBACK_SIZE);
     if let Some(f) = fb {
         console::hide();
         fb::release(f);
@@ -69,7 +92,7 @@ pub fn run(fb: Option<Framebuffer>) -> ! {
     // speed ahead of it: the ring holds the screen, one more line and
     // that much more, so a slot is drawn only after its line has left.
     let max_speed = SPEEDS.iter().copied().max().unwrap_or(0);
-    let slots = visible + 1 + max_speed.div_ceil(line_px);
+    let mut slots = visible + 1 + max_speed.div_ceil(line_px);
     let ring_px = slots * line_px;
     // The copy after the ring: whole lines, so every copied row is drawn.
     let copied = visible;
@@ -78,6 +101,21 @@ pub fn run(fb: Option<Framebuffer>) -> ! {
         console::Log,
         "pan: display {pw}x{ph}, lines of {line_px} px, {slots} slots, asking for a virtual {virt_w}x{ph}\r\n"
     );
+    // What the firmware would accept, without allocating.
+    let mut sizes = Line::new();
+    let _ = write!(sizes, "test virtual size:");
+    for (w, h) in [(virt_w, ph), (2 * pw, ph), (4096, ph), (pw, 2 * ph)] {
+        let got = fb::test_virtual_size(w, h);
+        let _ = write!(
+            console::Log,
+            "pan: test virtual size {w}x{h} -> {got:?}\r\n"
+        );
+        match got {
+            Some((gw, gh)) => write!(sizes, " {w}x{h}->{gw}x{gh}"),
+            None => write!(sizes, " {w}x{h}->failed"),
+        }
+        .ok();
+    }
     let fbuf = match fb::init_virtual((pw, ph), (virt_w, ph)) {
         Ok((f, window)) if window == (pw, ph) => f,
         Ok((f, window)) => {
@@ -88,7 +126,7 @@ pub fn run(fb: Option<Framebuffer>) -> ! {
                 window.0, window.1
             );
             fb::release(f);
-            fail((pw, ph), l.as_str())
+            return Err(l);
         }
         Err(e) => {
             let mut l = Line::new();
@@ -96,7 +134,7 @@ pub fn run(fb: Option<Framebuffer>) -> ! {
                 l,
                 "pan test: a virtual {virt_w}x{ph} framebuffer was refused ({e:?}); stopped"
             );
-            fail((pw, ph), l.as_str())
+            return Err(l);
         }
     };
     let _ = write!(
@@ -107,16 +145,28 @@ pub fn run(fb: Option<Framebuffer>) -> ! {
         fbuf.pitch,
         fbuf.base
     );
-    if fbuf.width < virt_w {
-        let mut l = Line::new();
-        let _ = write!(
-            l,
-            "pan test: got a virtual {}x{}, narrower than the {virt_w} asked; stopped",
-            fbuf.width, fbuf.height
-        );
-        fb::release(fbuf);
-        fail((pw, ph), l.as_str())
+    // A narrower buffer: cut the ring to what fits, but never below the
+    // screen's lines (see the top of this file).
+    let asked = (virt_w, slots);
+    let fits = (fbuf.width / line_px).saturating_sub(copied);
+    if fits < slots {
+        if fits < visible {
+            let mut l = Line::new();
+            let _ = write!(
+                l,
+                "pan test: got a virtual {}x{}, narrower than the {} needed for {visible} slots; stopped ({})",
+                fbuf.width,
+                fbuf.height,
+                (visible + copied) * line_px,
+                sizes.as_str()
+            );
+            fb::release(fbuf);
+            return Err(l);
+        }
+        slots = fits;
     }
+    let ring_px = slots * line_px;
+    let virt_w = ring_px + copied * line_px;
     console::show(&fbuf, Rotation::R270);
     let painter = Painter {
         surface: Surface {
@@ -129,12 +179,21 @@ pub fn run(fb: Option<Framebuffer>) -> ! {
 
     // The results so far, repeated on the screen every `REPEAT` lines
     // (there may be no serial cable).
-    let mut summary = [const { Line::new() }; 4];
+    let mut summary = [const { Line::new() }; 5];
     let _ = write!(
         summary[0],
-        "pan test: display {pw}x{ph}, virtual {}x{} asked {virt_w}, pitch {}, {slots} slots of {line_px} px",
-        fbuf.width, fbuf.height, fbuf.pitch
+        "pan test: display {pw}x{ph}, virtual {}x{} asked {}, pitch {}, {slots} slots of {line_px} px{}",
+        fbuf.width,
+        fbuf.height,
+        asked.0,
+        fbuf.pitch,
+        if slots < asked.1 {
+            " (ring cut to fit: the newest line is drawn while its slot is still at the top)"
+        } else {
+            ""
+        }
     );
+    summary[4] = sizes;
 
     // What the firmware says about some offsets, without moving.
     let _ = write!(summary[1], "test offset:");
@@ -270,6 +329,11 @@ pub fn run(fb: Option<Framebuffer>) -> ! {
             late = 0;
             wrong = 0;
             speed_i = (speed_i + 1) % SPEEDS.len();
+            if once && speed_i == 0 {
+                console::hide();
+                fb::release(fbuf);
+                return Ok(());
+            }
             speed_end = timer::now() + SPEED_US;
         }
     }
@@ -278,13 +342,14 @@ pub fn run(fb: Option<Framebuffer>) -> ! {
 /// The test cannot go on: say why on the serial log and on a plain
 /// framebuffer of the display's size (there may be no serial cable), then
 /// keep the board alive.
-fn fail(size: (u32, u32), why: &str) -> ! {
+fn fail(size: (u32, u32), why: &str, once: bool) {
     let _ = write!(console::Log, "{why}\r\n");
-    if let Ok(f) = fb::init(size.0, size.1) {
+    let shown = fb::init(size.0, size.1).ok();
+    if let Some(f) = &shown {
         f.clear(BLACK);
-        console::show(&f, Rotation::R270);
+        console::show(f, Rotation::R270);
         let surface = Surface {
-            fb: &f,
+            fb: f,
             rotation: Rotation::R270,
         };
         let painter = Painter {
@@ -294,8 +359,13 @@ fn fail(size: (u32, u32), why: &str) -> ! {
         };
         painter.wrapped(1, why, AMBER, BLACK);
     }
-    loop {
+    let end = timer::now() + u64::from(FAIL_HOLD_MS) * 1000;
+    while !once || timer::now() < end {
         watchdog::kick();
         timer::delay_ms(200);
+    }
+    if let Some(f) = shown {
+        console::hide();
+        fb::release(f);
     }
 }

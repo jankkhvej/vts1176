@@ -14,6 +14,7 @@ const TAG_SET_VIRTUAL_SIZE: u32 = 0x0004_8004;
 const TAG_SET_DEPTH: u32 = 0x0004_8005;
 const TAG_ALLOCATE_BUFFER: u32 = 0x0004_0001;
 const TAG_GET_PITCH: u32 = 0x0004_0008;
+const TAG_TEST_VIRTUAL_SIZE: u32 = 0x0004_4004;
 const TAG_GET_VIRTUAL_OFFSET: u32 = 0x0004_0009;
 const TAG_TEST_VIRTUAL_OFFSET: u32 = 0x0004_4009;
 const TAG_SET_VIRTUAL_OFFSET: u32 = 0x0004_8009;
@@ -97,6 +98,15 @@ pub fn init_virtual(
         pitch,
     };
     Ok((fb, (m[5], m[6])))
+}
+
+/// Ask the firmware whether a virtual buffer of `w` x `h` would be
+/// accepted, without changing anything. Returns its answer: the size it
+/// would give (mailbox property interface: "response is the same as the
+/// request (or modified)").
+pub fn test_virtual_size(w: u32, h: u32) -> Option<(u32, u32)> {
+    let mut msg = Message([0, 0, TAG_TEST_VIRTUAL_SIZE, 8, 0, w, h, 0]);
+    (mailbox::call(&mut msg) && msg.0[4] & TAG_RESPONSE != 0).then_some((msg.0[5], msg.0[6]))
 }
 
 /// Ask the firmware whether the display window can start at (x, y) of

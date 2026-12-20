@@ -8,8 +8,11 @@
 //! (faulttest.rs), once per power-on. `vts.run=display-test` runs the
 //! display test (framebuffer sizes and font scales, see demo.rs) instead
 //! of the main loop, `vts.run=pan-test` the smooth-scroll experiment
-//! (pan.rs); `vts.rotate=0|90|180|270` turns the terminal (270 by
-//! default, the panel's landscape mounting).
+//! (pan.rs), `vts.run=fb-bench` the memory and drawing timings
+//! (fbbench.rs), `vts.run=all` the bench, one pass of the pan test and
+//! then the main loop; `vts.rotate=0|90|180|270` turns the terminal (270 by
+//! default, the panel's landscape mounting) and `vts.fbcopy=bursts|memcpy`
+//! picks how it copies pixels to the framebuffer (display.rs).
 
 #![no_std]
 #![no_main]
@@ -26,9 +29,11 @@ mod engine;
 mod exceptions;
 mod faulttest;
 mod fb;
+mod fbbench;
 mod fdt;
 mod heap;
 mod irq;
+mod led;
 mod mailbox;
 mod mainloop;
 mod mmio;
@@ -48,6 +53,7 @@ use vts_board::fault::Exception;
 use vts_board::resetnote::{Phase, Reason, Record};
 use vts_core::render::Rotation;
 
+use crate::display::FbCopy;
 use crate::text::Line;
 
 core::arch::global_asm!(include_str!("start.s"));
@@ -190,7 +196,37 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
         )
     }
     if arg("vts.run") == Some("pan-test") {
-        pan::run(console::take_framebuffer())
+        pan::run(console::take_framebuffer(), false);
+        cpu::halt()
+    }
+    // How spans reach the framebuffer: load/store-multiple bursts by
+    // default, plain memcpy to compare.
+    let copy = match arg("vts.fbcopy") {
+        None => FbCopy::Bursts,
+        Some(s) => FbCopy::from_arg(s).unwrap_or_else(|| {
+            let _ = write!(
+                console::Log,
+                "vts.fbcopy={s}: not bursts or memcpy; using bursts\r\n"
+            );
+            FbCopy::Bursts
+        }),
+    };
+    // One boot for a whole board test: the bench (results held for a
+    // photo), one pass of the pan test, then the main loop.
+    let mut fb = console::take_framebuffer();
+    match arg("vts.run") {
+        Some("fb-bench") => {
+            fbbench::run(fb, None);
+            cpu::halt()
+        }
+        Some("all") => {
+            // vts.hold, if set, also sets how long the results stay.
+            let hold = hold
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(ALL_BENCH_HOLD_S);
+            pan::run(fbbench::run(fb.take(), Some(hold)), true)
+        }
+        _ => {}
     }
     let rotation = match arg("vts.rotate") {
         None => Rotation::R270,
@@ -205,8 +241,12 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             }
         },
     };
-    mainloop::run(console::take_framebuffer(), rotation)
+    mainloop::run(fb, rotation, copy)
 }
+
+/// How long `vts.run=all` keeps the bench's results on the screen
+/// (unless `vts.hold` is set).
+const ALL_BENCH_HOLD_S: u32 = 90;
 
 /// One line about how the last run ended, for the log and the screen.
 /// `found` says which copies of the note held it (see note.rs).
@@ -278,6 +318,7 @@ fn memory_map() -> Option<u32> {
                 "mmu: on, {tables} page table(s), control {:#010x}\r\n",
                 mmu::control_register()
             );
+            let _ = write!(console::Log, "{}\r\n", cpu_summary().as_str());
             split.map(|s| s.arm.0.saturating_add(s.arm.1))
         }
         Err(e) => {
@@ -285,6 +326,32 @@ fn memory_map() -> Option<u32> {
             None
         }
     }
+}
+
+/// What the CPU runs with: the auxiliary control register (branch
+/// prediction and friends, as the firmware left them), the L1 cache sizes,
+/// and the ARM, core (bus) and SDRAM clocks as set and as measured.
+pub fn cpu_summary() -> Line {
+    let mut l = Line::new();
+    let ctr = cpu::cache_type();
+    let (d_kb, i_kb) = cpu::cache_sizes_kb(ctr);
+    let _ = write!(
+        l,
+        "cpu: control {:#010x}, aux control {:#010x}, cache type {ctr:#010x} (D {d_kb} KB, I {i_kb} KB), clocks MHz",
+        mmu::control_register(),
+        cpu::auxiliary_control(),
+    );
+    for (name, clock) in [
+        ("arm", mailbox::Clock::Arm),
+        ("core", mailbox::Clock::Core),
+        ("sdram", mailbox::Clock::Sdram),
+    ] {
+        let mhz = |hz: Option<u32>| hz.map_or(0, |hz| hz / 1_000_000);
+        let (set, measured) = mailbox::clock_rate(clock);
+        let _ = write!(l, " {name} {}/{}", mhz(set), mhz(measured));
+    }
+    let _ = write!(l, " (set/measured)");
+    l
 }
 
 /// Give the heap its memory, try it once and log the result.

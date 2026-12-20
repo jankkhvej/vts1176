@@ -455,7 +455,8 @@ impl<'a> Renderer<'a> {
                 }
             }
         }
-        let mut line = [D::Pixel::default(); SPAN];
+        let mut line = Aligned([D::Pixel::default(); SPAN]);
+        let line = &mut line.0;
         let n = pw as usize;
         for (j, &mask) in phys.iter().take(ph as usize).enumerate() {
             let mut i = 0;
@@ -495,8 +496,14 @@ const MAX_HEIGHT: usize = crate::font::MAX_HEIGHT as usize;
 /// Longest span written at once: a rotated cell of the tallest glyph.
 const SPAN: usize = crate::font::MAX_HEIGHT as usize;
 
+/// Span buffers start on a 32-byte boundary (a cache line), so a display
+/// can copy them with word or burst stores.
+#[repr(C, align(32))]
+struct Aligned<T>(T);
+
 fn fill<D: Display>(display: &mut D, (x, y, w, h): Rect, p: D::Pixel) {
-    let line = [p; SPAN];
+    let line = Aligned([p; SPAN]);
+    let line = &line.0;
     for yy in y..y + h {
         let mut xx = x;
         while xx < x + w {

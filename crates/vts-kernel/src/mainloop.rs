@@ -9,6 +9,11 @@
 //! scroll of sample lines through the region above the status line as fast
 //! as the parser budget allows, in turn. The status line on the screen's
 //! last row and the serial log show the timings.
+//!
+//! Frames are coherent: while the renderer is still drawing a screen state
+//! (its budget ran out), host output waits, so the screen only ever shows
+//! whole states. During a fast scroll it jumps many lines at a time
+//! instead of showing rows from different moments.
 
 use core::fmt::Write;
 use core::ptr::addr_of_mut;
@@ -22,10 +27,10 @@ use vts_core::screen::Screen;
 use vts_core::{Attrs, Cell, Display, Rgb, memory, sample};
 use vts_term::Alacritty;
 
-use crate::display::FbDisplay;
+use crate::display::{FbCopy, FbDisplay};
 use crate::fb::Framebuffer;
 use crate::text::{self, Line};
-use crate::{console, heap, note, surface, timer, watchdog};
+use crate::{console, heap, led, note, surface, timer, watchdog};
 
 /// One frame of the loop (brief: target 60 per second, about 16 ms).
 const FRAME_US: u64 = 16_000;
@@ -47,7 +52,7 @@ const MAX_CELLS: usize = 256 * 96;
 
 /// All zeros, so the shadow sits in .bss and adds nothing to kernel.img;
 /// the renderer marks every cell stale before its first drawing.
-const ZERO_CELL: Cell = Cell {
+pub const ZERO_CELL: Cell = Cell {
     ch: '\0',
     fg: Rgb { r: 0, g: 0, b: 0 },
     bg: Rgb { r: 0, g: 0, b: 0 },
@@ -73,9 +78,12 @@ enum TimerId {
     Log,
     /// Switch between the demo page and the scroll.
     DemoPart,
+    /// Toggle the ACT LED.
+    Heartbeat,
 }
 
 const STATUS_US: u64 = 1_000_000;
+const HEARTBEAT_US: u64 = 500_000;
 const LOG_US: u64 = 5_000_000;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -94,6 +102,8 @@ struct Window {
     bytes: usize,
     /// Screen states drawn to the end.
     complete: u32,
+    /// Frames in which host output waited for the renderer.
+    waits: u32,
 }
 
 impl Window {
@@ -106,6 +116,7 @@ impl Window {
             frame: self.frame.take_window(),
             bytes: core::mem::take(&mut self.bytes),
             complete: core::mem::take(&mut self.complete),
+            waits: core::mem::take(&mut self.waits),
         }
     }
 }
@@ -113,7 +124,7 @@ impl Window {
 /// Run the loop with the boot log's framebuffer (or a new one). Never
 /// returns; without a framebuffer it says so and falls back to the
 /// display test's own framebuffer handling.
-pub fn run(fb: Option<Framebuffer>, rotation: Rotation) -> ! {
+pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy) -> ! {
     let fb = match fb.map(Ok).unwrap_or_else(|| {
         let (w, h) = crate::fb::display_size().unwrap_or(crate::fb::FALLBACK_SIZE);
         crate::fb::init(w, h)
@@ -124,7 +135,7 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation) -> ! {
             crate::demo::run("main loop had no framebuffer", 0, "", "", None)
         }
     };
-    let mut display = FbDisplay { fb };
+    let mut display = FbDisplay { fb, copy };
     let size = display.size();
     let (lw, _) = rotation.logical(size);
     let large = lw >= 1600;
@@ -159,7 +170,7 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation) -> ! {
 
     let _ = write!(
         console::Log,
-        "main loop: {}x{} framebuffer, rotation {}, {cols}x{rows} cells of {}x{}, frame {} ms, budgets render {} ms, parser {} ms\r\n",
+        "main loop: {}x{} framebuffer, rotation {}, {cols}x{rows} cells of {}x{}, frame {} ms, budgets render {} ms, parser {} ms, copy {}\r\n",
         size.0,
         size.1,
         rotation.degrees(),
@@ -168,17 +179,20 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation) -> ! {
         FRAME_US / 1000,
         RENDER_BUDGET_US / 1000,
         PARSER_BUDGET_US / 1000,
+        copy.name(),
     );
     // From here on the terminal owns the screen; a fault report paints
     // over it.
     console::show(&display.fb, surface_rotation(rotation));
     watchdog::set_timeout(watchdog::TIMEOUT_MS);
 
+    led::init();
     let mut timers: TimerQueue<TimerId, 4> = TimerQueue::new();
     let start = timer::now();
     let _ = timers.schedule(TimerId::Status, start + STATUS_US);
     let _ = timers.schedule(TimerId::Log, start + LOG_US);
     let _ = timers.schedule(TimerId::DemoPart, start + DEMO_PART_US);
+    let _ = timers.schedule(TimerId::Heartbeat, start + HEARTBEAT_US);
     let mut timer_overflows = 0u32;
 
     let mut part = Part::Page;
@@ -232,11 +246,18 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation) -> ! {
             }
         }
 
-        // 3. Parser: demo host output into the engine, within its budget.
+        // 3. Parser: demo host output into the engine, within its budget,
+        // but only once the last screen state is fully drawn (coherent
+        // frames, see the top of this file). The host's bytes wait in its
+        // buffer meanwhile; with a network, TCP flow control slows it.
         note::set(Reason::Running(Phase::Parser));
         let parse_start = timer::now();
         let parse_end = parse_start + u64::from(PARSER_BUDGET_US);
-        if page_pending {
+        let parse = render_done;
+        if !parse {
+            win.waits += 1;
+        }
+        if parse && page_pending {
             page_pending = false;
             // A scroll region of all rows but the last, which holds the
             // status line.
@@ -250,7 +271,7 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation) -> ! {
             });
             win.bytes += fed;
         }
-        while part == Part::Scroll && timer::now() < parse_end {
+        while parse && part == Part::Scroll && timer::now() < parse_end {
             let mut len = 0;
             while len + usize::from(cols) + 16 <= SLICE {
                 len += sample::text_line(line_no, cols, &mut slice[len..]);
@@ -261,8 +282,10 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation) -> ! {
         }
         // Answers to host queries have nowhere to go yet.
         while screen.take_reply(&mut slice) > 0 {}
-        win.parser
-            .record((timer::now() - parse_start) as u32, PARSER_BUDGET_US);
+        if parse {
+            win.parser
+                .record((timer::now() - parse_start) as u32, PARSER_BUDGET_US);
+        }
 
         // 6. Timers, then sleep until the next frame or timer.
         note::set(Reason::Running(Phase::Timers));
@@ -291,6 +314,10 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation) -> ! {
                     full_pending = true;
                     drawing_us = 0;
                     now + DEMO_PART_US
+                }
+                TimerId::Heartbeat => {
+                    led::toggle();
+                    now + HEARTBEAT_US
                 }
             };
             if timers.schedule(id, again).is_err() {
@@ -331,7 +358,7 @@ fn status_line(screen: &mut Alacritty, cols: u16, rows: u16, w: &Window, full_us
     let (avg, max, full) = (ms(r.average_us()), ms(r.max_us), ms(full_us));
     let _ = write!(
         l,
-        " {} | render avg {}.{} max {}.{} ms, full {}.{} ms, {}/s | parse {} KB/s | over R{} P{} F{} | heap {} KB | {} s",
+        " {} | render avg {}.{} max {}.{} ms, full {}.{} ms, {}/s | parse {} KB/s, waited {}/s | over R{} P{} F{} | heap {} KB | {} s",
         if part == Part::Page { "page" } else { "scroll" },
         avg.0,
         avg.1,
@@ -341,6 +368,7 @@ fn status_line(screen: &mut Alacritty, cols: u16, rows: u16, w: &Window, full_us
         full.1,
         w.complete,
         w.bytes >> 10,
+        w.waits,
         r.overruns,
         w.parser.overruns,
         w.frame.overruns,
@@ -367,7 +395,7 @@ fn log(w: &Window, full_us: u32, dropped_lines: usize, timer_overflows: u32) {
     let (r, p, f) = (&w.render, &w.parser, &w.frame);
     let _ = write!(
         console::Log,
-        "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s; parser avg {} max {} us, {} KB/s ({} overruns); frame work avg {} max {} us ({} overruns); heap {} KB, {} lines trimmed, {} timer overflows\r\n",
+        "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames); frame work avg {} max {} us ({} overruns); heap {} KB, {} lines trimmed, {} timer overflows\r\n",
         r.average_us(),
         r.max_us,
         r.runs,
@@ -378,6 +406,7 @@ fn log(w: &Window, full_us: u32, dropped_lines: usize, timer_overflows: u32) {
         p.max_us,
         w.bytes >> 10,
         p.overruns,
+        w.waits,
         f.average_us(),
         f.max_us,
         f.overruns,
