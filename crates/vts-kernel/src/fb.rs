@@ -14,6 +14,7 @@ const TAG_SET_VIRTUAL_SIZE: u32 = 0x0004_8004;
 const TAG_SET_DEPTH: u32 = 0x0004_8005;
 const TAG_ALLOCATE_BUFFER: u32 = 0x0004_0001;
 const TAG_GET_PITCH: u32 = 0x0004_0008;
+const TAG_GET_VIRTUAL_OFFSET: u32 = 0x0004_0009;
 const TAG_TEST_VIRTUAL_OFFSET: u32 = 0x0004_4009;
 const TAG_SET_VIRTUAL_OFFSET: u32 = 0x0004_8009;
 
@@ -51,13 +52,21 @@ pub fn display_size() -> Option<(u32, u32)> {
 
 /// Ask the firmware for a 16-bit framebuffer of the given size.
 pub fn init(width: u32, height: u32) -> Result<Framebuffer, Error> {
-    init_virtual((width, height), (width, height))
+    init_virtual((width, height), (width, height)).map(|(fb, _)| fb)
 }
+
+/// Set in a tag's length word when the firmware has answered that tag.
+const TAG_RESPONSE: u32 = 1 << 31;
 
 /// A 16-bit framebuffer of `virt` pixels, of which the display shows a
 /// window of `phys` (moved with [`set_offset`]). The result describes the
-/// whole virtual buffer.
-pub fn init_virtual(phys: (u32, u32), virt: (u32, u32)) -> Result<Framebuffer, Error> {
+/// whole virtual buffer; next to it, the window size the firmware
+/// answered. A virtual size other than `phys` must be answered by the
+/// firmware, or the call fails.
+pub fn init_virtual(
+    phys: (u32, u32),
+    virt: (u32, u32),
+) -> Result<(Framebuffer, (u32, u32)), Error> {
     let ((width, height), (vw, vh)) = (phys, virt);
     #[rustfmt::skip]
     let mut msg = Message([
@@ -78,12 +87,16 @@ pub fn init_virtual(phys: (u32, u32), virt: (u32, u32)) -> Result<Framebuffer, E
     if depth != DEPTH || bus == 0 || width == 0 || height == 0 || pitch < width * 2 {
         return Err(Error::Rejected);
     }
-    Ok(Framebuffer {
+    if virt != phys && m[9] & TAG_RESPONSE == 0 {
+        return Err(Error::Rejected);
+    }
+    let fb = Framebuffer {
         base: mailbox::bus_to_arm(bus),
         width,
         height,
         pitch,
-    })
+    };
+    Ok((fb, (m[5], m[6])))
 }
 
 /// Ask the firmware whether the display window can start at (x, y) of
@@ -101,9 +114,16 @@ pub fn set_offset(x: u32, y: u32) -> Option<(u32, u32)> {
     offset_call(TAG_SET_VIRTUAL_OFFSET, x, y)
 }
 
+/// Where the display window starts now, as the firmware reports it.
+pub fn get_offset() -> Option<(u32, u32)> {
+    offset_call(TAG_GET_VIRTUAL_OFFSET, 0, 0)
+}
+
 fn offset_call(tag: u32, x: u32, y: u32) -> Option<(u32, u32)> {
     let mut msg = Message([0, 0, tag, 8, 0, x, y, 0]);
-    mailbox::call(&mut msg).then_some((msg.0[5], msg.0[6]))
+    // A firmware that does not know the tag leaves the request in place:
+    // only an answered tag counts.
+    (mailbox::call(&mut msg) && msg.0[4] & TAG_RESPONSE != 0).then_some((msg.0[5], msg.0[6]))
 }
 
 /// Give the framebuffer back to the firmware (before allocating another).
