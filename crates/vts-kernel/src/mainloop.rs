@@ -139,9 +139,18 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation) -> ! {
     };
     let (cols, rows) = render::grid_size(size, rotation, &normal);
     let shadow = take_shadow().expect("main loop runs once");
-    let shadow_len = shadow.len();
+    // A very large screen with the small font has more cells than the
+    // shadow holds: use the rows that fit (the rest stays margin).
+    let rows =
+        rows.min((shadow.len() / usize::from(cols.max(1))).min(usize::from(u16::MAX)) as u16);
     let Some(mut renderer) = Renderer::new(fonts, rotation, size, cols, rows, shadow) else {
-        panic!("grid {cols}x{rows} does not fit the shadow ({shadow_len} cells)");
+        let _ = write!(
+            console::Log,
+            "main loop: no grid fits a {}x{} screen\r\n",
+            size.0,
+            size.1
+        );
+        crate::demo::run("main loop had no grid", 0, "", "", Some(display.fb))
     };
     let (cols, rows) = renderer.size();
     let cell_px = (normal.width() as u16, normal.height() as u16);
