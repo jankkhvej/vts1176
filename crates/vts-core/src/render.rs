@@ -302,6 +302,12 @@ impl<'a> Renderer<'a> {
             for col in left..=right.min(self.cols - 1) {
                 let mut cell = screen.cell(col, row);
                 if cursor_shown && cursor == Some((col, row)) {
+                    // On concealed text (SGR 8) or text in its own
+                    // background colour, the cursor would vanish: draw it
+                    // in the background's opposite instead.
+                    if cell.fg == cell.bg {
+                        cell.fg = opposite(cell.bg);
+                    }
                     match style.shape {
                         CursorShape::Block => core::mem::swap(&mut cell.fg, &mut cell.bg),
                         CursorShape::Underline => cell.attrs.0 |= Attrs::CURSOR_UNDERLINE,
@@ -498,6 +504,15 @@ fn fill<D: Display>(display: &mut D, (x, y, w, h): Rect, p: D::Pixel) {
             display.write_span(xx, yy, &line[..n as usize]);
             xx += n;
         }
+    }
+}
+
+/// A colour that stands out against `c`: each channel inverted.
+fn opposite(c: Rgb) -> Rgb {
+    Rgb {
+        r: !c.r,
+        g: !c.g,
+        b: !c.b,
     }
 }
 
@@ -908,6 +923,27 @@ mod tests {
         r.invalidate();
         assert!(r.render(&mut g, &mut fb, 0));
         assert!(!fb.px.contains(&0xdead));
+    }
+
+    #[test]
+    fn cursor_shows_on_concealed_text() {
+        let bold = font(true);
+        for shape in [CursorShape::Block, CursorShape::Underline, CursorShape::Bar] {
+            let mut g = with_cursor(shape);
+            // Concealed: foreground = background.
+            g.set(
+                1,
+                0,
+                Cell {
+                    fg: Rgb::default(),
+                    ..a(0)
+                },
+            );
+            let fb = draw(Rotation::R0, (14, 14), &mut g, &bold);
+            // Cell (1,0) covers x 5..9, y 1..7: some cursor pixel is white.
+            let seen = (5..9).any(|x| (1..7).any(|y| fb.at(x, y) == 0xffffff));
+            assert!(seen, "{shape:?} cursor invisible");
+        }
     }
 
     #[test]
