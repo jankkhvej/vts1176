@@ -329,3 +329,28 @@ fn one_column_screen_takes_wide_characters() {
     assert_eq!(s.size(), (2, 1));
     s.feed("中".as_bytes());
 }
+
+#[test]
+fn cursor_style_follows_decscusr_and_mode_12() {
+    use vts_core::{CursorShape, CursorStyle};
+    let style = |shape, blinking| CursorStyle { shape, blinking };
+    let mut s = engine(10, 3);
+    assert_eq!(
+        s.cursor_style(),
+        style(CursorShape::Block, true),
+        "VT220 default"
+    );
+    for (seq, expected) in [
+        (&b"\x1b[2 q"[..], style(CursorShape::Block, false)),
+        (b"\x1b[3 q", style(CursorShape::Underline, true)),
+        (b"\x1b[4 q", style(CursorShape::Underline, false)),
+        (b"\x1b[5 q", style(CursorShape::Bar, true)),
+        (b"\x1b[6 q", style(CursorShape::Bar, false)),
+        (b"\x1b[?12h", style(CursorShape::Bar, true)),
+        (b"\x1b[?12l", style(CursorShape::Bar, false)),
+        (b"\x1b[0 q", style(CursorShape::Block, true)),
+    ] {
+        s.feed(seq);
+        assert_eq!(s.cursor_style(), expected, "{seq:?}");
+    }
+}

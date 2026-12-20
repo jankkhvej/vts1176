@@ -13,7 +13,7 @@
 
 use crate::font::PackedFont;
 use crate::screen::{Damage, Screen};
-use crate::{Attrs, Cell, Display, Rgb};
+use crate::{Attrs, Cell, CursorShape, Display, Rgb};
 
 /// Screen rotation, clockwise, as the firmware's `display_hdmi_rotate`:
 /// with 90, the logical top-left corner appears at the physical top-right.
@@ -93,6 +93,16 @@ pub fn grid_size(size: (u32, u32), rotation: Rotation, font: &PackedFont<'_>) ->
     (cols, rows)
 }
 
+/// What one [`Renderer::render_until`] call did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rendered {
+    /// Something was drawn; the caller then calls [`Display::present`].
+    pub drew: bool,
+    /// Every change is on the display. If not, the time ran out and the
+    /// rest is drawn by the next calls.
+    pub done: bool,
+}
+
 /// Draws a screen; keeps what it drew in the caller's shadow buffer.
 pub struct Renderer<'a> {
     fonts: Fonts<'a>,
@@ -108,10 +118,9 @@ pub struct Renderer<'a> {
     shadow: &'a mut [Cell],
     /// Changed columns per row, `left..=right`; clean when left > right.
     spans: [(u16, u16); MAX_ROWS],
-    /// The shadow is not valid: draw every cell.
-    fresh: bool,
-    /// The whole grid may have changed.
-    full: bool,
+    /// The row the next call starts at, so that when time runs out every
+    /// row still gets its turn, not only the top ones.
+    next_row: u16,
     /// Where the cursor was last drawn.
     cursor: Option<(u16, u16)>,
     blink_on: bool,
@@ -122,15 +131,23 @@ pub struct Renderer<'a> {
     underline: u64,
     double_underline: u64,
     strike: u64,
+    /// Glyph rows of the underline cursor, and the bar cursor's width in
+    /// pixels.
+    cursor_underline: u64,
+    cursor_bar: u32,
 }
 
 const CLEAN: (u16, u16) = (u16::MAX, 0);
+
+/// Marks a shadow cell as not matching what is on the display, so it is
+/// drawn again. Never set in a cell a screen returns.
+const STALE: u8 = 1 << 7;
 
 impl<'a> Renderer<'a> {
     /// A renderer for a grid of `cols` x `rows` cells on a display of
     /// physical size `display`, centred, with even margins. The grid is
     /// cut to what fits. `shadow` needs one entry per cell; returns `None`
-    /// if it is too small.
+    /// if it is too small or not even one cell fits.
     pub fn new(
         fonts: Fonts<'a>,
         rotation: Rotation,
@@ -149,7 +166,7 @@ impl<'a> Renderer<'a> {
         };
         let (max_cols, max_rows) = grid_size(display, rotation, &font);
         let (cols, rows) = (cols.min(max_cols), rows.min(max_rows));
-        if shadow.len() < cols as usize * rows as usize {
+        if cols == 0 || rows == 0 || shadow.len() < cols as usize * rows as usize {
             return None;
         }
         let (w, h) = rotation.logical(display);
@@ -159,7 +176,15 @@ impl<'a> Renderer<'a> {
         );
         let underline = glyph_rows(&font, '_').unwrap_or(1 << (cell_h - 2));
         let thickness = underline.count_ones();
-        Some(Renderer {
+        // The cursor's underline and bar: an eighth of the cell, at least
+        // one pixel (4 rows and 2 columns at 16x32).
+        let cursor_rows = (cell_h / 8).max(1);
+        let all_rows = if cell_h == 64 {
+            u64::MAX
+        } else {
+            (1 << cell_h) - 1
+        };
+        let mut r = Renderer {
             fonts,
             cell_w,
             cell_h,
@@ -170,15 +195,18 @@ impl<'a> Renderer<'a> {
             rows,
             shadow,
             spans: [CLEAN; MAX_ROWS],
-            fresh: true,
-            full: true,
+            next_row: 0,
             cursor: None,
             blink_on: true,
             margin: None,
             underline,
             double_underline: underline | underline >> (2 * thickness),
             strike: glyph_rows(&font, '-').unwrap_or(1 << (cell_h / 2)),
-        })
+            cursor_underline: all_rows & !(all_rows >> cursor_rows),
+            cursor_bar: (cell_w / 8).max(1),
+        };
+        r.invalidate();
+        Some(r)
     }
 
     /// Grid size in cells: (columns, rows).
@@ -186,9 +214,20 @@ impl<'a> Renderer<'a> {
         (self.cols, self.rows)
     }
 
-    /// Draw everything that changed since the last call, the cursor as an
-    /// inverted cell, and blinking text in its phase at `now_us`
-    /// (microseconds from any fixed start). Returns whether anything was
+    /// Forget what is on the display: the next calls draw every cell and
+    /// the margins again (after something else drew over them).
+    pub fn invalidate(&mut self) {
+        let n = self.cols as usize * self.rows as usize;
+        for cell in &mut self.shadow[..n] {
+            cell.attrs.0 |= STALE;
+        }
+        self.spans = [CLEAN; MAX_ROWS];
+        self.mark_all();
+        self.margin = None;
+    }
+
+    /// Draw everything that changed since the last call, with no time
+    /// limit. See [`Renderer::render_until`]. Returns whether anything was
     /// drawn; the caller then calls [`Display::present`].
     pub fn render<D: Display>(
         &mut self,
@@ -196,6 +235,24 @@ impl<'a> Renderer<'a> {
         display: &mut D,
         now_us: u64,
     ) -> bool {
+        self.render_until(screen, display, now_us, &mut || true)
+            .drew
+    }
+
+    /// Draw what changed since the last call: the cursor in its style,
+    /// blinking text and a blinking cursor in their phase at `now_us`
+    /// (microseconds from any fixed start). After each grid row that had
+    /// something to draw, `more` says whether there is time left; when it
+    /// says no, the remaining rows wait for the next call, which starts
+    /// where this one stopped. Intermediate states of a row are never
+    /// drawn: each row is read from the screen as it is when drawn.
+    pub fn render_until<D: Display>(
+        &mut self,
+        screen: &mut dyn Screen,
+        display: &mut D,
+        now_us: u64,
+        more: &mut dyn FnMut() -> bool,
+    ) -> Rendered {
         let mut drew = false;
 
         let bg = screen.background();
@@ -205,56 +262,72 @@ impl<'a> Renderer<'a> {
             drew = true;
         }
 
-        let (spans, full, rows) = (&mut self.spans, &mut self.full, self.rows);
+        let mut all = false;
+        let (spans, rows) = (&mut self.spans, self.rows);
         screen.take_damage(&mut |d| match d {
-            Damage::All => *full = true,
+            Damage::All => all = true,
             Damage::Span { row, left, right } if row < rows => {
                 let s = &mut spans[row as usize];
                 *s = (s.0.min(left), s.1.max(right));
             }
             Damage::Span { .. } => {}
         });
+        if all {
+            self.mark_all();
+        }
+
+        let blink_on = (now_us / BLINK_HALF_PERIOD_US) % 2 == 0;
+        if blink_on != self.blink_on {
+            self.blink_on = blink_on;
+            self.stale_blinking();
+        }
 
         let cursor = screen.cursor();
         for pos in [self.cursor, cursor].into_iter().flatten() {
             self.mark(pos);
         }
         self.cursor = cursor;
+        let style = screen.cursor_style();
+        let cursor_shown = !style.blinking || blink_on;
 
-        let blink_on = (now_us / BLINK_HALF_PERIOD_US) % 2 == 0;
-        if blink_on != self.blink_on {
-            self.blink_on = blink_on;
-            if !self.fresh {
-                drew |= self.redraw_blinking(display);
-            }
-        }
-
-        for row in 0..self.rows {
-            let (left, right) = if self.full || self.fresh {
-                (0, self.cols - 1)
-            } else {
-                self.spans[row as usize]
-            };
-            self.spans[row as usize] = CLEAN;
+        let mut done = true;
+        let start = self.next_row.min(self.rows.saturating_sub(1));
+        for k in 0..self.rows {
+            let row = (start + k) % self.rows;
+            let (left, right) = self.spans[row as usize];
             if left > right {
                 continue;
             }
+            self.spans[row as usize] = CLEAN;
             for col in left..=right.min(self.cols - 1) {
                 let mut cell = screen.cell(col, row);
-                if cursor == Some((col, row)) {
-                    core::mem::swap(&mut cell.fg, &mut cell.bg);
+                if cursor_shown && cursor == Some((col, row)) {
+                    // On concealed text (SGR 8) or text in its own
+                    // background colour, the cursor would vanish: draw it
+                    // in the background's opposite instead.
+                    if cell.fg == cell.bg {
+                        cell.fg = opposite(cell.bg);
+                    }
+                    match style.shape {
+                        CursorShape::Block => core::mem::swap(&mut cell.fg, &mut cell.bg),
+                        CursorShape::Underline => cell.attrs.0 |= Attrs::CURSOR_UNDERLINE,
+                        CursorShape::Bar => cell.attrs.0 |= Attrs::CURSOR_BAR,
+                    }
                 }
                 let i = row as usize * self.cols as usize + col as usize;
-                if self.fresh || self.shadow[i] != cell {
+                if self.shadow[i] != cell {
                     self.shadow[i] = cell;
                     self.draw_cell(display, col, row, &cell);
                     drew = true;
                 }
             }
+            if !more() {
+                self.next_row = (row + 1) % self.rows;
+                done = self.spans[..self.rows as usize].iter().all(|&(l, r)| l > r);
+                break;
+            }
         }
-        self.fresh = false;
-        self.full = false;
-        drew
+        Rendered { drew, done }
     }
 
     fn mark(&mut self, (col, row): (u16, u16)) {
@@ -264,24 +337,30 @@ impl<'a> Renderer<'a> {
         }
     }
 
-    fn redraw_blinking<D: Display>(&mut self, display: &mut D) -> bool {
-        let mut drew = false;
-        for i in 0..self.cols as usize * self.rows as usize {
-            let cell = self.shadow[i];
-            if cell.attrs.has(Attrs::BLINK) {
-                let (col, row) = (i % self.cols as usize, i / self.cols as usize);
-                self.draw_cell(display, col as u16, row as u16, &cell);
-                drew = true;
+    fn mark_all(&mut self) {
+        for s in &mut self.spans[..self.rows as usize] {
+            *s = (0, self.cols - 1);
+        }
+    }
+
+    /// Blinking text changes phase: its cells must be drawn again.
+    fn stale_blinking(&mut self) {
+        let cols = self.cols as usize;
+        for i in 0..cols * self.rows as usize {
+            if self.shadow[i].attrs.has(Attrs::BLINK) {
+                self.shadow[i].attrs.0 |= STALE;
+                self.mark(((i % cols) as u16, (i / cols) as u16));
             }
         }
-        drew
     }
 
     fn draw_cell<D: Display>(&self, display: &mut D, col: u16, row: u16, cell: &Cell) {
         let (cw, ch) = (self.cell_w, self.cell_h);
         // Glyph rows in logical orientation, leftmost pixel in bit cw - 1.
-        let mut bits = [0u32; crate::font::MAX_HEIGHT as usize];
+        let mut bits = [0u32; MAX_HEIGHT];
+        let all = if cw == 32 { u32::MAX } else { (1 << cw) - 1 };
         let hidden = cell.attrs.has(Attrs::BLINK) && !self.blink_on;
+        let mut lines = 0u64;
         if !hidden {
             let font = match self.fonts.bold {
                 Some(bold) if cell.attrs.has(Attrs::BOLD) => bold,
@@ -295,7 +374,6 @@ impl<'a> Renderer<'a> {
                     *bits = v >> (row_bytes as u32 * 8 - cw);
                 }
             }
-            let mut lines = 0u64;
             if cell.attrs.has(Attrs::UNDERLINE) {
                 lines |= self.underline;
             }
@@ -305,15 +383,24 @@ impl<'a> Renderer<'a> {
             if cell.attrs.has(Attrs::STRIKE) {
                 lines |= self.strike;
             }
-            let all = if cw == 32 { u32::MAX } else { (1 << cw) - 1 };
-            for (gy, bits) in bits.iter_mut().take(ch as usize).enumerate() {
-                if lines >> gy & 1 != 0 {
-                    *bits = all;
-                }
+        }
+        if cell.attrs.has(Attrs::CURSOR_UNDERLINE) {
+            lines |= self.cursor_underline;
+        }
+        let bar = if cell.attrs.has(Attrs::CURSOR_BAR) {
+            all & !(all >> self.cursor_bar)
+        } else {
+            0
+        };
+        for (gy, bits) in bits.iter_mut().take(ch as usize).enumerate() {
+            if lines >> gy & 1 != 0 {
+                *bits = all;
             }
+            *bits |= bar;
         }
 
-        let (fg, bg) = (display.pixel(cell.fg), display.pixel(cell.bg));
+        // The same pixels as physical lines: bit pw - 1 - i of a line is
+        // its pixel i from the left.
         let logical = (
             self.origin.0 + col as u32 * cw,
             self.origin.1 + row as u32 * ch,
@@ -321,20 +408,67 @@ impl<'a> Renderer<'a> {
             ch,
         );
         let (x0, y0, pw, ph) = self.rotation.rect(self.display, logical);
-        let mut line = [D::Pixel::default(); SPAN];
-        for j in 0..ph {
-            for i in 0..pw {
-                // Glyph pixel shown at physical offset (i, j) in the cell.
-                let (gx, gy) = match self.rotation {
-                    Rotation::R0 => (i, j),
-                    Rotation::R90 => (j, ch - 1 - i),
-                    Rotation::R180 => (cw - 1 - i, ch - 1 - j),
-                    Rotation::R270 => (cw - 1 - j, i),
-                };
-                let on = bits[gy as usize] >> (cw - 1 - gx) & 1 != 0;
-                line[i as usize] = if on { fg } else { bg };
+        let mut phys = [0u64; MAX_HEIGHT];
+        let rows = &bits[..ch as usize];
+        match self.rotation {
+            Rotation::R0 => {
+                for (p, &b) in phys.iter_mut().zip(rows) {
+                    *p = b as u64;
+                }
             }
-            display.write_span(x0, y0 + j, &line[..pw as usize]);
+            Rotation::R180 => {
+                for (p, &b) in phys.iter_mut().zip(rows.iter().rev()) {
+                    *p = (b.reverse_bits() >> (32 - cw)) as u64;
+                }
+            }
+            // Physical line j is glyph column cw - 1 - j (90) or j (270);
+            // only set pixels are visited.
+            Rotation::R90 => {
+                for (gy, &b) in rows.iter().enumerate() {
+                    let mut b = b;
+                    while b != 0 {
+                        let k = b.trailing_zeros();
+                        phys[(cw - 1 - k) as usize] |= 1 << gy;
+                        b &= b - 1;
+                    }
+                }
+            }
+            Rotation::R270 => {
+                for (gy, &b) in rows.iter().enumerate() {
+                    let mut b = b;
+                    while b != 0 {
+                        let k = b.trailing_zeros();
+                        phys[k as usize] |= 1 << (ch - 1 - gy as u32);
+                        b &= b - 1;
+                    }
+                }
+            }
+        }
+
+        let (fg, bg) = (display.pixel(cell.fg), display.pixel(cell.bg));
+        // Four pixels for each 4-bit pattern, most significant bit first.
+        let mut quads = [[bg; 4]; 16];
+        for (n, quad) in quads.iter_mut().enumerate() {
+            for (k, p) in quad.iter_mut().enumerate() {
+                if n >> (3 - k) & 1 != 0 {
+                    *p = fg;
+                }
+            }
+        }
+        let mut line = [D::Pixel::default(); SPAN];
+        let n = pw as usize;
+        for (j, &mask) in phys.iter().take(ph as usize).enumerate() {
+            let mut i = 0;
+            while i + 4 <= n {
+                let quad = (mask >> (n - 4 - i)) as usize & 0xf;
+                line[i..i + 4].copy_from_slice(&quads[quad]);
+                i += 4;
+            }
+            while i < n {
+                line[i] = if mask >> (n - 1 - i) & 1 != 0 { fg } else { bg };
+                i += 1;
+            }
+            display.write_span(x0, y0 + j as u32, &line[..n]);
         }
     }
 
@@ -356,6 +490,8 @@ impl<'a> Renderer<'a> {
     }
 }
 
+const MAX_HEIGHT: usize = crate::font::MAX_HEIGHT as usize;
+
 /// Longest span written at once: a rotated cell of the tallest glyph.
 const SPAN: usize = crate::font::MAX_HEIGHT as usize;
 
@@ -368,6 +504,15 @@ fn fill<D: Display>(display: &mut D, (x, y, w, h): Rect, p: D::Pixel) {
             display.write_span(xx, yy, &line[..n as usize]);
             xx += n;
         }
+    }
+}
+
+/// A colour that stands out against `c`: each channel inverted.
+fn opposite(c: Rgb) -> Rgb {
+    Rgb {
+        r: !c.r,
+        g: !c.g,
+        b: !c.b,
     }
 }
 
@@ -386,6 +531,7 @@ fn glyph_rows(font: &PackedFont<'_>, ch: char) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CursorStyle;
     use crate::font::pack_bdf;
     use crate::keyboard::KeyModes;
     use alloc::vec;
@@ -459,6 +605,7 @@ mod tests {
         cols: u16,
         cells: Vec<Cell>,
         cursor: Option<(u16, u16)>,
+        style: CursorStyle,
         damage: Vec<Damage>,
     }
 
@@ -468,6 +615,7 @@ mod tests {
                 cols,
                 cells: vec![Cell::default(); cols as usize * rows as usize],
                 cursor: None,
+                style: CursorStyle::default(),
                 damage: vec![Damage::All],
             }
         }
@@ -498,6 +646,9 @@ mod tests {
         }
         fn cursor(&self) -> Option<(u16, u16)> {
             self.cursor
+        }
+        fn cursor_style(&self) -> CursorStyle {
+            self.style
         }
         fn key_modes(&self) -> KeyModes {
             KeyModes::default()
@@ -544,13 +695,31 @@ mod tests {
         g
     }
 
+    /// The sample with a steady cursor of `shape` on cell (1,0).
+    fn with_cursor(shape: CursorShape) -> Grid {
+        let mut g = sample();
+        g.cursor = Some((1, 0));
+        g.style = CursorStyle {
+            shape,
+            blinking: false,
+        };
+        g
+    }
+
     #[test]
     fn rotations_draw_the_same_picture() {
         let bold = font(true);
+        for shape in [CursorShape::Block, CursorShape::Underline, CursorShape::Bar] {
+            same_in_every_rotation(&bold, || with_cursor(shape));
+        }
+        same_in_every_rotation(&bold, sample);
+    }
+
+    fn same_in_every_rotation(bold: &[u8], grid: impl Fn() -> Grid) {
         // Logical 14x14: grid 12x12 with a 1-pixel margin.
-        let base = draw(Rotation::R0, (14, 14), &mut sample(), &bold);
+        let base = draw(Rotation::R0, (14, 14), &mut grid(), bold);
         for rot in [Rotation::R90, Rotation::R180, Rotation::R270] {
-            let fb = draw(rot, (14, 14), &mut sample(), &bold);
+            let fb = draw(rot, (14, 14), &mut grid(), bold);
             for y in 0..14 {
                 for x in 0..14 {
                     let (px, py, _, _) = rot.rect((14, 14), (x, y, 1, 1));
@@ -643,5 +812,148 @@ mod tests {
         assert_eq!(r.size(), (2, 2));
         let mut small = vec![Cell::default(); 5];
         assert!(Renderer::new(fonts, Rotation::R0, (12, 12), 3, 2, &mut small).is_none());
+    }
+
+    #[test]
+    fn cursor_shapes() {
+        let bold = font(true);
+        let on = |fb: &Fb, x, y| fb.at(x, y) == 0xc0c0c0;
+        // Cell (1,0) covers pixels x 5..9, y 1..7; 4x6 font: 1-pixel
+        // underline (an eighth of 6, at least 1) and a 1-pixel bar.
+        let fb = draw(
+            Rotation::R0,
+            (14, 14),
+            &mut with_cursor(CursorShape::Underline),
+            &bold,
+        );
+        assert!((5..9).all(|x| on(&fb, x, 6)));
+        assert!((5..9).all(|x| !on(&fb, x, 5)));
+        let fb = draw(
+            Rotation::R0,
+            (14, 14),
+            &mut with_cursor(CursorShape::Bar),
+            &bold,
+        );
+        assert!((1..7).all(|y| on(&fb, 5, y) && !on(&fb, 6, y)));
+        let fb = draw(
+            Rotation::R0,
+            (14, 14),
+            &mut with_cursor(CursorShape::Block),
+            &bold,
+        );
+        assert!((5..9).all(|x| (1..7).all(|y| on(&fb, x, y))));
+    }
+
+    #[test]
+    fn blinking_cursor_hides_steady_one_stays() {
+        let normal = font(false);
+        let fonts = Fonts {
+            normal: PackedFont::new(&normal).unwrap(),
+            bold: None,
+        };
+        for blinking in [true, false] {
+            let mut shadow = vec![Cell::default(); 6];
+            let mut r = Renderer::new(fonts, Rotation::R0, (12, 12), 3, 2, &mut shadow).unwrap();
+            let mut fb = Fb::new(12, 12);
+            let mut g = Grid::new(3, 2);
+            g.cursor = Some((0, 0));
+            g.style.blinking = blinking;
+            r.render(&mut g, &mut fb, 0);
+            assert_eq!(fb.at(0, 0), 0xc0c0c0);
+            r.render(&mut g, &mut fb, BLINK_HALF_PERIOD_US);
+            let expect = if blinking { 0 } else { 0xc0c0c0 };
+            assert_eq!(fb.at(0, 0), expect, "blinking {blinking}");
+        }
+    }
+
+    #[test]
+    fn time_limit_leaves_rows_for_the_next_call_in_turn() {
+        let normal = font(false);
+        let fonts = Fonts {
+            normal: PackedFont::new(&normal).unwrap(),
+            bold: None,
+        };
+        let mut shadow = vec![Cell::default(); 9];
+        let mut r = Renderer::new(fonts, Rotation::R0, (12, 18), 3, 3, &mut shadow).unwrap();
+        let mut fb = Fb::new(12, 18);
+        let mut g = Grid::new(3, 3);
+        // One row per call.
+        let out = r.render_until(&mut g, &mut fb, 0, &mut || false);
+        assert!(out.drew && !out.done);
+        assert_eq!(fb.at(0, 0), 0, "row 0 drawn");
+        assert_eq!(fb.at(0, 6), 0xdead, "row 1 waits");
+        // Row 0 keeps changing, yet rows 1 and 2 get their turn.
+        g.set(0, 0, a(0));
+        let out = r.render_until(&mut g, &mut fb, 0, &mut || false);
+        assert!(!out.done);
+        assert_eq!(fb.at(0, 6), 0, "row 1 drawn");
+        g.set(1, 0, a(0));
+        r.render_until(&mut g, &mut fb, 0, &mut || false);
+        assert_eq!(fb.at(0, 12), 0, "row 2 drawn");
+        // Then row 0 with both changes, and nothing is left.
+        let out = r.render_until(&mut g, &mut fb, 0, &mut || false);
+        assert!(out.done);
+        assert_eq!(fb.at(1, 0), 0xffffff);
+        assert_eq!(fb.at(5, 0), 0xffffff);
+        assert!(!fb.px.contains(&0xdead));
+        let out = r.render_until(&mut g, &mut fb, 0, &mut || false);
+        assert_eq!(
+            out,
+            Rendered {
+                drew: false,
+                done: true
+            }
+        );
+    }
+
+    #[test]
+    fn invalidate_draws_everything_again() {
+        let normal = font(false);
+        let fonts = Fonts {
+            normal: PackedFont::new(&normal).unwrap(),
+            bold: None,
+        };
+        let mut shadow = vec![Cell::default(); 6];
+        let mut r = Renderer::new(fonts, Rotation::R0, (14, 14), 3, 2, &mut shadow).unwrap();
+        let mut fb = Fb::new(14, 14);
+        let mut g = sample();
+        r.render(&mut g, &mut fb, 0);
+        fb.px.fill(0xdead);
+        assert!(!r.render(&mut g, &mut fb, 0));
+        r.invalidate();
+        assert!(r.render(&mut g, &mut fb, 0));
+        assert!(!fb.px.contains(&0xdead));
+    }
+
+    #[test]
+    fn cursor_shows_on_concealed_text() {
+        let bold = font(true);
+        for shape in [CursorShape::Block, CursorShape::Underline, CursorShape::Bar] {
+            let mut g = with_cursor(shape);
+            // Concealed: foreground = background.
+            g.set(
+                1,
+                0,
+                Cell {
+                    fg: Rgb::default(),
+                    ..a(0)
+                },
+            );
+            let fb = draw(Rotation::R0, (14, 14), &mut g, &bold);
+            // Cell (1,0) covers x 5..9, y 1..7: some cursor pixel is white.
+            let seen = (5..9).any(|x| (1..7).any(|y| fb.at(x, y) == 0xffffff));
+            assert!(seen, "{shape:?} cursor invisible");
+        }
+    }
+
+    #[test]
+    fn no_renderer_without_a_cell() {
+        let normal = font(false);
+        let fonts = Fonts {
+            normal: PackedFont::new(&normal).unwrap(),
+            bold: None,
+        };
+        let mut shadow = vec![Cell::default(); 1];
+        assert!(Renderer::new(fonts, Rotation::R0, (3, 12), 3, 2, &mut shadow).is_none());
     }
 }
