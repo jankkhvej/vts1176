@@ -6,7 +6,7 @@
 //! engine underneath can change without touching them.
 
 use crate::keyboard::KeyModes;
-use crate::{Attrs, Cell, Rgb};
+use crate::{Attrs, Cell, CursorStyle, Rgb};
 
 /// Terminal state fed by host output.
 ///
@@ -41,6 +41,12 @@ pub trait Screen {
 
     /// Cursor position, or `None` while the host has hidden it.
     fn cursor(&self) -> Option<(u16, u16)>;
+
+    /// Cursor shape and blinking, as the host last set them (DECSCUSR,
+    /// xterm mode 12). A blinking block by default.
+    fn cursor_style(&self) -> CursorStyle {
+        CursorStyle::default()
+    }
 
     /// Modes the host set that change what keys send (DECCKM).
     fn key_modes(&self) -> KeyModes;

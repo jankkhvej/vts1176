@@ -48,9 +48,43 @@ impl Attrs {
     pub const STRIKE: u8 = 1 << 3;
     /// The character (and its lines) blink; the background stays.
     pub const BLINK: u8 = 1 << 4;
+    /// The cursor as an underline over the cell, in its foreground colour.
+    /// Set by the renderer, never by a [`screen::Screen`].
+    pub const CURSOR_UNDERLINE: u8 = 1 << 5;
+    /// The cursor as a bar at the cell's left edge, in its foreground
+    /// colour. Set by the renderer, never by a [`screen::Screen`].
+    pub const CURSOR_BAR: u8 = 1 << 6;
 
     pub fn has(self, bit: u8) -> bool {
         self.0 & bit != 0
+    }
+}
+
+/// How the cursor is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CursorShape {
+    /// The cell in inverse video.
+    #[default]
+    Block,
+    Underline,
+    /// A vertical bar at the cell's left edge (xterm's DECSCUSR 5 and 6).
+    Bar,
+}
+
+/// Cursor shape and whether it blinks. The default is the VT220's: a
+/// blinking block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CursorStyle {
+    pub shape: CursorShape,
+    pub blinking: bool,
+}
+
+impl Default for CursorStyle {
+    fn default() -> Self {
+        CursorStyle {
+            shape: CursorShape::Block,
+            blinking: true,
+        }
     }
 }
 

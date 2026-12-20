@@ -13,7 +13,7 @@ use vts_alacritty::term::{Config, Term, TermDamage, TermMode};
 use vts_alacritty::vte::ansi::{self, NamedColor, Processor, Timeout};
 use vts_core::keyboard::KeyModes;
 use vts_core::screen::{self, Color, Damage, Screen, Style};
-use vts_core::{Cell, Rgb};
+use vts_core::{Cell, CursorShape, CursorStyle, Rgb};
 
 use crate::reply::Replies;
 
@@ -121,6 +121,12 @@ impl Alacritty {
         }));
         let config = Config {
             scrolling_history: SCROLLBACK,
+            // The VT220's cursor: a blinking block. DECSCUSR 0 returns
+            // to it.
+            default_cursor_style: ansi::CursorStyle {
+                shape: ansi::CursorShape::Block,
+                blinking: true,
+            },
             ..Config::default()
         };
         let term = Term::new(config, &Size(cols, rows), Listener(shared.clone()));
@@ -256,6 +262,21 @@ impl Screen for Alacritty {
         }
         let p = self.term.grid().cursor.point;
         Some((p.column.0 as u16, p.line.0 as u16))
+    }
+
+    fn cursor_style(&self) -> CursorStyle {
+        let style = self.term.cursor_style();
+        let shape = match style.shape {
+            ansi::CursorShape::Underline => CursorShape::Underline,
+            ansi::CursorShape::Beam => CursorShape::Bar,
+            // Hollow and hidden come only from the vi mode, which is not
+            // used.
+            _ => CursorShape::Block,
+        };
+        CursorStyle {
+            shape,
+            blinking: style.blinking,
+        }
     }
 
     fn key_modes(&self) -> KeyModes {
