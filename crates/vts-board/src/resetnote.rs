@@ -42,15 +42,23 @@ pub enum Phase {
     DisplayTest = 2,
     FaultTest = 3,
     EngineCheck = 4,
+    /// Main loop phases (brief, Event loop and robustness).
+    Render = 5,
+    Parser = 6,
+    /// Timers, the watchdog kick and the sleep until the next frame.
+    Timers = 7,
 }
 
 impl Phase {
-    fn from_u32(n: u32) -> Option<Phase> {
+    pub fn from_u32(n: u32) -> Option<Phase> {
         [
             Phase::Boot,
             Phase::DisplayTest,
             Phase::FaultTest,
             Phase::EngineCheck,
+            Phase::Render,
+            Phase::Parser,
+            Phase::Timers,
         ]
         .into_iter()
         .find(|p| *p as u32 == n)
@@ -62,6 +70,9 @@ impl Phase {
             Phase::DisplayTest => "running the display test",
             Phase::FaultTest => "running a fault test",
             Phase::EngineCheck => "checking the terminal engine",
+            Phase::Render => "drawing the screen (main loop)",
+            Phase::Parser => "feeding host output to the terminal (main loop)",
+            Phase::Timers => "running timers or sleeping (main loop)",
         }
     }
 }
@@ -219,6 +230,9 @@ mod tests {
             Reason::Panic(Phase::DisplayTest),
             Reason::Running(Phase::EngineCheck),
             Reason::Panic(Phase::EngineCheck),
+            Reason::Running(Phase::Render),
+            Reason::Panic(Phase::Parser),
+            Reason::Running(Phase::Timers),
         ] {
             for progress in progress {
                 assert_eq!(

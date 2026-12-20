@@ -354,3 +354,27 @@ fn cursor_style_follows_decscusr_and_mode_12() {
         assert_eq!(s.cursor_style(), expected, "{seq:?}");
     }
 }
+
+#[test]
+fn demo_page_fits_and_ends_at_the_prompt() {
+    let mut s = engine(128, 48);
+    vts_core::sample::demo_page(128, &mut |b| s.feed(b));
+    let rows = text(&s);
+    assert!(
+        rows[0].starts_with("VTS1176 main loop demo"),
+        "{:?}",
+        rows[0]
+    );
+    let (col, row) = s.cursor().unwrap();
+    assert!(
+        rows[row as usize].ends_with("VT220: $"),
+        "{:?}",
+        rows[row as usize]
+    );
+    assert_eq!(col as usize, rows[row as usize].chars().count() + 1);
+    assert!(row < vts_core::sample::DEMO_PAGE_ROWS);
+    // Bold title, then a double-underlined word.
+    assert!(s.cell(0, 0).attrs.has(Attrs::BOLD));
+    let attrs = rows[2].find("double").map(|i| s.cell(i as u16, 2).attrs);
+    assert_eq!(attrs, Some(Attrs(Attrs::DOUBLE_UNDERLINE)));
+}

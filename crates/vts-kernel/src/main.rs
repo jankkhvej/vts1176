@@ -1,11 +1,14 @@
 //! VTS1176 kernel for the Raspberry Pi 1 Model B.
 //!
 //! Boot: exception vectors, the memory map with MMU and caches, the boot
-//! log on the screen (console.rs), interrupts and the wake-up timer, then
-//! the display test (framebuffer sizes and font scales, see demo.rs). With
+//! log on the screen (console.rs), interrupts and the wake-up timer, a
+//! check of the terminal engine's memory use and speed (engine.rs), then
+//! the main loop with the terminal on the screen (mainloop.rs). With
 //! `vts.fault=NAME` on the command line, a deliberate fault first
-//! (faulttest.rs), once per power-on. Before the display test, a check of
-//! the terminal engine logs its memory use and speed (engine.rs).
+//! (faulttest.rs), once per power-on. `vts.run=display-test` runs the
+//! display test (framebuffer sizes and font scales, see demo.rs) instead
+//! of the main loop; `vts.rotate=0|90|180|270` turns the terminal (270 by
+//! default, the panel's landscape mounting).
 
 #![no_std]
 #![no_main]
@@ -16,6 +19,7 @@ mod atags;
 mod console;
 mod cpu;
 mod demo;
+mod display;
 mod edid;
 mod engine;
 mod exceptions;
@@ -25,6 +29,7 @@ mod fdt;
 mod heap;
 mod irq;
 mod mailbox;
+mod mainloop;
 mod mmio;
 mod mmu;
 mod note;
@@ -39,6 +44,7 @@ use core::panic::PanicInfo;
 
 use vts_board::fault::Exception;
 use vts_board::resetnote::{Phase, Reason, Record};
+use vts_core::render::Rotation;
 
 use crate::text::Line;
 
@@ -170,16 +176,31 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             faulttest::run(name);
         }
     }
-    let mode = cmdline
-        .and_then(|c| atags::arg(c, "vts.mode"))
-        .unwrap_or("not set (no vts.mode in cmdline.txt)");
-    demo::run(
-        mode,
-        boot_tags,
-        kind,
-        last_reset.as_str(),
-        console::take_framebuffer(),
-    )
+    let arg = |name| cmdline.and_then(|c| atags::arg(c, name));
+    if arg("vts.run") == Some("display-test") {
+        let mode = arg("vts.mode").unwrap_or("not set (no vts.mode in cmdline.txt)");
+        demo::run(
+            mode,
+            boot_tags,
+            kind,
+            last_reset.as_str(),
+            console::take_framebuffer(),
+        )
+    }
+    let rotation = match arg("vts.rotate") {
+        None => Rotation::R270,
+        Some(s) => match s.parse().ok().and_then(Rotation::from_degrees) {
+            Some(r) => r,
+            None => {
+                let _ = write!(
+                    console::Log,
+                    "vts.rotate={s}: not 0, 90, 180 or 270; using 270\r\n"
+                );
+                Rotation::R270
+            }
+        },
+    };
+    mainloop::run(console::take_framebuffer(), rotation)
 }
 
 /// One line about how the last run ended, for the log and the screen.

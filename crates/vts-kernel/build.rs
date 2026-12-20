@@ -12,6 +12,14 @@ use std::path::PathBuf;
 const FONTS: &[(&str, &str)] = &[
     ("../../assets/fonts/terminus/ter-u16n.bdf", "font_8x16.bin"),
     ("../../assets/fonts/terminus/ter-u32n.bdf", "font_16x32.bin"),
+    (
+        "../../assets/fonts/terminus/ter-u16b.bdf",
+        "font_8x16_bold.bin",
+    ),
+    (
+        "../../assets/fonts/terminus/ter-u32b.bdf",
+        "font_16x32_bold.bin",
+    ),
 ];
 
 fn main() {

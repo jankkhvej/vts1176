@@ -33,6 +33,14 @@ pub struct Rgb {
     pub b: u8,
 }
 
+impl Rgb {
+    /// As a 16-bit RGB565 pixel (the Pi's framebuffer format): the top 5,
+    /// 6 and 5 bits of red, green and blue.
+    pub const fn rgb565(self) -> u16 {
+        (self.r as u16 >> 3) << 11 | (self.g as u16 >> 2) << 5 | self.b as u16 >> 3
+    }
+}
+
 /// Drawing attributes of a cell, beyond its colours. A bit set; combine
 /// the constants with `|`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -170,4 +178,19 @@ pub trait Transport {
     /// Queue bytes for the host. Returns how many were accepted, which may
     /// be fewer than `data.len()` when the send buffer is full. Never waits.
     fn write(&mut self, data: &[u8]) -> Result<usize, TransportError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Rgb;
+
+    #[test]
+    fn rgb565_keeps_the_top_bits() {
+        let c = |r, g, b| Rgb { r, g, b }.rgb565();
+        assert_eq!(c(255, 255, 255), 0xffff);
+        assert_eq!(c(255, 0, 0), 0xf800);
+        assert_eq!(c(0, 255, 0), 0x07e0);
+        assert_eq!(c(0, 0, 255), 0x001f);
+        assert_eq!(c(0xc0, 0xc0, 0xc0), 0xc618);
+    }
 }
