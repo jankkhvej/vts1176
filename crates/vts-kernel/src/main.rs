@@ -133,6 +133,18 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             }
         }
     }
+    // The engine check runs before the hold, so its lines stay on the
+    // screen with the rest of the log. If the last run ended inside it (a
+    // panic, or a stall the watchdog caught), it is skipped once so the
+    // board cannot loop.
+    if last.is_some_and(|r| r.reason.phase() == Phase::EngineCheck) {
+        let _ = write!(
+            console::Log,
+            "engine: check skipped, the last run ended in it\r\n"
+        );
+    } else {
+        engine::check();
+    }
     // After a reset that was not a power-on, or after any boot when
     // vts.hold is set (to read the reset status after a power-on), keep
     // the boot log on the screen long enough to photograph it.
@@ -157,16 +169,6 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             note::mark_fault_test_done();
             faulttest::run(name);
         }
-    }
-    // If the last run ended inside the engine check (a panic, or a stall
-    // the watchdog caught), skip it once so the board cannot loop.
-    if last.is_some_and(|r| r.reason.phase() == Phase::EngineCheck) {
-        let _ = write!(
-            console::Log,
-            "engine: check skipped, the last run ended in it\r\n"
-        );
-    } else {
-        engine::check();
     }
     let mode = cmdline
         .and_then(|c| atags::arg(c, "vts.mode"))
