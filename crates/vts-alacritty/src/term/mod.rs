@@ -335,6 +335,9 @@ pub struct Term<T> {
     /// Information about damaged cells.
     damage: TermDamageState,
 
+    /// Added for VTS1176: lines scrolled since [`Term::take_scrolled`], up minus down.
+    scrolled: i32,
+
     /// Config directly for the terminal.
     config: Config,
 }
@@ -437,6 +440,7 @@ impl<T> Term<T> {
             scroll_region,
             event_proxy,
             damage,
+            scrolled: 0,
             config,
             grid,
             tabs,
@@ -778,6 +782,25 @@ impl<T> Term<T> {
         self.mark_fully_damaged();
     }
 
+    /// Count a scroll of more than half the screen for [`Term::take_scrolled`]. Smaller regions
+    /// move too little of the screen to be worth following.
+    ///
+    /// Added for VTS1176.
+    #[inline]
+    fn count_scroll(&mut self, region: &Range<Line>, lines: i32) {
+        if (region.end - region.start).0 as usize * 2 > self.screen_lines() {
+            self.scrolled = self.scrolled.saturating_add(lines);
+        }
+    }
+
+    /// How many lines most of the screen moved up (negative: down) since the last call. A hint for
+    /// a renderer that can move its picture; the damage covers every changed cell without it.
+    ///
+    /// Added for VTS1176.
+    pub fn take_scrolled(&mut self) -> i32 {
+        mem::take(&mut self.scrolled)
+    }
+
     /// Scroll screen down.
     ///
     /// Text moves down; clear at bottom
@@ -803,6 +826,7 @@ impl<T> Term<T> {
 
         // Scroll between origin and bottom
         self.grid.scroll_down(&region, lines);
+        self.count_scroll(&region, -(lines as i32));
         self.mark_fully_damaged();
     }
 
@@ -822,6 +846,7 @@ impl<T> Term<T> {
         self.selection = self.selection.take().and_then(|s| s.rotate(self, &region, lines as i32));
 
         self.grid.scroll_up(&region, lines);
+        self.count_scroll(&region, lines as i32);
 
         // Scroll vi mode cursor.
         let viewport_top = Line(-(self.grid.display_offset() as i32));

@@ -135,6 +135,15 @@ pub trait Display {
 
     /// Make everything written since the last call visible.
     fn present(&mut self);
+
+    /// Show the part of the buffer that starts at (x, y), on a display
+    /// that shows a window of a larger buffer. Returns the time, on the
+    /// clock the renderer is called with, from which the old part is
+    /// surely off the screen; `None` if the window did not move.
+    fn move_window(&mut self, x: u32, y: u32) -> Option<u64> {
+        let _ = (x, y);
+        None
+    }
 }
 
 /// Modifier keys held during a key event, as in the USB HID boot report

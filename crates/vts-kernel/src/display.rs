@@ -3,8 +3,15 @@
 
 use vts_core::{Display, Rgb};
 
-use crate::cpu;
-use crate::fb::Framebuffer;
+use vts_core::render::Rotation;
+
+use crate::fb::{self, Framebuffer};
+use crate::{console, cpu, mainloop, timer};
+
+/// How long the display may still show the old place after the window has
+/// moved: the firmware's answer does not wait for the next frame (board,
+/// 22 Dec 2026), and the panel shows 30 frames per second.
+const MOVE_US: u64 = 34_000;
 
 /// How spans are copied into the framebuffer (`vts.fbcopy=`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,13 +43,26 @@ impl FbCopy {
 pub struct FbDisplay {
     pub fb: Framebuffer,
     pub copy: FbCopy,
+    /// Set if the display shows only a window of `fb`.
+    pub window: Option<Window>,
+}
+
+/// What the display shows of a larger framebuffer.
+#[derive(Clone, Copy)]
+pub struct Window {
+    pub size: (u32, u32),
+    /// The rotation the terminal is drawn with, for fault reports.
+    pub rotation: Rotation,
 }
 
 impl Display for FbDisplay {
     type Pixel = u16;
 
     fn size(&self) -> (u32, u32) {
-        (self.fb.width, self.fb.height)
+        match self.window {
+            Some(w) => w.size,
+            None => (self.fb.width, self.fb.height),
+        }
     }
 
     fn pixel(&self, c: Rgb) -> u16 {
@@ -69,6 +89,17 @@ impl Display for FbDisplay {
     fn present(&mut self) {
         // Drain the write buffer, so the frame is in memory for the GPU.
         cpu::dsb();
+    }
+
+    fn move_window(&mut self, x: u32, y: u32) -> Option<u64> {
+        let w = self.window?;
+        if fb::set_offset(x, y) != Some((x, y)) {
+            return None;
+        }
+        // A fault report must land where the display looks.
+        let shown = self.fb.part(x, y, w.size);
+        console::show(&shown, mainloop::surface_rotation(w.rotation));
+        Some(timer::now() + MOVE_US)
     }
 }
 

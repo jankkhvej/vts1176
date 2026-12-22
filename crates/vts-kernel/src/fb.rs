@@ -143,6 +143,17 @@ pub fn release(_fb: Framebuffer) {
 }
 
 impl Framebuffer {
+    /// The part of `size` pixels at (x, y), cut to the buffer.
+    pub fn part(&self, x: u32, y: u32, size: (u32, u32)) -> Framebuffer {
+        let (x, y) = (x.min(self.width), y.min(self.height));
+        Framebuffer {
+            base: self.base + (y * self.pitch) as usize + x as usize * 2,
+            width: size.0.min(self.width - x),
+            height: size.1.min(self.height - y),
+            pitch: self.pitch,
+        }
+    }
+
     /// Set one pixel; out-of-range positions are ignored.
     #[inline]
     pub fn put(&self, x: u32, y: u32, colour: u16) {
@@ -167,20 +178,19 @@ impl Framebuffer {
     }
 
     pub fn clear(&self, colour: u16) {
-        if self.pitch % 4 != 0 {
-            // Rows not word aligned: fall back to 16-bit writes.
+        if self.pitch % 4 != 0 || self.base % 4 != 0 || self.width % 2 != 0 {
+            // Rows not whole aligned words: fall back to 16-bit writes.
             self.fill_rect(0, 0, self.width, self.height, colour);
             return;
         }
-        let words = self.pitch as usize / 4;
+        let words = self.width as usize / 2;
         let pair = (colour as u32) << 16 | colour as u32;
         for y in 0..self.height as usize {
             let row = self.base + y * self.pitch as usize;
             for i in 0..words {
-                // SAFETY: row + i*4 + 4 <= row + pitch, inside the
-                // allocated buffer (height rows of pitch bytes). Aligned:
-                // the buffer is 16-byte aligned and pitch % 4 == 0 (checked
-                // above); words = pitch / 4 never writes past the row.
+                // SAFETY: row + i*4 + 4 <= row + width * 2, inside this
+                // row of the allocated buffer. Aligned: base and pitch are
+                // multiples of 4 (checked above).
                 unsafe { write_volatile((row + i * 4) as *mut u32, pair) }
             }
         }

@@ -35,6 +35,13 @@ pub trait Screen {
     /// cursor's old and new cells count as changed.
     fn take_damage(&mut self, mark: &mut dyn FnMut(Damage));
 
+    /// How many lines most of the screen moved up (negative: down) since
+    /// the last call. Only a hint that lets the renderer reuse rows it has
+    /// drawn: [`Screen::take_damage`] still reports every changed cell.
+    fn take_scrolled(&mut self) -> i32 {
+        0
+    }
+
     /// The default background as drawn now (DECSCNM applied), for the
     /// margins around the grid.
     fn background(&self) -> Rgb;

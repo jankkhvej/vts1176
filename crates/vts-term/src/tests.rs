@@ -141,6 +141,22 @@ fn damage(s: &mut dyn Screen) -> Vec<Damage> {
 }
 
 #[test]
+fn scrolls_of_most_of_the_screen_are_counted() {
+    let mut s = Alacritty::new(10, 6, (8, 16));
+    s.feed(b"1\r\n2\r\n3\r\n4\r\n5\r\n6");
+    assert_eq!(s.take_scrolled(), 0);
+    s.feed(b"\r\n7\r\n8");
+    assert_eq!(s.take_scrolled(), 2);
+    assert_eq!(s.take_scrolled(), 0);
+    // A region of all rows but the last, up by 3 and down by 1.
+    s.feed(b"\x1b[1;5r\x1b[3S\x1b[T");
+    assert_eq!(s.take_scrolled(), 2);
+    // Half the screen or less does not count.
+    s.feed(b"\x1b[1;3r\x1b[2S");
+    assert_eq!(s.take_scrolled(), 0);
+}
+
+#[test]
 fn damage_is_reported_once() {
     let mut s = engine(10, 3);
     assert_eq!(damage(&mut s), [Damage::All], "new screen");

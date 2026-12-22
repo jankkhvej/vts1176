@@ -35,3 +35,11 @@ codegen-units = 1
 lto = true
 opt-level = 2
 debug = true
+
+# The parser runs plain text in about 8 % fewer instructions at "s" than at
+# 2, and drawing does not depend on these two crates (docs/brief.md).
+[profile.release.package.vts-vte]
+opt-level = "s"
+
+[profile.release.package.vts-alacritty]
+opt-level = "s"

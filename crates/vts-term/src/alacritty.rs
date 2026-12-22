@@ -244,6 +244,10 @@ impl Screen for Alacritty {
         self.term.reset_damage();
     }
 
+    fn take_scrolled(&mut self) -> i32 {
+        self.term.take_scrolled()
+    }
+
     fn background(&self) -> Rgb {
         let bg = color(
             ansi::Color::Named(NamedColor::Background),
