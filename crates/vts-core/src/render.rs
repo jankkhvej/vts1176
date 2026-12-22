@@ -9,7 +9,8 @@
 //! Rotation is done while drawing: each cell's glyph is built in a small
 //! buffer on the stack in logical orientation (with its underline and
 //! strike lines), then written to the display one physical line at a time.
-//! No rotated copy of the font is kept.
+//! Rotated glyphs drawn recently are kept in a small buffer of the
+//! caller's; there is no rotated copy of the whole font.
 
 use crate::font::PackedFont;
 use crate::screen::{Damage, Screen};
@@ -135,6 +136,32 @@ pub struct Renderer<'a> {
     /// pixels.
     cursor_underline: u64,
     cursor_bar: u32,
+    glyphs: &'a mut [Glyph],
+}
+
+/// Suggested number of [`Glyph`] slots: twice the ASCII range, so normal
+/// and bold text fit side by side (33 KB).
+pub const GLYPH_SLOTS: usize = 256;
+
+/// The physical lines of a glyph drawn before, as bit masks (the first
+/// word of a [`LineMask`]).
+#[derive(Clone, Copy)]
+pub struct Glyph {
+    /// [`Glyph::key`] of the character; 0 if the slot is empty.
+    key: u32,
+    lines: [u32; 32],
+}
+
+impl Glyph {
+    /// An empty slot: all zeros, so a static buffer can sit in .bss.
+    pub const EMPTY: Glyph = Glyph {
+        key: 0,
+        lines: [0; 32],
+    };
+
+    fn key(ch: char, bold: bool) -> u32 {
+        (ch as u32 + 1) | (bold as u32) << 31
+    }
 }
 
 const CLEAN: (u16, u16) = (u16::MAX, 0);
@@ -147,7 +174,9 @@ impl<'a> Renderer<'a> {
     /// A renderer for a grid of `cols` x `rows` cells on a display of
     /// physical size `display`, centred, with even margins. The grid is
     /// cut to what fits. `shadow` needs one entry per cell; returns `None`
-    /// if it is too small or not even one cell fits.
+    /// if it is too small or not even one cell fits. `glyphs` keeps glyphs
+    /// ready to draw ([`GLYPH_SLOTS`] is a good size, a power of two
+    /// uses every slot); it may be empty.
     pub fn new(
         fonts: Fonts<'a>,
         rotation: Rotation,
@@ -155,7 +184,9 @@ impl<'a> Renderer<'a> {
         cols: u16,
         rows: u16,
         shadow: &'a mut [Cell],
+        glyphs: &'a mut [Glyph],
     ) -> Option<Self> {
+        glyphs.fill(Glyph::EMPTY);
         let font = fonts.normal;
         let (cell_w, cell_h) = (font.width(), font.height());
         let fonts = Fonts {
@@ -204,6 +235,7 @@ impl<'a> Renderer<'a> {
             strike: glyph_rows(&font, '-').unwrap_or(1 << (cell_h / 2)),
             cursor_underline: all_rows & !(all_rows >> cursor_rows),
             cursor_bar: (cell_w / 8).max(1),
+            glyphs,
         };
         r.invalidate();
         Some(r)
@@ -290,6 +322,7 @@ impl<'a> Renderer<'a> {
         let style = screen.cursor_style();
         let cursor_shown = !style.blinking || blink_on;
 
+        let mut quads = Quads::new(display);
         let mut done = true;
         let start = self.next_row.min(self.rows.saturating_sub(1));
         for k in 0..self.rows {
@@ -317,7 +350,7 @@ impl<'a> Renderer<'a> {
                 let i = row as usize * self.cols as usize + col as usize;
                 if self.shadow[i] != cell {
                     self.shadow[i] = cell;
-                    self.draw_cell(display, col, row, &cell);
+                    self.draw_cell(display, &mut quads, col, row, &cell);
                     drew = true;
                 }
             }
@@ -354,10 +387,75 @@ impl<'a> Renderer<'a> {
         }
     }
 
-    fn draw_cell<D: Display>(&self, display: &mut D, col: u16, row: u16, cell: &Cell) {
+    fn draw_cell<D: Display>(
+        &mut self,
+        display: &mut D,
+        quads: &mut Quads<D::Pixel>,
+        col: u16,
+        row: u16,
+        cell: &Cell,
+    ) {
+        let (cw, ch) = (self.cell_w, self.cell_h);
+        let logical = (
+            self.origin.0 + col as u32 * cw,
+            self.origin.1 + row as u32 * ch,
+            cw,
+            ch,
+        );
+        let (x0, y0, pw, ph) = self.rotation.rect(self.display, logical);
+        quads.set(display, cell.fg, cell.bg);
+
+        // Text without lines through it, in cells of at most 32x32: the
+        // physical lines are kept from the last time the glyph was drawn.
+        if !cell.attrs.has(!Attrs::BOLD) && pw <= 32 && ph <= 32 && !self.glyphs.is_empty() {
+            let bold = cell.attrs.has(Attrs::BOLD);
+            let key = Glyph::key(cell.ch, bold);
+            // Bold ASCII falls into the other half of the slots.
+            // The mask keeps `i` below the length, whatever that is.
+            let i = (cell.ch as usize ^ (bold as usize) << 7) & (self.glyphs.len() - 1);
+            if self.glyphs[i].key != key {
+                let mut lines = [[0; 2]; MAX_HEIGHT];
+                let lines = &mut lines[..ph.next_multiple_of(8) as usize];
+                self.cell_lines(cell, lines);
+                let slot = &mut self.glyphs[i];
+                slot.key = key;
+                for (kept, line) in slot.lines.iter_mut().zip(lines) {
+                    *kept = line[0];
+                }
+            }
+            let mut line = Aligned([quads.pixels[0]; 8]);
+            // `line` starts as background only: the mask of an empty line.
+            let mut drawn = 0;
+            for (y, &mask) in (y0..y0 + ph).zip(&self.glyphs[i].lines) {
+                // Lines often repeat (blank cells, straight strokes): the
+                // pixels of the last one are still there.
+                if mask != drawn {
+                    quads.expand(mask, &mut line.0);
+                    drawn = mask;
+                }
+                display.write_span(x0, y, &Four::flat(&line.0)[..pw as usize]);
+            }
+            return;
+        }
+
+        let mut lines = [[0; 2]; MAX_HEIGHT];
+        let lines = &mut lines[..ph.next_multiple_of(8) as usize];
+        self.cell_lines(cell, lines);
+        let mut line = Aligned([quads.pixels[0]; SPAN / 4]);
+        for (y, mask) in (y0..y0 + ph).zip(lines) {
+            quads.expand(mask[0], &mut line.0[..8]);
+            quads.expand(mask[1], &mut line.0[8..]);
+            display.write_span(x0, y, &Four::flat(&line.0)[..pw as usize]);
+        }
+    }
+
+    /// The physical lines of a cell: its glyph with underline, strike and
+    /// cursor lines. `out` as for [`physical_lines`].
+    fn cell_lines(&self, cell: &Cell, out: &mut [LineMask]) {
         let (cw, ch) = (self.cell_w, self.cell_h);
         // Glyph rows in logical orientation, leftmost pixel in bit cw - 1.
         let mut bits = [0u32; MAX_HEIGHT];
+        let bits = &mut bits[..ch as usize];
         let all = if cw == 32 { u32::MAX } else { (1 << cw) - 1 };
         let hidden = cell.attrs.has(Attrs::BLINK) && !self.blink_on;
         let mut lines = 0u64;
@@ -368,7 +466,7 @@ impl<'a> Renderer<'a> {
             };
             if let Some(glyph) = font.glyph_or_replacement(cell.ch) {
                 let row_bytes = font.bytes_per_row();
-                for (gy, bits) in bits.iter_mut().take(ch as usize).enumerate() {
+                for (gy, bits) in bits.iter_mut().enumerate() {
                     let row = &glyph[gy * row_bytes..(gy + 1) * row_bytes];
                     let v = row.iter().fold(0u32, |acc, &b| acc << 8 | b as u32);
                     *bits = v >> (row_bytes as u32 * 8 - cw);
@@ -392,85 +490,13 @@ impl<'a> Renderer<'a> {
         } else {
             0
         };
-        for (gy, bits) in bits.iter_mut().take(ch as usize).enumerate() {
+        for (gy, bits) in bits.iter_mut().enumerate() {
             if lines >> gy & 1 != 0 {
                 *bits = all;
             }
             *bits |= bar;
         }
-
-        // The same pixels as physical lines: bit pw - 1 - i of a line is
-        // its pixel i from the left.
-        let logical = (
-            self.origin.0 + col as u32 * cw,
-            self.origin.1 + row as u32 * ch,
-            cw,
-            ch,
-        );
-        let (x0, y0, pw, ph) = self.rotation.rect(self.display, logical);
-        let mut phys = [0u64; MAX_HEIGHT];
-        let rows = &bits[..ch as usize];
-        match self.rotation {
-            Rotation::R0 => {
-                for (p, &b) in phys.iter_mut().zip(rows) {
-                    *p = b as u64;
-                }
-            }
-            Rotation::R180 => {
-                for (p, &b) in phys.iter_mut().zip(rows.iter().rev()) {
-                    *p = (b.reverse_bits() >> (32 - cw)) as u64;
-                }
-            }
-            // Physical line j is glyph column cw - 1 - j (90) or j (270);
-            // only set pixels are visited.
-            Rotation::R90 => {
-                for (gy, &b) in rows.iter().enumerate() {
-                    let mut b = b;
-                    while b != 0 {
-                        let k = b.trailing_zeros();
-                        phys[(cw - 1 - k) as usize] |= 1 << gy;
-                        b &= b - 1;
-                    }
-                }
-            }
-            Rotation::R270 => {
-                for (gy, &b) in rows.iter().enumerate() {
-                    let mut b = b;
-                    while b != 0 {
-                        let k = b.trailing_zeros();
-                        phys[k as usize] |= 1 << (ch - 1 - gy as u32);
-                        b &= b - 1;
-                    }
-                }
-            }
-        }
-
-        let (fg, bg) = (display.pixel(cell.fg), display.pixel(cell.bg));
-        // Four pixels for each 4-bit pattern, most significant bit first.
-        let mut quads = [[bg; 4]; 16];
-        for (n, quad) in quads.iter_mut().enumerate() {
-            for (k, p) in quad.iter_mut().enumerate() {
-                if n >> (3 - k) & 1 != 0 {
-                    *p = fg;
-                }
-            }
-        }
-        let mut line = Aligned([D::Pixel::default(); SPAN]);
-        let line = &mut line.0;
-        let n = pw as usize;
-        for (j, &mask) in phys.iter().take(ph as usize).enumerate() {
-            let mut i = 0;
-            while i + 4 <= n {
-                let quad = (mask >> (n - 4 - i)) as usize & 0xf;
-                line[i..i + 4].copy_from_slice(&quads[quad]);
-                i += 4;
-            }
-            while i < n {
-                line[i] = if mask >> (n - 1 - i) & 1 != 0 { fg } else { bg };
-                i += 1;
-            }
-            display.write_span(x0, y0 + j as u32, &line[..n]);
-        }
+        physical_lines(self.rotation, bits, cw, out);
     }
 
     /// Fill the display outside the grid with `colour`.
@@ -500,6 +526,135 @@ const SPAN: usize = crate::font::MAX_HEIGHT as usize;
 /// can copy them with word or burst stores.
 #[repr(C, align(32))]
 struct Aligned<T>(T);
+
+/// Four pixels, aligned so that they are copied as whole words.
+#[derive(Clone, Copy)]
+#[repr(C, align(8))]
+struct Four<P>([P; 4]);
+
+impl<P: Copy> Four<P> {
+    /// The pixels of `fours` as one slice.
+    fn flat(fours: &[Four<P>]) -> &[P] {
+        const { assert!(size_of::<Four<P>>() == 4 * size_of::<P>()) };
+        // SAFETY: Four<P> is repr(C) around [P; 4] and, by the assertion
+        // above, has no padding, so N of them are 4 * N pixels in a row.
+        unsafe { core::slice::from_raw_parts(fours.as_ptr().cast(), fours.len() * 4) }
+    }
+}
+
+/// Four pixels for each 4-bit pattern (most significant bit first) in one
+/// pair of colours. Kept from cell to cell, as neighbours mostly share
+/// their colours.
+struct Quads<P> {
+    fg: Rgb,
+    bg: Rgb,
+    pixels: [Four<P>; 16],
+}
+
+impl<P: Copy> Quads<P> {
+    fn new<D: Display<Pixel = P>>(display: &D) -> Self {
+        let black = Rgb { r: 0, g: 0, b: 0 };
+        Quads {
+            fg: black,
+            bg: black,
+            pixels: [Four([display.pixel(black); 4]); 16],
+        }
+    }
+
+    fn set<D: Display<Pixel = P>>(&mut self, display: &D, fg: Rgb, bg: Rgb) {
+        if (self.fg, self.bg) == (fg, bg) {
+            return;
+        }
+        (self.fg, self.bg) = (fg, bg);
+        let (fg, bg) = (display.pixel(fg), display.pixel(bg));
+        for (n, quad) in self.pixels.iter_mut().enumerate() {
+            for (k, p) in quad.0.iter_mut().enumerate() {
+                *p = if n >> (3 - k) & 1 != 0 { fg } else { bg };
+            }
+        }
+    }
+
+    /// The 32 pixels of `mask`, most significant bit first.
+    fn expand(&self, mut mask: u32, out: &mut [Four<P>]) {
+        for four in out {
+            mask = mask.rotate_left(4);
+            *four = self.pixels[(mask & 0xf) as usize];
+        }
+    }
+}
+
+/// One physical line of a cell: pixel i from the left is bit 31 - i % 32
+/// of word i / 32.
+type LineMask = [u32; 2];
+
+/// The glyph rows in `bits` (`cw` pixels each, leftmost in bit cw - 1) as
+/// the cell's physical lines, top to bottom. `out` is all zeros and has a
+/// whole number of blocks of 8 lines, enough for the cell; lines past the
+/// cell are not meaningful. `bits` may be reordered.
+fn physical_lines(rotation: Rotation, bits: &mut [u32], cw: u32, out: &mut [LineMask]) {
+    match rotation {
+        Rotation::R0 => {
+            for (line, &b) in out.iter_mut().zip(bits.iter()) {
+                line[0] = b << (32 - cw);
+            }
+        }
+        Rotation::R180 => {
+            for (line, &b) in out.iter_mut().zip(bits.iter().rev()) {
+                line[0] = b.reverse_bits();
+            }
+        }
+        // Glyph rows become columns, row 0 on the left; line k is the
+        // glyph's column k from the right.
+        Rotation::R270 => transpose(bits, out),
+        // As 270, with rows and lines in the opposite order.
+        Rotation::R90 => {
+            bits.reverse();
+            transpose(bits, out);
+            out[..cw as usize].reverse();
+        }
+    }
+}
+
+/// Turn rows of bits into lines: bit k of row i becomes pixel i of line k.
+/// Works on blocks of 8x8 bits; `out` is all zeros.
+fn transpose(rows: &[u32], out: &mut [LineMask]) {
+    for (i, r) in rows.chunks(8).enumerate() {
+        let shift = 24 - 8 * (i % 4);
+        for (b, lines) in out.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+            let (mut top, mut bottom) = (0, 0);
+            for n in 0..4 {
+                top = top << 8 | r.get(n).map_or(0, |v| v >> (8 * b) & 0xff);
+                bottom = bottom << 8 | r.get(n + 4).map_or(0, |v| v >> (8 * b) & 0xff);
+            }
+            if top | bottom == 0 {
+                continue;
+            }
+            let (mut top, mut bottom) = transpose8(top, bottom);
+            for k in 0..4 {
+                lines[4 + k][i / 4] |= (top & 0xff) << shift;
+                lines[k][i / 4] |= (bottom & 0xff) << shift;
+                top >>= 8;
+                bottom >>= 8;
+            }
+        }
+    }
+}
+
+/// Transpose an 8x8 bit matrix, one row per byte, first row and leftmost
+/// column in the most significant bits: swap bits across the diagonal in
+/// blocks of 1, 2 and 4.
+fn transpose8(mut top: u32, mut bottom: u32) -> (u32, u32) {
+    for v in [&mut top, &mut bottom] {
+        let t = (*v ^ *v >> 7) & 0x00aa_00aa;
+        *v ^= t ^ t << 7;
+        let t = (*v ^ *v >> 14) & 0x0000_cccc;
+        *v ^= t ^ t << 14;
+    }
+    (
+        top & 0xf0f0_f0f0 | bottom >> 4 & 0x0f0f_0f0f,
+        top << 4 & 0xf0f0_f0f0 | bottom & 0x0f0f_0f0f,
+    )
+}
 
 fn fill<D: Display>(display: &mut D, (x, y, w, h): Rect, p: D::Pixel) {
     let line = Aligned([p; SPAN]);
@@ -688,7 +843,9 @@ mod tests {
             bold: PackedFont::new(bold),
         };
         let mut shadow = vec![Cell::default(); 6];
-        let mut r = Renderer::new(fonts, rotation, physical, 3, 2, &mut shadow).unwrap();
+        let mut glyphs = [Glyph::EMPTY; 8];
+        let mut r =
+            Renderer::new(fonts, rotation, physical, 3, 2, &mut shadow, &mut glyphs).unwrap();
         let mut fb = Fb::new(physical.0, physical.1);
         r.render(grid, &mut fb, 0);
         fb
@@ -738,6 +895,45 @@ mod tests {
     }
 
     #[test]
+    fn physical_lines_match_single_pixels() {
+        for (cw, ch) in [(4u32, 6u32), (8, 16), (12, 24), (16, 32), (32, 64)] {
+            // Rows of pseudo-random bits.
+            let mut seed = 0x1234_5678u32;
+            let mut bits = [0u32; MAX_HEIGHT];
+            for b in &mut bits[..ch as usize] {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                *b = seed >> (32 - cw);
+            }
+            for rot in [Rotation::R0, Rotation::R90, Rotation::R180, Rotation::R270] {
+                let mut lines = [[0; 2]; MAX_HEIGHT];
+                let len = if matches!(rot, Rotation::R0 | Rotation::R180) {
+                    ch
+                } else {
+                    cw
+                };
+                physical_lines(
+                    rot,
+                    &mut bits.clone()[..ch as usize],
+                    cw,
+                    &mut lines[..len.next_multiple_of(8) as usize],
+                );
+                let size = match rot {
+                    Rotation::R0 | Rotation::R180 => (cw, ch),
+                    _ => (ch, cw),
+                };
+                for gy in 0..ch {
+                    for gx in 0..cw {
+                        let (x, y, _, _) = rot.rect(size, (gx, gy, 1, 1));
+                        let got = lines[y as usize][x as usize / 32] >> (31 - x % 32) & 1;
+                        let want = bits[gy as usize] >> (cw - 1 - gx) & 1;
+                        assert_eq!(got, want, "{rot:?} {cw}x{ch} at {gx},{gy}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn glyphs_lines_bold_and_margin() {
         let bold = font(true);
         let fb = draw(Rotation::R0, (14, 14), &mut sample(), &bold);
@@ -752,6 +948,41 @@ mod tests {
         assert!((9..13).all(|x| on(x, 7) && on(x, 12)));
     }
 
+    /// Cells that share a glyph slot, repeat a glyph in other colours or
+    /// add lines to it look the same as without kept glyphs.
+    #[test]
+    fn kept_glyphs_draw_the_same_picture() {
+        let (normal, bold) = (font(false), font(true));
+        let fonts = Fonts {
+            normal: PackedFont::new(&normal).unwrap(),
+            bold: PackedFont::new(&bold),
+        };
+        let red = Rgb { r: 255, g: 0, b: 0 };
+        for rotation in [Rotation::R0, Rotation::R90, Rotation::R180, Rotation::R270] {
+            let pictures = [0, 1, 2, 3, 64].map(|slots| {
+                let mut g = Grid::new(3, 2);
+                g.set(0, 0, a(0));
+                g.set(1, 0, a(Attrs::BOLD));
+                g.set(2, 0, Cell { fg: red, ..a(0) });
+                g.set(0, 1, a(Attrs::UNDERLINE));
+                g.set(1, 1, Cell { ch: '_', ..a(0) });
+                g.set(2, 1, Cell { bg: red, ..a(0) });
+                let mut shadow = vec![Cell::default(); 6];
+                let mut glyphs = vec![Glyph::EMPTY; slots];
+                let mut r =
+                    Renderer::new(fonts, rotation, (12, 12), 3, 2, &mut shadow, &mut glyphs)
+                        .unwrap();
+                let mut fb = Fb::new(12, 12);
+                r.render(&mut g, &mut fb, 0);
+                // Again, now from the kept glyphs.
+                r.invalidate();
+                r.render(&mut g, &mut fb, 0);
+                fb.px
+            });
+            assert!(pictures.iter().all(|p| *p == pictures[0]), "{rotation:?}");
+        }
+    }
+
     #[test]
     fn redraws_only_changes_and_cursor() {
         let normal = font(false);
@@ -760,7 +991,17 @@ mod tests {
             bold: None,
         };
         let mut shadow = vec![Cell::default(); 6];
-        let mut r = Renderer::new(fonts, Rotation::R0, (12, 12), 3, 2, &mut shadow).unwrap();
+        let mut glyphs = [Glyph::EMPTY; 8];
+        let mut r = Renderer::new(
+            fonts,
+            Rotation::R0,
+            (12, 12),
+            3,
+            2,
+            &mut shadow,
+            &mut glyphs,
+        )
+        .unwrap();
         let mut fb = Fb::new(12, 12);
         let mut g = sample();
         assert!(r.render(&mut g, &mut fb, 0));
@@ -793,7 +1034,17 @@ mod tests {
             bold: None,
         };
         let mut shadow = vec![Cell::default(); 6];
-        let mut r = Renderer::new(fonts, Rotation::R0, (12, 12), 3, 2, &mut shadow).unwrap();
+        let mut glyphs = [Glyph::EMPTY; 8];
+        let mut r = Renderer::new(
+            fonts,
+            Rotation::R0,
+            (12, 12),
+            3,
+            2,
+            &mut shadow,
+            &mut glyphs,
+        )
+        .unwrap();
         let mut fb = Fb::new(12, 12);
         let mut g = Grid::new(3, 2);
         g.set(0, 0, a(Attrs::BLINK));
@@ -814,11 +1065,21 @@ mod tests {
             bold: None,
         };
         let mut shadow = vec![Cell::default(); 6];
-        let r = Renderer::new(fonts, Rotation::R90, (12, 9), 10, 10, &mut shadow).unwrap();
+        let mut glyphs = [Glyph::EMPTY; 8];
+        let r = Renderer::new(
+            fonts,
+            Rotation::R90,
+            (12, 9),
+            10,
+            10,
+            &mut shadow,
+            &mut glyphs,
+        )
+        .unwrap();
         // Logical 9x12: 2 columns of 4, 2 rows of 6.
         assert_eq!(r.size(), (2, 2));
         let mut small = vec![Cell::default(); 5];
-        assert!(Renderer::new(fonts, Rotation::R0, (12, 12), 3, 2, &mut small).is_none());
+        assert!(Renderer::new(fonts, Rotation::R0, (12, 12), 3, 2, &mut small, &mut []).is_none());
     }
 
     #[test]
@@ -860,7 +1121,17 @@ mod tests {
         };
         for blinking in [true, false] {
             let mut shadow = vec![Cell::default(); 6];
-            let mut r = Renderer::new(fonts, Rotation::R0, (12, 12), 3, 2, &mut shadow).unwrap();
+            let mut glyphs = [Glyph::EMPTY; 8];
+            let mut r = Renderer::new(
+                fonts,
+                Rotation::R0,
+                (12, 12),
+                3,
+                2,
+                &mut shadow,
+                &mut glyphs,
+            )
+            .unwrap();
             let mut fb = Fb::new(12, 12);
             let mut g = Grid::new(3, 2);
             g.cursor = Some((0, 0));
@@ -881,7 +1152,17 @@ mod tests {
             bold: None,
         };
         let mut shadow = vec![Cell::default(); 9];
-        let mut r = Renderer::new(fonts, Rotation::R0, (12, 18), 3, 3, &mut shadow).unwrap();
+        let mut glyphs = [Glyph::EMPTY; 8];
+        let mut r = Renderer::new(
+            fonts,
+            Rotation::R0,
+            (12, 18),
+            3,
+            3,
+            &mut shadow,
+            &mut glyphs,
+        )
+        .unwrap();
         let mut fb = Fb::new(12, 18);
         let mut g = Grid::new(3, 3);
         // One row per call.
@@ -921,7 +1202,17 @@ mod tests {
             bold: None,
         };
         let mut shadow = vec![Cell::default(); 6];
-        let mut r = Renderer::new(fonts, Rotation::R0, (14, 14), 3, 2, &mut shadow).unwrap();
+        let mut glyphs = [Glyph::EMPTY; 8];
+        let mut r = Renderer::new(
+            fonts,
+            Rotation::R0,
+            (14, 14),
+            3,
+            2,
+            &mut shadow,
+            &mut glyphs,
+        )
+        .unwrap();
         let mut fb = Fb::new(14, 14);
         let mut g = sample();
         r.render(&mut g, &mut fb, 0);
@@ -961,6 +1252,9 @@ mod tests {
             bold: None,
         };
         let mut shadow = vec![Cell::default(); 1];
-        assert!(Renderer::new(fonts, Rotation::R0, (3, 12), 3, 2, &mut shadow).is_none());
+        let mut glyphs = [Glyph::EMPTY; 8];
+        assert!(
+            Renderer::new(fonts, Rotation::R0, (3, 12), 3, 2, &mut shadow, &mut glyphs).is_none()
+        );
     }
 }

@@ -22,7 +22,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use vts_board::phases::PhaseStats;
 use vts_board::resetnote::{Phase, Reason};
 use vts_board::timerq::TimerQueue;
-use vts_core::render::{self, Fonts, Renderer, Rotation};
+use vts_core::render::{self, Fonts, GLYPH_SLOTS, Glyph, Renderer, Rotation};
 use vts_core::screen::Screen;
 use vts_core::{Attrs, Cell, Display, Rgb, memory, sample};
 use vts_term::Alacritty;
@@ -59,15 +59,16 @@ pub const ZERO_CELL: Cell = Cell {
     attrs: Attrs(0),
 };
 static mut SHADOW: [Cell; MAX_CELLS] = [ZERO_CELL; MAX_CELLS];
-static SHADOW_TAKEN: AtomicBool = AtomicBool::new(false);
+static mut GLYPHS: [Glyph; GLYPH_SLOTS] = [Glyph::EMPTY; GLYPH_SLOTS];
+static BUFFERS_TAKEN: AtomicBool = AtomicBool::new(false);
 
-/// The renderer's shadow buffer; `None` after the first call.
-fn take_shadow() -> Option<&'static mut [Cell]> {
-    if SHADOW_TAKEN.swap(true, Ordering::Relaxed) {
+/// The renderer's shadow and glyph buffers; `None` after the first call.
+fn take_buffers() -> Option<(&'static mut [Cell], &'static mut [Glyph])> {
+    if BUFFERS_TAKEN.swap(true, Ordering::Relaxed) {
         return None;
     }
-    // SAFETY: the flag above hands out the only reference, once.
-    Some(unsafe { &mut *addr_of_mut!(SHADOW) })
+    // SAFETY: the flag above hands out the only references, once.
+    Some(unsafe { (&mut *addr_of_mut!(SHADOW), &mut *addr_of_mut!(GLYPHS)) })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -149,12 +150,13 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy) -> ! {
         bold: Some(text::bold_font(large)),
     };
     let (cols, rows) = render::grid_size(size, rotation, &normal);
-    let shadow = take_shadow().expect("main loop runs once");
+    let (shadow, glyphs) = take_buffers().expect("main loop runs once");
     // A very large screen with the small font has more cells than the
     // shadow holds: use the rows that fit (the rest stays margin).
     let rows =
         rows.min((shadow.len() / usize::from(cols.max(1))).min(usize::from(u16::MAX)) as u16);
-    let Some(mut renderer) = Renderer::new(fonts, rotation, size, cols, rows, shadow) else {
+    let Some(mut renderer) = Renderer::new(fonts, rotation, size, cols, rows, shadow, glyphs)
+    else {
         let _ = write!(
             console::Log,
             "main loop: no grid fits a {}x{} screen\r\n",

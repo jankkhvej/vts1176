@@ -26,7 +26,7 @@ use core::hint::black_box;
 use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
 
 use vts_board::resetnote::{Phase, Reason};
-use vts_core::render::{self, Fonts, Renderer, Rotation};
+use vts_core::render::{self, Fonts, GLYPH_SLOTS, Glyph, Renderer, Rotation};
 use vts_core::screen::Screen;
 use vts_core::{Display, Rgb, sample};
 use vts_term::Alacritty;
@@ -335,7 +335,8 @@ pub fn run(fb: Option<Framebuffer>, hold_s: Option<u32>) -> Option<Framebuffer> 
     let (cols, rows) = render::grid_size(size, rotation, &normal);
     // On the heap, so the main loop's shadow stays free for `vts.run=all`.
     let mut shadow = vec![mainloop::ZERO_CELL; usize::from(cols) * usize::from(rows)];
-    match Renderer::new(fonts, rotation, size, cols, rows, &mut shadow) {
+    let mut glyphs = vec![Glyph::EMPTY; GLYPH_SLOTS];
+    match Renderer::new(fonts, rotation, size, cols, rows, &mut shadow, &mut glyphs) {
         Some(mut renderer) => {
             let (cols, rows) = renderer.size();
             let cell_px = (normal.width() as u16, normal.height() as u16);
