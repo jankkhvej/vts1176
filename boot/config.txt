@@ -24,10 +24,14 @@ hdmi_force_hotplug=1
 disable_overscan=1
 
 # Display: the 9.7" iPad panel (1536x2048 portrait) at its native resolution,
-# 30 Hz with CVT reduced blanking. The panel's own 60 Hz mode needs a
-# 213.7 MHz pixel clock, above what the Pi 1 can output. Tested on the
-# board; see "Display plan" in docs/brief.md.
-hdmi_cvt=1536 2048 30 1 0 0 1
+# 30 Hz. The panel's own 60 Hz mode needs a 213.7 MHz pixel clock, above what
+# the Pi 1 can output. The timing is written out because the vertical blanking
+# must be long (126 + 4 + 70 = 200 lines): with the 29 lines of CVT reduced
+# blanking (hdmi_cvt=1536 2048 30 1 0 0 1) the first lines the panel scans
+# showed each new picture one panel refresh before the rest, a visible tear
+# at the edge while scrolling. Tested on the board; see "Display plan" in
+# docs/brief.md.
+hdmi_timings=1536 0 48 32 80 2048 0 126 4 70 0 0 0 30 0 114378240 1
 hdmi_group=2
 hdmi_mode=87
 # The largest framebuffer the firmware hands out. Wider than the display,
