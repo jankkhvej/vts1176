@@ -11,6 +11,15 @@
 //! strike lines), then written to the display one physical line at a time.
 //! Rotated glyphs drawn recently are kept in a small buffer of the
 //! caller's; there is no rotated copy of the whole font.
+//!
+//! On a display that shows a window of a larger buffer
+//! ([`Renderer::use_buffer`]) the buffer holds two pages. A new screen
+//! state is drawn on the page that is not shown, then the window moves
+//! there, so rows of two states are never seen together. Each page has a
+//! few spare rows: after a scroll the window moves down its page by as many
+//! rows, and the rows drawn there before are used again. The shadow
+//! describes the buffer, not the screen, so whatever the scroll hint says,
+//! every cell is compared with what is really in its place.
 
 use crate::font::PackedFont;
 use crate::screen::{Damage, Screen};
@@ -102,6 +111,43 @@ pub struct Rendered {
     /// Every change is on the display. If not, the time ran out and the
     /// rest is drawn by the next calls.
     pub done: bool,
+    /// Nothing was drawn because the page to draw on may still be on the
+    /// screen: call again soon.
+    pub waiting: bool,
+}
+
+/// One full screen in the display's buffer, with spare rows below it.
+#[derive(Clone, Copy)]
+struct Page {
+    /// The row of the page the screen's first row is drawn at.
+    top: u16,
+    /// Lines scrolled since this page was last drawn on.
+    scrolled: i32,
+    /// Changed columns per screen row, `left..=right`; clean when
+    /// left > right.
+    spans: [(u16, u16); MAX_ROWS],
+    /// Where the cursor was last drawn.
+    cursor: Option<(u16, u16)>,
+    /// The blink phase its cells were drawn in.
+    blink_on: bool,
+    /// Colour the margins were last filled with.
+    margin: Option<Rgb>,
+}
+
+impl Page {
+    const NEW: Page = Page {
+        top: 0,
+        scrolled: 0,
+        spans: [CLEAN; MAX_ROWS],
+        cursor: None,
+        blink_on: true,
+        margin: None,
+    };
+
+    fn mark(&mut self, row: u16, left: u16, right: u16) {
+        let s = &mut self.spans[row as usize];
+        *s = (s.0.min(left), s.1.max(right));
+    }
 }
 
 /// Draws a screen; keeps what it drew in the caller's shadow buffer.
@@ -112,21 +158,28 @@ pub struct Renderer<'a> {
     rotation: Rotation,
     /// Physical display size.
     display: (u32, u32),
-    /// Logical position of the grid's top-left corner.
+    /// Physical size of the buffer the display shows a window of; the
+    /// display's size if there is only one page.
+    buffer: (u32, u32),
+    /// Logical position of the grid's top-left corner in its page.
     origin: (u32, u32),
     cols: u16,
     rows: u16,
     shadow: &'a mut [Cell],
-    /// Changed columns per row, `left..=right`; clean when left > right.
-    spans: [(u16, u16); MAX_ROWS],
+    /// The second page is used only with a larger buffer.
+    pages: [Page; 2],
+    two_pages: bool,
+    /// Rows each page has beyond the screen's.
+    spare: u16,
+    /// The page on the screen.
+    shown: usize,
+    /// The other page is being drawn on, and is shown when done.
+    drawing_hidden: bool,
+    /// When the other page is surely off the screen.
+    hidden_free_at: u64,
     /// The row the next call starts at, so that when time runs out every
     /// row still gets its turn, not only the top ones.
     next_row: u16,
-    /// Where the cursor was last drawn.
-    cursor: Option<(u16, u16)>,
-    blink_on: bool,
-    /// Colour the margins were last filled with.
-    margin: Option<Rgb>,
     /// Glyph rows (bit mask, bit n = row n) of underline, double underline
     /// and strike lines.
     underline: u64,
@@ -221,15 +274,18 @@ impl<'a> Renderer<'a> {
             cell_h,
             rotation,
             display,
+            buffer: display,
             origin,
             cols,
             rows,
             shadow,
-            spans: [CLEAN; MAX_ROWS],
+            pages: [Page::NEW; 2],
+            two_pages: false,
+            spare: 0,
+            shown: 0,
+            drawing_hidden: false,
+            hidden_free_at: 0,
             next_row: 0,
-            cursor: None,
-            blink_on: true,
-            margin: None,
             underline,
             double_underline: underline | underline >> (2 * thickness),
             strike: glyph_rows(&font, '-').unwrap_or(1 << (cell_h / 2)),
@@ -246,16 +302,85 @@ impl<'a> Renderer<'a> {
         (self.cols, self.rows)
     }
 
+    /// Draw on two pages of a buffer of physical size `buffer`, of which
+    /// `display` shows a window ([`Display::move_window`]). Takes effect
+    /// only if two screens fit into the buffer and the shadow and the
+    /// window moves; otherwise returns false and everything stays as it
+    /// was, for a display that shows the buffer's top-left corner.
+    pub fn use_buffer<D: Display>(&mut self, buffer: (u32, u32), display: &mut D) -> bool {
+        let (w, h) = self.rotation.logical(self.display);
+        let (buffer_w, buffer_h) = self.rotation.logical(buffer);
+        let cells = self.shadow.len() / 2 / self.cols as usize;
+        if self.two_pages || buffer_w != w || buffer_h / 2 < h || cells < self.rows as usize {
+            return false;
+        }
+        // With margins above and below the grid, rows further down the
+        // page would show in them: no spare rows then.
+        let spare = if h == self.rows as u32 * self.cell_h {
+            let fit = (buffer_h / 2 / self.cell_h).min(cells as u32);
+            (fit - self.rows as u32).min(u16::MAX as u32) as u16
+        } else {
+            0
+        };
+        let before = (self.buffer, self.spare);
+        (self.buffer, self.spare) = (buffer, spare);
+        // Start with the second page on the screen, so the first state is
+        // drawn on the first one and then shown.
+        let (x, y) = self.window(1);
+        let Some(free_at) = display.move_window(x, y) else {
+            (self.buffer, self.spare) = before;
+            return false;
+        };
+        self.two_pages = true;
+        self.shown = 1;
+        self.hidden_free_at = free_at;
+        self.invalidate();
+        true
+    }
+
+    /// Spare rows per page, if the renderer draws on two pages.
+    pub fn spare_rows(&self) -> Option<u16> {
+        self.two_pages.then_some(self.spare)
+    }
+
+    /// Logical position of page `p`'s first pixel row in the buffer.
+    fn page_y(&self, p: usize) -> u32 {
+        p as u32 * self.page_height()
+    }
+
+    fn page_height(&self) -> u32 {
+        self.rotation.logical(self.display).1 + self.spare as u32 * self.cell_h
+    }
+
+    /// Where the display's window starts in the buffer to show page `p`.
+    fn window(&self, p: usize) -> (u32, u32) {
+        let (w, h) = self.rotation.logical(self.display);
+        let y = self.page_y(p) + self.pages[p].top as u32 * self.cell_h;
+        let (x, y, _, _) = self.rotation.rect(self.buffer, (0, y, w, h));
+        (x, y)
+    }
+
+    /// The shadow of page `p`, spare rows included, starts here.
+    fn shadow_start(&self, p: usize) -> usize {
+        p * self.page_cells()
+    }
+
+    fn page_cells(&self) -> usize {
+        self.cols as usize * (self.rows as usize + self.spare as usize)
+    }
+
     /// Forget what is on the display: the next calls draw every cell and
     /// the margins again (after something else drew over them).
     pub fn invalidate(&mut self) {
-        let n = self.cols as usize * self.rows as usize;
+        let pages = 1 + self.two_pages as usize;
+        let n = pages * self.page_cells();
         for cell in &mut self.shadow[..n] {
             cell.attrs.0 |= STALE;
         }
-        self.spans = [CLEAN; MAX_ROWS];
-        self.mark_all();
-        self.margin = None;
+        for p in 0..pages {
+            self.mark_all(p);
+            self.pages[p].margin = None;
+        }
     }
 
     /// Draw everything that changed since the last call, with no time
@@ -285,53 +410,52 @@ impl<'a> Renderer<'a> {
         now_us: u64,
         more: &mut dyn FnMut() -> bool,
     ) -> Rendered {
-        let mut drew = false;
-
         let bg = screen.background();
-        if self.margin != Some(bg) {
-            self.fill_margins(display, bg);
-            self.margin = Some(bg);
-            drew = true;
-        }
-
-        let mut all = false;
-        let (spans, rows) = (&mut self.spans, self.rows);
-        screen.take_damage(&mut |d| match d {
-            Damage::All => all = true,
-            Damage::Span { row, left, right } if row < rows => {
-                let s = &mut spans[row as usize];
-                *s = (s.0.min(left), s.1.max(right));
-            }
-            Damage::Span { .. } => {}
-        });
-        if all {
-            self.mark_all();
-        }
-
         let blink_on = (now_us / BLINK_HALF_PERIOD_US) % 2 == 0;
-        if blink_on != self.blink_on {
-            self.blink_on = blink_on;
-            self.stale_blinking();
-        }
-
         let cursor = screen.cursor();
-        for pos in [self.cursor, cursor].into_iter().flatten() {
-            self.mark(pos);
-        }
-        self.cursor = cursor;
         let style = screen.cursor_style();
         let cursor_shown = !style.blinking || blink_on;
 
+        self.note_changes(screen);
+        self.update_page(self.shown, blink_on, cursor);
+        if self.two_pages && !self.drawing_hidden && !self.fits_in_place(bg) {
+            if now_us < self.hidden_free_at {
+                return Rendered {
+                    drew: false,
+                    done: true,
+                    waiting: true,
+                };
+            }
+            self.drawing_hidden = true;
+            self.next_row = 0;
+            self.follow_scroll(self.shown ^ 1);
+        }
+        let p = if self.drawing_hidden {
+            self.update_page(self.shown ^ 1, blink_on, cursor);
+            self.shown ^ 1
+        } else {
+            self.shown
+        };
+
+        let mut drew = false;
+        if self.pages[p].margin != Some(bg) {
+            self.fill_margins(display, p, bg);
+            self.pages[p].margin = Some(bg);
+            drew = true;
+        }
+
         let mut quads = Quads::new(display);
         let mut done = true;
+        let top = self.pages[p].top;
+        let shadow = self.shadow_start(p);
         let start = self.next_row.min(self.rows.saturating_sub(1));
         for k in 0..self.rows {
             let row = (start + k) % self.rows;
-            let (left, right) = self.spans[row as usize];
+            let (left, right) = self.pages[p].spans[row as usize];
             if left > right {
                 continue;
             }
-            self.spans[row as usize] = CLEAN;
+            self.pages[p].spans[row as usize] = CLEAN;
             for col in left..=right.min(self.cols - 1) {
                 let mut cell = screen.cell(col, row);
                 if cursor_shown && cursor == Some((col, row)) {
@@ -347,42 +471,136 @@ impl<'a> Renderer<'a> {
                         CursorShape::Bar => cell.attrs.0 |= Attrs::CURSOR_BAR,
                     }
                 }
-                let i = row as usize * self.cols as usize + col as usize;
+                let i = shadow + (top + row) as usize * self.cols as usize + col as usize;
                 if self.shadow[i] != cell {
                     self.shadow[i] = cell;
-                    self.draw_cell(display, &mut quads, col, row, &cell);
+                    self.draw_cell(display, &mut quads, p, col, row, &cell);
                     drew = true;
                 }
             }
             if !more() {
                 self.next_row = (row + 1) % self.rows;
-                done = self.spans[..self.rows as usize].iter().all(|&(l, r)| l > r);
+                done = self.pages[p].spans[..self.rows as usize]
+                    .iter()
+                    .all(|&(l, r)| l > r);
                 break;
             }
         }
-        Rendered { drew, done }
-    }
-
-    fn mark(&mut self, (col, row): (u16, u16)) {
-        if row < self.rows && col < self.cols {
-            let s = &mut self.spans[row as usize];
-            *s = (s.0.min(col), s.1.max(col));
+        if self.drawing_hidden && done {
+            self.drawing_hidden = false;
+            drew = true;
+            // The page must be complete in memory before it is shown.
+            display.present();
+            let (x, y) = self.window(p);
+            match display.move_window(x, y) {
+                Some(free_at) => {
+                    self.hidden_free_at = free_at;
+                    self.shown = p;
+                }
+                None => {
+                    // The window is stuck: go on with the page it shows.
+                    self.two_pages = false;
+                    self.pages[self.shown].scrolled = 0;
+                    self.mark_all(self.shown);
+                    done = false;
+                }
+            }
+        }
+        Rendered {
+            drew,
+            done,
+            waiting: false,
         }
     }
 
-    fn mark_all(&mut self) {
-        for s in &mut self.spans[..self.rows as usize] {
-            *s = (0, self.cols - 1);
+    /// Add what changed on the screen since the last call to every page.
+    fn note_changes(&mut self, screen: &mut dyn Screen) {
+        let scrolled = screen.take_scrolled();
+        let (cols, rows) = (self.cols, self.rows);
+        let pages = &mut self.pages;
+        for page in pages.iter_mut() {
+            page.scrolled = page.scrolled.saturating_add(scrolled);
         }
+        screen.take_damage(&mut |d| {
+            for page in pages.iter_mut() {
+                match d {
+                    Damage::All => page.spans[..rows as usize].fill((0, cols - 1)),
+                    Damage::Span { row, left, right } if row < rows => page.mark(row, left, right),
+                    Damage::Span { .. } => {}
+                }
+            }
+        });
     }
 
-    /// Blinking text changes phase: its cells must be drawn again.
-    fn stale_blinking(&mut self) {
-        let cols = self.cols as usize;
-        for i in 0..cols * self.rows as usize {
-            if self.shadow[i].attrs.has(Attrs::BLINK) {
-                self.shadow[i].attrs.0 |= STALE;
-                self.mark(((i % cols) as u16, (i / cols) as u16));
+    /// Mark the cells of page `p` that change without damage: blinking
+    /// text in a new phase, and the cursor's old and new cells.
+    fn update_page(&mut self, p: usize, blink_on: bool, cursor: Option<(u16, u16)>) {
+        if self.pages[p].blink_on != blink_on {
+            self.pages[p].blink_on = blink_on;
+            self.stale_blinking(p);
+        }
+        for (col, row) in [self.pages[p].cursor, cursor].into_iter().flatten() {
+            if row < self.rows && col < self.cols {
+                self.pages[p].mark(row, col, col);
+            }
+        }
+        self.pages[p].cursor = cursor;
+    }
+
+    /// Whether the page on the screen can be brought up to date where it
+    /// is: no scroll, and changes of at most an eighth of the screen (typing,
+    /// the cursor, a status line), which are drawn faster than anyone sees.
+    fn fits_in_place(&self, bg: Rgb) -> bool {
+        let page = &self.pages[self.shown];
+        let changed: u32 = page.spans[..self.rows as usize]
+            .iter()
+            .filter(|(left, right)| left <= right)
+            .map(|&(left, right)| (right - left) as u32 + 1)
+            .sum();
+        page.scrolled == 0
+            && page.margin == Some(bg)
+            && changed <= self.cols as u32 * self.rows as u32 / 8
+    }
+
+    /// Move the screen's place on page `p` by the lines scrolled since the
+    /// page was last drawn on, so the rows still on the screen are already
+    /// there. Past the end of the page, start again at the other end.
+    fn follow_scroll(&mut self, p: usize) {
+        let page = &mut self.pages[p];
+        let scrolled = core::mem::take(&mut page.scrolled);
+        if scrolled == 0 {
+            return;
+        }
+        let spare = self.spare as i32;
+        let top = (page.top as i32).saturating_add(scrolled);
+        page.top = match top {
+            _ if (0..=spare).contains(&top) => top as u16,
+            _ if scrolled > 0 => 0,
+            _ => self.spare,
+        };
+        self.mark_all(p);
+    }
+
+    fn mark_all(&mut self, p: usize) {
+        self.pages[p].spans[..self.rows as usize].fill((0, self.cols - 1));
+    }
+
+    /// Blinking text changes phase: its cells must be drawn again. Those
+    /// in spare rows too, for when the screen gets there.
+    fn stale_blinking(&mut self, p: usize) {
+        let (cols, start) = (self.cols as usize, self.shadow_start(p));
+        let page = &mut self.pages[p];
+        for (i, cell) in self.shadow[start..].iter_mut().enumerate() {
+            let slot = i / cols;
+            if slot >= self.rows as usize + self.spare as usize {
+                break;
+            }
+            if cell.attrs.has(Attrs::BLINK) {
+                cell.attrs.0 |= STALE;
+                let (top, col) = (page.top as usize, (i % cols) as u16);
+                if (top..top + self.rows as usize).contains(&slot) {
+                    page.mark((slot - top) as u16, col, col);
+                }
             }
         }
     }
@@ -391,6 +609,7 @@ impl<'a> Renderer<'a> {
         &mut self,
         display: &mut D,
         quads: &mut Quads<D::Pixel>,
+        p: usize,
         col: u16,
         row: u16,
         cell: &Cell,
@@ -398,11 +617,11 @@ impl<'a> Renderer<'a> {
         let (cw, ch) = (self.cell_w, self.cell_h);
         let logical = (
             self.origin.0 + col as u32 * cw,
-            self.origin.1 + row as u32 * ch,
+            self.page_y(p) + self.origin.1 + (self.pages[p].top + row) as u32 * ch,
             cw,
             ch,
         );
-        let (x0, y0, pw, ph) = self.rotation.rect(self.display, logical);
+        let (x0, y0, pw, ph) = self.rotation.rect(self.buffer, logical);
         quads.set(display, cell.fg, cell.bg);
 
         // Text without lines through it, in cells of at most 32x32: the
@@ -416,7 +635,7 @@ impl<'a> Renderer<'a> {
             if self.glyphs[i].key != key {
                 let mut lines = [[0; 2]; MAX_HEIGHT];
                 let lines = &mut lines[..ph.next_multiple_of(8) as usize];
-                self.cell_lines(cell, lines);
+                self.cell_lines(cell, true, lines);
                 let slot = &mut self.glyphs[i];
                 slot.key = key;
                 for (kept, line) in slot.lines.iter_mut().zip(lines) {
@@ -440,7 +659,7 @@ impl<'a> Renderer<'a> {
 
         let mut lines = [[0; 2]; MAX_HEIGHT];
         let lines = &mut lines[..ph.next_multiple_of(8) as usize];
-        self.cell_lines(cell, lines);
+        self.cell_lines(cell, self.pages[p].blink_on, lines);
         let mut line = Aligned([quads.pixels[0]; SPAN / 4]);
         for (y, mask) in (y0..y0 + ph).zip(lines) {
             quads.expand(mask[0], &mut line.0[..8]);
@@ -450,14 +669,15 @@ impl<'a> Renderer<'a> {
     }
 
     /// The physical lines of a cell: its glyph with underline, strike and
-    /// cursor lines. `out` as for [`physical_lines`].
-    fn cell_lines(&self, cell: &Cell, out: &mut [LineMask]) {
+    /// cursor lines, in blink phase `blink_on`. `out` as for
+    /// [`physical_lines`].
+    fn cell_lines(&self, cell: &Cell, blink_on: bool, out: &mut [LineMask]) {
         let (cw, ch) = (self.cell_w, self.cell_h);
         // Glyph rows in logical orientation, leftmost pixel in bit cw - 1.
         let mut bits = [0u32; MAX_HEIGHT];
         let bits = &mut bits[..ch as usize];
         let all = if cw == 32 { u32::MAX } else { (1 << cw) - 1 };
-        let hidden = cell.attrs.has(Attrs::BLINK) && !self.blink_on;
+        let hidden = cell.attrs.has(Attrs::BLINK) && !blink_on;
         let mut lines = 0u64;
         if !hidden {
             let font = match self.fonts.bold {
@@ -499,21 +719,22 @@ impl<'a> Renderer<'a> {
         physical_lines(self.rotation, bits, cw, out);
     }
 
-    /// Fill the display outside the grid with `colour`.
-    fn fill_margins<D: Display>(&self, display: &mut D, colour: Rgb) {
-        let grid = (
-            self.origin.0,
-            self.origin.1,
-            self.cols as u32 * self.cell_w,
-            self.rows as u32 * self.cell_h,
-        );
-        let (gx, gy, gw, gh) = self.rotation.rect(self.display, grid);
-        let (w, h) = self.display;
-        let p = display.pixel(colour);
-        fill(display, (0, 0, w, gy), p);
-        fill(display, (0, gy + gh, w, h - gy - gh), p);
-        fill(display, (0, gy, gx, gh), p);
-        fill(display, (gx + gw, gy, w - gx - gw, gh), p);
+    /// Fill page `p` outside the grid (and its spare rows) with `colour`.
+    fn fill_margins<D: Display>(&self, display: &mut D, p: usize, colour: Rgb) {
+        let (w, h) = (self.rotation.logical(self.display).0, self.page_height());
+        let y = self.page_y(p);
+        let (gx, gy) = self.origin;
+        let gw = self.cols as u32 * self.cell_w;
+        let gh = (self.rows + self.spare) as u32 * self.cell_h;
+        let pixel = display.pixel(colour);
+        for r in [
+            (0, y, w, gy),
+            (0, y + gy + gh, w, h - gy - gh),
+            (0, y + gy, gx, gh),
+            (gx + gw, y + gy, w - gx - gw, gh),
+        ] {
+            fill(display, self.rotation.rect(self.buffer, r), pixel);
+        }
     }
 }
 
@@ -769,6 +990,7 @@ mod tests {
         cursor: Option<(u16, u16)>,
         style: CursorStyle,
         damage: Vec<Damage>,
+        scrolled: i32,
     }
 
     impl Grid {
@@ -779,6 +1001,7 @@ mod tests {
                 cursor: None,
                 style: CursorStyle::default(),
                 damage: vec![Damage::All],
+                scrolled: 0,
             }
         }
         fn set(&mut self, col: u16, row: u16, cell: Cell) {
@@ -802,6 +1025,9 @@ mod tests {
         }
         fn take_damage(&mut self, mark: &mut dyn FnMut(Damage)) {
             self.damage.drain(..).for_each(mark);
+        }
+        fn take_scrolled(&mut self) -> i32 {
+            core::mem::take(&mut self.scrolled)
         }
         fn background(&self) -> Rgb {
             crate::screen::DEFAULT_BG
@@ -913,7 +1139,7 @@ mod tests {
                 };
                 physical_lines(
                     rot,
-                    &mut bits.clone()[..ch as usize],
+                    &mut { bits }[..ch as usize],
                     cw,
                     &mut lines[..len.next_multiple_of(8) as usize],
                 );
@@ -1189,7 +1415,8 @@ mod tests {
             out,
             Rendered {
                 drew: false,
-                done: true
+                done: true,
+                waiting: false
             }
         );
     }
@@ -1256,5 +1483,288 @@ mod tests {
         assert!(
             Renderer::new(fonts, Rotation::R0, (3, 12), 3, 2, &mut shadow, &mut glyphs).is_none()
         );
+    }
+
+    /// A display showing a window of a larger buffer. The window moves at
+    /// once, but its old place counts as visible for `DELAY` longer.
+    struct Windowed {
+        fb: Fb,
+        window: (u32, u32),
+        size: (u32, u32),
+        old: Option<(u32, u32)>,
+        now: u64,
+        free_at: u64,
+        moves: u32,
+        stuck: bool,
+        /// Pixels written where they could be seen since the last reset.
+        seen: usize,
+    }
+
+    const DELAY: u64 = 10;
+
+    impl Windowed {
+        fn new(size: (u32, u32), buffer: (u32, u32)) -> Self {
+            Windowed {
+                fb: Fb::new(buffer.0, buffer.1),
+                window: (0, 0),
+                size,
+                old: None,
+                now: 0,
+                free_at: 0,
+                moves: 0,
+                stuck: false,
+                seen: 0,
+            }
+        }
+        /// What is on the screen.
+        fn picture(&self) -> Vec<u32> {
+            let ((x0, y0), (w, h)) = (self.window, self.size);
+            (0..w * h)
+                .map(|i| self.fb.at(x0 + i % w, y0 + i / w))
+                .collect()
+        }
+    }
+
+    impl Display for Windowed {
+        type Pixel = u32;
+        fn size(&self) -> (u32, u32) {
+            self.size
+        }
+        fn pixel(&self, c: Rgb) -> u32 {
+            self.fb.pixel(c)
+        }
+        fn write_span(&mut self, x: u32, y: u32, pixels: &[u32]) {
+            let old = self.old.filter(|_| self.now < self.free_at);
+            for (wx, wy) in [Some(self.window), old].into_iter().flatten() {
+                let (w, h) = self.size;
+                if x < wx + w && x + pixels.len() as u32 > wx && (wy..wy + h).contains(&y) {
+                    self.seen += pixels.len();
+                }
+            }
+            self.fb.write_span(x, y, pixels);
+        }
+        fn present(&mut self) {}
+        fn move_window(&mut self, x: u32, y: u32) -> Option<u64> {
+            if self.stuck {
+                return None;
+            }
+            assert!(x + self.size.0 <= self.fb.w && y + self.size.1 <= self.fb.h);
+            self.old = Some(self.window);
+            self.window = (x, y);
+            self.free_at = self.now + DELAY;
+            self.moves += 1;
+            Some(self.free_at)
+        }
+    }
+
+    /// Scroll all rows of `g` but the last `keep` up by `n` (negative:
+    /// down).
+    fn scroll(g: &mut Grid, keep: usize, n: i32) {
+        let cols = g.cols as usize;
+        let end = g.cells.len() - keep * cols;
+        let by = (n.unsigned_abs() as usize * cols).min(end);
+        let region = &mut g.cells[..end];
+        if n > 0 {
+            region.rotate_left(by);
+            region[end - by..].fill(Cell::default());
+        } else {
+            region.rotate_right(by);
+            region[..by].fill(Cell::default());
+        }
+        g.scrolled += n;
+        g.damage.push(Damage::All);
+    }
+
+    const COLS: u16 = 4;
+    const ROWS: u16 = 8;
+
+    /// Random typing, scrolling, blinking and cursor moves on two pages:
+    /// the window always shows what a new renderer draws, and rows of a
+    /// state drawn on the hidden page are never seen before it is done.
+    #[test]
+    fn two_pages_show_the_same_picture() {
+        let (normal, bold) = (font(false), font(true));
+        let fonts = Fonts {
+            normal: PackedFont::new(&normal).unwrap(),
+            bold: PackedFont::new(&bold),
+        };
+        // Without margins (3 spare rows) and with (none).
+        for (margin, spare) in [(0, 3), (2, 0)] {
+            for rotation in [Rotation::R0, Rotation::R90, Rotation::R180, Rotation::R270] {
+                let logical = (COLS as u32 * 4 + margin, ROWS as u32 * 6 + margin);
+                let size = rotation.logical(logical);
+                let buffer = rotation.logical((logical.0, 2 * logical.1 + 2 * 3 * 6 + 5));
+                let mut shadow = vec![Cell::default(); 4 * 8 * 4];
+                let mut glyphs = [Glyph::EMPTY; 8];
+                let mut r =
+                    Renderer::new(fonts, rotation, size, COLS, ROWS, &mut shadow, &mut glyphs)
+                        .unwrap();
+                let mut d = Windowed::new(size, buffer);
+                assert!(r.use_buffer(buffer, &mut d));
+                assert_eq!(r.spare_rows(), Some(spare));
+                let mut g = Grid::new(COLS, ROWS);
+                g.cursor = Some((0, 0));
+                let mut seed = 0x1234_5678u32;
+                let mut random = |n: u32| {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (seed >> 8) % n
+                };
+                let mut now = 0;
+                for step in 0..600 {
+                    match random(5) {
+                        0 | 1 => {
+                            let attrs = [0, Attrs::BLINK, Attrs::BOLD, Attrs::UNDERLINE];
+                            let cell = a(attrs[random(4) as usize]);
+                            g.set(random(4) as u16, random(8) as u16, cell);
+                        }
+                        2 => scroll(&mut g, random(2) as usize, random(3) as i32 + 1),
+                        3 => scroll(&mut g, 1, -(random(3) as i32) - 1),
+                        _ => g.cursor = Some((random(4) as u16, random(8) as u16)),
+                    }
+                    if random(10) == 0 {
+                        now += BLINK_HALF_PERIOD_US;
+                    }
+                    // Draw a few rows per call until the state is shown.
+                    let before = d.moves;
+                    d.seen = 0;
+                    loop {
+                        now += 4;
+                        d.now = now;
+                        let mut left = 3;
+                        let out = r.render_until(&mut g, &mut d, now, &mut || {
+                            left -= 1;
+                            left > 0
+                        });
+                        if out.done && !out.waiting {
+                            break;
+                        }
+                    }
+                    if d.moves > before {
+                        assert_eq!(d.seen, 0, "{rotation:?} step {step}: drawn in sight");
+                    }
+                    let mut shadow = vec![Cell::default(); 32];
+                    let mut one =
+                        Renderer::new(fonts, rotation, size, COLS, ROWS, &mut shadow, &mut [])
+                            .unwrap();
+                    let mut fb = Fb::new(size.0, size.1);
+                    g.damage.push(Damage::All);
+                    one.render(&mut g, &mut fb, now);
+                    assert!(d.picture() == fb.px, "{rotation:?} step {step}");
+                }
+                assert!(d.moves > 100);
+            }
+        }
+    }
+
+    #[test]
+    fn a_scroll_draws_only_new_rows() {
+        let normal = font(false);
+        let fonts = Fonts {
+            normal: PackedFont::new(&normal).unwrap(),
+            bold: None,
+        };
+        let mut shadow = vec![Cell::default(); 4 * 12 * 2];
+        let (size, buffer) = ((16, 48), (16, 144));
+        let mut r =
+            Renderer::new(fonts, Rotation::R0, size, COLS, ROWS, &mut shadow, &mut []).unwrap();
+        let mut d = Windowed::new(size, buffer);
+        assert!(r.use_buffer(buffer, &mut d));
+        assert_eq!(r.spare_rows(), Some(4));
+        let mut g = Grid::new(COLS, ROWS);
+        // Every row different, so a row in the wrong place is redrawn.
+        let row = |g: &mut Grid, row: u16, n: usize| {
+            for col in 0..COLS {
+                let ch = if n >> col & 1 != 0 { 'A' } else { '-' };
+                g.set(col, row, Cell { ch, ..a(0) });
+            }
+        };
+        for n in 0..ROWS {
+            row(&mut g, n, n as usize);
+        }
+        let mut now = 0;
+        let mut writes = Vec::new();
+        for n in 8..14 {
+            d.fb.writes = 0;
+            now += DELAY;
+            d.now = now;
+            assert!(r.render(&mut g, &mut d, now));
+            writes.push(d.fb.writes / (COLS as usize * 6));
+            scroll(&mut g, 0, 1);
+            row(&mut g, 7, n);
+        }
+        // Both pages in full, then the two lines new since each page was
+        // last drawn on, until its four spare rows run out.
+        assert_eq!(writes[0], 8);
+        assert_eq!(writes[1], 8);
+        assert_eq!(writes[2..5], [2, 2, 2]);
+        assert!(writes[5] > 2);
+    }
+
+    #[test]
+    fn small_changes_stay_on_the_page() {
+        let normal = font(false);
+        let fonts = Fonts {
+            normal: PackedFont::new(&normal).unwrap(),
+            bold: None,
+        };
+        let mut shadow = vec![Cell::default(); 64];
+        let (size, buffer) = ((16, 48), (16, 96));
+        let mut r =
+            Renderer::new(fonts, Rotation::R0, size, COLS, ROWS, &mut shadow, &mut []).unwrap();
+        let mut d = Windowed::new(size, buffer);
+        assert!(r.use_buffer(buffer, &mut d));
+        let mut g = Grid::new(COLS, ROWS);
+        // The page to draw on may still be seen: wait.
+        let out = r.render_until(&mut g, &mut d, DELAY - 1, &mut || true);
+        assert!(out.waiting && !out.drew);
+        d.now = DELAY;
+        assert!(r.render(&mut g, &mut d, DELAY));
+        let moves = d.moves;
+        // Right after a move, a typed character does not wait.
+        g.set(0, 0, a(0));
+        assert!(r.render(&mut g, &mut d, DELAY + 1));
+        assert_eq!(d.moves, moves);
+        assert_eq!(d.picture()[1], 0xffffff);
+        // A window that no longer moves: drawing goes on in place.
+        d.stuck = true;
+        scroll(&mut g, 0, 1);
+        g.set(3, 7, a(0));
+        let now = 3 * DELAY;
+        d.now = now;
+        while !r.render_until(&mut g, &mut d, now, &mut || true).done {}
+        assert_eq!(r.spare_rows(), None);
+        assert_eq!(d.picture()[1], 0);
+        assert_eq!(d.picture()[7 * 6 * 16 + 13], 0xffffff);
+    }
+
+    #[test]
+    fn a_buffer_too_small_for_two_pages_is_not_used() {
+        let normal = font(false);
+        let fonts = Fonts {
+            normal: PackedFont::new(&normal).unwrap(),
+            bold: None,
+        };
+        let size = (16, 48);
+        for (cells, buffer, stuck) in [
+            (64, (16, 95), false),
+            (64, (32, 96), false),
+            (63, (16, 96), false),
+            (64, (16, 96), true),
+        ] {
+            let mut shadow = vec![Cell::default(); cells];
+            let mut r =
+                Renderer::new(fonts, Rotation::R0, size, COLS, ROWS, &mut shadow, &mut []).unwrap();
+            let mut d = Windowed::new(size, buffer);
+            d.stuck = stuck;
+            assert!(!r.use_buffer(buffer, &mut d));
+            r.render(&mut sample_large(), &mut d, 0);
+            assert_eq!(d.picture()[1], 0xffffff, "drawn in the corner");
+        }
+    }
+
+    fn sample_large() -> Grid {
+        let mut g = Grid::new(COLS, ROWS);
+        g.set(0, 0, a(0));
+        g
     }
 }

@@ -372,6 +372,7 @@ pub fn run(fb: Option<Framebuffer>, hold_s: Option<u32>) -> Option<Framebuffer> 
             let mut d = FbDisplay {
                 fb: fbuf,
                 copy: FbCopy::Memcpy,
+                window: None,
             };
             let fb_memcpy = redraw(&mut renderer, &mut screen, &mut d);
             d.copy = FbCopy::Bursts;

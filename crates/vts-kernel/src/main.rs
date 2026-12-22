@@ -241,7 +241,9 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             }
         },
     };
-    mainloop::run(fb, rotation, copy)
+    // vts.pages=1 draws on the visible screen, to compare.
+    let two_pages = arg("vts.pages") != Some("1");
+    mainloop::run(fb, rotation, copy, two_pages)
 }
 
 /// How long `vts.run=all` keeps the bench's results on the screen

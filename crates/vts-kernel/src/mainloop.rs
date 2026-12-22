@@ -5,15 +5,17 @@
 //!
 //! There is no keyboard, network or USB yet, so of the six phases only
 //! render, parser and timers run. The host is a demo source: a page that
-//! shows what the renderer draws (`vts_core::sample::demo_page`), then a
-//! scroll of sample lines through the region above the status line as fast
-//! as the parser budget allows, in turn. The status line on the screen's
+//! shows what the renderer draws (`vts_core::sample::demo_page`), then
+//! sample lines scrolling through the region above the status line, first
+//! one line at a time, then as fast as the parser budget allows. The status line on the screen's
 //! last row and the serial log show the timings.
 //!
 //! Frames are coherent: while the renderer is still drawing a screen state
 //! (its budget ran out), host output waits, so the screen only ever shows
 //! whole states. During a fast scroll it jumps many lines at a time
-//! instead of showing rows from different moments.
+//! instead of showing rows from different moments. If the firmware gives a
+//! framebuffer of two screens, a new state is drawn on the part the display
+//! does not show and then the window moves there (`vts_core::render`).
 
 use core::fmt::Write;
 use core::ptr::addr_of_mut;
@@ -27,8 +29,8 @@ use vts_core::screen::Screen;
 use vts_core::{Attrs, Cell, Display, Rgb, memory, sample};
 use vts_term::Alacritty;
 
-use crate::display::{FbCopy, FbDisplay};
-use crate::fb::Framebuffer;
+use crate::display::{self, FbCopy, FbDisplay};
+use crate::fb::{self, Framebuffer};
 use crate::text::{self, Line};
 use crate::{console, heap, led, note, surface, timer, watchdog};
 
@@ -46,9 +48,17 @@ const SLICE: usize = 4096;
 /// How long each part of the demo runs.
 const DEMO_PART_US: u64 = 20_000_000;
 
-/// Most cells the renderer's shadow holds: Terminus 8x16 on a rotated
-/// 2048x1536 screen (256x96).
-const MAX_CELLS: usize = 256 * 96;
+/// In the demo's slow scroll, one line this often.
+const LINE_US: u64 = 50_000;
+
+/// Most cells the renderer's shadow holds: two pages of Terminus 8x16 on
+/// the largest screen that uses it (1,599 pixels wide, 199 columns) with
+/// about 100 rows each, or two of 128x64 at 16x32 on the panel.
+const MAX_CELLS: usize = 2 * 200 * 100;
+
+/// The longest side of a framebuffer asked for: the limit set in
+/// boot/config.txt (`max_framebuffer_width`).
+const MAX_FB_SIDE: u32 = 4096;
 
 /// All zeros, so the shadow sits in .bss and adds nothing to kernel.img;
 /// the renderer marks every cell stale before its first drawing.
@@ -90,13 +100,26 @@ const LOG_US: u64 = 5_000_000;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Part {
     Page,
+    Lines,
     Scroll,
+}
+
+impl Part {
+    fn name(self) -> &'static str {
+        match self {
+            Part::Page => "page",
+            Part::Lines => "lines",
+            Part::Scroll => "scroll",
+        }
+    }
 }
 
 /// Timings since the last status line.
 #[derive(Default)]
 struct Window {
     render: PhaseStats,
+    /// Drawing time of each finished screen state, over all its frames.
+    state: PhaseStats,
     parser: PhaseStats,
     /// Loop work per frame, without the sleep.
     frame: PhaseStats,
@@ -113,6 +136,7 @@ impl Window {
     fn take(&mut self) -> Window {
         Window {
             render: self.render.take_window(),
+            state: self.state.take_window(),
             parser: self.parser.take_window(),
             frame: self.frame.take_window(),
             bytes: core::mem::take(&mut self.bytes),
@@ -125,18 +149,22 @@ impl Window {
 /// Run the loop with the boot log's framebuffer (or a new one). Never
 /// returns; without a framebuffer it says so and falls back to the
 /// display test's own framebuffer handling.
-pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy) -> ! {
-    let fb = match fb.map(Ok).unwrap_or_else(|| {
-        let (w, h) = crate::fb::display_size().unwrap_or(crate::fb::FALLBACK_SIZE);
-        crate::fb::init(w, h)
-    }) {
+pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy, two_pages: bool) -> ! {
+    let size = fb::display_size().unwrap_or(fb::FALLBACK_SIZE);
+    let (fb, large_fb) = if two_pages {
+        two_page_framebuffer(fb, size, rotation)
+    } else {
+        (fb, false)
+    };
+    let fb = match fb.map(Ok).unwrap_or_else(|| fb::init(size.0, size.1)) {
         Ok(fb) => fb,
         Err(e) => {
             let _ = write!(console::Log, "main loop: no framebuffer ({e:?})\r\n");
             crate::demo::run("main loop had no framebuffer", 0, "", "", None)
         }
     };
-    let mut display = FbDisplay { fb, copy };
+    let window = large_fb.then_some(display::Window { size, rotation });
+    let mut display = FbDisplay { fb, copy, window };
     let size = display.size();
     let (lw, _) = rotation.logical(size);
     let large = lw >= 1600;
@@ -185,7 +213,21 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy) -> ! {
     );
     // From here on the terminal owns the screen; a fault report paints
     // over it.
-    console::show(&display.fb, surface_rotation(rotation));
+    let shown = display.fb.part(0, 0, size);
+    console::show(&shown, surface_rotation(rotation));
+    let buffer = (display.fb.width, display.fb.height);
+    if large_fb {
+        renderer.use_buffer(buffer, &mut display);
+    }
+    let _ = match renderer.spare_rows() {
+        Some(n) => write!(
+            console::Log,
+            "main loop: two pages in a {}x{} buffer, {n} spare rows each\r\n",
+            buffer.0,
+            buffer.1
+        ),
+        None => write!(console::Log, "main loop: one page, drawn in sight\r\n"),
+    };
     watchdog::set_timeout(watchdog::TIMEOUT_MS);
 
     led::init();
@@ -200,6 +242,7 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy) -> ! {
     let mut part = Part::Page;
     let mut page_pending = true;
     let mut line_no = 0u32;
+    let mut next_line = start;
     let mut slice = [0u8; SLICE];
     let mut win = Window::default();
     let mut last = Window::default();
@@ -237,6 +280,11 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy) -> ! {
             if out.drew {
                 display.present();
             }
+            if out.waiting {
+                // The other page is still on the display: try again in the
+                // next loop frame. The parser goes on meanwhile.
+                next_render = frame_start;
+            }
             let took = (timer::now() - frame_start) as u32;
             if out.drew || !out.done {
                 win.render.record(took, budget);
@@ -246,6 +294,7 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy) -> ! {
             if out.done {
                 if out.drew {
                     win.complete += 1;
+                    win.state.record(drawing_us, 0);
                 }
                 if full_pending && out.drew {
                     full_redraw_us = drawing_us;
@@ -289,6 +338,13 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy) -> ! {
             dropped_lines += memory::feed(&mut screen, &slice[..len], limit, in_use);
             win.bytes += len;
         }
+        if parse && part == Part::Lines && parse_start >= next_line {
+            next_line = parse_start + LINE_US;
+            let len = sample::text_line(line_no, cols, &mut slice);
+            line_no = line_no.wrapping_add(1);
+            dropped_lines += memory::feed(&mut screen, &slice[..len], limit, in_use);
+            win.bytes += len;
+        }
         // Answers to host queries have nowhere to go yet.
         while screen.take_reply(&mut slice) > 0 {}
         if parse {
@@ -303,7 +359,19 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy) -> ! {
             let again = match id {
                 TimerId::Status => {
                     last = win.take();
-                    status_line(&mut screen, cols, rows, &last, full_redraw_us, part);
+                    let pages = if renderer.spare_rows().is_some() {
+                        2
+                    } else {
+                        1
+                    };
+                    status_line(
+                        &mut screen,
+                        (cols, rows),
+                        &last,
+                        full_redraw_us,
+                        part,
+                        pages,
+                    );
                     now + STATUS_US
                 }
                 TimerId::Log => {
@@ -312,7 +380,8 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy) -> ! {
                 }
                 TimerId::DemoPart => {
                     part = match part {
-                        Part::Page => Part::Scroll,
+                        Part::Page => Part::Lines,
+                        Part::Lines => Part::Scroll,
                         Part::Scroll => {
                             page_pending = true;
                             Part::Page
@@ -351,6 +420,60 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy) -> ! {
     }
 }
 
+/// A framebuffer with room for two screens one below the other (as the
+/// rotated terminal sees them), in exchange for `fb`. Without one, a
+/// framebuffer of the display's size, or `None` if that fails too. The
+/// flag says whether it is larger than the display.
+fn two_page_framebuffer(
+    fb: Option<Framebuffer>,
+    size: (u32, u32),
+    rotation: Rotation,
+) -> (Option<Framebuffer>, bool) {
+    let sideways = matches!(rotation, Rotation::R90 | Rotation::R270);
+    let (long, asked) = if sideways {
+        (size.0, (MAX_FB_SIDE, size.1))
+    } else {
+        (size.1, (size.0, MAX_FB_SIDE))
+    };
+    if 2 * long > MAX_FB_SIDE {
+        return (fb, false);
+    }
+    if let Some(f) = fb {
+        console::hide();
+        fb::release(f);
+    }
+    match fb::init_virtual(size, asked) {
+        Ok((f, window)) => {
+            let _ = write!(
+                console::Log,
+                "main loop: asked for a virtual {}x{}, got {}x{} at {:#x}, window {}x{}\r\n",
+                asked.0,
+                asked.1,
+                f.width,
+                f.height,
+                f.base,
+                window.0,
+                window.1
+            );
+            let got = if sideways { f.width } else { f.height };
+            if window == size && got >= 2 * long {
+                f.clear(0);
+                return (Some(f), true);
+            }
+            fb::release(f);
+        }
+        Err(e) => {
+            let _ = write!(
+                console::Log,
+                "main loop: a virtual {}x{} was refused ({e:?})\r\n",
+                asked.0,
+                asked.1
+            );
+        }
+    }
+    (fb::init(size.0, size.1).ok(), false)
+}
+
 fn in_use() -> usize {
     heap::stats().map_or(0, |s| s.in_use)
 }
@@ -361,14 +484,21 @@ fn ms(us: u32) -> (u32, u32) {
 
 /// Write the timings onto the last row, in inverse video, without moving
 /// the cursor (DECSC / DECRC around it).
-fn status_line(screen: &mut Alacritty, cols: u16, rows: u16, w: &Window, full_us: u32, part: Part) {
-    let r = &w.render;
+fn status_line(
+    screen: &mut Alacritty,
+    (cols, rows): (u16, u16),
+    w: &Window,
+    full_us: u32,
+    part: Part,
+    pages: u32,
+) {
+    let r = &w.state;
     let mut l = Line::new();
     let (avg, max, full) = (ms(r.average_us()), ms(r.max_us), ms(full_us));
     let _ = write!(
         l,
-        " {} | render avg {}.{} max {}.{} ms, full {}.{} ms, {}/s | parse {} KB/s, waited {}/s | over R{} P{} F{} | heap {} KB | {} s",
-        if part == Part::Page { "page" } else { "scroll" },
+        " {} {pages}p | state avg {}.{} max {}.{} ms, full {}.{} ms, {}/s | parse {} KB/s, waited {}/s | over R{} P{} F{} | heap {} KB | {} s",
+        part.name(),
         avg.0,
         avg.1,
         max.0,
@@ -378,7 +508,7 @@ fn status_line(screen: &mut Alacritty, cols: u16, rows: u16, w: &Window, full_us
         w.complete,
         w.bytes >> 10,
         w.waits,
-        r.overruns,
+        w.render.overruns,
         w.parser.overruns,
         w.frame.overruns,
         in_use() >> 10,
@@ -404,13 +534,15 @@ fn log(w: &Window, full_us: u32, dropped_lines: usize, timer_overflows: u32) {
     let (r, p, f) = (&w.render, &w.parser, &w.frame);
     let _ = write!(
         console::Log,
-        "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames); frame work avg {} max {} us ({} overruns); heap {} KB, {} lines trimmed, {} timer overflows\r\n",
+        "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames); frame work avg {} max {} us ({} overruns); heap {} KB, {} lines trimmed, {} timer overflows\r\n",
         r.average_us(),
         r.max_us,
         r.runs,
         r.overruns,
         full_us,
         w.complete,
+        w.state.average_us(),
+        w.state.max_us,
         p.average_us(),
         p.max_us,
         w.bytes >> 10,
@@ -426,7 +558,7 @@ fn log(w: &Window, full_us: u32, dropped_lines: usize, timer_overflows: u32) {
 }
 
 /// The same rotation as the console's type, for fault reports.
-fn surface_rotation(r: Rotation) -> surface::Rotation {
+pub fn surface_rotation(r: Rotation) -> surface::Rotation {
     match r {
         Rotation::R0 => surface::Rotation::R0,
         Rotation::R90 => surface::Rotation::R90,
