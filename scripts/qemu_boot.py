@@ -22,6 +22,7 @@ Also imported by qemu-faults.py. Python 3, standard library only.
 import argparse
 import pathlib
 import selectors
+import socket
 import struct
 import subprocess
 import sys
@@ -51,19 +52,34 @@ def qemu_args(image: pathlib.Path, tags: pathlib.Path) -> list[str]:
     ]
 
 
-def boot(image: pathlib.Path, cmdline: str, until: str, timeout_s: float = 15) -> str:
+def boot(image: pathlib.Path, cmdline: str, until: str, timeout_s: float = 15,
+         options: tuple[str, ...] = (), then: tuple[tuple[str, str], ...] = ()) -> str:
     """Run QEMU headless until `until` appears on the console or the time
-    is up; return the console text."""
+    is up; return the console text.
+
+    `options` go to QEMU as they are. `then` is a script of (text, command)
+    pairs: once the text appears on the console after the point where the
+    last pair matched, the command goes to QEMU's monitor (for example
+    `sendkey a`)."""
     with tempfile.TemporaryDirectory() as tmp:
         tags = pathlib.Path(tmp) / "atags.bin"
         tags.write_bytes(atags(f"{cmdline} {ALWAYS}"))
+        # The monitor connects to us, so there is no socket to wait for.
+        server = socket.create_server(("127.0.0.1", 0))
+        server.settimeout(timeout_s)
+        port = server.getsockname()[1]
         proc = subprocess.Popen(
-            qemu_args(image, tags) + ["-display", "none", "-serial", "stdio", "-monitor", "none"],
+            [*qemu_args(image, tags), *options,
+             "-display", "none", "-serial", "stdio", "-monitor", f"tcp:127.0.0.1:{port}"],
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
         )
         out = b""
+        seen = 0
+        script = list(then)
+        monitor = None
         deadline = time.monotonic() + timeout_s
         try:
+            monitor, _ = server.accept()
             sel = selectors.DefaultSelector()
             sel.register(proc.stdout, selectors.EVENT_READ)
             while time.monotonic() < deadline and until.encode() not in out:
@@ -72,9 +88,15 @@ def boot(image: pathlib.Path, cmdline: str, until: str, timeout_s: float = 15) -
                     if not chunk:
                         break
                     out += chunk
+                while script and (at := out.find(script[0][0].encode(), seen)) >= 0:
+                    seen = at + len(script[0][0])
+                    monitor.sendall(script.pop(0)[1].encode() + b"\n")
         finally:
             proc.kill()
             proc.wait()
+            server.close()
+            if monitor:
+                monitor.close()
         return out.decode(errors="replace").replace("\r\n", "\n")
 
 

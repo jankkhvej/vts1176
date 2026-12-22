@@ -34,6 +34,12 @@ pub fn bus_to_arm(bus: u32) -> usize {
     (bus & 0x3fff_ffff) as usize
 }
 
+/// The bus address of ARM memory, for DMA masters such as the USB
+/// controller.
+pub fn arm_to_bus(addr: usize) -> u32 {
+    addr as u32 | BUS_SDRAM
+}
+
 /// Upper bound on status polls per mailbox step. The firmware can take
 /// tens of milliseconds to set a display mode; this allows roughly a
 /// second at boot. Boot-time setup only, never from the main loop.
@@ -124,6 +130,22 @@ pub fn memory_split() -> Option<MemorySplit> {
         arm: (bus_to_arm(m[5]) as u32, m[6]),
         gpu: (bus_to_arm(m[10]) as u32, m[11]),
     })
+}
+
+const TAG_SET_POWER_STATE: u32 = 0x0002_8001;
+
+/// Device ids (mailbox property interface, "Unique device IDs").
+#[derive(Clone, Copy)]
+pub enum Device {
+    Usb = 3,
+}
+
+/// Switch a device on and wait until its power is stable. False if the
+/// firmware does not know it or left it off.
+pub fn power_on(device: Device) -> bool {
+    // State: bit 0 = on, bit 1 = wait (request) or no such device (answer).
+    let mut msg = Message([0, 0, TAG_SET_POWER_STATE, 8, 8, device as u32, 0b11, 0]);
+    call(&mut msg) && msg.0[6] & 0b11 == 0b01
 }
 
 const TAG_GET_CLOCK_RATE: u32 = 0x0003_0002;

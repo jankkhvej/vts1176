@@ -1,7 +1,8 @@
 //! BCM2835 system timer: a free-running 64-bit counter at 1 MHz with
 //! compare channels (BCM2835 ARM Peripherals, chapter 12). Channel 3 wakes
-//! the CPU from `wfi`; channels 0 and 2 belong to the GPU firmware (FreeBSD
-//! uses channel 3 for the same reason).
+//! the CPU from `wfi`; channel 1 is an alarm for the USB interrupt
+//! handler; channels 0 and 2 belong to the GPU firmware (FreeBSD uses
+//! channel 3 for the same reason).
 
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
@@ -15,12 +16,18 @@ const BASE: usize = PERIPHERAL_BASE + 0x3000;
 const CS: usize = BASE;
 const CLO: usize = BASE + 0x04;
 const CHI: usize = BASE + 0x08;
+const C1: usize = BASE + 0x10;
 const C3: usize = BASE + 0x18;
+/// CS bit for channel 1.
+const MATCH_1: u32 = 1 << 1;
 /// CS bit for channel 3: set on a match, cleared by writing 1.
 const MATCH_3: u32 = 1 << 3;
 
 /// System timer match 3 is GPU interrupt 3.
 pub const IRQ: Irq = Irq::Gpu(3);
+
+/// System timer match 1. Enabled by its user, usb.rs.
+pub const ALARM_IRQ: Irq = Irq::Gpu(1);
 
 /// Wake-up interrupts taken.
 pub static WAKEUPS: AtomicU32 = AtomicU32::new(0);
@@ -96,6 +103,18 @@ pub fn on_interrupt() {
         WAKEUPS.load(Ordering::Relaxed).wrapping_add(1),
         Ordering::Relaxed,
     );
+}
+
+/// Raise [`ALARM_IRQ`] in `us` microseconds (well above the few it takes
+/// to get here and back). Called from interrupt handlers, so nothing comes
+/// between reading the counter and writing the compare value.
+pub fn alarm(us: u32) {
+    write(C1, read(CLO).wrapping_add(us));
+}
+
+/// Called by the IRQ handler: acknowledge the alarm.
+pub fn on_alarm() {
+    write(CS, MATCH_1);
 }
 
 /// Sleep until `deadline` (microseconds, as [`now`]), any interrupt, or

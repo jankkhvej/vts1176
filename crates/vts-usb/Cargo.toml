@@ -1,0 +1,10 @@
+[package]
+name = "vts-usb"
+description = "USB host core: DWC2 register values, control transfers, hubs, enumeration and the HID boot keyboard. Needs no hardware; tested on the host, used by the kernel."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vts-core.workspace = true

@@ -3,11 +3,15 @@
 //! system timer, the watchdog kicked once per frame, and `wfi` until the
 //! next frame or timer.
 //!
-//! There is no keyboard, network or USB yet, so of the six phases only
-//! render, parser and timers run. The host is a demo source: a page that
+//! There is no network yet, so of the six phases keyboard (with USB),
+//! render, parser and timers run. USB is also served while the loop would
+//! sleep, so a transfer that ends is followed by the next one at once. The
+//! host is a demo source: a page that
 //! shows what the renderer draws (`vts_core::sample::demo_page`), then
 //! sample lines scrolling through the region above the status line, first
-//! one line at a time, then as fast as the parser budget allows. The status line on the screen's
+//! one line at a time, then as fast as the parser budget allows. Typing on
+//! the keyboard interrupts the demo and shows what a host would receive,
+//! until no key was pressed for 30 s. The status line on the screen's
 //! last row and the serial log show the timings.
 //!
 //! Frames are coherent: while the renderer is still drawing a screen state
@@ -31,14 +35,17 @@ use vts_term::Alacritty;
 
 use crate::display::{self, FbCopy, FbDisplay};
 use crate::fb::{self, Framebuffer};
+use crate::input::Input;
 use crate::text::{self, Line};
-use crate::{console, heap, led, note, surface, timer, uart, watchdog};
+use crate::{console, heap, led, note, surface, timer, uart, usb, watchdog};
 
 /// One frame of the loop (brief: target 60 per second, about 16 ms).
 const FRAME_US: u64 = 16_000;
 /// Phase budgets per frame (brief, table of phases).
 const RENDER_BUDGET_US: u32 = 8_000;
 const PARSER_BUDGET_US: u32 = 4_000;
+/// Keyboard (0.5 ms) and USB (1 ms) together.
+const INPUT_BUDGET_US: u32 = 1_500;
 /// The panel shows at most 30 frames per second, so a new screen state is
 /// drawn at most that often; a drawing that ran out of time goes on in
 /// the next loop frame.
@@ -47,6 +54,8 @@ const RENDER_PERIOD_US: u64 = 33_333;
 const SLICE: usize = 4096;
 /// How long each part of the demo runs.
 const DEMO_PART_US: u64 = 20_000_000;
+/// The demo goes on when no key was pressed for this long.
+const TYPING_US: u64 = 30_000_000;
 
 /// In the demo's slow scroll, one line this often.
 const LINE_US: u64 = 50_000;
@@ -102,6 +111,7 @@ enum Part {
     Page,
     Lines,
     Scroll,
+    Typing,
 }
 
 impl Part {
@@ -110,6 +120,7 @@ impl Part {
             Part::Page => "page",
             Part::Lines => "lines",
             Part::Scroll => "scroll",
+            Part::Typing => "typing",
         }
     }
 }
@@ -117,6 +128,8 @@ impl Part {
 /// Timings since the last status line.
 #[derive(Default)]
 struct Window {
+    /// Keyboard and USB phase.
+    input: PhaseStats,
     render: PhaseStats,
     /// Drawing time of each finished screen state, over all its frames.
     state: PhaseStats,
@@ -135,6 +148,7 @@ impl Window {
     /// counting from boot.
     fn take(&mut self) -> Window {
         Window {
+            input: self.input.take_window(),
             render: self.render.take_window(),
             state: self.state.take_window(),
             parser: self.parser.take_window(),
@@ -150,7 +164,7 @@ impl Window {
 /// 115200 baud, far longer than a frame, so each frame sends only what the
 /// UART's FIFO has room for.
 struct SerialLine {
-    buf: [u8; 640],
+    buf: [u8; 1024],
     len: usize,
     sent: usize,
 }
@@ -158,23 +172,22 @@ struct SerialLine {
 impl SerialLine {
     const fn new() -> Self {
         SerialLine {
-            buf: [0; 640],
+            buf: [0; 1024],
             len: 0,
             sent: 0,
         }
     }
 
-    /// Ready for a new line: the last one is out.
+    /// Everything is out.
     fn is_empty(&self) -> bool {
         self.sent == self.len
     }
 
-    fn clear(&mut self) {
-        (self.len, self.sent) = (0, 0);
-    }
-
     fn send(&mut self) {
         self.sent += uart::write_ready(&self.buf[self.sent..self.len]);
+        if self.is_empty() {
+            (self.len, self.sent) = (0, 0);
+        }
     }
 }
 
@@ -191,7 +204,13 @@ impl Write for SerialLine {
 /// Run the loop with the boot log's framebuffer (or a new one). Never
 /// returns; without a framebuffer it says so and falls back to the
 /// display test's own framebuffer handling.
-pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy, two_pages: bool) -> ! {
+pub fn run(
+    fb: Option<Framebuffer>,
+    rotation: Rotation,
+    copy: FbCopy,
+    two_pages: bool,
+    mut input: Input,
+) -> ! {
     let size = fb::display_size().unwrap_or(fb::FALLBACK_SIZE);
     let (fb, large_fb) = if two_pages {
         two_page_framebuffer(fb, size, rotation)
@@ -284,6 +303,8 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy, two_pages:
 
     let mut part = Part::Page;
     let mut page_pending = true;
+    // Bytes from the keyboard on their way to the "host".
+    let mut typed = Typed::new();
     let mut line_no = 0u32;
     let mut next_line = start;
     let mut slice = [0u8; SLICE];
@@ -302,6 +323,22 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy, two_pages:
     loop {
         let frame_start = timer::now();
         watchdog::kick();
+
+        // 1. Keyboard, with the USB transfers behind it.
+        note::set(Reason::Running(Phase::Usb));
+        input.poll_usb();
+        let pressed = input.keys(screen.key_modes(), &mut serial, &mut |b| {
+            typed.push(b.as_bytes())
+        });
+        if pressed {
+            if part != Part::Typing {
+                part = Part::Typing;
+                page_pending = true;
+            }
+            let _ = timers.schedule(TimerId::DemoPart, frame_start + TYPING_US);
+        }
+        win.input
+            .record((timer::now() - frame_start) as u32, INPUT_BUDGET_US);
 
         // 2. Render: at most once per panel frame, then until done.
         if !render_done || frame_start >= next_render {
@@ -365,12 +402,17 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy, two_pages:
             let mut l = Line::new();
             let _ = write!(l, "\x1b[1;{}r", rows.max(2) - 1);
             screen.feed(l.as_str().as_bytes());
-            let mut fed = 0;
-            sample::demo_page(cols, &mut |b| {
-                screen.feed(b);
-                fed += b.len();
-            });
-            win.bytes += fed;
+            if part == Part::Typing {
+                screen.feed(b"\x1b[0m\x1b[2J\x1b[H");
+            } else {
+                sample::demo_page(cols, &mut |b| {
+                    screen.feed(b);
+                    win.bytes += b.len();
+                });
+            }
+        }
+        if parse {
+            typed.show(&mut screen);
         }
         while parse && part == Part::Scroll && timer::now() < parse_end {
             let mut len = 0;
@@ -414,6 +456,7 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy, two_pages:
                         full_redraw_us,
                         part,
                         pages,
+                        &input,
                     );
                     now + STATUS_US
                 }
@@ -421,13 +464,13 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy, two_pages:
                     // Skipped in the unlikely case that the last one is
                     // still on its way.
                     if serial.is_empty() {
-                        serial.clear();
                         log(
                             &mut serial,
                             &last,
                             full_redraw_us,
                             dropped_lines,
                             timer_overflows,
+                            input.keyboards(),
                         );
                     }
                     now + LOG_US
@@ -436,7 +479,7 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy, two_pages:
                     part = match part {
                         Part::Page => Part::Lines,
                         Part::Lines => Part::Scroll,
-                        Part::Scroll => {
+                        Part::Scroll | Part::Typing => {
                             page_pending = true;
                             Part::Page
                         }
@@ -456,6 +499,11 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy, two_pages:
                 timer_overflows += 1;
             }
         }
+        if serial.is_empty()
+            && let Some(line) = input.event_line()
+        {
+            let _ = serial.write_str(line.as_str());
+        }
         serial.send();
         win.frame
             .record((timer::now() - frame_start) as u32, FRAME_US as u32);
@@ -469,9 +517,51 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy, two_pages:
         let wake = timers
             .next_deadline()
             .map_or(next_frame, |t| t.min(next_frame));
+        // Until then USB gets the time: a transfer that ends wakes the CPU.
         while timer::now() < wake {
-            timer::sleep_until(wake);
+            note::set(Reason::Running(Phase::Usb));
+            input.poll_usb();
+            note::set(Reason::Running(Phase::Timers));
+            timer::sleep_until(input.next_deadline().map_or(wake, |t| t.min(wake)));
         }
+    }
+}
+
+/// What the keyboard sends, shown on the screen as there is no host yet:
+/// text as it is, Enter, Tab and Backspace as they work in a shell, other
+/// control characters as `^X`.
+struct Typed {
+    buf: [u8; 256],
+    len: usize,
+}
+
+impl Typed {
+    const fn new() -> Self {
+        Typed {
+            buf: [0; 256],
+            len: 0,
+        }
+    }
+
+    /// Bytes that do not fit are dropped, a whole key at a time.
+    fn push(&mut self, bytes: &[u8]) {
+        if let Some(room) = self.buf[self.len..].get_mut(..bytes.len()) {
+            room.copy_from_slice(bytes);
+            self.len += bytes.len();
+        }
+    }
+
+    fn show(&mut self, screen: &mut Alacritty) {
+        for &b in &self.buf[..self.len] {
+            match b {
+                b'\r' => screen.feed(b"\r\n"),
+                b'\t' => screen.feed(b"\t"),
+                0x7f => screen.feed(b"\x08 \x08"),
+                0..0x20 => screen.feed(&[b'^', b + 0x40]),
+                _ => screen.feed(&[b]),
+            }
+        }
+        self.len = 0;
     }
 }
 
@@ -546,29 +636,47 @@ fn status_line(
     full_us: u32,
     part: Part,
     pages: u32,
+    input: &Input,
 ) {
     let r = &w.state;
     let mut l = Line::new();
     let (avg, max, full) = (ms(r.average_us()), ms(r.max_us), ms(full_us));
-    let _ = write!(
-        l,
-        " {} {pages}p | state avg {}.{} max {}.{} ms, full {}.{} ms, {}/s | parse {} KB/s, waited {}/s | over R{} P{} F{} | heap {} KB | {} s",
-        part.name(),
-        avg.0,
-        avg.1,
-        max.0,
-        max.1,
-        full.0,
-        full.1,
-        w.complete,
-        w.bytes >> 10,
-        w.waits,
-        w.render.overruns,
-        w.parser.overruns,
-        w.frame.overruns,
-        in_use() >> 10,
-        timer::now() / 1_000_000,
-    );
+    if part == Part::Typing {
+        let (avg, max) = (w.input.average_us(), w.input.max_us);
+        let _ = write!(
+            l,
+            " typing | keyboards {}, layout {} (GUI+Space) | {} keys, {} lost | usb avg {avg} max {max} us | over I{} R{} P{} F{} | {} s",
+            input.keyboards(),
+            input.layout().code(),
+            input.presses,
+            input.dropped_keys(),
+            w.input.overruns,
+            w.render.overruns,
+            w.parser.overruns,
+            w.frame.overruns,
+            timer::now() / 1_000_000,
+        );
+    } else {
+        let _ = write!(
+            l,
+            " {} {pages}p | state avg {}.{} max {}.{} ms, full {}.{} ms, {}/s | parse {} KB/s, waited {}/s | over R{} P{} F{} | heap {} KB | {} s",
+            part.name(),
+            avg.0,
+            avg.1,
+            max.0,
+            max.1,
+            full.0,
+            full.1,
+            w.complete,
+            w.bytes >> 10,
+            w.waits,
+            w.render.overruns,
+            w.parser.overruns,
+            w.frame.overruns,
+            in_use() >> 10,
+            timer::now() / 1_000_000,
+        );
+    }
     let mut out = Line::new();
     let _ = write!(out, "\x1b7\x1b[{rows};1H\x1b[0;7m");
     screen.feed(out.as_str().as_bytes());
@@ -585,11 +693,18 @@ fn status_line(
     screen.feed(b"\x1b8");
 }
 
-fn log(out: &mut SerialLine, w: &Window, full_us: u32, dropped_lines: usize, timer_overflows: u32) {
+fn log(
+    out: &mut SerialLine,
+    w: &Window,
+    full_us: u32,
+    dropped_lines: usize,
+    timer_overflows: u32,
+    keyboards: usize,
+) {
     let (r, p, f) = (&w.render, &w.parser, &w.frame);
     let _ = write!(
         out,
-        "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames); frame work avg {} max {} us ({} overruns); heap {} KB, {} lines trimmed, {} timer overflows\r\n",
+        "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames); frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {keyboards} keyboard(s), {} usb interrupts; heap {} KB, {} lines trimmed, {} timer overflows\r\n",
         r.average_us(),
         r.max_us,
         r.runs,
@@ -606,6 +721,10 @@ fn log(out: &mut SerialLine, w: &Window, full_us: u32, dropped_lines: usize, tim
         f.average_us(),
         f.max_us,
         f.overruns,
+        w.input.average_us(),
+        w.input.max_us,
+        w.input.overruns,
+        usb::INTERRUPTS.load(Ordering::Relaxed),
         in_use() >> 10,
         dropped_lines,
         timer_overflows,

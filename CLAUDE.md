@@ -92,8 +92,8 @@ errors, and held keys may slow only themselves.
    scrollback and glyphs, each with a hard cap.
 9. Autorepeat is generated locally, capped at 30/s, and collapses when the SSH
    send buffer is backed up. Never drop a fresh key press or release.
-10. Failing USB devices get reset with back-off (100 ms, 1 s, 10 s) and are
-    powered off after five failures until replugged.
+10. Failing USB devices get reset with back-off (100 ms, 1 s, 10 s) and
+    their port stays disabled after five failures until they are replugged.
 11. Hardware watchdog kicked once per loop; a 2 s stall reboots and the reason is
     shown on next boot.
 12. Never write to the SD card while running. Only explicit setup-menu saves and

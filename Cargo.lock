@@ -464,6 +464,7 @@ dependencies = [
  "vts-board",
  "vts-core",
  "vts-term",
+ "vts-usb",
 ]
 
 [[package]]
@@ -471,6 +472,13 @@ name = "vts-term"
 version = "0.1.0"
 dependencies = [
  "vts-alacritty",
+ "vts-core",
+]
+
+[[package]]
+name = "vts-usb"
+version = "0.1.0"
+dependencies = [
  "vts-core",
 ]
 
