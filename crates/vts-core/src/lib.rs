@@ -16,6 +16,7 @@ extern crate alloc;
 pub mod font;
 pub mod keyboard;
 pub mod layout;
+pub mod layoutbar;
 pub mod memory;
 pub mod render;
 pub mod sample;

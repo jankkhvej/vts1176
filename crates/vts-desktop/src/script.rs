@@ -9,9 +9,13 @@
 //! - `type KEYS` presses the keys that give KEYS on a US keyboard, through
 //!   the key encoder and the current layout (`type ghbdsn` on `ua` types
 //!   "привіт"). `altgr KEYS` does the same with Right Alt held.
+//! - `layouts CODES` picks the layouts GUI+Space switches between.
+//! - `down KEY`, `up KEY` press and release `gui`, `shift`, `space` or
+//!   `esc`.
 //! - `wait [MS]` reads output until there has been none for MS
 //!   milliseconds (default 300), at most 10 seconds.
-//! - `snap NAME` writes `NAME.txt` (characters and cursor) and `NAME.png`.
+//! - `snap NAME` writes `NAME.txt` (characters and cursor) and `NAME.png`,
+//!   both with what a layout switch shows.
 //!
 //! While the script runs, the screen is also drawn the way the main loop
 //! draws it: after every read, only what changed. At each `snap` that
@@ -24,7 +28,8 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use vts_core::keyboard::{KeyEncoder, KeyModes, Layout};
+use vts_core::keyboard::{KeyEncoder, KeyModes, Layout, SwitchKey, usage};
+use vts_core::layoutbar::LayoutBar;
 use vts_core::render::{Fonts, GLYPH_SLOTS, Glyph, Renderer, Rotation};
 use vts_core::screen::Screen;
 use vts_core::{Cell, KeyEvent, Modifiers, Transport, TransportError};
@@ -41,6 +46,17 @@ struct Session {
     pty: Pty,
     screen: Alacritty,
     encoder: KeyEncoder,
+    bar: LayoutBar,
+    /// Modifiers that `down` holds.
+    held: Modifiers,
+    start: Instant,
+}
+
+impl Session {
+    fn update_bar(&mut self) {
+        let now_us = self.start.elapsed().as_micros() as u64;
+        self.bar.update(now_us, &self.encoder);
+    }
 }
 
 pub fn run(
@@ -100,6 +116,9 @@ pub fn run(
                 pty,
                 screen,
                 encoder: KeyEncoder::single(Layout::Us),
+                bar: LayoutBar::default(),
+                held: Modifiers::default(),
+                start: Instant::now(),
             });
             continue;
         }
@@ -115,6 +134,36 @@ pub fn run(
                 let layout =
                     Layout::from_code(arg).ok_or_else(|| at(format!("layout: unknown {arg}")))?;
                 s.encoder = KeyEncoder::single(layout);
+            }
+            "layouts" => {
+                let list: Vec<Layout> = Layout::list(arg).collect();
+                s.encoder = KeyEncoder::new(&list, SwitchKey::GuiSpace);
+                s.bar = LayoutBar::default();
+                s.update_bar();
+            }
+            "down" | "up" => {
+                let usage = match arg {
+                    "gui" => usage::LEFT_GUI,
+                    "shift" => usage::LEFT_SHIFT,
+                    "space" => usage::SPACE,
+                    "esc" => usage::ESCAPE,
+                    _ => return Err(at(format!("{cmd}: unknown key {arg}"))),
+                };
+                let pressed = cmd == "down";
+                let bit = Modifiers::bit_for(usage).unwrap_or(0);
+                s.held.0 = if pressed {
+                    s.held.0 | bit
+                } else {
+                    s.held.0 & !bit
+                };
+                let ev = KeyEvent {
+                    usage,
+                    pressed,
+                    modifiers: s.held,
+                };
+                let bytes = s.encoder.encode(&ev, KeyModes::default());
+                s.update_bar();
+                write_all(&mut s.pty, bytes.as_bytes()).map_err(at)?;
             }
             "type" | "altgr" => {
                 let extra = if cmd == "altgr" {
@@ -150,7 +199,16 @@ pub fn run(
                 if arg.is_empty() || arg.contains('/') {
                     return Err(at("snap: give a plain file name".into()));
                 }
-                snap(&mut s.screen, &mut live, fonts, rotation, out, arg).map_err(at)?;
+                s.update_bar();
+                snap(
+                    &mut s.bar.over(&mut s.screen),
+                    &mut live,
+                    fonts,
+                    rotation,
+                    out,
+                    arg,
+                )
+                .map_err(at)?;
             }
             _ => return Err(at(format!("unknown command {cmd}"))),
         }
@@ -175,7 +233,9 @@ fn pump(s: &mut Session, live: &mut Live<'_>, idle: Duration) -> Result<(), Stri
             Ok(0) => std::thread::sleep(Duration::from_millis(5)),
             Ok(n) => {
                 s.screen.feed(&buf[..n]);
-                live.renderer.render(&mut s.screen, &mut live.canvas, 0);
+                s.update_bar();
+                live.renderer
+                    .render(&mut s.bar.over(&mut s.screen), &mut live.canvas, 0);
                 let n = s.screen.take_reply(&mut buf);
                 write_all(&mut s.pty, &buf[..n])?;
                 last = Instant::now();
@@ -200,7 +260,7 @@ fn write_all(pty: &mut Pty, mut bytes: &[u8]) -> Result<(), String> {
 }
 
 fn snap(
-    screen: &mut Alacritty,
+    screen: &mut dyn Screen,
     live: &mut Live<'_>,
     fonts: Fonts<'static>,
     rotation: Rotation,
@@ -338,5 +398,29 @@ mod script_tests {
                         UK: \" £ @ ¬ #\n\
                         UK: \" £ @ ¬ #\n";
         assert!(text.starts_with(expected), "{text}");
+    }
+
+    /// A layout switch: the name after a tap, the list while GUI is held,
+    /// and the screen's own text once they are gone.
+    #[test]
+    fn switch_script_shows_and_hides_the_bar() {
+        let fonts = Fonts {
+            normal: crate::pack(crate::FONT_8X16.0).unwrap(),
+            bold: None,
+        };
+        let out = std::env::temp_dir().join(format!("vts-switch-test-{}", std::process::id()));
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/switch.vts");
+        run(&script, &out, fonts, 40, 6, Rotation::R270).unwrap();
+        let last_row = |name: &str| {
+            let text = fs::read_to_string(out.join(format!("{name}.txt"))).unwrap();
+            text.lines().nth(5).unwrap().to_owned()
+        };
+        let rows = ["before", "tap", "list", "after"].map(last_row);
+        let _ = fs::remove_dir_all(&out);
+        let text = "a status line up to the right-hand edge.";
+        assert_eq!(rows[0], text);
+        assert_eq!(rows[1], format!("{} ua", &text[..36]));
+        assert_eq!(rows[2], format!("{} ua  pl  us  uk", &text[..24]));
+        assert_eq!(rows[3], text);
     }
 }

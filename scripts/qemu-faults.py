@@ -155,16 +155,18 @@ def usb_keyboard(image: pathlib.Path) -> tuple[str | None, str]:
 
 
 def usb_keyboard_on_root(image: pathlib.Path) -> tuple[str | None, str]:
-    """A high-speed keyboard without a hub; the main loop keeps its times.
+    """A high-speed keyboard without a hub, and a layout switch; the main
+    loop keeps its times.
     They are counted in instructions (-icount): otherwise the first key
     press runs over its budget while QEMU translates the code for it."""
     text = boot(
-        image, "vts.keylog=on vts.mode=hello", "timer overflows", timeout_s=30,
+        image, "vts.keylog=on vts.layouts=pl,ua vts.mode=hello", "0 log drops", timeout_s=30,
         options=("-device", "usb-kbd,usb_version=2,port=1", "-icount", "shift=0"),
-        then=(("speed: keyboard", "sendkey a"),),
+        then=(("speed: keyboard", "sendkey a"), ("key: 0x04 up", "sendkey meta_l-spc")),
     )
     return check(text, [
         r"usb: root port device 1, .* high speed: keyboard", r"key: 0x04 down", r"key: 0x04 up",
+        r"keyboard: layout ua",
         MAIN_LOOP + r".*usb and keys .*\(0 overruns\), 1 keyboard\(s\)",
     ]), text
 
