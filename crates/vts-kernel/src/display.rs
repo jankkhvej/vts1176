@@ -93,7 +93,11 @@ impl Display for FbDisplay {
 
     fn move_window(&mut self, x: u32, y: u32) -> Option<u64> {
         let w = self.window?;
-        if fb::set_offset(x, y) != Some((x, y)) {
+        // When calls follow each other closely, the answer can be another
+        // offset although the window did move (board, vts.run=pan-test), so
+        // ask again before giving up on moving it.
+        let asked = Some((x, y));
+        if fb::set_offset(x, y) != asked && fb::get_offset() != asked {
             return None;
         }
         // A fault report must land where the display looks.
