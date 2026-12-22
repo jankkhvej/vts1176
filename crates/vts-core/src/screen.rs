@@ -30,6 +30,15 @@ pub trait Screen {
     /// range positions give a blank cell.
     fn cell(&self, col: u16, row: u16) -> Cell;
 
+    /// The cells of `row` from column `col` on, as many as `out` holds:
+    /// the same as [`Screen::cell`] for each, but an engine can do it with
+    /// far less work per cell.
+    fn cells(&self, col: u16, row: u16, out: &mut [Cell]) {
+        for (i, cell) in out.iter_mut().enumerate() {
+            *cell = self.cell(col.saturating_add(i as u16), row);
+        }
+    }
+
     /// Report what changed since the last call, then forget it. Calls
     /// `mark` once per changed span, or once with [`Damage::All`]. The
     /// cursor's old and new cells count as changed.

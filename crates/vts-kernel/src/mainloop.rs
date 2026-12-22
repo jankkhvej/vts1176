@@ -32,7 +32,7 @@ use vts_term::Alacritty;
 use crate::display::{self, FbCopy, FbDisplay};
 use crate::fb::{self, Framebuffer};
 use crate::text::{self, Line};
-use crate::{console, heap, led, note, surface, timer, watchdog};
+use crate::{console, heap, led, note, surface, timer, uart, watchdog};
 
 /// One frame of the loop (brief: target 60 per second, about 16 ms).
 const FRAME_US: u64 = 16_000;
@@ -146,6 +146,48 @@ impl Window {
     }
 }
 
+/// The timings on their way to the serial log. A line takes about 40 ms at
+/// 115200 baud, far longer than a frame, so each frame sends only what the
+/// UART's FIFO has room for.
+struct SerialLine {
+    buf: [u8; 640],
+    len: usize,
+    sent: usize,
+}
+
+impl SerialLine {
+    const fn new() -> Self {
+        SerialLine {
+            buf: [0; 640],
+            len: 0,
+            sent: 0,
+        }
+    }
+
+    /// Ready for a new line: the last one is out.
+    fn is_empty(&self) -> bool {
+        self.sent == self.len
+    }
+
+    fn clear(&mut self) {
+        (self.len, self.sent) = (0, 0);
+    }
+
+    fn send(&mut self) {
+        self.sent += uart::write_ready(&self.buf[self.sent..self.len]);
+    }
+}
+
+impl Write for SerialLine {
+    /// Text past the end of the buffer is dropped.
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        let n = s.len().min(self.buf.len() - self.len);
+        self.buf[self.len..self.len + n].copy_from_slice(&s.as_bytes()[..n]);
+        self.len += n;
+        Ok(())
+    }
+}
+
 /// Run the loop with the boot log's framebuffer (or a new one). Never
 /// returns; without a framebuffer it says so and falls back to the
 /// display test's own framebuffer handling.
@@ -238,6 +280,7 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy, two_pages:
     let _ = timers.schedule(TimerId::DemoPart, start + DEMO_PART_US);
     let _ = timers.schedule(TimerId::Heartbeat, start + HEARTBEAT_US);
     let mut timer_overflows = 0u32;
+    let mut serial = SerialLine::new();
 
     let mut part = Part::Page;
     let mut page_pending = true;
@@ -375,7 +418,18 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy, two_pages:
                     now + STATUS_US
                 }
                 TimerId::Log => {
-                    log(&last, full_redraw_us, dropped_lines, timer_overflows);
+                    // Skipped in the unlikely case that the last one is
+                    // still on its way.
+                    if serial.is_empty() {
+                        serial.clear();
+                        log(
+                            &mut serial,
+                            &last,
+                            full_redraw_us,
+                            dropped_lines,
+                            timer_overflows,
+                        );
+                    }
                     now + LOG_US
                 }
                 TimerId::DemoPart => {
@@ -402,6 +456,7 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy, two_pages:
                 timer_overflows += 1;
             }
         }
+        serial.send();
         win.frame
             .record((timer::now() - frame_start) as u32, FRAME_US as u32);
 
@@ -530,10 +585,10 @@ fn status_line(
     screen.feed(b"\x1b8");
 }
 
-fn log(w: &Window, full_us: u32, dropped_lines: usize, timer_overflows: u32) {
+fn log(out: &mut SerialLine, w: &Window, full_us: u32, dropped_lines: usize, timer_overflows: u32) {
     let (r, p, f) = (&w.render, &w.parser, &w.frame);
     let _ = write!(
-        console::Log,
+        out,
         "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames); frame work avg {} max {} us ({} overruns); heap {} KB, {} lines trimmed, {} timer overflows\r\n",
         r.average_us(),
         r.max_us,

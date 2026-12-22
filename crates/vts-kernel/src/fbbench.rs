@@ -13,7 +13,10 @@
 //!   renderer writes them) with `memcpy` and with bursts;
 //! - a full redraw of a screen full of text: reading the cells only,
 //!   drawing into nothing (the renderer's own work), into cached RAM, and
-//!   into the framebuffer with `memcpy` and with bursts.
+//!   into the framebuffer with `memcpy` and with bursts;
+//! - one-line scrolls above a status line on two pages, drawn into
+//!   nothing: the cheapest state (only the new rows are drawn), the
+//!   average, and the longest (a page starts again with a full redraw).
 //!
 //! Results go to the serial log and stay on the screen, with the CPU line
 //! from the boot log: for good, or for a while before the next test
@@ -44,6 +47,8 @@ const HOT: usize = 4 * 1024;
 /// Runs of each store test, and of each redraw.
 const STORE_RUNS: u32 = 4;
 const REDRAW_RUNS: u32 = 3;
+/// Screen states of the scroll test.
+const SCROLL_RUNS: u32 = 60;
 const WATCHDOG_MS: u32 = 10_000;
 /// Rows of results kept for the screen.
 const MAX_RESULTS: usize = 24;
@@ -197,6 +202,9 @@ impl Display for NullDisplay {
         black_box((x, y, pixels));
     }
     fn present(&mut self) {}
+    fn move_window(&mut self, _: u32, _: u32) -> Option<u64> {
+        Some(0)
+    }
 }
 
 /// A display in cached RAM, laid out like the framebuffer.
@@ -247,6 +255,66 @@ fn redraw<D: Display>(
         watchdog::kick();
     }
     (total / REDRAW_RUNS, max)
+}
+
+/// Time `SCROLL_RUNS` screen states, each one line further than the last,
+/// on two pages with a third of a screen to spare each, drawn into nothing.
+fn scroll_line(fonts: Fonts<'_>, rotation: Rotation, size: (u32, u32)) -> Line {
+    let mut l = Line::new();
+    let (cols, rows) = render::grid_size(size, rotation, &fonts.normal);
+    // At the panel's size: 4096x2048, as the main loop asks for.
+    let buffer = match rotation {
+        Rotation::R0 | Rotation::R180 => (size.0, size.1 * 8 / 3),
+        Rotation::R90 | Rotation::R270 => (size.0 * 8 / 3, size.1),
+    };
+    let cells = usize::from(cols) * usize::from(rows) * 8 / 3;
+    let mut shadow = vec![mainloop::ZERO_CELL; cells];
+    let mut glyphs = vec![Glyph::EMPTY; GLYPH_SLOTS];
+    let mut display = NullDisplay(size);
+    let renderer = Renderer::new(fonts, rotation, size, cols, rows, &mut shadow, &mut glyphs);
+    let Some(mut renderer) = renderer.filter(|_| rows > 1) else {
+        let _ = write!(l, "scroll: no grid fits");
+        return l;
+    };
+    renderer.use_buffer(buffer, &mut display);
+    let mut screen = Alacritty::new(cols, rows, (8, 16));
+    let mut line = [0u8; 512];
+    let len = sample::text_line(0, cols, &mut line);
+    let mut setup = Line::new();
+    let _ = write!(
+        setup,
+        "\x1b[1;{}r\x1b[{rows};1H\x1b[7m status \x1b[m\x1b[H",
+        rows - 1
+    );
+    screen.feed(setup.as_str().as_bytes());
+    screen.feed(&line[..len]);
+    let (mut feed, mut total, mut min, mut max) = (0u32, 0u32, u32::MAX, 0u32);
+    let mut n = 0;
+    for run in 0..u32::from(rows) + SCROLL_RUNS {
+        n += 1;
+        let len = sample::text_line(n, cols, &mut line);
+        let start = timer::now();
+        screen.feed(&line[..len]);
+        let fed = timer::now();
+        renderer.render(&mut screen, &mut display, 0);
+        let us = (timer::now() - fed) as u32;
+        // The first screenful only fills the screen.
+        if run >= u32::from(rows) {
+            feed += (fed - start) as u32;
+            total += us;
+            min = min.min(us);
+            max = max.max(us);
+        }
+        watchdog::kick();
+    }
+    let _ = write!(
+        l,
+        "one-line scroll {cols}x{rows}, {} spare rows, to nothing, us: parse {}; state min {min} avg {} max {max}",
+        renderer.spare_rows().unwrap_or(0),
+        feed / SCROLL_RUNS,
+        total / SCROLL_RUNS,
+    );
+    l
 }
 
 /// Run the bench. With `hold_s`, keep the results on the screen that long
@@ -346,12 +414,14 @@ pub fn run(fb: Option<Framebuffer>, hold_s: Option<u32>) -> Option<Framebuffer> 
                 let len = sample::text_line(n, cols, &mut line);
                 screen.feed(&line[..len]);
             }
-            // Reading the cells alone.
+            // Reading the cells alone, in pieces as the renderer does.
+            let mut cells = [mainloop::ZERO_CELL; 64];
             let start = timer::now();
             for _ in 0..REDRAW_RUNS {
                 for row in 0..rows {
-                    for col in 0..cols {
-                        black_box(screen.cell(col, row));
+                    for col in (0..cols).step_by(cells.len()) {
+                        screen.cells(col, row, &mut cells);
+                        black_box(&cells);
                     }
                 }
             }
@@ -385,6 +455,7 @@ pub fn run(fb: Option<Framebuffer>, hold_s: Option<u32>) -> Option<Framebuffer> 
                 null.0, null.1, ram.0, ram.1, fb_memcpy.0, fb_memcpy.1, fb_bursts.0, fb_bursts.1
             );
             results.add(l);
+            results.add(scroll_line(fonts, rotation, size));
             Some(show(fbuf, &results, hold_s))
         }
         None => {

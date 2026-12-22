@@ -4,8 +4,8 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use vts_core::Attrs;
 use vts_core::screen::{self, Damage, Screen};
+use vts_core::{Attrs, Cell};
 
 use crate::Alacritty;
 
@@ -393,4 +393,30 @@ fn demo_page_fits_and_ends_at_the_prompt() {
     assert!(s.cell(0, 0).attrs.has(Attrs::BOLD));
     let attrs = rows[2].find("double").map(|i| s.cell(i as u16, 2).attrs);
     assert_eq!(attrs, Some(Attrs(Attrs::DOUBLE_UNDERLINE)));
+}
+
+/// A row read at once is the same as its cells read one by one, whatever
+/// colours and attributes change along it.
+#[test]
+fn cells_match_single_cells() {
+    let mut s = Alacritty::new(20, 3, (8, 16));
+    s.feed(b"ab\x1b[31mcd\x1b[1mef\x1b[7mgh\x1b[0mi\tj\x1b[8mkl\x1b[0m\r\n");
+    s.feed("\x1b[4;38;5;100mx\x1b[48;2;1;2;3my\x1b[24mz\x1b[0m\u{4e2d}\x1b[5;9mq".as_bytes());
+    s.feed(b"\x1b[2;21mw\x1b]4;1;rgb:12/34/56\x1b\\");
+    for reverse in [&b""[..], b"\x1b[?5h"] {
+        s.feed(reverse);
+        // Past the right edge and below the last row too.
+        for row in 0..5 {
+            for col in 0..23 {
+                let mut cells = [Cell {
+                    ch: '!',
+                    ..Cell::default()
+                }; 21];
+                s.cells(col, row, &mut cells);
+                for (i, cell) in cells.iter().enumerate() {
+                    assert_eq!(*cell, s.cell(col + i as u16, row), "{col}+{i},{row}");
+                }
+            }
+        }
+    }
 }

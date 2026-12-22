@@ -97,12 +97,26 @@ impl Default for CursorStyle {
 }
 
 /// One character cell, with its colours resolved for drawing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// Laid out as three words, so that cells are copied and compared by the
+/// word: the renderer compares every cell of the screen after a scroll.
+#[derive(Clone, Copy, Debug, Eq)]
+#[repr(C, align(4))]
 pub struct Cell {
     pub ch: char,
     pub fg: Rgb,
-    pub bg: Rgb,
     pub attrs: Attrs,
+    pub bg: Rgb,
+}
+
+impl PartialEq for Cell {
+    #[inline]
+    fn eq(&self, other: &Cell) -> bool {
+        // The compiler turns bytes side by side into one or two loads.
+        let fg_attrs = |c: &Cell| u32::from_ne_bytes([c.fg.r, c.fg.g, c.fg.b, c.attrs.0]);
+        let bg = |c: &Cell| u32::from_ne_bytes([c.bg.r, c.bg.g, c.bg.b, 0]);
+        self.ch == other.ch && fg_attrs(self) == fg_attrs(other) && bg(self) == bg(other)
+    }
 }
 
 impl Default for Cell {
@@ -191,7 +205,22 @@ pub trait Transport {
 
 #[cfg(test)]
 mod tests {
-    use super::Rgb;
+    use super::{Attrs, Cell, Rgb};
+
+    #[test]
+    fn cells_differ_in_any_field() {
+        assert_eq!(size_of::<Cell>(), 12);
+        let c = Cell::default();
+        assert_eq!(c, c.clone());
+        let mut others = [c; 8];
+        others[0].ch = 'x';
+        for (i, cell) in others[1..7].iter_mut().enumerate() {
+            let rgb = if i < 3 { &mut cell.fg } else { &mut cell.bg };
+            *[&mut rgb.r, &mut rgb.g, &mut rgb.b][i % 3] ^= 1;
+        }
+        others[7].attrs = Attrs(Attrs::BOLD);
+        assert!(others.iter().all(|o| *o != c && c != *o));
+    }
 
     #[test]
     fn rgb565_keeps_the_top_bits() {
