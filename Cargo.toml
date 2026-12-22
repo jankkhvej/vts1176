@@ -33,5 +33,5 @@ vts-core = { path = "crates/vts-core" }
 [profile.release]
 codegen-units = 1
 lto = true
-opt-level = "s"
+opt-level = 2
 debug = true

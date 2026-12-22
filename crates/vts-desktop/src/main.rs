@@ -37,7 +37,7 @@ use std::time::{Duration, Instant};
 
 use vts_core::font::{PackedFont, pack_bdf};
 use vts_core::keyboard::{Autorepeat, KeyEncoder, KeyModes, Layout, SwitchKey};
-use vts_core::render::{Fonts, Renderer, Rotation};
+use vts_core::render::{Fonts, GLYPH_SLOTS, Glyph, Renderer, Rotation};
 use vts_core::screen::Screen;
 use vts_core::{Cell, Display, Keyboard, Transport, TransportError};
 use vts_term::Alacritty;
@@ -205,6 +205,7 @@ fn run(opts: Options) -> Result<(), String> {
     let mut desktop =
         Desktop::new(vts_core::NAME, width, height, window).map_err(|e| format!("window: {e}"))?;
     let mut shadow = vec![Cell::default(); cols as usize * rows as usize];
+    let mut glyphs = vec![Glyph::EMPTY; GLYPH_SLOTS];
     let mut renderer = Renderer::new(
         fonts,
         opts.rotation,
@@ -212,6 +213,7 @@ fn run(opts: Options) -> Result<(), String> {
         cols,
         rows,
         &mut shadow,
+        &mut glyphs,
     )
     .ok_or("renderer: grid does not fit")?;
 

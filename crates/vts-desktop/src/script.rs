@@ -25,7 +25,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use vts_core::keyboard::{KeyEncoder, KeyModes, Layout};
-use vts_core::render::{Fonts, Renderer, Rotation};
+use vts_core::render::{Fonts, GLYPH_SLOTS, Glyph, Renderer, Rotation};
 use vts_core::screen::Screen;
 use vts_core::{Cell, KeyEvent, Modifiers, Transport, TransportError};
 use vts_term::Alacritty;
@@ -56,9 +56,10 @@ pub fn run(
     let font = fonts.normal;
     let (width, height) = crate::framebuffer_size(&font, cols, rows, rotation);
     let mut shadow = vec![Cell::default(); cols as usize * rows as usize];
+    let mut glyphs = vec![Glyph::EMPTY; GLYPH_SLOTS];
     let size = (width as u32, height as u32);
-    let renderer =
-        Renderer::new(fonts, rotation, size, cols, rows, &mut shadow).ok_or("grid does not fit")?;
+    let renderer = Renderer::new(fonts, rotation, size, cols, rows, &mut shadow, &mut glyphs)
+        .ok_or("grid does not fit")?;
     let mut live = Live {
         renderer,
         canvas: Canvas::new(width, height),
@@ -225,8 +226,9 @@ fn snap(
     // A fresh renderer draws every cell.
     let mut canvas = Canvas::new(live.canvas.width, live.canvas.height);
     let mut shadow = vec![Cell::default(); cols as usize * rows as usize];
+    let mut glyphs = vec![Glyph::EMPTY; GLYPH_SLOTS];
     let size = (canvas.width as u32, canvas.height as u32);
-    let mut renderer = Renderer::new(fonts, rotation, size, cols, rows, &mut shadow)
+    let mut renderer = Renderer::new(fonts, rotation, size, cols, rows, &mut shadow, &mut glyphs)
         .ok_or("snap: grid does not fit")?;
     renderer.render(screen, &mut canvas, 0);
     write_png(out, name, &canvas)?;
