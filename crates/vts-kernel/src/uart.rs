@@ -78,6 +78,18 @@ pub fn write_byte(byte: u8) {
     }
 }
 
+/// Send as much of `bytes` as the transmit FIFO takes now, without waiting.
+/// Returns how many bytes that was.
+pub fn write_ready(bytes: &[u8]) -> usize {
+    for (i, &byte) in bytes.iter().enumerate() {
+        if read(FR) & FR_TXFF != 0 {
+            return i;
+        }
+        write(DR, byte as u32);
+    }
+    bytes.len()
+}
+
 pub fn write_str(s: &str) {
     for byte in s.bytes() {
         write_byte(byte);

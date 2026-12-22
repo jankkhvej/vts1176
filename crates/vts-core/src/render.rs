@@ -217,6 +217,9 @@ impl Glyph {
     }
 }
 
+/// Cells read from the screen at once.
+const CHUNK: usize = 64;
+
 const CLEAN: (u16, u16) = (u16::MAX, 0);
 
 /// Marks a shadow cell as not matching what is on the display, so it is
@@ -456,26 +459,29 @@ impl<'a> Renderer<'a> {
                 continue;
             }
             self.pages[p].spans[row as usize] = CLEAN;
-            for col in left..=right.min(self.cols - 1) {
-                let mut cell = screen.cell(col, row);
-                if cursor_shown && cursor == Some((col, row)) {
-                    // On concealed text (SGR 8) or text in its own
-                    // background colour, the cursor would vanish: draw it
-                    // in the background's opposite instead.
-                    if cell.fg == cell.bg {
-                        cell.fg = opposite(cell.bg);
-                    }
-                    match style.shape {
-                        CursorShape::Block => core::mem::swap(&mut cell.fg, &mut cell.bg),
-                        CursorShape::Underline => cell.attrs.0 |= Attrs::CURSOR_UNDERLINE,
-                        CursorShape::Bar => cell.attrs.0 |= Attrs::CURSOR_BAR,
-                    }
+            let end = right.min(self.cols - 1) + 1;
+            for left in (left..end).step_by(CHUNK) {
+                let mut cells = [Cell::default(); CHUNK];
+                let cells = &mut cells[..CHUNK.min((end - left) as usize)];
+                screen.cells(left, row, cells);
+                if let Some((col, _)) = cursor.filter(|c| cursor_shown && c.1 == row)
+                    && let Some(cell) = cells.get_mut(col.wrapping_sub(left) as usize)
+                {
+                    draw_cursor(cell, style.shape);
                 }
-                let i = shadow + (top + row) as usize * self.cols as usize + col as usize;
-                if self.shadow[i] != cell {
-                    self.shadow[i] = cell;
-                    self.draw_cell(display, &mut quads, p, col, row, &cell);
+                let i = shadow + (top + row) as usize * self.cols as usize + left as usize;
+                let mut k = 0;
+                // Most cells are the same: find the next one that is not.
+                while let Some(same) = cells[k..]
+                    .iter()
+                    .zip(&self.shadow[i + k..])
+                    .position(|(new, old)| new != old)
+                {
+                    k += same;
+                    self.shadow[i + k] = cells[k];
+                    self.draw_cell(display, &mut quads, p, left + k as u16, row, &cells[k]);
                     drew = true;
+                    k += 1;
                 }
             }
             if !more() {
@@ -796,6 +802,9 @@ impl<P: Copy> Quads<P> {
     }
 
     /// The 32 pixels of `mask`, most significant bit first.
+    /// A call of its own: inlined into the drawing loop it runs short of
+    /// registers and takes more instructions, not fewer.
+    #[inline(never)]
     fn expand(&self, mut mask: u32, out: &mut [Four<P>]) {
         for four in out {
             mask = mask.rotate_left(4);
@@ -887,6 +896,20 @@ fn fill<D: Display>(display: &mut D, (x, y, w, h): Rect, p: D::Pixel) {
             display.write_span(xx, yy, &line[..n as usize]);
             xx += n;
         }
+    }
+}
+
+/// Put the cursor on `cell`.
+fn draw_cursor(cell: &mut Cell, shape: CursorShape) {
+    // On concealed text (SGR 8) or text in its own background colour, the
+    // cursor would vanish: draw it in the background's opposite instead.
+    if cell.fg == cell.bg {
+        cell.fg = opposite(cell.bg);
+    }
+    match shape {
+        CursorShape::Block => core::mem::swap(&mut cell.fg, &mut cell.bg),
+        CursorShape::Underline => cell.attrs.0 |= Attrs::CURSOR_UNDERLINE,
+        CursorShape::Bar => cell.attrs.0 |= Attrs::CURSOR_BAR,
     }
 }
 

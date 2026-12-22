@@ -9,7 +9,7 @@ use vts_alacritty::grid::Dimensions;
 use vts_alacritty::index::{Column, Line};
 use vts_alacritty::term::cell::Flags;
 use vts_alacritty::term::color::Colors;
-use vts_alacritty::term::{Config, Term, TermDamage, TermMode};
+use vts_alacritty::term::{self, Config, Term, TermDamage, TermMode};
 use vts_alacritty::vte::ansi::{self, NamedColor, Processor, Timeout};
 use vts_core::keyboard::KeyModes;
 use vts_core::screen::{self, Color, Damage, Screen, Style};
@@ -182,6 +182,40 @@ fn color(c: ansi::Color, colors: &Colors) -> Color {
     }
 }
 
+/// The character to draw for a cell.
+fn shown_char(c: &term::cell::Cell) -> char {
+    let blank = Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER | Flags::HIDDEN;
+    // Tabs leave a '\t' in the cell they jump from (for copying text).
+    if c.c == '\t' || c.flags.intersects(blank) {
+        ' '
+    } else {
+        c.c
+    }
+}
+
+impl Alacritty {
+    /// A cell of the engine with its colours resolved for drawing.
+    fn resolve(&self, c: &term::cell::Cell) -> Cell {
+        // Curly, dotted and dashed underlines are drawn as single ones.
+        let single =
+            Flags::UNDERLINE | Flags::UNDERCURL | Flags::DOTTED_UNDERLINE | Flags::DASHED_UNDERLINE;
+        let style = Style {
+            bold: c.flags.contains(Flags::BOLD),
+            dim: c.flags.contains(Flags::DIM),
+            inverse: c.flags.contains(Flags::INVERSE),
+            hidden: c.flags.contains(Flags::HIDDEN),
+            underline: c.flags.intersects(single),
+            double_underline: c.flags.contains(Flags::DOUBLE_UNDERLINE),
+            strike: c.flags.contains(Flags::STRIKEOUT),
+            blink: c.flags.contains(Flags::BLINK),
+            reverse_screen: self.term.mode().contains(TermMode::REVERSE_SCREEN),
+        };
+        let colors = self.term.colors();
+        let (fg, bg) = (color(c.fg, colors), color(c.bg, colors));
+        screen::resolve(shown_char(c), fg, bg, style)
+    }
+}
+
 impl Screen for Alacritty {
     fn feed(&mut self, bytes: &[u8]) {
         self.parser.advance(&mut self.term, bytes);
@@ -203,29 +237,33 @@ impl Screen for Alacritty {
             return Cell::default();
         }
         let c = &self.term.grid()[Line(row as i32)][Column(col as usize)];
-        let spacer = Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER;
-        // Tabs leave a '\t' in the cell they jump from (for copying text).
-        let ch = if c.flags.intersects(spacer) || c.c == '\t' {
-            ' '
-        } else {
-            c.c
-        };
-        // Curly, dotted and dashed underlines are drawn as single ones.
-        let single =
-            Flags::UNDERLINE | Flags::UNDERCURL | Flags::DOTTED_UNDERLINE | Flags::DASHED_UNDERLINE;
-        let style = Style {
-            bold: c.flags.contains(Flags::BOLD),
-            dim: c.flags.contains(Flags::DIM),
-            inverse: c.flags.contains(Flags::INVERSE),
-            hidden: c.flags.contains(Flags::HIDDEN),
-            underline: c.flags.intersects(single),
-            double_underline: c.flags.contains(Flags::DOUBLE_UNDERLINE),
-            strike: c.flags.contains(Flags::STRIKEOUT),
-            blink: c.flags.contains(Flags::BLINK),
-            reverse_screen: self.term.mode().contains(TermMode::REVERSE_SCREEN),
-        };
-        let colors = self.term.colors();
-        screen::resolve(ch, color(c.fg, colors), color(c.bg, colors), style)
+        self.resolve(c)
+    }
+
+    fn cells(&self, col: u16, row: u16, out: &mut [Cell]) {
+        let (cols, rows) = self.size();
+        let n = out.len().min(cols.saturating_sub(col) as usize);
+        let (inside, outside) = out.split_at_mut(if row < rows { n } else { 0 });
+        outside.fill(Cell::default());
+        if inside.is_empty() {
+            return;
+        }
+        let from = Column(col as usize);
+        let line = &self.term.grid()[Line(row as i32)][from..from + inside.len()];
+        // Neighbours mostly share colours and flags: resolve those only
+        // when they change, and take the last result otherwise.
+        let mut last = &line[0];
+        let mut resolved = self.resolve(last);
+        for (c, out) in line.iter().zip(inside) {
+            if c.fg != last.fg || c.bg != last.bg || c.flags != last.flags {
+                resolved = self.resolve(c);
+                last = c;
+            }
+            *out = Cell {
+                ch: shown_char(c),
+                ..resolved
+            };
+        }
     }
 
     fn take_damage(&mut self, mark: &mut dyn FnMut(Damage)) {
