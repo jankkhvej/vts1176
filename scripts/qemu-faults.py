@@ -134,7 +134,7 @@ def main() -> int:
         r"fb-bench: framebuffer \d+x\d+",
         r"framebuffer: u16 stores [\d.]+ .* 64 B spans bursts [\d.]+ MB/s",
         r"cached RAM, lines not in cache: u16 stores",
-        r"cached RAM, 8 KB in cache: u16 stores",
+        r"cached RAM, 4 KB in cache: u16 stores",
         r"redraw \d+x\d+ cells, avg/max us: read cells only \d+; draw to nothing \d+/\d+",
         r"fb-bench: done",
     ]) is None

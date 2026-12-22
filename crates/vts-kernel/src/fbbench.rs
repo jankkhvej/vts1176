@@ -7,7 +7,7 @@
 //! - stores of 1 MB into the framebuffer (normal non-cacheable), into
 //!   cached RAM whose lines are not in the data cache (the ARM1176JZF-S
 //!   does not allocate a line on a write, TRM Table 6-3, so such stores
-//!   also go straight to the write buffer), and into 8 KB of cached RAM
+//!   also go straight to the write buffer), and into 4 KB of cached RAM
 //!   that is in the cache: 16-bit stores, 32-bit stores, 8-word store
 //!   multiples, and 64-byte spans (one rotated 16x32 cell line, as the
 //!   renderer writes them) with `memcpy` and with bursts;
@@ -38,8 +38,9 @@ use crate::text::{self, Line, Painter};
 use crate::{console, cpu, led, mainloop, note, timer, watchdog};
 
 const MB: usize = 1 << 20;
-/// A buffer that stays in the 16 KB data cache.
-const HOT: usize = 8 * 1024;
+/// Size of the copies' source and of the cached target: together half of
+/// the 16 KB data cache, so both stay in it.
+const HOT: usize = 4 * 1024;
 /// Runs of each store test, and of each redraw.
 const STORE_RUNS: u32 = 4;
 const REDRAW_RUNS: u32 = 3;
@@ -156,6 +157,14 @@ fn store_line(results: &mut Results, label: &str, dst: usize, len: usize, repeat
     let mut l = Line::new();
     let _ = write!(l, "{label}:");
     for kind in Store::ALL {
+        // A repeated target is meant to be in the cache: read it first,
+        // as reads allocate lines and writes do not.
+        if repeat > 1 {
+            for i in (0..len).step_by(cpu::CACHE_LINE) {
+                // SAFETY: inside the caller's memory.
+                black_box(unsafe { read_volatile((dst + i) as *const u8) });
+            }
+        }
         let start = timer::now();
         for _ in 0..STORE_RUNS {
             for _ in 0..repeat {
@@ -292,22 +301,17 @@ pub fn run(fb: Option<Framebuffer>, hold_s: Option<u32>) -> Option<Framebuffer> 
         fb_bytes.min(MB) & !63,
         1,
     );
-    let cold = vec![0u32; MB / 4];
+    let mut cold = vec![0u32; MB / 4];
     store_line(
         &mut results,
         "cached RAM, lines not in cache",
-        cold.as_ptr() as usize,
+        cold.as_mut_ptr() as usize,
         MB,
         1,
     );
-    // Read the hot buffer first: reads allocate lines, writes do not.
-    for i in (0..HOT).step_by(cpu::CACHE_LINE) {
-        // SAFETY: inside HOT_TARGET.
-        black_box(unsafe { read_volatile((hot as *const u8).add(i)) });
-    }
     store_line(
         &mut results,
-        "cached RAM, 8 KB in cache",
+        "cached RAM, 4 KB in cache",
         hot as usize,
         HOT,
         MB / HOT,

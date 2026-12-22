@@ -221,7 +221,14 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy) -> ! {
             if render_done {
                 next_render = frame_start + RENDER_PERIOD_US;
             }
-            let deadline = frame_start + u64::from(RENDER_BUDGET_US);
+            // While a state is unfinished the parser waits, so its time
+            // goes to the renderer.
+            let budget = if render_done {
+                RENDER_BUDGET_US
+            } else {
+                RENDER_BUDGET_US + PARSER_BUDGET_US
+            };
+            let deadline = frame_start + u64::from(budget);
             let out = renderer.render_until(&mut screen, &mut display, frame_start, &mut || {
                 timer::now() < deadline
             });
@@ -230,7 +237,7 @@ pub fn run(fb: Option<Framebuffer>, rotation: Rotation, copy: FbCopy) -> ! {
             }
             let took = (timer::now() - frame_start) as u32;
             if out.drew || !out.done {
-                win.render.record(took, RENDER_BUDGET_US);
+                win.render.record(took, budget);
                 drawing_us += took;
             }
             render_done = out.done;

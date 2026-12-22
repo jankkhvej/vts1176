@@ -88,6 +88,8 @@ pub unsafe fn copy_span(copy: FbCopy, dst: *mut u8, src: *const u8, len: usize) 
     // larger than len, with both pointers word aligned.
     unsafe {
         cpu::copy_bursts(dst, src, bursts);
-        core::ptr::copy_nonoverlapping(src.add(bursts), dst.add(bursts), len - bursts);
+        if bursts < len {
+            core::ptr::copy_nonoverlapping(src.add(bursts), dst.add(bursts), len - bursts);
+        }
     }
 }

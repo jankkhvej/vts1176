@@ -330,6 +330,9 @@ fn test(fb: Option<Framebuffer>, (pw, ph): (u32, u32), once: bool) -> Result<(),
             wrong = 0;
             speed_i = (speed_i + 1) % SPEEDS.len();
             if once && speed_i == 0 {
+                // Back to the start, in case the firmware keeps the offset
+                // for the next framebuffer.
+                let _ = fb::set_offset(0, 0);
                 console::hide();
                 fb::release(fbuf);
                 return Ok(());
