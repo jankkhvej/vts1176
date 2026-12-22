@@ -60,6 +60,73 @@ fn lines(start: usize, len: usize) -> impl Iterator<Item = usize> {
     (first..start + len).step_by(CACHE_LINE)
 }
 
+/// Bytes moved by one [`copy_bursts`] step: one load and one store
+/// multiple of 8 words.
+pub const BURST: usize = 32;
+
+/// Copy `len` bytes from `src` to `dst` with load and store multiples of
+/// 8 words. The write buffer keeps a store multiple as one entry and
+/// writes it out as one burst (ARM1176JZF-S TRM, 7.6), where single
+/// stores go out one at a time; this matters for memory the data cache
+/// does not hold, such as the framebuffer.
+///
+/// # Safety
+///
+/// `src` and `dst` are 4-byte aligned, `len` is a multiple of [`BURST`],
+/// `src..src + len` is readable, `dst..dst + len` is writable, and the two
+/// do not overlap.
+pub unsafe fn copy_bursts(dst: *mut u8, src: *const u8, len: usize) {
+    debug_assert!(dst as usize % 4 == 0 && src as usize % 4 == 0 && len.is_multiple_of(BURST));
+    let (mut d, mut s) = (dst, src);
+    let end = src.wrapping_add(len);
+    while s != end {
+        // SAFETY: the caller's contract covers the 32 bytes at `s` and
+        // `d`; both are word aligned, as LDM and STM need. The registers in
+        // the lists are declared as clobbered, so `s` and `d` live in
+        // others.
+        unsafe {
+            asm!(
+                "ldm {s}!, {{r0, r1, r2, r3, r4, r5, r8, r10}}",
+                "stm {d}!, {{r0, r1, r2, r3, r4, r5, r8, r10}}",
+                s = inout(reg) s,
+                d = inout(reg) d,
+                out("r0") _, out("r1") _, out("r2") _, out("r3") _,
+                out("r4") _, out("r5") _, out("r8") _, out("r10") _,
+                options(nostack, preserves_flags),
+            )
+        }
+    }
+}
+
+/// The Auxiliary Control Register (TRM 3.2.8): branch prediction, return
+/// stack and the low-latency bits, as the firmware left them.
+pub fn auxiliary_control() -> u32 {
+    let v: u32;
+    // SAFETY: reading CP15 c1,c0,1 has no side effects.
+    unsafe {
+        asm!("mrc p15, 0, {0}, c1, c0, 1", out(reg) v, options(nomem, nostack, preserves_flags))
+    };
+    v
+}
+
+/// The Cache Type Register (TRM 3.2.3): size and shape of both L1 caches.
+pub fn cache_type() -> u32 {
+    let v: u32;
+    // SAFETY: reading CP15 c0,c0,1 has no side effects.
+    unsafe {
+        asm!("mrc p15, 0, {0}, c0, c0, 1", out(reg) v, options(nomem, nostack, preserves_flags))
+    };
+    v
+}
+
+/// Data and instruction cache sizes in KB from a Cache Type Register
+/// value (TRM, Table 3-9: Size 0b0011 is 4 KB, each step doubles; the
+/// ARM1176JZF-S always has M = 0).
+pub fn cache_sizes_kb(ctr: u32) -> (u32, u32) {
+    let kb = |size: u32| if size == 0 { 0 } else { 1 << (size - 1) };
+    (kb((ctr >> 18) & 0xf), kb((ctr >> 6) & 0xf))
+}
+
 /// Unmask IRQ on the CPU.
 #[inline(always)]
 pub fn enable_irq() {

@@ -7,8 +7,11 @@ serial console to name the right exception, access and fault status. A
 first run without a fault checks that the boot gets past the MMU and that
 a timed sleep wakes up through the timer interrupt, that the terminal
 engine check (engine.rs) fills the scrollback, trims it and frees it all,
-and that the main loop (mainloop.rs) runs and logs its timings. One more
-run checks that `vts.run=display-test` still starts the display test.
+and that the main loop (mainloop.rs) runs and logs its timings. More
+runs check that `vts.run=display-test` still starts the display test, that
+`vts.run=fb-bench` (fbbench.rs) runs to the end, and that `vts.run=all`
+goes from the bench through one pass of the pan test (pan.rs) to the main
+loop.
 
 The hang test arms the watchdog and stops; QEMU resets at once (it does
 not model the timeout), and the next boot must say that the last run was
@@ -123,6 +126,35 @@ def main() -> int:
         failed += 1
         print("  " + text.replace("\n", "\n  "))
 
+    # The memory and drawing bench runs to the end (QEMU's times say
+    # nothing about the board; only that every part runs).
+    text = boot(image, "vts.run=fb-bench vts.mode=hello", "fb-bench: done", timeout_s=60)
+    ok = check(text, [
+        r"cpu: control 0x[0-9a-f]+, aux control 0x[0-9a-f]+, cache type 0x[0-9a-f]+",
+        r"fb-bench: framebuffer \d+x\d+",
+        r"framebuffer: u16 stores [\d.]+ .* 64 B spans bursts [\d.]+ MB/s",
+        r"cached RAM, lines not in cache: u16 stores",
+        r"cached RAM, 4 KB in cache: u16 stores",
+        r"redraw \d+x\d+ cells, avg/max us: read cells only \d+; draw to nothing \d+/\d+",
+        r"fb-bench: done",
+    ]) is None
+    print(f"{'ok  ' if ok else 'FAIL'} fb bench (vts.run=fb-bench)")
+    if not ok:
+        failed += 1
+        print("  " + text.replace("\n", "\n  "))
+
+    # One boot for a whole board test: the bench, one pass of the pan test
+    # (three speeds of 15 s), then the main loop.
+    text = boot(image, "vts.run=all vts.hold=1 vts.mode=hello", "timer overflows", timeout_s=120)
+    ok = check(text, [
+        r"fb-bench: done", r"pan: test virtual size", r"pan: 64 px/frame for 15 s",
+        r"main loop: \d+x\d+ framebuffer, rotation 270, .*copy bursts", main_loop,
+    ]) is None
+    print(f"{'ok  ' if ok else 'FAIL'} whole board test (vts.run=all)")
+    if not ok:
+        failed += 1
+        print("  " + text.replace("\n", "\n  "))
+
     # The hang test: QEMU resets as soon as the watchdog is armed. After
     # the reset the boot log is held for 8 s, the test is skipped and the
     # main loop runs.
@@ -138,7 +170,7 @@ def main() -> int:
         failed += 1
         print("  " + text.replace("\n", "\n  "))
 
-    print(f"{len(TESTS) + 3 - failed} passed, {failed} failed")
+    print(f"{len(TESTS) + 5 - failed} passed, {failed} failed")
     return 1 if failed else 0
 
 

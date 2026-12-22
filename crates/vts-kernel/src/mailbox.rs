@@ -126,6 +126,46 @@ pub fn memory_split() -> Option<MemorySplit> {
     })
 }
 
+const TAG_GET_CLOCK_RATE: u32 = 0x0003_0002;
+const TAG_GET_CLOCK_RATE_MEASURED: u32 = 0x0003_0047;
+
+/// Clock ids (mailbox property interface, "Unique clock IDs").
+#[derive(Clone, Copy)]
+pub enum Clock {
+    Arm = 3,
+    Core = 4,
+    Sdram = 8,
+}
+
+/// A clock's rate in Hz: the one the firmware set, and the one it
+/// measures (which respects clamping and throttling). `None` for each the
+/// firmware does not answer, or reports as 0.
+pub fn clock_rate(clock: Clock) -> (Option<u32>, Option<u32>) {
+    let id = clock as u32;
+    let mut msg = Message([
+        0,
+        0,
+        TAG_GET_CLOCK_RATE,
+        8,
+        0,
+        id,
+        0,
+        TAG_GET_CLOCK_RATE_MEASURED,
+        8,
+        0,
+        id,
+        0,
+        0, // end tag
+    ]);
+    if !call(&mut msg) {
+        return (None, None);
+    }
+    // Only a tag the firmware answered counts (bit 31 of its length word).
+    let answered = |len: u32, hz: u32| (len & 1 << 31 != 0 && hz != 0).then_some(hz);
+    let m = &msg.0;
+    (answered(m[4], m[6]), answered(m[9], m[11]))
+}
+
 fn wait_status_clear(mask: u32) -> bool {
     for _ in 0..SPIN_LIMIT {
         if read(MBOX_STATUS) & mask == 0 {

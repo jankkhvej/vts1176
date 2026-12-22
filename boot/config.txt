@@ -30,7 +30,10 @@ disable_overscan=1
 hdmi_cvt=1536 2048 30 1 0 0 1
 hdmi_group=2
 hdmi_mode=87
-max_framebuffer_width=1536
+# The largest framebuffer the firmware hands out. Wider than the display
+# so the smooth-scroll test (vts.run=pan-test) can get a virtual buffer
+# about twice its width: with 1536 the firmware capped it at 3072.
+max_framebuffer_width=4096
 max_framebuffer_height=2048
 
 # Fallback: 768x1024 at 60 Hz, which the panel's driver board scales up
