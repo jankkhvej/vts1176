@@ -12,7 +12,9 @@ timings; `vts.pages=1` must keep it to one. More
 runs check that `vts.run=display-test` still starts the display test, that
 `vts.run=fb-bench` (fbbench.rs) runs to the end, and that `vts.run=all`
 goes from the bench through one pass of the pan test (pan.rs) to the main
-loop.
+loop. Two runs type on a USB keyboard (input.rs, usb.rs) through QEMU's
+monitor, one of them behind a hub and with a keyboard unplugged and plugged
+in again.
 
 The hang test arms the watchdog and stops; QEMU resets at once (it does
 not model the timeout), and the next boot must say that the last run was
@@ -126,6 +128,47 @@ def one_page(image: pathlib.Path) -> tuple[str | None, str]:
     return check(text, [r"main loop: one page, drawn in sight", MAIN_LOOP]), text
 
 
+def usb_keyboard(image: pathlib.Path) -> tuple[str | None, str]:
+    """A keyboard behind a hub: typing (with Shift and autorepeat), pulled
+    out, and plugged into another port. QEMU's hub is a full-speed one, so
+    split transactions are not part of this."""
+    text = boot(
+        image, "vts.keylog=on vts.mode=hello", "key: 0x06 up", timeout_s=30,
+        options=("-device", "usb-hub,port=1", "-device", "usb-kbd,id=first,port=1.2"),
+        then=(
+            ("speed: keyboard", "sendkey shift-a"),
+            ("key: 0xe1 up", "device_del first"),
+            ("is gone", "device_add usb-kbd,id=second,port=1.5"),
+            ("speed: keyboard", "sendkey c"),
+        ),
+    )
+    return check(text, [
+        r"usb: DWC2 0x4f54[0-9a-f]{4}, \d+ channels",
+        r"usb: root port device 1, .* full speed: hub with \d ports",
+        r"usb: hub 1 port 2 device 2, .*: keyboard",
+        r"key: 0xe1 down, modifiers 0x02", r"key: 0x04 down, modifiers 0x02",
+        r"key: 0x04 up", r"key: 0xe1 up, modifiers 0x00",
+        r"usb: hub 1 port 2 device 2 is gone",
+        r"usb: hub 1 port 5 device 2, .*: keyboard",
+        r"key: 0x06 down, modifiers 0x00", r"key: 0x06 up",
+    ]) or ("no USB failure" if " failed: " in text else None), text
+
+
+def usb_keyboard_on_root(image: pathlib.Path) -> tuple[str | None, str]:
+    """A high-speed keyboard without a hub; the main loop keeps its times.
+    They are counted in instructions (-icount): otherwise the first key
+    press runs over its budget while QEMU translates the code for it."""
+    text = boot(
+        image, "vts.keylog=on vts.mode=hello", "timer overflows", timeout_s=30,
+        options=("-device", "usb-kbd,usb_version=2,port=1", "-icount", "shift=0"),
+        then=(("speed: keyboard", "sendkey a"),),
+    )
+    return check(text, [
+        r"usb: root port device 1, .* high speed: keyboard", r"key: 0x04 down", r"key: 0x04 up",
+        MAIN_LOOP + r".*usb and keys .*\(0 overruns\), 1 keyboard\(s\)",
+    ]), text
+
+
 def display_test(image: pathlib.Path) -> tuple[str | None, str]:
     text = boot(image, "vts.run=display-test vts.mode=hello", "step 1:", timeout_s=30)
     return check(text, [r"Last reset: power-on", r"step 1:"]), text
@@ -180,6 +223,8 @@ def main() -> int:
         ("boot without fault (engine check, main loop)", lambda: normal_boot(image)),
         ("one page (vts.pages=1)", lambda: one_page(image)),
         ("fb bench (vts.run=fb-bench)", lambda: fb_bench(image)),
+        ("USB keyboard behind a hub", lambda: usb_keyboard(image)),
+        ("USB keyboard on the root port", lambda: usb_keyboard_on_root(image)),
         ("display test (vts.run=display-test)", lambda: display_test(image)),
     ] + [(name, lambda name=name: fault_test(image, name)) for name in TESTS]
     failed = 0

@@ -50,12 +50,14 @@ crates/vts-board/    Pi hardware logic tested on the Mac: page tables, fault and
                      decoding, timer arithmetic, timer queue
 crates/vts-core/     terminal core (no_std): Display, Keyboard, Transport, Screen traits,
                      font packing, key encoding and autorepeat, xterm palette
+crates/vts-usb/      USB host core (no_std): DWC2 register values, control transfers, hubs,
+                     enumeration, HID boot keyboard; tested against a simulated bus
 crates/vts-term/     terminal state behind Screen (no_std): the alacritty fork driven by vte
 crates/vts-alacritty/ no_std fork of alacritty_terminal 0.26 grid and term (Apache-2.0)
 crates/vts-vte/      fork of the vte 0.15 escape sequence parser (Apache-2.0 OR MIT)
 crates/vts-desktop/  macOS test harness: minifb window + local shell on a PTY
 crates/vts-kernel/   bare-metal kernel.img for the Pi: startup, MMU and caches, exception
-                     report, interrupts, wake-up timer, UART, mailbox, framebuffer,
+                     report, interrupts, wake-up timer, UART, mailbox, framebuffer, USB,
                      heap, boot check of the terminal engine
 assets/fonts/        bundled Terminus BDF files with their licence
 boot/config.txt      config.txt for the SD card boot partition
@@ -131,5 +133,6 @@ says so at its top.
 
 `crates/vts-board/src/wdog.rs` holds watchdog register values ported from
 [FreeBSD](https://www.freebsd.org/)'s `bcm2835_wdog.c` and keeps its BSD
-2-Clause licence and copyright notice. FreeBSD is the main reference for this
+2-Clause licence and copyright notice; `crates/vts-usb/src/dwc2.rs` does the same
+for the USB controller's register layout from `dwc_otgreg.h`. FreeBSD is the main reference for this
 project's Raspberry Pi hardware code.

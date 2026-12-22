@@ -1,0 +1,445 @@
+//! The BCM2835's USB host controller (Synopsys DWC2) for `vts_usb`.
+//!
+//! Buffer DMA: a channel moves a whole transfer by itself and interrupts
+//! once, when it halts. The interrupt handler only notes the result, or
+//! carries a split transaction to its next part; start-of-frame interrupts
+//! stay off, and the wait between the parts comes from the system timer
+//! (`timer::alarm`). The main loop picks results up in `Host::poll`.
+//!
+//! Register values are in `vts_usb::dwc2`, with their sources. The set-up
+//! order follows Plan 9 `usbdwc.c` (MIT) and FreeBSD `dwc_otg.c`
+//! (BSD-2-Clause).
+
+use core::ptr::{addr_of, addr_of_mut};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+use vts_board::intc::Irq;
+use vts_usb::dwc2::{self, Next, Part, gahbcfg, gint, grstctl, gusbcfg, hcfg, hcint, hprt, reg};
+use vts_usb::host::CHANNELS;
+use vts_usb::{Controller, Dir, Endpoint, MAX_TRANSFER, Outcome, Pid, RootPort, Speed};
+
+use crate::mmio::{self, PERIPHERAL_BASE};
+use crate::{cpu, irq, mailbox, timer};
+
+/// USB controller interrupt (BCM2835 ARM Peripherals, 7.5).
+pub const IRQ: Irq = Irq::Gpu(9);
+
+const BASE: usize = PERIPHERAL_BASE + dwc2::OFFSET;
+const ALL_CHANNELS: u32 = (1 << CHANNELS) - 1;
+
+/// Longest wait for each step of the set-up.
+const SETUP_US: u64 = 100_000;
+
+/// What a channel is doing.
+mod state {
+    pub const IDLE: u32 = 0;
+    pub const RUNNING: u32 = 1;
+    /// `RESULT` and `LEFT` are valid.
+    pub const FINISHED: u32 = 2;
+    /// Told to stop, not halted yet.
+    pub const STOPPING: u32 = 3;
+}
+
+/// Results, as numbers.
+mod code {
+    pub const DONE: u32 = 0;
+    pub const NAK: u32 = 1;
+    pub const STALL: u32 = 2;
+    pub const ERROR: u32 = 3;
+}
+
+// Shared with the interrupt handler. One core, and the handler runs with
+// IRQs masked: plain loads and stores are enough there; the main loop masks
+// IRQs where it reads and writes back.
+static STATE: [AtomicU32; CHANNELS] = [const { AtomicU32::new(state::IDLE) }; CHANNELS];
+/// 0 = whole transfer, 1 = start-split, 2 + n = complete-split n.
+static PART: [AtomicU32; CHANNELS] = [const { AtomicU32::new(0) }; CHANNELS];
+static RESULT: [AtomicU32; CHANNELS] = [const { AtomicU32::new(0) }; CHANNELS];
+/// HCTSIZ at the end.
+static LEFT: [AtomicU32; CHANNELS] = [const { AtomicU32::new(0) }; CHANNELS];
+/// Channels whose complete-split is due at the next alarm.
+static SPLITS_DUE: AtomicU32 = AtomicU32::new(0);
+/// Interrupts taken, for the log.
+pub static INTERRUPTS: AtomicU32 = AtomicU32::new(0);
+/// Why transfers failed: HCINT of the last error, for the log.
+pub static LAST_ERROR: AtomicU32 = AtomicU32::new(0);
+
+/// DMA buffers, whole cache lines each.
+#[repr(C, align(32))]
+struct Buffer([u8; MAX_TRANSFER]);
+static mut BUFFERS: [Buffer; CHANNELS] = [const { Buffer([0; MAX_TRANSFER]) }; CHANNELS];
+const _: () = assert!(MAX_TRANSFER.is_multiple_of(cpu::CACHE_LINE));
+
+static TAKEN: AtomicBool = AtomicBool::new(false);
+
+fn read(offset: usize) -> u32 {
+    mmio::read(BASE + offset)
+}
+
+fn write(offset: usize, value: u32) {
+    mmio::write(BASE + offset, value);
+}
+
+/// Poll until `done`, at most [`SETUP_US`]. Boot only.
+fn wait(mut done: impl FnMut() -> bool) -> bool {
+    let end = timer::now() + SETUP_US;
+    while !done() {
+        if timer::now() > end {
+            return false;
+        }
+    }
+    true
+}
+
+#[derive(Debug)]
+pub enum InitError {
+    /// The firmware did not switch the controller on.
+    NoPower,
+    /// No DWC2 answers (the value of its id register).
+    NotFound(#[allow(dead_code, reason = "shown by Debug")] u32),
+    /// The core reset did not end.
+    Reset,
+    NotHostMode,
+    /// Fewer channels or less FIFO memory than needed.
+    TooSmall,
+    /// Called twice.
+    Taken,
+}
+
+/// What the controller says about itself.
+pub struct Info {
+    pub id: u32,
+    pub channels: u32,
+    pub fifo_words: u32,
+}
+
+/// A transfer as it was started.
+#[derive(Clone, Copy)]
+struct Started {
+    dir: Dir,
+    pid: Pid,
+    max_packet: u16,
+    len: usize,
+}
+
+pub struct Usb {
+    started: [Started; CHANNELS],
+    received: [usize; CHANNELS],
+}
+
+/// Switch the controller on, reset it and put it into host mode with power
+/// on the root port. Takes about 60 ms; boot only.
+pub fn init() -> Result<(Usb, Info), InitError> {
+    if TAKEN.swap(true, Ordering::Relaxed) {
+        return Err(InitError::Taken);
+    }
+    if !mailbox::power_on(mailbox::Device::Usb) {
+        return Err(InitError::NoPower);
+    }
+    cpu::dmb();
+    let id = read(reg::GSNPSID);
+    if !dwc2::is_dwc2(id) {
+        return Err(InitError::NotFound(id));
+    }
+
+    write(reg::GAHBCFG, 0);
+    write(reg::GINTMSK, 0);
+    let idle = || read(reg::GRSTCTL) & grstctl::AHB_IDLE != 0;
+    let started = wait(idle) && {
+        write(reg::GRSTCTL, grstctl::CORE_RESET);
+        wait(|| read(reg::GRSTCTL) & grstctl::CORE_RESET == 0) && wait(idle)
+    };
+    if !started {
+        return Err(InitError::Reset);
+    }
+    // The PHY selection stays as the firmware and the reset left it.
+    let config = read(reg::GUSBCFG) & !(gusbcfg::FORCE_DEVICE | gusbcfg::SRP | gusbcfg::HNP);
+    write(reg::GUSBCFG, config | gusbcfg::FORCE_HOST);
+    cpu::dmb();
+    // The mode takes up to 25 ms to change.
+    timer::delay_ms(50);
+    cpu::dmb();
+    if !wait(|| read(reg::GINTSTS) & gint::HOST_MODE != 0) {
+        return Err(InitError::NotHostMode);
+    }
+    write(reg::PCGCCTL, 0);
+    let clock = read(reg::HCFG) & !(hcfg::FS_LS_ONLY | hcfg::CLOCK_MASK);
+    write(reg::HCFG, clock | hcfg::CLOCK_48);
+
+    let info = Info {
+        id,
+        channels: dwc2::channels(read(reg::GHWCFG2)),
+        fifo_words: dwc2::fifo_words(read(reg::GHWCFG3)),
+    };
+    let fifos = dwc2::fifo_layout(info.fifo_words);
+    let (Some([rx, tx, periodic]), true) = (fifos, info.channels >= CHANNELS as u32) else {
+        return Err(InitError::TooSmall);
+    };
+    write(reg::GRXFSIZ, rx);
+    write(reg::GNPTXFSIZ, tx);
+    write(reg::HPTXFSIZ, periodic);
+    for (flush, bit) in [
+        (grstctl::FLUSH_TX | grstctl::ALL_TX, grstctl::FLUSH_TX),
+        (grstctl::FLUSH_RX, grstctl::FLUSH_RX),
+    ] {
+        write(reg::GRSTCTL, flush);
+        if !wait(|| read(reg::GRSTCTL) & bit == 0) {
+            return Err(InitError::Reset);
+        }
+    }
+
+    for ch in 0..CHANNELS {
+        write(reg::hcint(ch), u32::MAX);
+        write(reg::hcintmsk(ch), hcint::HALTED);
+    }
+    write(reg::HAINTMSK, ALL_CHANNELS);
+    write(reg::GINTSTS, u32::MAX);
+    write(reg::GINTMSK, gint::CHANNELS);
+    write(
+        reg::GAHBCFG,
+        gahbcfg::DMA | gahbcfg::WAIT_AXI_WRITES | gahbcfg::GLOBAL_INTERRUPT,
+    );
+    write(reg::HPRT, hprt::keep(read(reg::HPRT)) | hprt::POWER);
+    cpu::dmb();
+    // A stale match from before a reset finds no split due and does nothing.
+    irq::enable(timer::ALARM_IRQ);
+    irq::enable(IRQ);
+
+    let nothing = Started {
+        dir: Dir::Out,
+        pid: Pid::Data0,
+        max_packet: 8,
+        len: 0,
+    };
+    let usb = Usb {
+        started: [nothing; CHANNELS],
+        received: [0; CHANNELS],
+    };
+    Ok((usb, info))
+}
+
+fn part(n: u32) -> Part {
+    match n {
+        0 => Part::Whole,
+        1 => Part::StartSplit,
+        n => Part::CompleteSplit((n - 2) as u8),
+    }
+}
+
+/// Called by the IRQ handler: channels have halted.
+pub fn on_interrupt() {
+    INTERRUPTS.store(
+        INTERRUPTS.load(Ordering::Relaxed).wrapping_add(1),
+        Ordering::Relaxed,
+    );
+    let halted = read(reg::HAINT) & ALL_CHANNELS;
+    for ch in (0..CHANNELS).filter(|ch| halted & 1 << ch != 0) {
+        let int = read(reg::hcint(ch));
+        write(reg::hcint(ch), int);
+        if int & hcint::HALTED == 0 {
+            continue;
+        }
+        match STATE[ch].load(Ordering::Relaxed) {
+            state::STOPPING => STATE[ch].store(state::IDLE, Ordering::Relaxed),
+            state::RUNNING => {
+                let next = dwc2::after_halt(part(PART[ch].load(Ordering::Relaxed)), int);
+                let result = match next {
+                    Next::CompleteSplit(n) => {
+                        PART[ch].store(2 + u32::from(n), Ordering::Relaxed);
+                        let due = SPLITS_DUE.load(Ordering::Relaxed) | 1 << ch;
+                        SPLITS_DUE.store(due, Ordering::Relaxed);
+                        cpu::dmb();
+                        timer::alarm(dwc2::SPLIT_WAIT_US);
+                        cpu::dmb();
+                        continue;
+                    }
+                    Next::Done => code::DONE,
+                    Next::Nak => code::NAK,
+                    Next::Stall => code::STALL,
+                    Next::Error => {
+                        LAST_ERROR.store(int, Ordering::Relaxed);
+                        code::ERROR
+                    }
+                };
+                LEFT[ch].store(read(reg::hctsiz(ch)), Ordering::Relaxed);
+                RESULT[ch].store(result, Ordering::Relaxed);
+                STATE[ch].store(state::FINISHED, Ordering::Relaxed);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Called by the IRQ handler when the alarm goes off: send the
+/// complete-splits that are due.
+pub fn on_alarm() {
+    let due = SPLITS_DUE.load(Ordering::Relaxed);
+    SPLITS_DUE.store(0, Ordering::Relaxed);
+    cpu::dmb();
+    for ch in (0..CHANNELS).filter(|ch| due & 1 << ch != 0) {
+        write(
+            reg::hcsplt(ch),
+            read(reg::hcsplt(ch)) | dwc2::COMPLETE_SPLIT,
+        );
+        let character = read(reg::hcchar(ch)) & !dwc2::CHANNEL_DISABLE;
+        write(reg::hcchar(ch), character | dwc2::CHANNEL_ENABLE);
+    }
+    cpu::dmb();
+}
+
+impl Controller for Usb {
+    fn root_port(&mut self) -> RootPort {
+        cpu::dmb();
+        let v = read(reg::HPRT);
+        if v & hprt::CHANGES != 0 {
+            write(reg::HPRT, hprt::keep(v) | v & hprt::CHANGES);
+        }
+        cpu::dmb();
+        RootPort {
+            connected: v & hprt::CONNECTED != 0,
+            enabled: v & hprt::ENABLED != 0,
+            speed: hprt::speed(v),
+            changed: v & hprt::CONNECT_CHANGED != 0,
+        }
+    }
+
+    fn root_reset(&mut self, on: bool) {
+        cpu::dmb();
+        let v = hprt::keep(read(reg::HPRT)) & !hprt::RESET;
+        write(reg::HPRT, if on { v | hprt::RESET } else { v });
+        cpu::dmb();
+    }
+
+    fn start(
+        &mut self,
+        ch: usize,
+        ep: &Endpoint,
+        dir: Dir,
+        pid: Pid,
+        out: &[u8],
+        in_len: usize,
+    ) -> bool {
+        if STATE[ch].load(Ordering::Relaxed) != state::IDLE {
+            return false;
+        }
+        // SAFETY: the channel is idle, so the controller does not use its
+        // buffer, and only this struct (of which there is one) touches the
+        // buffers on the CPU.
+        let buffer = unsafe { &mut (*addr_of_mut!(BUFFERS))[ch].0 };
+        let max = usize::from(ep.max_packet.max(1));
+        let len = match dir {
+            Dir::Out => {
+                let n = out.len().min(MAX_TRANSFER);
+                buffer[..n].copy_from_slice(&out[..n]);
+                n
+            }
+            // The controller receives whole packets.
+            Dir::In => {
+                let whole = in_len.next_multiple_of(max);
+                if whole > MAX_TRANSFER {
+                    MAX_TRANSFER / max * max
+                } else {
+                    whole
+                }
+            }
+        };
+        let address = buffer.as_ptr() as usize;
+        // For Out, the data must be in RAM; for In, no dirty line may be
+        // written back over what arrives.
+        cpu::clean_dcache(address, MAX_TRANSFER);
+        self.started[ch] = Started {
+            dir,
+            pid,
+            max_packet: ep.max_packet,
+            len,
+        };
+        let splits = dwc2::hcsplt(ep);
+        PART[ch].store(u32::from(splits != 0), Ordering::Relaxed);
+        STATE[ch].store(state::RUNNING, Ordering::Relaxed);
+
+        cpu::dmb();
+        write(reg::hcint(ch), u32::MAX);
+        write(
+            reg::hctsiz(ch),
+            dwc2::hctsiz(len, dwc2::packets(len, ep.max_packet), pid),
+        );
+        write(reg::hcdma(ch), mailbox::arm_to_bus(address));
+        write(reg::hcsplt(ch), splits);
+        let frame = read(reg::HFNUM);
+        write(reg::hcchar(ch), dwc2::hcchar(ep, dir, frame));
+        cpu::dmb();
+        true
+    }
+
+    fn poll(&mut self, ch: usize) -> Option<Outcome> {
+        if STATE[ch].load(Ordering::Acquire) != state::FINISHED {
+            return None;
+        }
+        STATE[ch].store(state::IDLE, Ordering::Relaxed);
+        let s = self.started[ch];
+        Some(match RESULT[ch].load(Ordering::Relaxed) {
+            code::DONE => {
+                let len = match s.dir {
+                    Dir::Out => s.len,
+                    Dir::In => {
+                        let left = dwc2::bytes_left(LEFT[ch].load(Ordering::Relaxed));
+                        // The lines are clean (see `start`); drop them, so
+                        // the CPU reads what the controller wrote.
+                        cpu::invalidate_dcache(
+                            addr_of!(BUFFERS) as usize + ch * size_of::<Buffer>(),
+                            MAX_TRANSFER,
+                        );
+                        s.len.saturating_sub(left)
+                    }
+                };
+                self.received[ch] = len;
+                Outcome::Done {
+                    len,
+                    next: s.pid.after(dwc2::packets(len, s.max_packet)),
+                }
+            }
+            code::NAK => Outcome::Nak,
+            code::STALL => Outcome::Stall,
+            _ => Outcome::Error,
+        })
+    }
+
+    fn data(&self, ch: usize) -> &[u8] {
+        // SAFETY: the borrow of `self` keeps `start` from being called, so
+        // the controller does not write to the buffer meanwhile.
+        let buffer = unsafe { &(*addr_of!(BUFFERS))[ch].0 };
+        &buffer[..self.received[ch].min(MAX_TRANSFER)]
+    }
+
+    fn cancel(&mut self, ch: usize) {
+        let was_masked = cpu::irq_masked();
+        cpu::disable_irq();
+        if STATE[ch].load(Ordering::Relaxed) == state::RUNNING {
+            let due = SPLITS_DUE.load(Ordering::Relaxed);
+            SPLITS_DUE.store(due & !(1 << ch), Ordering::Relaxed);
+            cpu::dmb();
+            let character = read(reg::hcchar(ch));
+            if character & dwc2::CHANNEL_ENABLE != 0 {
+                // It halts a little later, with an interrupt.
+                STATE[ch].store(state::STOPPING, Ordering::Relaxed);
+                write(reg::hcchar(ch), character | dwc2::CHANNEL_DISABLE);
+            } else {
+                STATE[ch].store(state::IDLE, Ordering::Relaxed);
+            }
+            cpu::dmb();
+        } else if STATE[ch].load(Ordering::Relaxed) == state::FINISHED {
+            STATE[ch].store(state::IDLE, Ordering::Relaxed);
+        }
+        if !was_masked {
+            cpu::enable_irq();
+        }
+    }
+}
+
+pub fn speed_name(speed: Speed) -> &'static str {
+    match speed {
+        Speed::High => "high",
+        Speed::Full => "full",
+        Speed::Low => "low",
+    }
+}

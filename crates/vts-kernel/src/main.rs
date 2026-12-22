@@ -13,6 +13,7 @@
 //! then the main loop; `vts.rotate=0|90|180|270` turns the terminal (270 by
 //! default, the panel's landscape mounting) and `vts.fbcopy=bursts|memcpy`
 //! picks how it copies pixels to the framebuffer (display.rs).
+//! `vts.keylog=on` writes key events to the serial log (input.rs).
 
 #![no_std]
 #![no_main]
@@ -32,6 +33,7 @@ mod fb;
 mod fbbench;
 mod fdt;
 mod heap;
+mod input;
 mod irq;
 mod led;
 mod mailbox;
@@ -44,6 +46,7 @@ mod surface;
 mod text;
 mod timer;
 mod uart;
+mod usb;
 mod watchdog;
 
 use core::fmt::Write;
@@ -243,7 +246,8 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     };
     // vts.pages=1 draws on the visible screen, to compare.
     let two_pages = arg("vts.pages") != Some("1");
-    mainloop::run(fb, rotation, copy, two_pages)
+    let input = input::Input::new(arg("vts.keylog") == Some("on"));
+    mainloop::run(fb, rotation, copy, two_pages, input)
 }
 
 /// How long `vts.run=all` keeps the bench's results on the screen

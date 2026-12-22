@@ -21,5 +21,8 @@ vts-core.workspace = true
 # The terminal engine: our alacritty_terminal fork driven by our vte copy.
 vts-term = { path = "../vts-term" }
 
+# USB host core; the controller is driven in usb.rs.
+vts-usb.workspace = true
+
 [build-dependencies]
 vts-core = { workspace = true, features = ["pack"] }

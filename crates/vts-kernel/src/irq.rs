@@ -11,7 +11,7 @@ use vts_board::intc::{self, Irq, reg};
 
 use crate::cpu;
 use crate::mmio::{PERIPHERAL_BASE, read, write};
-use crate::timer;
+use crate::{timer, usb};
 
 const BASE: usize = PERIPHERAL_BASE + 0xb000;
 
@@ -94,6 +94,11 @@ extern "C" fn irq_handler() {
         );
         if irq == timer::IRQ {
             timer::on_interrupt();
+        } else if irq == timer::ALARM_IRQ {
+            timer::on_alarm();
+            usb::on_alarm();
+        } else if irq == usb::IRQ {
+            usb::on_interrupt();
         } else {
             disable(irq);
             STRAY.store(
