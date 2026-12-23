@@ -57,6 +57,7 @@ mod note;
 mod pan;
 mod rng;
 mod sd;
+mod setup;
 mod ssh;
 mod surface;
 mod text;
@@ -65,13 +66,14 @@ mod uart;
 mod usb;
 mod watchdog;
 
+use alloc::vec::Vec;
 use core::fmt::Write;
 use core::panic::PanicInfo;
 
 use vts_board::fault::Exception;
 use vts_board::resetnote::{Phase, Reason, Record};
 use vts_core::render::Rotation;
-use vts_core::settings::{self, Layouts, Problem, Problems, Settings};
+use vts_core::settings::{self, Layouts, Problem, Problems};
 use vts_core::strings::Locale;
 use vts_crypto::Secret;
 
@@ -198,7 +200,12 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     }
     let mut card = sd::init();
     let mut started = card.as_mut().filter(|c| c.info().is_some());
-    let (mut settings, problems) = load_settings(started.as_deref_mut());
+    let file = load_settings(started.as_deref_mut());
+    let problems = match &file {
+        Ok(file) => settings::parse(file).1,
+        Err(problems) => problems.clone(),
+    };
+    let file = file.as_deref().unwrap_or_default();
     // After a reset that was not a power-on, or after any boot when
     // vts.hold is set (to read the reset status after a power-on), keep
     // the boot log on the screen long enough to photograph it.
@@ -279,9 +286,14 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     }
     // The command line goes before terminal.toml; a wrong word there changes
     // nothing.
+    let mut words = setup::Words {
+        host: arg("vts.ssh"),
+        test_key: arg("vts.testkey"),
+        ..Default::default()
+    };
     if let Some(s) = arg("vts.rotate") {
         match s.parse().ok().and_then(Rotation::from_degrees) {
-            Some(r) => settings.rotation = r,
+            Some(r) => words.rotation = Some(r),
             None => {
                 let _ = write!(console::Log, "vts.rotate={s}: not 0, 90, 180 or 270\r\n");
             }
@@ -289,7 +301,7 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     }
     if let Some(s) = arg("vts.lang") {
         match Locale::from_code(s) {
-            Some(locale) => settings.locale = locale,
+            Some(locale) => words.locale = Some(locale),
             None => {
                 let _ = write!(
                     console::Log,
@@ -300,7 +312,7 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     }
     if let Some(s) = arg("vts.layouts") {
         match Layouts::from_codes(s.split(',')) {
-            Some(layouts) => settings.layouts = layouts,
+            Some(layouts) => words.layouts = Some(layouts),
             None => {
                 let _ = write!(
                     console::Log,
@@ -309,13 +321,14 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             }
         }
     }
+    let settings = words.settings(file);
     // vts.pages=1 draws on the visible screen, to compare.
     let two_pages = arg("vts.pages") != Some("1");
     let key_test = arg("vts.run") == Some("key-test");
     // That test needs the demo's text.
     let host = match key_test {
         true => None,
-        false => ssh::Config::new(arg("vts.ssh"), &settings, arg("vts.testkey")),
+        false => ssh::Config::new(&words, &settings),
     };
     // With a host, passwords are typed.
     let mut keylog = arg("vts.keylog") == Some("on");
@@ -329,20 +342,21 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     }
     input.set_ssh(host);
     let files = card.map(|c| files::Files::new(c, arg("vts.run") == Some("sd-write-test")));
+    let setup = setup::Setup::new(core::str::from_utf8(file).unwrap_or(""), words);
     mainloop::run(
-        fb, copy, two_pages, input, files, &settings, &problems, key_test,
+        fb, copy, two_pages, input, files, &settings, &problems, setup, key_test,
     )
 }
 
-/// Read `terminal.toml`. Without a card or a file these are the defaults.
-fn load_settings(card: Option<&mut sd::Card>) -> (Settings<'static>, Problems<'static>) {
+/// Read `terminal.toml`. Without a card or a file it is empty, which means the defaults.
+fn load_settings(card: Option<&mut sd::Card>) -> Result<Vec<u8>, Problems<'static>> {
     let file = match card.map(sd::read_settings) {
         Some(Ok(Some(file))) => file,
         Some(Err(e)) => {
             let _ = write!(console::Log, "settings: {}: {e:?}\r\n", settings::FILE);
             let mut problems = Problems::default();
             problems.add(Problem::UNREADABLE);
-            return (Settings::default(), problems);
+            return Err(problems);
         }
         None | Some(Ok(None)) => {
             let _ = write!(
@@ -350,12 +364,11 @@ fn load_settings(card: Option<&mut sd::Card>) -> (Settings<'static>, Problems<'s
                 "settings: no {}, using the defaults\r\n",
                 settings::FILE
             );
-            return Default::default();
+            return Ok(Vec::new());
         }
     };
     let size = file.len();
-    // Host and user are needed as long as the terminal runs.
-    let (settings, problems) = settings::parse(file.leak());
+    let problems = settings::parse(&file).1;
     let _ = write!(
         console::Log,
         "settings: {}, {size} bytes, {} problem(s)\r\n",
@@ -367,7 +380,7 @@ fn load_settings(card: Option<&mut sd::Card>) -> (Settings<'static>, Problems<'s
         let _ = problem.describe(Locale::EnUs.strings(), &mut line);
         let _ = write!(console::Log, "settings: {}\r\n", line.as_str());
     }
-    (settings, problems)
+    Ok(file)
 }
 
 /// Give the random generator the seed file. In a function of its own, because `main`

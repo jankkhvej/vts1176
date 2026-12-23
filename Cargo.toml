@@ -51,6 +51,7 @@ vts-board = { path = "crates/vts-board" }
 vts-core = { path = "crates/vts-core" }
 vts-crypto = { path = "crates/vts-crypto" }
 vts-fat = { path = "crates/vts-fat" }
+vts-setup = { path = "crates/vts-setup" }
 vts-files = { path = "crates/vts-files" }
 vts-sd = { path = "crates/vts-sd" }
 vts-usb = { path = "crates/vts-usb" }

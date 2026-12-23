@@ -496,6 +496,7 @@ dependencies = [
  "vts-files",
  "vts-sd",
  "vts-session",
+ "vts-setup",
  "vts-sunset",
  "vts-term",
  "vts-usb",

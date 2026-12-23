@@ -29,6 +29,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use vts_board::phases::PhaseStats;
 use vts_board::resetnote::{Phase, Reason};
 use vts_board::timerq::TimerQueue;
+use vts_core::keyboard::KeyModes;
 use vts_core::render::{self, Fonts, GLYPH_SLOTS, Glyph, Renderer, Rotation};
 use vts_core::screen::Screen;
 use vts_core::settings::{FontSize, Problems, Settings};
@@ -41,8 +42,9 @@ use crate::fb::{self, Framebuffer};
 use crate::files::Files;
 use crate::input::Input;
 use crate::keytest::{self, KeyTest};
+use crate::setup::Setup;
 use crate::text::{self, Line};
-use crate::{console, heap, led, note, surface, timer, uart, usb, watchdog};
+use crate::{console, heap, led, note, ssh, surface, timer, uart, usb, watchdog};
 
 /// One frame of the loop (brief: target 60 per second, about 16 ms).
 const FRAME_US: u64 = 16_000;
@@ -243,6 +245,7 @@ pub fn run(
     mut files: Option<Files>,
     settings: &Settings,
     problems: &Problems,
+    mut setup: Setup,
     key_test: bool,
 ) -> ! {
     let rotation = settings.rotation;
@@ -337,7 +340,7 @@ pub fn run(
     let start = timer::now();
     let _ = timers.schedule(TimerId::Status, start + STATUS_US);
     let _ = timers.schedule(TimerId::Log, start + LOG_US);
-    let session = input.start_session((cols, rows));
+    let mut session = input.start_session((cols, rows));
     let told = tell_problems(&mut screen, problems, settings.locale.strings());
     // The demo comes later if there is something to read first.
     let (mut part, mut page_pending) = match (session, told) {
@@ -382,17 +385,30 @@ pub fn run(
         note::set(Reason::Running(Phase::Usb));
         input.new_frame();
         input.poll_usb();
-        let pressed = input.keys(screen.key_modes(), &mut serial, &mut |b| {
-            typed.push(b.as_bytes())
-        });
-        if session {
-            typed.to_host(&mut input);
-        } else if pressed && key_test.is_none() {
+        let modes = if setup.is_open() {
+            KeyModes::default()
+        } else {
+            screen.key_modes()
+        };
+        let pressed = input.keys(modes, &mut serial, &mut |b| typed.push(b.as_bytes()));
+        if setup.is_open() {
+            typed.give(|key| setup.typed(key));
+            if pressed.setup {
+                // It closes the menu as well.
+                setup.typed(b"\x1b");
+            }
+        } else if session {
+            typed.give(|key| input.to_host(key));
+        } else if pressed.any && !pressed.setup && key_test.is_none() {
             if part != Part::Typing {
                 part = Part::Typing;
                 page_pending = true;
             }
             let _ = timers.schedule(TimerId::DemoPart, frame_start + TYPING_US);
+        }
+        if pressed.setup && !setup.is_open() && key_test.is_none() {
+            setup.open((cols, rows), cell_px);
+            renderer.invalidate();
         }
         win.input
             .record((timer::now() - frame_start) as u32, INPUT_BUDGET_US);
@@ -411,7 +427,10 @@ pub fn run(
                 RENDER_BUDGET_US + PARSER_BUDGET_US
             };
             let deadline = frame_start + u64::from(budget);
-            let mut shown = input.over(&mut screen);
+            let mut shown = input.over(match setup.screen() {
+                Some(menu) => menu,
+                None => &mut screen,
+            });
             let out = renderer.render_until(&mut shown, &mut display, frame_start, &mut || {
                 timer::now() < deadline
             });
@@ -472,6 +491,9 @@ pub fn run(
                 });
             }
         }
+        if parse {
+            setup.draw();
+        }
         if parse && !session {
             typed.show(&mut screen);
         }
@@ -525,7 +547,7 @@ pub fn run(
             .record((timer::now() - start) as u32, NETWORK_BUDGET_US);
 
         // 5. The SD card, if there is a job for it.
-        input.serve_files(files.as_mut(), &mut serial);
+        input.serve_files(files.as_mut(), &mut setup, &mut serial);
         if let Some(files) = &mut files
             && files.busy()
         {
@@ -534,6 +556,26 @@ pub fn run(
             files.poll(start + u64::from(FILES_BUDGET_US));
             win.files
                 .record((timer::now() - start) as u32, FILES_BUDGET_US);
+        }
+
+        // What the user has done in the setup menu.
+        if let Some(text) = setup.take_settings() {
+            let settings = setup.words.settings(text.as_bytes());
+            screen.set_theme(settings.theme);
+            screen.set_cursor(settings.cursor);
+            let host = ssh::Config::new(&setup.words, &settings);
+            input.use_settings(&settings, host, &mut serial);
+            if !session && input.start_session((cols, rows)) {
+                // In place of the demo.
+                session = true;
+                part = Part::Session;
+                page_pending = false;
+                timers.cancel(TimerId::DemoPart);
+                screen.feed(b"\x1bc");
+            }
+        }
+        if setup.take_closed() {
+            renderer.invalidate();
         }
 
         // 7. Timers, then sleep until the next frame or timer.
@@ -607,6 +649,11 @@ pub fn run(
         }
         if serial.is_empty()
             && let Some(line) = input.event_line()
+        {
+            let _ = serial.write_str(line.as_str());
+        }
+        if serial.is_empty()
+            && let Some(line) = setup.event_line()
         {
             let _ = serial.write_str(line.as_str());
         }
@@ -703,10 +750,11 @@ impl Typed {
         }
     }
 
-    fn to_host(&mut self, input: &mut Input) {
+    /// Key by key.
+    fn give(&mut self, mut to: impl FnMut(&[u8])) {
         let mut start = 0;
         for &end in &self.ends[..self.keys] {
-            input.to_host(&self.buf[start..usize::from(end)]);
+            to(&self.buf[start..usize::from(end)]);
             start = usize::from(end);
         }
         // It may have been a password.

@@ -40,6 +40,7 @@ pub mod usage {
     pub const SLASH: u8 = 0x38;
     pub const CAPS_LOCK: u8 = 0x39;
     pub const F1: u8 = 0x3a;
+    pub const F3: u8 = 0x3c;
     pub const F12: u8 = 0x45;
     pub const PRINT_SCREEN: u8 = 0x46;
     pub const SCROLL_LOCK: u8 = 0x47;
@@ -267,6 +268,16 @@ impl KeyEncoder {
             chord: false,
             switch_held: None,
         }
+    }
+
+    /// Other layouts or another switch key. The active layout stays if it is in the list.
+    pub fn set_layouts(&mut self, layouts: &[Layout], switch: SwitchKey) {
+        let mut new = KeyEncoder::new(layouts, switch);
+        new.caps_lock = self.caps_lock;
+        if let Some(at) = new.layouts().iter().position(|l| *l == self.layout()) {
+            new.activate(at);
+        }
+        *self = new;
     }
 
     /// An encoder with one layout and the default switch key.
@@ -570,6 +581,18 @@ fn keypad_character(key: u8) -> Option<char> {
         usage::KP_0 => '0',
         _ => return None,
     })
+}
+
+/// Whether this is the setup key: Print Screen (F13 on Apple keyboards), or Ctrl+Shift+F3
+/// if that is turned on. It is for the terminal and not for the host.
+pub fn is_setup_key(ev: &KeyEvent, ctrl_shift_f3: bool) -> bool {
+    let m = ev.modifiers;
+    let f3 = ctrl_shift_f3 && m.ctrl() && m.shift() && !m.alt() && !m.gui();
+    match ev.usage {
+        usage::PRINT_SCREEN | usage::F13 => ev.pressed,
+        usage::F3 => ev.pressed && f3,
+        _ => false,
+    }
 }
 
 /// Delay before a held key starts repeating.
@@ -927,6 +950,41 @@ mod tests {
         assert_eq!(typed(&mut uk, usage::SPACE, RALT), " ");
         // Dead keys still give nothing.
         assert_eq!(typed(&mut uk, usage::APOSTROPHE, RALT), "");
+    }
+
+    #[test]
+    fn the_setup_key() {
+        for f3 in [false, true] {
+            assert!(is_setup_key(&press(usage::PRINT_SCREEN, 0), f3));
+            assert!(is_setup_key(&press(usage::F13, SHIFT), f3));
+            assert!(!is_setup_key(&release(usage::PRINT_SCREEN, 0), f3));
+            assert_eq!(is_setup_key(&press(usage::F3, CTRL | SHIFT), f3), f3);
+            for mods in [0, CTRL, SHIFT, CTRL | SHIFT | ALT, CTRL | SHIFT | GUI] {
+                assert!(!is_setup_key(&press(usage::F3, mods), f3));
+            }
+            assert!(!is_setup_key(&release(usage::F3, CTRL | SHIFT), f3));
+            assert!(!is_setup_key(&press(usage::F3 + 1, CTRL | SHIFT), f3));
+        }
+        // What can only be the setup key never reaches the host.
+        assert!(enc(usage::PRINT_SCREEN, 0).is_empty());
+        assert!(enc(usage::F13, 0).is_empty());
+    }
+
+    #[test]
+    fn other_layouts_while_in_use() {
+        let mut e = KeyEncoder::new(&[Layout::Us, Layout::Polish], SwitchKey::CapsLock);
+        let m = KeyModes::default();
+        e.encode(&press(usage::CAPS_LOCK, SHIFT), m);
+        e.encode(&press(usage::CAPS_LOCK, 0), m);
+        assert_eq!(e.layout(), Layout::Polish);
+        // The active one stays, wherever it is in the list.
+        let list = [Layout::Ukrainian, Layout::Uk, Layout::Polish];
+        e.set_layouts(&list, SwitchKey::GuiSpace);
+        assert_eq!((e.layout(), e.layouts()), (Layout::Polish, &list[..]));
+        assert!(e.caps_lock && e.switch == SwitchKey::GuiSpace);
+        // Without it the first one is active.
+        e.set_layouts(&list[..2], SwitchKey::GuiSpace);
+        assert_eq!(e.layout(), Layout::Ukrainian);
     }
 
     #[test]
