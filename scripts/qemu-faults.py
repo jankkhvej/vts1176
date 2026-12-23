@@ -560,6 +560,46 @@ user = "{sshd.user}"
         return check(texts[-1], [r"ssh: key unlocked\n", r"ssh: logged in\n"]), "\n".join(texts)
 
 
+def setup_menu(image: pathlib.Path) -> tuple[str | None, str]:
+    """Without a host the setup key opens the menu, the host is typed there and saved, and
+    the terminal connects at once. Opened again during the session, the menu keeps its keys
+    to itself, and the session goes on in it."""
+    def keys(*names: str) -> str:
+        return "\n".join(f"sendkey {n}" for n in names)
+
+    old = "# Mine.\n[terminal]\nrotation = 270 # as it stands\n"
+    with tempfile.TemporaryDirectory() as tmp, Sshd() as sshd:
+        card = card_with(tmp, old)
+        host = ["dot" if c == "." else c for c in "10.0.2.2"]
+        text = ssh_boot(image, sshd, sshd.seed, "ssh: session closed\r\n", (
+            ("timer overflows", keys("print")),
+            ("setup: open", keys("down", "ret", *host, "ret", "down", "ret", "ctrl-u", *str(sshd.port), "ret",
+                                 "down", "ret", *sshd.user, "ret", "home", "ret")),
+            ("ssh: host key SHA256", ""), ("timer overflows", keys("y")), ("ssh: session open", ""),
+            ("timer overflows", keys("ctrl-shift-f3")),
+            ("setup: open", keys("x", "down", "down", "down", "down", "left", "esc", "y")),
+            ("setup: closed", keys("o", "k", "ret")),
+        ), card)
+        missing = check(text, [
+            r"setup: open\n", r"setup: other settings in use\nsetup: closed\n", r"ssh: host key saved\n",
+            r"ssh: logged in\n", r"ssh: session open\n", r"setup: open\n",
+            r"setup: other settings in use\nsetup: closed\n", r"ssh: shell ended, status 7\n",
+        ])
+        if missing is None and not sshd.result().endswith(" ok"):
+            missing = f"only what was typed for the host, got {sshd.result()!r}"
+        first = old + f"""
+[host]
+name = "10.0.2.2"
+port = {sshd.port}
+user = "{sshd.user}"
+"""
+        want = [first.replace("it stands\n", "it stands\nlanguage = \"pl_PL\"\n"), first]
+        got = [(f or b"").decode() for f in read_card(card, "terminal.toml", "terminal.toml.bak")]
+        if missing is None and got != want:
+            missing = f"the settings on the card {want}, got {got}"
+        return missing, text
+
+
 def ssh_refused(image: pathlib.Path) -> tuple[str | None, str]:
     """A key that the host does not know, and no password asked for: the session
     ends with a message, and Enter tries again without asking about the host."""
@@ -802,6 +842,7 @@ def main() -> int:
         ("seed file on the SD card, and none of it in memory", lambda: seed_file(image)),
         ("key on the SD card, with and without a passphrase", lambda: key_login(image)),
         ("key made on the terminal (K)", lambda: new_key(image)),
+        ("setup menu, with sshd", lambda: setup_menu(image)),
         ("SSH login refused", lambda: ssh_refused(image)),
         ("USB keyboard on the root port", lambda: usb_keyboard_on_root(image)),
         ("SD card, files saved (vts.run=sd-write-test)", lambda: sd_write(image)),

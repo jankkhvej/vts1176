@@ -33,6 +33,7 @@ pub struct Server {
     pub seq_out: u32,
     seq_in: u32,
     pub host: SigningKey,
+    pub user: &'static str,
     secret: [u8; 32],
     our_init: Option<Vec<u8>>,
     client_init: Vec<u8>,
@@ -86,6 +87,7 @@ impl Server {
             seq_out: 0,
             seq_in: 0,
             host: SigningKey::from_seed(&[1; 32]),
+            user: "user",
             secret: [2; 32],
             our_init: None,
             client_init: vec![],
@@ -258,7 +260,7 @@ impl Server {
             }
             Packet::ServiceRequest(p) => self.send(ServiceAccept { name: p.name }),
             Packet::UserauthRequest(p) => {
-                assert_eq!(p.username.0, b"user");
+                assert_eq!(p.username.0, self.user.as_bytes());
                 assert_eq!(p.service, "ssh-connection");
                 self.login(&payload, &p.method);
             }

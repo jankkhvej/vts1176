@@ -70,7 +70,7 @@ crates/vts-fat/      FAT32 with long names (no_std): reads files, saves small on
 crates/vts-files/    reads and saves files in small steps while the main loop runs (no_std)
 crates/vts-session/  an SSH session as the user sees it (no_std): questions, messages, typing,
                      known hosts, the seed file for random numbers
-crates/vts-setup/    the setup menu (no_std); not in the kernel yet
+crates/vts-setup/    the setup menu (no_std); runs in any terminal, too
 crates/vts-sunset/   SSH client: cut-down fork of sunset (0BSD)
 crates/vts-desktop/  macOS test harness: minifb window + local shell on a PTY
 crates/vts-kernel/   bare-metal kernel.img for the Pi: startup, MMU and caches, exception
@@ -122,11 +122,11 @@ On a real Pi 1, copy `target/kernel.img` and `boot/config.txt` to the FAT boot
 partition next to the Raspberry Pi firmware (`bootcode.bin`, `start.elf`,
 `fixup.dat`). The serial console is on GPIO 14/15 at 115200 8N1.
 
-Until there is a setup menu, write the settings by hand: copy
-[boot/terminal.example.toml](boot/terminal.example.toml) to the same partition as
-`terminal.toml` and put your host and user in. It also sets the language, keyboard
-layouts, font, rotation, colours and a fixed network address. Mistakes in it are
-reported on the screen. The terminal shows the fingerprint of the host's key, keeps the key in
+Print Screen (F13 on Apple keyboards) or Ctrl+Shift+F3 opens the setup menu at any time:
+host and user, language, keyboard layouts, font, rotation, colours, and a fixed network
+address. It saves them to `terminal.toml` on the same partition. The file can be written by
+hand as well: start from [boot/terminal.example.toml](boot/terminal.example.toml). Mistakes
+in it are reported on the screen. The terminal shows the fingerprint of the host's key, keeps the key in
 `known_hosts` (OpenSSH's format) once you accept it, and logs in with the key in `id_ed25519` (OpenSSH's format, encrypted with
 `chacha20-poly1305@openssh.com` or not at all) or asks for the password. When a session
 has ended, the key K makes such an SSH key and shows the line for the host. Without a host it runs a demo.

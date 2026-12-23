@@ -252,6 +252,22 @@ impl Session {
         session
     }
 
+    /// Texts from now on, and `LANG` for the host the next time.
+    pub fn set_locale(&mut self, locale: Locale) {
+        self.locale = locale;
+        self.strings = locale.strings();
+    }
+
+    /// Another user or host. Not while there is a connection.
+    pub fn set_host(&mut self, user: &str, (host, port): (&str, u16)) {
+        if (&*self.host, self.port) != (host, port) {
+            self.known_host = None;
+        }
+        self.user = user.into();
+        self.host = host.into();
+        self.port = port;
+    }
+
     /// The network is there and the host is being called.
     pub fn connecting(&mut self) {
         let text = format!("{} {}...", self.strings.connecting, clean(&self.host));

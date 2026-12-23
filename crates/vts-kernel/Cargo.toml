@@ -33,6 +33,9 @@ vts-term = { path = "../vts-term" }
 sunset = { package = "vts-sunset", path = "../vts-sunset" }
 vts-session = { path = "../vts-session" }
 
+# The setup menu.
+vts-setup.workspace = true
+
 # USB host core; the controller is driven in usb.rs.
 vts-usb.workspace = true
 # The TCP/IP stack: our xarxa fork.

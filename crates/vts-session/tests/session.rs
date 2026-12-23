@@ -336,6 +336,45 @@ fn connecting_again() {
     assert_eq!(user.server.kexes, 0);
 }
 
+/// The settings have changed while the session was there.
+#[test]
+fn another_host_and_language() {
+    let mut user = with_card(None);
+    user.no_save = Some(Error::NO_CARD);
+    user.run();
+    user.types("y");
+    user.sees("Password for user@host: ");
+    user.session.set_locale(Locale::PlPl);
+    user.screen.clear();
+    user.session.trouble(Trouble::Lost);
+    user.types("\r");
+    user.sees("Enter: ");
+    user.sees(Locale::PlPl.strings().connection_lost);
+    assert!(user.session.take_reconnect());
+    // Only another user: the key of the host was accepted already.
+    let mut again = |port| {
+        user.session.set_host("me", ("host", port));
+        user.screen.clear();
+        user.session.connecting();
+        user.server = Server::new();
+        user.server.user = "me";
+        user.connect();
+        user.run();
+        let screen = user.screen.clone();
+        user.session.trouble(Trouble::Lost);
+        user.types("\r");
+        assert!(user.session.take_reconnect());
+        screen
+    };
+    let screen = again(22);
+    assert!(
+        screen.contains("me@host") && !screen.contains("SHA256"),
+        "{screen}"
+    );
+    // Another port is another host.
+    assert!(again(2222).contains("SHA256"));
+}
+
 fn with_card(file: Option<&[u8]>) -> User {
     let mut user = User::new(Locale::EnUs, None);
     user.file = file.map(Vec::from);

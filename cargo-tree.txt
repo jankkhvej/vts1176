@@ -63,6 +63,9 @@ vts-kernel v0.1.0 (./crates/vts-kernel)
 │   ├── vts-files v0.1.0 (./crates/vts-files) (*)
 │   └── vts-sunset v0.6.0 (./crates/vts-sunset)
 │       └── vts-crypto v0.1.0 (./crates/vts-crypto)
+├── vts-setup v0.1.0 (./crates/vts-setup)
+│   ├── vts-core v0.1.0 (./crates/vts-core)
+│   └── vts-files v0.1.0 (./crates/vts-files) (*)
 ├── vts-sunset v0.6.0 (./crates/vts-sunset) (*)
 ├── vts-term v0.1.0 (./crates/vts-term) (*)
 ├── vts-usb v0.1.0 (./crates/vts-usb)
@@ -76,9 +79,7 @@ vts-sd v0.1.0 (./crates/vts-sd)
 
 vts-session v0.1.0 (./crates/vts-session) (*)
 
-vts-setup v0.1.0 (./crates/vts-setup)
-├── vts-core v0.1.0 (./crates/vts-core)
-└── vts-files v0.1.0 (./crates/vts-files) (*)
+vts-setup v0.1.0 (./crates/vts-setup) (*)
 
 vts-sunset v0.6.0 (./crates/vts-sunset) (*)
 

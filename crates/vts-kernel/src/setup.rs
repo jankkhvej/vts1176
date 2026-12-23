@@ -1,0 +1,152 @@
+//! The setup menu (`vts-setup`) in the main loop: its own terminal screen over the
+//! session's, its files, and which settings count.
+
+use alloc::string::String;
+use core::fmt::Write;
+
+use vts_core::render::Rotation;
+use vts_core::screen::Screen;
+use vts_core::settings::{Layouts, Settings, parse};
+use vts_core::strings::Locale;
+use vts_files::{Job, Outcome};
+use vts_setup::{Draft, Menu};
+use vts_term::Alacritty;
+
+use crate::text::Line;
+
+/// Words of `cmdline.txt` that go before the settings file, also after a change in the menu.
+#[derive(Default)]
+pub struct Words {
+    pub rotation: Option<Rotation>,
+    pub locale: Option<Locale>,
+    pub layouts: Option<Layouts>,
+    /// `vts.ssh=`
+    pub host: Option<&'static str>,
+    /// `vts.testkey=`
+    pub test_key: Option<&'static str>,
+}
+
+impl Words {
+    pub fn settings<'a>(&self, file: &'a [u8]) -> Settings<'a> {
+        let mut settings = parse(file).0;
+        settings.rotation = self.rotation.unwrap_or(settings.rotation);
+        settings.locale = self.locale.unwrap_or(settings.locale);
+        settings.layouts = self.layouts.unwrap_or(settings.layouts);
+        settings
+    }
+}
+
+struct Open {
+    menu: Menu,
+    screen: Alacritty,
+    /// The card has a job of this menu. The outcome of an earlier one's does not count.
+    waiting: bool,
+}
+
+pub struct Setup {
+    pub words: Words,
+    /// While the menu is closed.
+    draft: Draft,
+    open: Option<Open>,
+    line: Option<Line>,
+}
+
+impl Setup {
+    /// `file` is the settings file as it was read at the start.
+    pub fn new(file: &str, words: Words) -> Self {
+        Setup {
+            words,
+            draft: Draft::new(file),
+            open: None,
+            line: None,
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
+    pub fn open(&mut self, (cols, rows): (u16, u16), cell_px: (u16, u16)) {
+        let draft = core::mem::take(&mut self.draft);
+        self.open = Some(Open {
+            menu: Menu::open(draft, (cols, rows), ""),
+            screen: Alacritty::new(cols, rows, cell_px),
+            waiting: false,
+        });
+        // Now, or the user would see an empty screen first.
+        self.draw();
+        self.say("open");
+    }
+
+    /// The menu's screen, if that is what the user sees.
+    pub fn screen(&mut self) -> Option<&mut dyn Screen> {
+        self.open.as_mut().map(|o| &mut o.screen as &mut dyn Screen)
+    }
+
+    /// The bytes of one key.
+    pub fn typed(&mut self, bytes: &[u8]) {
+        if let Some(open) = &mut self.open {
+            open.menu.typed(bytes);
+        }
+    }
+
+    /// Bring the screen up to date.
+    pub fn draw(&mut self) {
+        if let Some(open) = &mut self.open
+            && let Some(text) = open.menu.take_text()
+        {
+            open.screen.feed(text.as_bytes());
+        }
+    }
+
+    pub fn take_job(&mut self) -> Option<Job> {
+        let open = self.open.as_mut()?;
+        let job = open.menu.take_job()?;
+        open.waiting = true;
+        Some(job)
+    }
+
+    pub fn job_done(&mut self, outcome: Outcome) {
+        if let Some(open) = &mut self.open
+            && core::mem::take(&mut open.waiting)
+        {
+            if let Err(e) = outcome {
+                let mut line = Line::new();
+                let _ = write!(line, "setup: file: {e:?}\r\n");
+                self.line = Some(line);
+            }
+            open.menu.job_done(outcome);
+        }
+    }
+
+    /// The text of the settings, if others are in use from now on. Said once.
+    pub fn take_settings(&mut self) -> Option<String> {
+        let settings = self.open.as_mut()?.menu.take_settings().map(String::from);
+        if settings.is_some() {
+            self.say("other settings in use");
+        }
+        settings
+    }
+
+    /// True once when the user has closed the menu.
+    pub fn take_closed(&mut self) -> bool {
+        match self.open.take_if(|o| o.menu.is_closed()) {
+            Some(open) => {
+                self.draft = open.menu.into_draft();
+                self.say("closed");
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn say(&mut self, what: &str) {
+        let line = self.line.get_or_insert_with(Line::new);
+        let _ = write!(line, "setup: {what}\r\n");
+    }
+
+    /// For the serial log.
+    pub fn event_line(&mut self) -> Option<Line> {
+        self.line.take()
+    }
+}

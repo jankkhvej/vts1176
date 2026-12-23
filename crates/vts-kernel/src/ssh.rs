@@ -10,6 +10,7 @@
 //!
 //! Without a host the kernel runs its demo.
 
+use alloc::string::String;
 use alloc::sync::Arc;
 use core::fmt::Write;
 
@@ -26,6 +27,7 @@ use xarxa::time::Duration;
 use xarxa::wire::{DnsType, IpAddr};
 
 use crate::console;
+use crate::setup::Words;
 use crate::timer;
 
 /// What the host may send before the parser has read it (brief, table of
@@ -39,22 +41,18 @@ const KEEP_ALIVE: Duration = Duration::from_secs(10);
 
 /// The host and how to log in there.
 pub struct Config {
-    user: &'static str,
-    host: &'static str,
+    user: String,
+    host: String,
     port: u16,
     locale: Locale,
     key: Option<Arc<SigningKey>>,
 }
 
 impl Config {
-    /// `target` is the word from `cmdline.txt`. `None` without a host, or with
+    /// The words of `cmdline.txt` go first. `None` without a host, or with
     /// one there that makes no sense.
-    pub fn new(
-        target: Option<&'static str>,
-        settings: &Settings<'static>,
-        test_key: Option<&str>,
-    ) -> Option<Self> {
-        let (user, host, port) = match target {
+    pub fn new(words: &Words, settings: &Settings) -> Option<Self> {
+        let (user, host, port) = match words.host {
             Some(target) => {
                 let parsed = parse_target(target);
                 if parsed.is_none() {
@@ -64,15 +62,15 @@ impl Config {
             }
             None => (settings.host.user?, settings.host.name?, settings.host.port),
         };
-        let key = test_key.and_then(|digits| {
+        let key = words.test_key.and_then(|digits| {
             let key = parse_key(digits);
             let what = if key.is_some() { "in use" } else { "not a key" };
             let _ = write!(console::Log, "ssh: test key {what}\r\n");
             key
         });
         Some(Config {
-            user,
-            host,
+            user: user.into(),
+            host: host.into(),
             port,
             locale: settings.locale,
             key,
@@ -128,6 +126,8 @@ enum State {
 
 pub struct Ssh {
     config: Config,
+    /// For the next connection.
+    next: Option<Config>,
     pub session: Session,
     state: State,
     /// A slow calculation has been done in this frame.
@@ -148,17 +148,23 @@ impl Ssh {
         let key = config.key.clone();
         let session = Session::new(
             config.locale,
-            config.user,
-            (config.host, config.port),
+            &config.user,
+            (&config.host, config.port),
             size,
             key,
         );
         Ssh {
             config,
+            next: None,
             session,
             state: State::Waiting,
             rest: false,
         }
+    }
+
+    /// Another host from the next connection on. The key stays the one that is in use.
+    pub fn set_next(&mut self, config: Config) {
+        self.next = Some(config);
     }
 
     /// A new frame of the main loop: the next slow calculation may come.
@@ -196,6 +202,11 @@ impl Ssh {
             State::Waiting => {
                 if !net.online {
                     return false;
+                }
+                if let Some(config) = self.next.take() {
+                    let host = (&*config.host, config.port);
+                    self.session.set_host(&config.user, host);
+                    self.config = config;
                 }
                 self.session.connecting();
                 // A fresh block from the hardware for each connection; it has
@@ -297,7 +308,7 @@ impl Ssh {
     }
 
     fn ask(&mut self, kind: DnsType, net: &mut Net) -> bool {
-        let host = self.config.host;
+        let host = &self.config.host;
         let query = match &mut net.dns {
             Some(dns) => dns.start_query(net.stack, host, kind).ok(),
             None => None,

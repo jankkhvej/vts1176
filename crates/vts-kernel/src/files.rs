@@ -19,6 +19,7 @@ use crate::{cpu, timer};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Who {
     Session,
+    Setup,
     /// The seed file (`vts_session::seed_file`).
     Seed,
     Test,
@@ -26,7 +27,7 @@ pub enum Who {
 
 pub struct Files {
     files: vts_files::Files<Emmc, Who>,
-    /// The next job of the session or for the seed file, and what has come of the last
+    /// The next job of the session, the setup menu or for the seed file, and what has come of the last
     /// one.
     job: Option<(Who, Job)>,
     outcome: Option<(Who, Outcome)>,

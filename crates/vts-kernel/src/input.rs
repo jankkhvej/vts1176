@@ -5,7 +5,7 @@
 use core::fmt::Write;
 
 use vts_core::KeyEvent;
-use vts_core::keyboard::{Autorepeat, KeyBytes, KeyEncoder, KeyModes, Layout};
+use vts_core::keyboard::{Autorepeat, KeyBytes, KeyEncoder, KeyModes, Layout, is_setup_key};
 use vts_core::layoutbar::{LayoutBar, Overlay};
 use vts_core::screen::Screen;
 use vts_core::settings::Settings;
@@ -17,6 +17,7 @@ use vts_usb::host::{At, Event, Host, Role};
 
 use crate::files::{Files, Who};
 use crate::net::{LinkText, Network};
+use crate::setup::Setup;
 use crate::ssh::{self, Ssh};
 use crate::text::Line;
 use crate::usb::{self, Usb};
@@ -25,12 +26,22 @@ use crate::{console, mailbox, rng, timer};
 /// Key events handled per frame at most; the rest waits in the queue.
 const KEYS_PER_FRAME: usize = 16;
 
+/// What happened on the keyboard.
+#[derive(Default)]
+pub struct Pressed {
+    pub any: bool,
+    /// The setup key. What was typed after it comes with the next call.
+    pub setup: bool,
+}
+
 pub struct Input {
     usb: Option<Usb>,
     host: Host,
     encoder: KeyEncoder,
     bar: LayoutBar,
     repeat: Autorepeat,
+    /// Ctrl+Shift+F3 is a setup key, too.
+    setup_f3: bool,
     /// `vts.keylog=on`: key usages go to the serial log. For tests; it
     /// shows everything that is typed.
     keylog: bool,
@@ -74,17 +85,15 @@ impl Input {
                 let _ = write!(console::Log, "network: off, no Ethernet address\r\n");
             }
         }
-        let _ = write!(console::Log, "keyboard: layouts");
-        for layout in layouts {
-            let _ = write!(console::Log, " {}", layout.code());
-        }
-        let _ = write!(console::Log, ", {} switches\r\n", settings.switch.code());
+        let encoder = KeyEncoder::new(layouts, settings.switch);
+        log_layouts(&encoder, &mut console::Log);
         Input {
             usb,
             host,
-            encoder: KeyEncoder::new(layouts, settings.switch),
+            encoder,
             bar: LayoutBar::default(),
             repeat: Autorepeat::default(),
+            setup_f3: settings.setup_f3,
             keylog,
             presses: 0,
             network: Network::new(mac, settings.network, lookup),
@@ -111,7 +120,33 @@ impl Input {
             return false;
         };
         self.network.set_ssh(Ssh::new(config, size));
+        // Passwords are typed from now on.
+        self.keylog = false;
+        self.network.wake();
         true
+    }
+
+    /// Work with other settings. `host` is for the next connection.
+    pub fn use_settings(
+        &mut self,
+        settings: &Settings,
+        host: Option<ssh::Config>,
+        log: &mut impl Write,
+    ) {
+        self.setup_f3 = settings.setup_f3;
+        let layouts = settings.layouts.as_slice();
+        if self.encoder.layouts() != layouts || self.encoder.switch != settings.switch {
+            self.encoder.set_layouts(layouts, settings.switch);
+            log_layouts(&self.encoder, log);
+        }
+        if let Some(ssh) = self.network.ssh() {
+            ssh.session.set_locale(settings.locale);
+            if let Some(host) = host {
+                ssh.set_next(host);
+            }
+        } else {
+            self.ssh = host;
+        }
     }
 
     /// A new frame of the main loop: the session may do its next slow
@@ -130,15 +165,22 @@ impl Input {
         }
     }
 
-    /// Carry jobs and their outcomes between the session, the seed file and the SD
-    /// card. `None`: there is no controller for it.
-    pub fn serve_files(&mut self, files: Option<&mut Files>, log: &mut impl Write) {
-        let Some(ssh) = self.network.ssh() else {
-            return;
-        };
-        let session = &mut ssh.session;
+    /// Carry jobs and their outcomes between the session, the setup menu, the seed file
+    /// and the SD card. `None`: there is no controller for it.
+    pub fn serve_files(
+        &mut self,
+        files: Option<&mut Files>,
+        setup: &mut Setup,
+        log: &mut impl Write,
+    ) {
+        let mut session = self.network.ssh().map(|ssh| &mut ssh.session);
         let Some(files) = files else {
-            if session.take_job().is_some() {
+            if setup.take_job().is_some() {
+                setup.job_done(Err(Error::NO_CARD));
+            }
+            if let Some(session) = session
+                && session.take_job().is_some()
+            {
                 session.job_done(Err(Error::NO_CARD));
                 self.network.wake();
             }
@@ -156,19 +198,25 @@ impl Input {
                     let _ = log.write_str(line.as_str());
                 }
             }
-            Some((_, outcome)) => {
+            Some((who, outcome)) => {
                 // The user has just caused a save, so this is a moment for another.
                 if outcome == Ok(Done::Saved) {
                     self.seed.make();
                 }
-                session.job_done(outcome);
-                wake = true;
+                if who == Who::Setup {
+                    setup.job_done(outcome);
+                } else if let Some(session) = &mut session {
+                    session.job_done(outcome);
+                    wake = true;
+                }
             }
             None => {}
         }
         if files.is_free() {
-            if let Some(job) = session.take_job() {
+            if let Some(job) = session.and_then(|s| s.take_job()) {
                 files.start(Who::Session, job);
+            } else if let Some(job) = setup.take_job() {
+                files.start(Who::Setup, job);
             } else if let Some(job) = self.seed.take_job(&mut self.random) {
                 files.start(Who::Seed, job);
             }
@@ -247,16 +295,15 @@ impl Input {
     }
 
     /// Turn waiting key events and a due repeat into bytes for the host.
-    /// True if a key was pressed.
     pub fn keys(
         &mut self,
         modes: KeyModes,
         log: &mut impl Write,
         send: &mut impl FnMut(&KeyBytes),
-    ) -> bool {
+    ) -> Pressed {
         let now = timer::now();
         let layout = self.layout();
-        let mut pressed = false;
+        let mut pressed = Pressed::default();
         for _ in 0..KEYS_PER_FRAME {
             let Some(ev) = self.host.key() else {
                 break;
@@ -269,10 +316,16 @@ impl Input {
             }
             self.repeat.on_event(&ev, now);
             if ev.pressed {
-                pressed = true;
+                pressed.any = true;
                 self.presses = self.presses.wrapping_add(1);
             }
+            // The encoder sees the setup key, too: Ctrl+Shift+F3 is not Ctrl+Shift.
             let bytes = self.encoder.encode(&ev, modes);
+            if is_setup_key(&ev, self.setup_f3) {
+                self.repeat.stop();
+                pressed.setup = true;
+                break;
+            }
             if !bytes.is_empty() {
                 send(&bytes);
             }
@@ -384,6 +437,16 @@ impl Input {
         };
         Some(l)
     }
+}
+
+fn log_layouts(encoder: &KeyEncoder, log: &mut impl Write) {
+    let mut line = Line::new();
+    let _ = write!(line, "keyboard: layouts");
+    for layout in encoder.layouts() {
+        let _ = write!(line, " {}", layout.code());
+    }
+    let _ = write!(line, ", {} switches\r\n", encoder.switch.code());
+    let _ = log.write_str(line.as_str());
 }
 
 fn refused(accepted: bool) -> &'static str {
