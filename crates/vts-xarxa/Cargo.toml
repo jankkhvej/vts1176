@@ -1,0 +1,29 @@
+[package]
+name = "vts-xarxa"
+description = "Fork of xarxa 0.15.0, the TCP/IP stack, cut down to what VTS1176 uses."
+version = "0.15.0"
+# Upstream's edition, so the code builds unchanged.
+edition = "2024"
+# The fork keeps upstream's licence, not the workspace's MIT OR Apache-2.0.
+license = "0BSD"
+publish = false
+
+[lib]
+# Users keep writing `xarxa::...`.
+name = "xarxa"
+
+[features]
+# Trace messages through the `log` crate, for debugging on the host.
+log = ["dep:log"]
+
+[dependencies]
+bitflags = { version = "=2.13.2", default-features = false }
+log = { version = "=0.4.35", default-features = false, optional = true }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }
+
+[lints.clippy]
+# Upstream code, linted upstream with upstream's clippy. Newer clippy lints
+# are not fixed here, so the diff against upstream stays small.
+all = { level = "allow", priority = -1 }

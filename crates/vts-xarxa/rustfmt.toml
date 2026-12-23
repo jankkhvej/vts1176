@@ -1,0 +1,3 @@
+# Upstream xarxa's rustfmt.toml.
+edition = "2024"
+max_width = 120
