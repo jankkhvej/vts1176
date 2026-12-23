@@ -17,6 +17,7 @@ extern crate alloc;
 
 pub mod key_file;
 pub mod known_hosts;
+mod new_key;
 pub mod seed_file;
 
 use alloc::{boxed::Box, format, string::String, sync::Arc, vec::Vec};
@@ -30,18 +31,20 @@ use sunset::sshwire::encode;
 use sunset::{Error, Event, Exit, Runner};
 use vts_core::strings::{Locale, Strings};
 use vts_crypto::bcrypt::Bcrypt;
+use vts_crypto::random::Random;
 use vts_crypto::{SigningKey, sha256, wipe};
 use vts_files::{Done, Job, Outcome};
 
 use key_file::{KeyFile, Locked, Problem};
 use known_hosts::Found;
+use new_key::{NewKey, Said};
 
 /// Keys that wait for the connection, in bytes. More are dropped and counted.
 const TYPED: usize = 1024;
 const MAX_PASSWORD: usize = 256;
-/// Steps of bcrypt in one frame while a key is unlocked. There are 8,320 in all, so
+/// Steps of bcrypt in one frame while a key is unlocked or made. There are 8,320 in all, so
 /// the user waits for 260 frames, about 4 s.
-const UNLOCK_STEPS: usize = 32;
+const BCRYPT_STEPS: usize = 32;
 /// Bytes of a text from the host that are shown.
 const MAX_HOST_TEXT: usize = 2048;
 /// Text for the screen that is kept ready. Hosts send many small packets, and
@@ -79,6 +82,21 @@ impl Password {
     fn push(&mut self, b: u8) {
         if self.0.len() < MAX_PASSWORD {
             self.0.push(b);
+        }
+    }
+
+    /// A key press other than Enter.
+    fn edit(&mut self, bytes: &[u8]) {
+        match bytes {
+            b"\x7f" | b"\x08" => self.backspace(),
+            // Ctrl+U.
+            b"\x15" => *self = Password::new(),
+            // Not arrows and function keys.
+            [0x1b, ..] => {}
+            _ => bytes
+                .iter()
+                .filter(|b| **b >= 0x20)
+                .for_each(|b| self.push(*b)),
         }
     }
 
@@ -162,6 +180,8 @@ pub struct Session {
     /// The card is busy with the file of that key.
     reading_key: bool,
     unlocking: Option<Unlocking>,
+    /// After a session: the user makes a key.
+    new_key: Option<NewKey>,
     /// Accepted by the user, but not on the card: asked once per start of the
     /// terminal.
     known_host: Option<[u8; 32]>,
@@ -210,6 +230,7 @@ impl Session {
             key,
             reading_key: false,
             unlocking: None,
+            new_key: None,
             known_host: None,
             check: None,
             job: None,
@@ -364,8 +385,58 @@ impl Session {
                 }
             }
             State::Login => self.answer(bytes),
-            State::Ended => self.reconnect |= bytes == b"\r",
+            State::Ended => self.typed_at_the_end(bytes),
         }
+    }
+
+    fn typed_at_the_end(&mut self, bytes: &[u8]) {
+        if let Some(new_key) = &mut self.new_key {
+            let said = new_key.typed(bytes);
+            self.new_key_says(said);
+            return;
+        }
+        match core::str::from_utf8(bytes) {
+            Ok("\r") => self.reconnect = true,
+            // The same key on the Ukrainian layout.
+            Ok("k" | "K" | "л" | "Л") if !self.reconnect => {
+                self.say("");
+                self.new_key = Some(NewKey::new(self.strings));
+            }
+            _ => {}
+        }
+    }
+
+    /// What there is to do without a connection. Call it when the session has ended.
+    pub fn work(&mut self, random: &mut Random) -> Step {
+        let Some(new_key) = &mut self.new_key else {
+            return Step::Idle;
+        };
+        let said = new_key.step(random);
+        let step = match (said.slow, said.again) {
+            (true, _) => Step::Slow,
+            (_, true) => Step::Again,
+            _ => Step::Idle,
+        };
+        self.new_key_says(said);
+        step
+    }
+
+    fn new_key_says(&mut self, said: Said) {
+        self.push_text(said.text.as_bytes());
+        self.log.push_str(said.log);
+        if said.key.is_some() {
+            self.key = said.key;
+        }
+        if said.over {
+            self.new_key = None;
+            self.offer_more();
+        }
+    }
+
+    /// What the user can do now.
+    fn offer_more(&mut self) {
+        self.say(self.strings.reconnect);
+        self.say(self.strings.own_key);
     }
 
     fn answer(&mut self, bytes: &[u8]) {
@@ -395,15 +466,7 @@ impl Session {
                     self.submit = true;
                     self.push_text(b"\r\n");
                 }
-                b"\x7f" | b"\x08" => password.backspace(),
-                // Ctrl+U.
-                b"\x15" => *password = Password::new(),
-                // Not arrows and function keys.
-                [0x1b, ..] => {}
-                _ => bytes
-                    .iter()
-                    .filter(|b| **b >= 0x20)
-                    .for_each(|b| password.push(*b)),
+                _ => password.edit(bytes),
             },
         }
     }
@@ -565,7 +628,10 @@ impl Session {
         if self.job_taken.is_some() {
             return None;
         }
-        let job = self.job.take()?;
+        let job = match &mut self.new_key {
+            Some(new_key) => new_key.take_job(),
+            None => self.job.take(),
+        }?;
         self.job_taken = Some(true);
         Some(job)
     }
@@ -574,6 +640,11 @@ impl Session {
     pub fn job_done(&mut self, outcome: Outcome) {
         // The connection for which it was may be over.
         if self.job_taken.take() != Some(true) {
+            return;
+        }
+        if let Some(new_key) = &mut self.new_key {
+            let said = new_key.job_done(outcome);
+            self.new_key_says(said);
             return;
         }
         match self.check.take() {
@@ -729,11 +800,7 @@ impl Session {
             Ok(KeyFile::Locked(locked)) => self.ask_passphrase(Box::new(locked)),
             Err(problem) => {
                 let _ = writeln!(self.log, "key file: {problem:?}");
-                let text = match problem {
-                    Problem::NotAKey | Problem::WrongPassphrase => s.key_damaged,
-                    Problem::OtherType => s.key_other_type,
-                    Problem::OtherCipher => s.key_other_cipher,
-                };
+                let text = key_problem(s, problem);
                 self.say(&format!("{}: {text}", key_file::FILE));
                 self.offer_key(None);
             }
@@ -772,7 +839,7 @@ impl Session {
         let Some(Unlocking { locked, work }) = &mut self.unlocking else {
             return Step::Idle;
         };
-        for _ in 1..UNLOCK_STEPS {
+        for _ in 1..BCRYPT_STEPS {
             work.step();
         }
         // Once the work is done, further steps only return the keys.
@@ -848,7 +915,7 @@ impl Session {
         self.typed.clear();
         self.say("");
         self.say(text);
-        self.say(self.strings.reconnect);
+        self.offer_more();
     }
 
     /// The last output of the host comes before our message.
@@ -941,6 +1008,14 @@ fn clean(text: &str) -> String {
         }
     }
     out
+}
+
+fn key_problem(s: &Strings, problem: Problem) -> &'static str {
+    match problem {
+        Problem::NotAKey | Problem::WrongPassphrase => s.key_damaged,
+        Problem::OtherType => s.key_other_type,
+        Problem::OtherCipher => s.key_other_cipher,
+    }
 }
 
 /// As `ssh` and `ssh-keygen -l` show it.

@@ -53,6 +53,11 @@ vts-files = { path = "crates/vts-files" }
 vts-sd = { path = "crates/vts-sd" }
 vts-usb = { path = "crates/vts-usb" }
 
+# Tests make keys from passphrases, which is slow on purpose. Checks for
+# overflows stay on.
+[profile.dev.package.vts-crypto]
+opt-level = 2
+
 [profile.release]
 codegen-units = 1
 lto = true
