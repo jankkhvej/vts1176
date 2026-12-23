@@ -1,0 +1,482 @@
+//! Saving small files so that a power cut does no harm.
+//!
+//! Everything rests on the order of the writes, and on the disk writing a
+//! block of 512 bytes as a whole or not at all:
+//!
+//! 1. The new contents go into free clusters. Nothing points to them yet, so
+//!    until now the volume has the same files as before.
+//! 2. One block is written that makes the file's entry in the directory point to
+//!    the new clusters. Before it the old file is there, after it the new
+//!    one, never none and never half of one.
+//! 3. The entry of the `.bak` file is made to point to the old contents, also
+//!    with one block, and what it had before is given back.
+//!
+//! The usual way, a temporary file that is renamed, takes several writes for
+//! the rename on FAT, and in between there is no file with the name.
+//!
+//! A cut can leave clusters that are marked as used and belong to no file. They only
+//! take up room, and any program that repairs volumes gives them back.
+
+use crate::{
+    BLOCK, Blocks, Dir, Entry, Error, File, Kind, MAX_ENTRIES, PER_BLOCK, Result, Slot, Volume,
+    long, name, short,
+};
+
+/// A disk that can be written.
+pub trait BlocksMut: Blocks {
+    /// Write one block. When this returns, the block is on the disk: the order of
+    /// the writes matters.
+    fn write(&mut self, block: u32, data: &[u8; BLOCK]) -> core::result::Result<(), Self::Error>;
+}
+
+/// The end of a chain in the FAT.
+const END: u32 = 0x0fff_ffff;
+const FREE: u32 = 0;
+/// First byte of an entry that is not used any more.
+const DELETED: u8 = 0xe5;
+const READ_ONLY: u8 = 0x01;
+/// "Archive": changed since the last backup.
+const CHANGED: u8 = 0x20;
+/// There is no clock, so files are from the first day that FAT knows, 1 January 1980:
+/// time, then date.
+const NO_TIME: [u8; 4] = [0, 0, 0x21, 0];
+/// Tried for a short name that no other file in the directory has.
+const MAX_ALIAS: u32 = 999;
+const BACKUP: &str = ".bak";
+
+/// What an entry says about a file's contents.
+#[derive(Clone, Copy)]
+struct Content {
+    cluster: u32,
+    size: u32,
+    time: [u8; 4],
+}
+
+impl Content {
+    const EMPTY: Content = Content {
+        cluster: 0,
+        size: 0,
+        time: NO_TIME,
+    };
+
+    fn of(raw: &[u8; 32]) -> Self {
+        Content {
+            cluster: u32::from(short(raw, 20)) << 16 | u32::from(short(raw, 26)),
+            size: long(raw, 28),
+            time: [raw[22], raw[23], raw[24], raw[25]],
+        }
+    }
+
+    fn put(&self, raw: &mut [u8; 32]) {
+        let [a, b, c, d] = self.cluster.to_le_bytes();
+        raw[11] |= CHANGED;
+        raw[20..22].copy_from_slice(&[c, d]);
+        raw[22..26].copy_from_slice(&self.time);
+        raw[26..28].copy_from_slice(&[a, b]);
+        raw[28..].copy_from_slice(&self.size.to_le_bytes());
+    }
+}
+
+impl<B: BlocksMut> Volume<B> {
+    /// Write a file with these contents, new or in place of the old ones. The directory
+    /// has to be there. With `keep_old` the old contents stay as a file with
+    /// `.bak` after the name. If the file has these contents already, nothing is
+    /// written, and the backup stays what it was.
+    ///
+    /// If the power goes, or the disk fails, the file has either the old or
+    /// the new contents, whole. After an error the same call can be made
+    /// again, unless the disk itself is the problem.
+    ///
+    /// Names are ASCII. Files are written block by block, each one read back, so this
+    /// is for small ones.
+    pub fn save(&mut self, path: &str, bytes: &[u8], keep_old: bool) -> Result<(), B::Error> {
+        let (dir, name) = self.parent(path)?;
+        let mut buf = [0; name::MAX_NEW];
+        let backup = with_suffix(name, BACKUP, &mut buf).ok_or(Error::BadName)?;
+        if !name::is_good(name) {
+            return Err(Error::BadName);
+        }
+        self.check_directory(self.layout.root)?;
+        self.check_directory(dir.cluster)?;
+        let old = self.file(dir, name)?;
+        if let Some((_, old)) = &old
+            && self.has(old, bytes)?
+        {
+            return Ok(());
+        }
+        let backup_wanted = keep_old && old.is_some();
+        let mut old_backup = match backup_wanted {
+            true => self.file(dir, backup)?,
+            false => None,
+        };
+        // Two more, should the directory have to grow.
+        let clusters = bytes.len().div_ceil(self.cluster_bytes() as usize);
+        let mut from = 2;
+        for _ in 0..clusters + 2 {
+            from = self.free_cluster(from)? + 1;
+        }
+
+        self.forget_free_count()?;
+        if backup_wanted && old_backup.is_none() {
+            // Empty for now. What could go wrong with it does so before the
+            // file itself is touched.
+            self.create(dir, backup, Content::EMPTY)?;
+            old_backup = self.file(dir, backup)?;
+        }
+        let Some((slot, old)) = old else {
+            let new = self.store(bytes)?;
+            return self.create(dir, name, new);
+        };
+        // Looked at before anything is stored: on a damaged volume their clusters may
+        // count as free, and then the new contents can end up in them.
+        let old = self.whole_or_empty(old)?;
+        let old_backup = match old_backup {
+            Some((slot, older)) => Some((slot, self.whole_or_empty(older)?)),
+            None => None,
+        };
+        let new = self.store(bytes)?;
+        self.point(&slot, new)?;
+        let unused = match old_backup {
+            Some((slot, older)) => {
+                self.point(&slot, old)?;
+                older
+            }
+            None => old,
+        };
+        // Two entries for the same clusters: not our work, but possible.
+        if keep_old && unused.cluster == old.cluster {
+            return Ok(());
+        }
+        self.give_back(unused)
+    }
+
+    /// Remove a file. A backup of it stays.
+    pub fn remove(&mut self, path: &str) -> Result<(), B::Error> {
+        let (dir, name) = self.parent(path)?;
+        self.check_directory(self.layout.root)?;
+        self.check_directory(dir.cluster)?;
+        let (_, content) = self.file(dir, name)?.ok_or(Error::NotFound)?;
+        let content = self.whole_or_empty(content)?;
+        let (_, place) = self.look_up(dir, name)?.ok_or(Error::NotFound)?;
+        self.forget_free_count()?;
+        // Its entries, by block: a name has 21 at most, so three blocks.
+        let mut blocks = [(0, 0u16); 3];
+        let mut used = 0;
+        let mut at = place.start;
+        for _ in 0..place.count {
+            let slot = self.raw_entry(&mut at)?.ok_or(Error::Damaged)?;
+            if used == 0 || blocks[used - 1].0 != slot.block {
+                *blocks.get_mut(used).ok_or(Error::Damaged)? = (slot.block, 0);
+                used += 1;
+            }
+            blocks[used - 1].1 |= 1 << slot.index;
+        }
+        // The last one first: it has the short name, without which there is no file.
+        for (block, entries) in blocks[..used].iter().rev() {
+            let mut data = *self.load(*block)?;
+            for (i, raw) in data.as_chunks_mut::<32>().0.iter_mut().enumerate() {
+                if entries & 1 << i != 0 {
+                    raw[0] = DELETED;
+                }
+            }
+            self.put(*block, &data)?;
+        }
+        self.give_back(content)
+    }
+
+    /// The directory of a path, and the name in it.
+    fn parent<'a>(&mut self, path: &'a str) -> Result<(Dir, &'a str), B::Error> {
+        let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
+        if dir.bytes().all(|b| b == b'/') {
+            return Ok((self.root(), name));
+        }
+        match self.find(dir)?.kind {
+            Kind::Dir(dir) => Ok((dir, name)),
+            Kind::File(_) => Err(Error::WrongKind),
+        }
+    }
+
+    /// The file with this name, if there is one: its entry and what that says. An error
+    /// if it is a directory or must not be changed.
+    fn file(&mut self, dir: Dir, name: &str) -> Result<Option<(Slot, Content)>, B::Error> {
+        let Some((Entry { kind, .. }, place)) = self.look_up(dir, name)? else {
+            return Ok(None);
+        };
+        if matches!(kind, Kind::Dir(_)) {
+            return Err(Error::WrongKind);
+        }
+        let mut at = place.start;
+        for _ in 1..place.count {
+            self.raw_entry(&mut at)?;
+        }
+        let slot = self.raw_entry(&mut at)?.ok_or(Error::Damaged)?;
+        if slot.raw[11] & READ_ONLY != 0 {
+            return Err(Error::Protected);
+        }
+        let content = Content::of(&slot.raw);
+        Ok(Some((slot, content)))
+    }
+
+    /// Whether these are the contents of a file.
+    fn has(&mut self, content: &Content, bytes: &[u8]) -> Result<bool, B::Error> {
+        if content.size as usize != bytes.len() {
+            return Ok(false);
+        }
+        let mut file = File {
+            size: content.size,
+            pos: 0,
+            cluster: content.cluster,
+        };
+        let mut buf = [0; BLOCK];
+        for part in bytes.chunks(BLOCK) {
+            match self.read(&mut file, &mut buf) {
+                Ok(len) if buf[..len] == *part => {}
+                Ok(_) | Err(Error::Damaged) => return Ok(false),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(true)
+    }
+
+    /// A directory whose clusters are not all marked as used would be
+    /// overwritten by the next file. So the chain has to be whole.
+    fn check_directory(&mut self, mut cluster: u32) -> Result<(), B::Error> {
+        for _ in 0..=MAX_ENTRIES / self.entries_per_cluster() {
+            match self.after(cluster)? {
+                Some(next) => cluster = next,
+                None => return Ok(()),
+            }
+        }
+        Err(Error::Damaged)
+    }
+
+    /// Write into free clusters.
+    fn store(&mut self, bytes: &[u8]) -> Result<Content, B::Error> {
+        let mut content = Content {
+            size: u32::try_from(bytes.len()).map_err(|_| Error::Full)?,
+            ..Content::EMPTY
+        };
+        let mut last = None;
+        for piece in bytes.chunks(self.cluster_bytes() as usize) {
+            let cluster = self.free_cluster(last.map_or(2, |c| c + 1))?;
+            let first = self.first_block(cluster)?;
+            for (block, part) in (first..).zip(piece.chunks(BLOCK)) {
+                let mut data = [0; BLOCK];
+                data[..part.len()].copy_from_slice(part);
+                self.put(block, &data)?;
+            }
+            // The end first, so that no chain ever leads to a free cluster.
+            self.link(cluster, END)?;
+            match last {
+                Some(last) => self.link(last, cluster)?,
+                None => content.cluster = cluster,
+            }
+            last = Some(cluster);
+        }
+        Ok(content)
+    }
+
+    /// Make an entry point to other contents, with one write.
+    fn point(&mut self, slot: &Slot, content: Content) -> Result<(), B::Error> {
+        let mut data = *self.load(slot.block)?;
+        content.put(&mut data.as_chunks_mut::<32>().0[slot.index]);
+        self.put(slot.block, &data)
+    }
+
+    /// Contents that can be kept or given back. If the chain is not as long as the
+    /// file, or has clusters that are not marked as used, something is wrong with it
+    /// and it may belong to others as well. Then it is left alone, and counts as empty.
+    fn whole_or_empty(&mut self, content: Content) -> Result<Content, B::Error> {
+        let clusters = content.size.div_ceil(self.cluster_bytes());
+        if clusters == 0 || clusters > self.layout.last_cluster {
+            return Ok(Content::EMPTY);
+        }
+        let mut cluster = content.cluster;
+        for left in (0..clusters).rev() {
+            cluster = match self.after(cluster) {
+                Ok(Some(next)) if left != 0 => next,
+                Ok(None) if left == 0 => break,
+                Ok(_) | Err(Error::Damaged) => return Ok(Content::EMPTY),
+                Err(e) => return Err(e),
+            };
+        }
+        Ok(content)
+    }
+
+    /// Mark the clusters of a file as free that no entry points to any more.
+    fn give_back(&mut self, content: Content) -> Result<(), B::Error> {
+        let mut cluster = (content.size != 0).then_some(content.cluster);
+        while let Some(this) = cluster {
+            cluster = self.after(this)?;
+            self.link(this, FREE)?;
+        }
+        Ok(())
+    }
+
+    /// Make a new file. All of its entries are in one block, so that they
+    /// appear with one write.
+    fn create(&mut self, dir: Dir, name: &str, content: Content) -> Result<(), B::Error> {
+        let alias = self.new_alias(dir, name)?;
+        let parts = name::parts(name, &alias);
+        let mut entries = [[0; 32]; PER_BLOCK];
+        name::write_long(name, &alias, &mut entries[..parts]);
+        entries[parts][..11].copy_from_slice(&alias);
+        content.put(&mut entries[parts]);
+        let entries = &entries[..=parts];
+
+        let mut at = dir;
+        let mut run = 0;
+        let end = loop {
+            let Some(slot) = self.raw_entry(&mut at)? else {
+                break None;
+            };
+            if slot.index == 0 {
+                run = 0;
+            }
+            match slot.raw[0] {
+                0 => break Some(slot),
+                DELETED => run += 1,
+                _ => run = 0,
+            }
+            if run == entries.len() {
+                let mut data = *self.load(slot.block)?;
+                let first = slot.index + 1 - run;
+                data.as_chunks_mut().0[first..=slot.index].copy_from_slice(entries);
+                return self.put(slot.block, &data);
+            }
+        };
+        // Behind the last entry. There has to be a free one after ours, which is the
+        // end; what follows is not always zero as it should be.
+        if let Some(end) = &end
+            && end.index + entries.len() < PER_BLOCK
+        {
+            let mut data = *self.load(end.block)?;
+            let (ours, rest) = data.as_chunks_mut().0[end.index..].split_at_mut(entries.len());
+            ours.copy_from_slice(entries);
+            rest.fill([0; 32]);
+            return self.put(end.block, &data);
+        }
+        // Into the next block, which does not count yet.
+        let mut data = [0; BLOCK];
+        data.as_chunks_mut().0[..entries.len()].copy_from_slice(entries);
+        let after_cluster = self.first_block(at.cluster)? + self.layout.blocks_per_cluster;
+        match end.as_ref().map(|end| end.block + 1) {
+            Some(block) if block < after_cluster => self.put(block, &data)?,
+            _ => match self.after(at.cluster)? {
+                Some(next) => self.put(self.first_block(next)?, &data)?,
+                None => self.grow(&at, &data)?,
+            },
+        }
+        // Now it does: the free entries before it are no longer the end.
+        if let Some(end) = end {
+            let mut data = *self.load(end.block)?;
+            for raw in &mut data.as_chunks_mut::<32>().0[end.index..] {
+                raw[0] = DELETED;
+            }
+            self.put(end.block, &data)?;
+        }
+        Ok(())
+    }
+
+    /// One more cluster for a directory, with this as its first block. `at`
+    /// is in the last one.
+    fn grow(&mut self, at: &Dir, data: &[u8; BLOCK]) -> Result<(), B::Error> {
+        if at.seen + 2 * self.entries_per_cluster() > MAX_ENTRIES {
+            return Err(Error::Full);
+        }
+        let cluster = self.free_cluster(2)?;
+        let first = self.first_block(cluster)?;
+        for block in first + 1..first + self.layout.blocks_per_cluster {
+            self.put(block, &[0; BLOCK])?;
+        }
+        self.put(first, data)?;
+        self.link(cluster, END)?;
+        self.link(at.cluster, cluster)
+    }
+
+    /// A short name that is not in the directory yet.
+    fn new_alias(&mut self, dir: Dir, name: &str) -> Result<[u8; 11], B::Error> {
+        for alias in (0..=MAX_ALIAS).filter_map(|n| name::alias(name, n)) {
+            let mut at = dir;
+            loop {
+                match self.raw_entry(&mut at)? {
+                    Some(slot) if slot.raw[0] != 0 => {
+                        let is_long = slot.raw[11] & 0x3f == 0x0f;
+                        if !is_long && slot.raw[..11] == alias {
+                            break;
+                        }
+                    }
+                    _ => return Ok(alias),
+                }
+            }
+        }
+        Err(Error::Full)
+    }
+
+    /// The first free cluster from this one on.
+    fn free_cluster(&mut self, from: u32) -> Result<u32, B::Error> {
+        for cluster in from..=self.layout.last_cluster {
+            let block = self.load(self.layout.fat + cluster / 128)?;
+            if long(block, (cluster % 128) as usize * 4) & END == FREE {
+                return Ok(cluster);
+            }
+        }
+        Err(Error::Full)
+    }
+
+    /// Set what comes after a cluster, in all FATs.
+    fn link(&mut self, cluster: u32, next: u32) -> Result<(), B::Error> {
+        self.first_block(cluster)?;
+        let block = self.layout.fat + cluster / 128;
+        let at = (cluster % 128) as usize * 4;
+        let mut data = *self.load(block)?;
+        // The highest four bits stay as they are.
+        let value = long(&data, at) & !END | next;
+        data[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        for copy in 0..self.layout.copies {
+            self.put(block + copy * self.layout.fat_blocks, &data)?;
+        }
+        Ok(())
+    }
+
+    /// Say that nobody knows how many clusters are free, instead of
+    /// keeping the count right. It is only a hint, and this is one of its values.
+    fn forget_free_count(&mut self) -> Result<(), B::Error> {
+        let Some(block) = self.layout.info else {
+            return Ok(());
+        };
+        let mut data = *self.load(block)?;
+        let is_info = long(&data, 0) == 0x4161_5252
+            && long(&data, 484) == 0x6141_7272
+            && long(&data, 508) == 0xaa55_0000;
+        // The count, and where to look for a free one.
+        if is_info && data[488..496] != [0xff; 8] {
+            data[488..496].fill(0xff);
+            self.put(block, &data)?;
+        }
+        Ok(())
+    }
+
+    /// Write a block and see that it is there: cards that have reached the end of
+    /// their life may take writes and drop them.
+    fn put(&mut self, block: u32, data: &[u8; BLOCK]) -> Result<(), B::Error> {
+        if self.cached == Some(block) {
+            self.cached = None;
+        }
+        self.disk.write(block, data)?;
+        let mut now = [0; BLOCK];
+        self.disk.read(block, &mut now)?;
+        if now != *data {
+            return Err(Error::NotWritten);
+        }
+        Ok(())
+    }
+}
+
+fn with_suffix<'a>(name: &str, suffix: &str, buf: &'a mut [u8]) -> Option<&'a str> {
+    let len = name.len() + suffix.len();
+    let buf = buf.get_mut(..len)?;
+    buf[..name.len()].copy_from_slice(name.as_bytes());
+    buf[name.len()..].copy_from_slice(suffix.as_bytes());
+    core::str::from_utf8(buf).ok()
+}

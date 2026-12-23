@@ -249,8 +249,9 @@ Still missing in the stack: putting fragments together. SSH does not need it. It
 
 **SD card (started 23 Dec 2026).** `crates/vts-sd` is the driver, without hardware access: a state machine over the registers of the EMMC controller, tested on the Mac against a simulated controller and card. `crates/vts-kernel/src/sd.rs` connects pins, power and clock. Decisions:
 
-- Read only for now, by polling, without interrupts and DMA. One poll copies at most one block of 512 bytes and never waits for the card, so the main loop can use the driver later. During the boot the kernel polls until the read is over, with the watchdog kicked.
+- By polling, without interrupts and DMA. One poll copies at most one block of 512 bytes and never waits for the card, so the main loop can use the driver later. During the boot the kernel polls until the read is over, with the watchdog kicked.
 - Every state has a deadline (0.1 s for the controller, 0.5 s for an answer or the next block, 1.5 s for the card's power-up). A failed read is stopped, the card asked for its state, and the read tried again, three times in all. A card that does not answer any more has to be started again.
+- Writes go one block of 512 bytes at a time. After each one the card is asked whether it has stored the block. A write that failed is tried again, as a read is.
 - What was read counts only when the whole transfer has ended without an error, because a bad checksum may be reported after the block's data can already be read.
 - Four data lines at up to 25 MHz, which every SD card can do. The faster modes need more commands and are not needed for small files.
 - SDSC, SDHC and SDXC cards; no MMC, no cards with a password.
@@ -262,16 +263,30 @@ Still missing in the stack: putting fragments together. SSH does not need it. It
 
 Board test (23 Dec 2026, one SDHC card of 16 GB, together with FAT32): the card was ready 30 ms after the driver started and read without a repeat, with the same data in all three sizes of pieces: 1.6 MB/s in pieces of 512 bytes, 6.1 MB/s in 4 KB and 10.7 MB/s in 64 KB. The longest poll took 23 µs, so the main loop can bear it. The firmware leaves GPIO 48 to 53 already set to EMMC (ALT3), the controller's control registers at 0 and its clock at 200 MHz. Finding the FAT32 volume and reading `config.txt` took 8 ms; `kernel.img` was read at 7.3 MB/s and its SHA-256 was right.
 
-**FAT32 (started 23 Dec 2026).** `crates/vts-fat` reads files, without hardware access and without allocating: it finds the volume, goes through directories with long names and reads files from start to end. Writing comes later. Decisions:
+**FAT32 (started 23 Dec 2026).** `crates/vts-fat` reads files and saves small ones, without hardware access and without allocating: it finds the volume, goes through directories with long names and reads files from start to end. Decisions about reading:
 
 - Written from Microsoft's FAT32 specification 1.03. FreeBSD's `msdosfs` was not needed so far.
 - The first FAT32 partition of the partition table (types 0x0b and 0x0c) that holds a volume is used, or a volume that fills the disk without a partition table. No GPT, because the Pi's firmware boots from MBR cards.
 - A volume counts as FAT32 when the two fields that only FAT12 and FAT16 use are zero. The specification goes by the number of clusters, but some formatters make smaller FAT32 volumes when told to, and those are readable too.
 - Sectors of 512 bytes only, as on every SD card.
 - The card is not trusted. All numbers are checked against the size of the volume, a directory ends after 65,536 entries and a file cannot be larger than the volume, so no chain of clusters runs forever. Control characters in names are shown as `?`.
-- After an error of the card nothing has changed for the caller, who can make the same call again.
+- After an error of the card while reading, nothing has changed for the caller, who can make the same call again.
+
+Saving a file (23 Dec 2026, `Volume::save`) keeps it whole at every moment, through the order of the writes:
+
+- The new contents go into free clusters that nothing points to yet. Then a single block is written that makes the file's directory entry point to them: before it the old file is there, after it the new one. Then the `.bak` file gets the old contents, also with one block, and the clusters of the backup before that are given back.
+- This replaces the plan of a temporary file that is renamed. On FAT a rename over an existing file takes several writes, and in between there would be no file with the name. Here nothing is left over that the user can see, either.
+- A power cut can leave clusters that belong to no file. They only take up room, and macOS or Windows give them back when they repair the volume. The volume is not marked as "in use" while saving.
+- All of this assumes that the card writes a block of 512 bytes as a whole or not at all, and keeps its other blocks. Software cannot make up for a card that does not.
+- Every block is read back after it was written, because worn-out cards may take writes and drop them. The file's entry is changed only after its new contents were found on the card.
+- All entries of a new file are in one block, so they appear together. Names are therefore at most 169 characters, and they are ASCII.
+- A file that has the same contents already is not written, so saving twice does not lose the backup.
+- Files marked as read only are not changed. A directory whose clusters are not marked as used, or a chain that does not fit the size of its file, is a sign of damage: the first one stops the save, the second one's contents are neither kept as a backup nor given back.
+- The stored count of free clusters is set to "unknown", which the specification allows, so it can never be wrong. `fsck_msdos` notes that it is unset. Files have the date 1 January 1980, because there is no clock.
 
 At boot the kernel finds the volume and reads `config.txt`; the boot log shows its size and first line. `vts.run=sd-bench` also lists the root directory and reads `kernel.img`, and logs the speed and the SHA-256 of the file. The tests have volumes of our own making, whole and with 100,000 kinds of random damage, and volumes of 128 MB and 8 GB made by macOS (`scripts/fat_image.py`), with Polish and Ukrainian names and emoji. In QEMU the kernel reads a card made by macOS and gets the right SHA-256.
+
+Tests of saving: the disk is looked at as it is after every single write of a save, by a check of the tests' own, and saving again from there has to work. The same with an error of the disk at every write, and with 100,000 kinds of random damage. On volumes of 64 MB and 1 GB made by macOS its `fsck_msdos` checks after each of 440 writes and never finds more than unused clusters or a new entry that does not count yet, and macOS reads the files at the end. `vts.run=sd-write-test` saves a file over and over for 20 s with other contents each time; the next boot says whether the file and its backup are whole. In QEMU it is stopped twice while it saves.
 
 ### Reusing FreeBSD’s Pi drivers
 
@@ -289,7 +304,7 @@ FreeBSD is the main donor for low-level code: it supported the Pi 1 from 2012, a
 | `usb/controller/dwc_otg.c` | DWC2 USB host, including split transactions | Reference for the controller logic in our USB core |
 | `usb/net/if_smsc.c` | LAN9512 Ethernet | Reference next to the datasheet |
 | `usb/input/ukbd.c` | USB keyboard, HID boot protocol | Reference; the HID boot protocol is simple enough to write directly |
-| `fs/msdosfs/` | FAT file system (BSD-4-Clause) | Possible reference for writing; reading did not need it (23 Dec 2026) |
+| `fs/msdosfs/` | FAT file system (BSD-4-Clause) | Not needed: reading and writing follow Microsoft's specification (23 Dec 2026) |
 
 The system timer needs no donor: it is a free-running 1 MHz counter with compare registers, fully described in the BCM2835 ARM Peripherals datasheet. Porting FreeBSD’s whole USB stack through a shim would bring tens of thousands of lines, so the USB core is our own (decided 19 Dec 2026).
 
@@ -337,7 +352,7 @@ The terminal comes up online when the network answers and in its setup menu when
 - **Power-on self-test (decided 19 Dec 2026, a nod to the VT220's "VT220 OK"):** at boot the terminal runs quick checks and lists them on screen: a RAM sample test, framebuffer, mailbox, hardware RNG warm-up, USB controller, keyboard found, LAN9512 found, Ethernet link, SD card readable and `terminal.toml` parsed. It ends with "VTS1176 OK" or one plain line per problem, for example "VTS1176 keyboard error" or "Ethernet offline: no link". Problems without which the terminal cannot run (RAM, framebuffer) stop there; the rest are warnings and lead to the setup menu or carry on offline. The checks stay within the boot time target; a full memory test is a separate setup-menu item. The power-on beep comes with the audio milestone.
 - Boot time target: under 5 seconds from power to the first screen, most of it spent in the GPU firmware.
 - **Config format:** a flat subset of TOML (`[sections]` and `key = value`), read by a small parser of our own (about a hundred lines), because the TOML crates that support no\_std bring a much larger dependency tree. Unknown keys are reported on screen, not fatal.
-- **Safe against power loss:** the terminal never writes to the SD card while running. The only writes are explicit saves from the setup menu and the first-use host key, done as write to a temporary file, then rename, with the previous file kept as `terminal.toml.bak`. Pulling the plug at any other moment cannot damage the card’s contents.
+- **Safe against power loss:** the terminal never writes to the SD card while running. The only writes are explicit saves from the setup menu and the first-use host key, done so that one write of a block switches from the old contents to the new (see FAT32), with the previous file kept as `terminal.toml.bak`. Pulling the plug at any moment leaves either the old file or the new one.
 - **Host key verification:** on first connection the host key fingerprint is shown and must be confirmed with a key press before it is saved. A changed host key blocks the connection with a full-screen warning; it can only be replaced from the setup menu.
 - **Stored secrets:** the SD card is removable, so anyone holding it holds the private key. Setup generates the key with a passphrase by default (asked once per boot); it can be turned off for unattended use, passwords are never stored, and the setup screen suggests restricting the key on the host side (`from=` in `authorized_keys`).
 - **Disconnects:** when the session ends or the link drops, the screen keeps its contents and shows a status line offering reconnect (Enter) or setup (Print Screen). SSH keepalives detect dead links within about 30 seconds.

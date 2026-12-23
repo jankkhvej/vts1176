@@ -1,17 +1,19 @@
-//! A small FAT32, read only.
+//! A small FAT32: reads files, and saves small ones.
 //!
 //! [`Volume::mount`] finds the first FAT32 partition of a disk (or a disk
 //! that is one volume without a partition table), [`Volume::find`] a file by its
 //! path, [`Volume::next`] goes through a directory and [`Volume::read`]
 //! reads a file from start to end. The disk is behind [`Blocks`].
+//! [`Volume::save`] and [`Volume::remove`] need [`BlocksMut`]; how they keep the
+//! files safe when the power goes is described there.
 //!
 //! The disk is not trusted: whatever is on it, no call panics or runs
 //! without end. Numbers are checked against the size of the volume, a
 //! directory has at most [`MAX_ENTRIES`] entries, and a file is no larger than
 //! the volume, so a cluster chain that runs in a circle ends as well.
 //!
-//! Nothing is allocated, and an error changes nothing: the same call can
-//! be made again.
+//! Nothing is allocated, and an error while reading changes nothing: the
+//! same call can be made again.
 //!
 //! Written from Microsoft's "FAT32 File System Specification", version 1.03.
 
@@ -19,10 +21,12 @@
 #![forbid(unsafe_code)]
 
 mod name;
+mod write;
 
 use core::ops::Range;
 
 pub use name::Name;
+pub use write::BlocksMut;
 
 /// Bytes in a block of the disk, and in a sector of the volumes we read.
 pub const BLOCK: usize = 512;
@@ -51,6 +55,14 @@ pub enum Error<E> {
     NotFound,
     /// A file where a directory should be, or the other way round.
     WrongKind,
+    /// The volume or the directory has no room.
+    Full,
+    /// Not a name that we give to files.
+    BadName,
+    /// The file is marked as read only.
+    Protected,
+    /// What was written is not what the disk has now.
+    NotWritten,
 }
 
 impl<E> From<E> for Error<E> {
@@ -66,6 +78,11 @@ type Result<T, E> = core::result::Result<T, Error<E>>;
 struct Layout {
     /// The FAT that is in use.
     fat: u32,
+    /// FATs to write, this one and those after it, and their size.
+    copies: u32,
+    fat_blocks: u32,
+    /// The block with the count of free clusters.
+    info: Option<u32>,
     /// Cluster 2.
     data: u32,
     blocks_per_cluster: u32,
@@ -94,7 +111,27 @@ pub struct Dir {
     done: bool,
 }
 
-/// An open file and the place in it.
+/// One entry of 32 bytes and where it is.
+struct Slot {
+    block: u32,
+    /// Counted within the block.
+    index: usize,
+    raw: [u8; 32],
+}
+
+/// Where a directory has the entries of one file.
+#[derive(Clone, Copy)]
+struct Place {
+    /// The first one, which may be a part of the long name.
+    start: Dir,
+    count: usize,
+}
+
+/// Entries in a block.
+const PER_BLOCK: usize = BLOCK / 32;
+
+/// An open file and the place in it. After the file was saved or removed
+/// this is of no use any more.
 #[derive(Clone, Copy, Debug)]
 pub struct File {
     size: u32,
@@ -197,13 +234,8 @@ impl<B: Blocks> Volume<B> {
         let mut dir = Some(self.root());
         let mut found = None;
         for part in path.split('/').filter(|p| !p.is_empty()) {
-            let mut here = dir.ok_or(Error::WrongKind)?;
-            let entry = loop {
-                let entry = self.next(&mut here)?.ok_or(Error::NotFound)?;
-                if entry.name.is(part) {
-                    break entry;
-                }
-            };
+            let here = dir.ok_or(Error::WrongKind)?;
+            let (entry, _) = self.look_up(here, part)?.ok_or(Error::NotFound)?;
             dir = match entry.kind {
                 Kind::Dir(d) => Some(d),
                 Kind::File(_) => None,
@@ -211,6 +243,16 @@ impl<B: Blocks> Volume<B> {
             found = Some(entry);
         }
         found.ok_or(Error::NotFound)
+    }
+
+    /// Look for a name in a directory, from this place on.
+    fn look_up(&mut self, mut dir: Dir, name: &str) -> Result<Option<(Entry, Place)>, B::Error> {
+        while let Some(found) = self.next_placed(&mut dir)? {
+            if found.0.name.is(name) {
+                return Ok(Some(found));
+            }
+        }
+        Ok(None)
     }
 
     /// Open the file at a path.
@@ -224,11 +266,17 @@ impl<B: Blocks> Volume<B> {
     /// The next entry of a directory, `None` at its end. Volume labels, `.` and
     /// `..` are left out.
     pub fn next(&mut self, dir: &mut Dir) -> Result<Option<Entry>, B::Error> {
+        Ok(self.next_placed(dir)?.map(|(entry, _)| entry))
+    }
+
+    fn next_placed(&mut self, dir: &mut Dir) -> Result<Option<(Entry, Place)>, B::Error> {
         // Only a success moves the caller's place.
         let mut at = *dir;
         let mut long_name = name::Long::new();
+        let mut long_start = at;
         let entry = loop {
-            let Some(raw) = self.raw_entry(&mut at)? else {
+            let before = at;
+            let Some(Slot { raw, .. }) = self.raw_entry(&mut at)? else {
                 break None;
             };
             let attributes = raw[11];
@@ -239,12 +287,21 @@ impl<B: Blocks> Volume<B> {
                     break None;
                 }
                 0xe5 => long_name.clear(),
-                _ if attributes & 0x3f == 0x0f => long_name.add(&raw),
+                _ if attributes & 0x3f == 0x0f => {
+                    if name::starts_long(&raw) {
+                        long_start = before;
+                    }
+                    long_name.add(&raw);
+                }
                 // The label of the volume; `.` and `..`.
                 _ if attributes & 0x08 != 0 => long_name.clear(),
                 b'.' => long_name.clear(),
                 _ => {
-                    let name = long_name.finish(&raw);
+                    let (name, parts) = long_name.finish(&raw);
+                    let place = Place {
+                        start: if parts == 0 { before } else { long_start },
+                        count: parts + 1,
+                    };
                     let cluster = u32::from(short(&raw, 20)) << 16 | u32::from(short(&raw, 26));
                     let kind = if attributes & 0x10 != 0 {
                         Kind::Dir(Dir::at(cluster))
@@ -255,7 +312,7 @@ impl<B: Blocks> Volume<B> {
                             cluster,
                         })
                     };
-                    break Some(Entry { name, kind });
+                    break Some((Entry { name, kind }, place));
                 }
             }
         };
@@ -301,13 +358,12 @@ impl<B: Blocks> Volume<B> {
         Ok(total)
     }
 
-    /// The next 32 bytes of a directory, used or not. `None` at its end.
-    fn raw_entry(&mut self, at: &mut Dir) -> Result<Option<[u8; 32]>, B::Error> {
-        const PER_BLOCK: u32 = BLOCK as u32 / 32;
+    /// The next entry of a directory, used or not. `None` at its end.
+    fn raw_entry(&mut self, at: &mut Dir) -> Result<Option<Slot>, B::Error> {
         if at.done {
             return Ok(None);
         }
-        if at.entry == self.layout.blocks_per_cluster * PER_BLOCK {
+        if at.entry == self.entries_per_cluster() {
             match self.after(at.cluster)? {
                 Some(next) => (at.cluster, at.entry) = (next, 0),
                 None => {
@@ -319,11 +375,16 @@ impl<B: Blocks> Volume<B> {
         if at.seen == MAX_ENTRIES {
             return Err(Error::Damaged);
         }
-        let block = self.first_block(at.cluster)? + at.entry / PER_BLOCK;
-        let raw = self.load(block)?.as_chunks::<32>().0[(at.entry % PER_BLOCK) as usize];
+        let block = self.first_block(at.cluster)? + at.entry / PER_BLOCK as u32;
+        let index = at.entry as usize % PER_BLOCK;
+        let raw = self.load(block)?.as_chunks::<32>().0[index];
         at.entry += 1;
         at.seen += 1;
-        Ok(Some(raw))
+        Ok(Some(Slot { block, index, raw }))
+    }
+
+    fn entries_per_cluster(&self) -> u32 {
+        self.layout.blocks_per_cluster * PER_BLOCK as u32
     }
 
     /// The cluster after this one in its chain, `None` after the last one.
@@ -409,10 +470,11 @@ fn layout(boot: &[u8; BLOCK], place: Range<u32>) -> core::result::Result<Layout,
     let fat_blocks = long(boot, 36);
     let flags = short(boot, 40);
     let root = long(boot, 44);
+    let info = u32::from(short(boot, 48));
     // Bit 7: only one FAT is kept up to date, the one in bits 3:0.
-    let active = match flags & 0x80 {
-        0 => 0,
-        _ => u32::from(flags & 0x0f),
+    let (active, copies) = match flags & 0x80 {
+        0 => (0, fats),
+        _ => (u32::from(flags & 0x0f), 1),
     };
     let before_data = fat_blocks
         .checked_mul(fats)
@@ -434,6 +496,9 @@ fn layout(boot: &[u8; BLOCK], place: Range<u32>) -> core::result::Result<Layout,
     }
     Ok(Layout {
         fat: place.start + reserved + active * fat_blocks,
+        copies,
+        fat_blocks,
+        info: (1..reserved).contains(&info).then(|| place.start + info),
         data: place.start + before_data,
         blocks_per_cluster,
         last_cluster,

@@ -11,7 +11,8 @@
 //! (pan.rs), `vts.run=fb-bench` the memory and drawing timings
 //! (fbbench.rs), `vts.run=crypto-bench` a check and timings of the
 //! cryptography (cryptobench.rs), `vts.run=sd-bench` the read speed of the SD
-//! card (sd.rs) and then the main loop, `vts.run=all` the memory bench, one pass of the pan test and
+//! card (sd.rs), `vts.run=sd-write-test` saves a file on it for 20 s, both then
+//! the main loop, `vts.run=all` the memory bench, one pass of the pan test and
 //! then the main loop; `vts.rotate=0|90|180|270` turns the terminal (270 by
 //! default, the panel's landscape mounting) and `vts.fbcopy=bursts|memcpy`
 //! picks how it copies pixels to the framebuffer (display.rs).
@@ -231,6 +232,11 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
         && let Some(card) = &mut card
     {
         sd::bench(card);
+    }
+    if arg("vts.run") == Some("sd-write-test")
+        && let Some(card) = &mut card
+    {
+        sd::write_test(card);
     }
     if arg("vts.run") == Some("pan-test") {
         pan::run(console::take_framebuffer(), false);

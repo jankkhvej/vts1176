@@ -14,7 +14,7 @@ for the ARM1176JZF-S core inside the BCM2835.
 > it yet. USB keyboards and the Ethernet port work on the board, with IPv4
 > (DHCP), IPv6 (SLAAC), DNS and answers to pings. An SSH session to one host
 > works on the board, with a password or a test key. Files on a FAT32 SD
-> card can be read, also on the board. A macOS
+> card can be read, also on the board, and small ones saved, in QEMU so far. A macOS
 > desktop harness runs a local shell in a window with the same keyboard code and
 > the chosen terminal engine (a no_std fork of `alacritty_terminal`,
 > `TERM=xterm-256color`). See the [project brief](docs/brief.md).
@@ -62,10 +62,10 @@ crates/vts-term/     terminal state behind Screen (no_std): the alacritty fork d
 crates/vts-alacritty/ no_std fork of alacritty_terminal 0.26 grid and term (Apache-2.0)
 crates/vts-vte/      fork of the vte 0.15 escape sequence parser (Apache-2.0 OR MIT)
 crates/vts-xarxa/    cut-down fork of the xarxa 0.15 TCP/IP stack (0BSD)
-crates/vts-sd/        SD card driver (no_std): start-up and block reads, tested against a
+crates/vts-sd/        SD card driver (no_std): start-up, reads and writes, tested against a
                      simulated card
-crates/vts-fat/      FAT32 with long names, read only (no_std), tested against damaged volumes and
-                     cards made by macOS
+crates/vts-fat/      FAT32 with long names (no_std): reads files, saves small ones safely; tested
+                     with power cuts, damaged volumes and cards made by macOS
 crates/vts-session/  an SSH session as the user sees it (no_std): questions, messages, typing
 crates/vts-sunset/   SSH client: cut-down fork of sunset (0BSD)
 crates/vts-desktop/  macOS test harness: minifb window + local shell on a PTY
