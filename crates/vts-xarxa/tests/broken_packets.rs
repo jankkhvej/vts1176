@@ -877,7 +877,14 @@ fn scenario(seed: u64, seen: &mut Seen) {
                 }
                 15 => {
                     let mut b = vec![r.pick(&[0, 3, 8, 11, 12]), r.below(5) as u8, 0, 0, 0, 0, 0, 0];
+                    b[6..].copy_from_slice(&r.pick(&[0u16, 0, 68, 576, 1280, 1400, 1500, 65535]).to_be_bytes());
                     b.extend(tx.last().map_or(vec![], |f| f[14.min(f.len())..].to_vec()));
+                    if tx.last().is_some_and(|f| f[12] == 0x86) && r.chance(80) {
+                        b[0] = 2;
+                        b[1] = 0;
+                        q.push(icmp6(r.pick(&[H6, LL6]), US6, &b[..b.len().min(1240)]));
+                        continue;
+                    }
                     b.truncate(600);
                     let c = sum(&[&b]);
                     b[2..4].copy_from_slice(&c.to_be_bytes());

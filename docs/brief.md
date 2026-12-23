@@ -187,6 +187,7 @@ On the board (23 Dec 2026, before the TCP/IP stack), with a cable straight to a 
 - IPv6 addresses come from router advertisements (SLAAC), made from the hardware address. Each one, the link-local one too, is used only after nobody on the link has claimed it for a second, and is checked again when the link comes back (RFC 4862, 5.4). If the link-local address is taken, IPv6 stays off and the serial log says so. IPv4 goes on.
 - A single advertisement cannot cut the lifetime of an address below two hours (RFC 4862, 5.5.3).
 - DNS servers from advertisements (RFC 8106) come after those from DHCP.
+- When a router on the way takes only smaller packets, TCP sends smaller ones, and sends the lost ones again at once (path MTU discovery, RFC 1191 and RFC 8201). After 10 minutes it tries the full size again. A message about it counts only if it quotes data that is on its way, and it can make packets no smaller than 576 bytes (IPv4) or 1280 bytes (IPv6). If a router drops large packets without saying so, the connection hangs; probing for that (RFC 4821) is not done.
 - `vts.dns=NAME` in `cmdline.txt` looks up a name after each new lease and each new IPv6 address and logs its addresses, for tests only.
 
 In QEMU (`qemu-faults.py` with the small network in `qemu_lan.py`) the kernel gets its IPv4 and IPv6 addresses, looks up a name for both and answers pings of 0 to 1472 bytes (IPv6: 1452) while a key is typed. Every frame from the kernel is checked, checksums included, and also that no IPv6 address is used before it was checked.
@@ -195,7 +196,7 @@ On the board (23 Dec 2026), with a computer that shares its internet connection 
 
 IPv6 on the board (23 Dec 2026, same setup): both addresses, the DNS server from the advertisements and the IPv6 addresses of a name are there after the start, and again by themselves after the cable was out. So the multicast filter of the LAN9512 lets the right groups through. Pings of 56 bytes to both addresses for six minutes: none was lost except around the time the cable was out, and the first answer after it took up to 0.4 s. Unfragmented pings of up to 1452 bytes came back with the right data. No USB errors, no bad frames, no phase over its time, 8 µs at most for the network phase. With key logging on, fast typing overfilled the serial log once and it dropped 81 pieces.
 
-Still missing in the stack: path MTU discovery and putting fragments together. The latter shows with macOS: its `ping6` splits everything above 1280 bytes unless told otherwise (`-m`, as root), so `ping6 -s 1233` and larger gets no answer.
+Still missing in the stack: putting fragments together. SSH does not need it. It shows with macOS: its `ping6` splits everything above 1280 bytes unless told otherwise (`-m`, as root), so `ping6 -s 1233` and larger gets no answer.
 
 ### Reusing FreeBSD’s Pi drivers
 

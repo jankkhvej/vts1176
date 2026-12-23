@@ -70,6 +70,8 @@ pub(crate) struct QuotedPacket {
     /// meaningful when `protocol` is TCP (for UDP these bytes are the length and
     /// checksum fields).
     pub tcp_seq: TcpSeqNumber,
+    /// Modified for VTS1176: the length of the whole IP packet, as its header says.
+    pub ip_len: usize,
 }
 
 /// Parse the packet quoted in an ICMP error message.
@@ -79,40 +81,43 @@ pub(crate) struct QuotedPacket {
 /// identify the flow. Returns `None` if the quote is too truncated or malformed to
 /// identify one.
 pub(crate) fn parse_quoted_packet(quote: &mut [u8]) -> Option<QuotedPacket> {
-    let (src_addr, dst_addr, protocol, l4_offset): (IpAddr, IpAddr, _, _) = match IpVersion::of_packet(quote).ok()? {
-        IpVersion::V4 => {
-            if quote.len() < IPV4_HEADER_LEN {
-                return None;
+    let (src_addr, dst_addr, protocol, l4_offset, ip_len): (IpAddr, IpAddr, _, _, _) =
+        match IpVersion::of_packet(quote).ok()? {
+            IpVersion::V4 => {
+                if quote.len() < IPV4_HEADER_LEN {
+                    return None;
+                }
+                let packet = Ipv4Packet::new_unchecked(quote);
+                let header_len = packet.header_len() as usize;
+                if header_len < IPV4_HEADER_LEN {
+                    return None;
+                }
+                (
+                    packet.src_addr().into(),
+                    packet.dst_addr().into(),
+                    packet.next_header(),
+                    header_len,
+                    packet.total_len() as usize,
+                )
             }
-            let packet = Ipv4Packet::new_unchecked(quote);
-            let header_len = packet.header_len() as usize;
-            if header_len < IPV4_HEADER_LEN {
-                return None;
+            IpVersion::V6 => {
+                if quote.len() < IPV6_HEADER_LEN {
+                    return None;
+                }
+                let packet = Ipv6Packet::new_unchecked(quote);
+                let src_addr = packet.src_addr();
+                let dst_addr = packet.dst_addr();
+                let ip_len = IPV6_HEADER_LEN + packet.payload_len() as usize;
+                let mut protocol = packet.next_header();
+                let mut l4_offset = IPV6_HEADER_LEN;
+                if protocol == IpProtocol::HopByHop {
+                    let ext = Ipv6ExtHeader::new_checked(&quote[IPV6_HEADER_LEN..]).ok()?;
+                    protocol = ext.next_header();
+                    l4_offset += ext.header_len();
+                }
+                (src_addr.into(), dst_addr.into(), protocol, l4_offset, ip_len)
             }
-            (
-                packet.src_addr().into(),
-                packet.dst_addr().into(),
-                packet.next_header(),
-                header_len,
-            )
-        }
-        IpVersion::V6 => {
-            if quote.len() < IPV6_HEADER_LEN {
-                return None;
-            }
-            let packet = Ipv6Packet::new_unchecked(quote);
-            let src_addr = packet.src_addr();
-            let dst_addr = packet.dst_addr();
-            let mut protocol = packet.next_header();
-            let mut l4_offset = IPV6_HEADER_LEN;
-            if protocol == IpProtocol::HopByHop {
-                let ext = Ipv6ExtHeader::new_checked(&quote[IPV6_HEADER_LEN..]).ok()?;
-                protocol = ext.next_header();
-                l4_offset += ext.header_len();
-            }
-            (src_addr.into(), dst_addr.into(), protocol, l4_offset)
-        }
-    };
+        };
 
     // The ports (and TCP sequence number) sit in the first 8 bytes of the quoted
     // L4 header, for both UDP and TCP.
@@ -124,6 +129,7 @@ pub(crate) fn parse_quoted_packet(quote: &mut [u8]) -> Option<QuotedPacket> {
         src_port: u16::from_be_bytes([l4[0], l4[1]]),
         dst_port: u16::from_be_bytes([l4[2], l4[3]]),
         tcp_seq: TcpSeqNumber(i32::from_be_bytes([l4[4], l4[5], l4[6], l4[7]])),
+        ip_len,
     })
 }
 

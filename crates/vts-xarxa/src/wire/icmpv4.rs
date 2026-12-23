@@ -138,6 +138,8 @@ mod field {
 
     pub const UNUSED: Field = 4..8;
 
+    pub const NEXT_HOP_MTU: Field = 6..8;
+
     pub const ECHO_IDENT: Field = 4..6;
     pub const ECHO_SEQNO: Field = 6..8;
 
@@ -202,6 +204,13 @@ impl<'a> Packet<'a> {
     #[inline]
     pub fn echo_ident(&self) -> u16 {
         NetworkEndian::read_u16(&self.buffer[field::ECHO_IDENT])
+    }
+
+    /// Return the MTU of the next hop (for "fragmentation needed" messages, RFC 1191 §4).
+    /// Modified for VTS1176: new.
+    #[inline]
+    pub fn next_hop_mtu(&self) -> u16 {
+        NetworkEndian::read_u16(&self.buffer[field::NEXT_HOP_MTU])
     }
 
     /// Return the sequence number field (for echo request and reply packets).
