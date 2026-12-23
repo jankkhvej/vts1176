@@ -520,7 +520,8 @@ impl Session {
             Some(_) => {
                 self.log.push_str("the host key has changed\n");
                 self.goodbye(SSH_DISCONNECT_HOST_KEY_NOT_VERIFIABLE);
-                let text = format!("{} {print}", self.strings.host_key_changed);
+                let s = self.strings;
+                let text = format!("{} {print}\r\n{}", s.host_key_changed, s.host_key_forget);
                 self.end(&text);
             }
         }

@@ -12,8 +12,8 @@ for the ARM1176JZF-S core inside the BCM2835.
 > built-in Terminus font, including software screen rotation. The terminal
 > engine is linked in and checked at boot (memory and speed), but nothing draws
 > it yet. USB keyboards and the Ethernet port work on the board, with IPv4
-> (DHCP), IPv6 (SLAAC), DNS and answers to pings. A first SSH session works in
-> QEMU and has not been tried on the board yet. A macOS
+> (DHCP), IPv6 (SLAAC), DNS and answers to pings. An SSH session to one host
+> works on the board, with a password or a test key. A macOS
 > desktop harness runs a local shell in a window with the same keyboard code and
 > the chosen terminal engine (a no_std fork of `alacritty_terminal`,
 > `TERM=xterm-256color`). See the [project brief](docs/brief.md).
@@ -105,6 +105,8 @@ scripts/qemu-faults.py         # boot checks (MMU, timer interrupt), then one bo
                                # deliberate fault, checking each report, the
                                # watchdog reset note, USB, network, and SSH with
                                # this computer's /usr/sbin/sshd
+scripts/board-ssh.py           # an SSH host that examines the terminal on a real board
+                               # (see its --help)
 ```
 
 On a real Pi 1, copy `target/kernel.img` and `boot/config.txt` to the FAT boot
