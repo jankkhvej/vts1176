@@ -2,8 +2,10 @@
 //!
 //! Modified for VTS1176: upstream sets these from cargo features and
 //! environment variables, through a build script. Here they are plain constants
-//! with upstream's defaults. The ones which are "not a limit" size only things
-//! that the application adds itself.
+//! with upstream's defaults, or larger where the comment says so: the addresses
+//! and routes learned from the network must leave room for DHCP and manual ones.
+//! The ones which are "not a limit" size only things that the application adds
+//! itself.
 
 /// The index type of the handles.
 pub(crate) mod index {
@@ -32,31 +34,31 @@ pub const IFACE_COUNT: usize = 2;
 /// This counts addresses from all sources: set by the application, learned from
 /// DHCP or from SLAAC.
 ///
-/// A limit. Default: 4.
-pub const IFACE_ADDR_COUNT: usize = 4;
+/// A limit. Here: 16, upstream: 4.
+pub const IFACE_ADDR_COUNT: usize = 16;
 
 /// Max routes the routing table can hold.
 ///
 /// This counts routes from all sources: added by the application, learned from
 /// DHCP or from router advertisements.
 ///
-/// A limit. Default: 4.
-pub const ROUTE_COUNT: usize = 4;
+/// A limit. Here: 16, upstream: 4.
+pub const ROUTE_COUNT: usize = 16;
 
 /// Max multicast groups a [`Stack`](crate::Stack) can be joined to.
 ///
-/// A limit. Default: 8.
-pub const MULTICAST_GROUP_COUNT: usize = 8;
+/// A limit. Here: 24, upstream: 8.
+pub const MULTICAST_GROUP_COUNT: usize = 24;
 
 /// Max advertised prefixes SLAAC tracks per interface.
 ///
-/// A limit. Default: 2.
-pub const SLAAC_PREFIX_COUNT: usize = 2;
+/// A limit. Here: 8, upstream: 2.
+pub const SLAAC_PREFIX_COUNT: usize = 8;
 
 /// Max default routers SLAAC tracks per interface.
 ///
-/// A limit. Default: 2.
-pub const SLAAC_ROUTER_COUNT: usize = 2;
+/// A limit. Here: 4, upstream: 2.
+pub const SLAAC_ROUTER_COUNT: usize = 4;
 
 // ======== Neighbors
 

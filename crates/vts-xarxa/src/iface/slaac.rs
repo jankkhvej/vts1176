@@ -184,7 +184,20 @@ impl Slaac {
         if cidr.address().is_link_local() {
             return;
         }
+        // Modified for VTS1176: only a /64 forms an address, others take no slot.
+        if cidr.prefix_len() != 64 {
+            return;
+        }
         let prefix_info = PrefixInfo::from_prefix(prefix, now);
+        // Modified for VTS1176: a full table gives up an expired prefix, else a
+        // deprecated one, so a network that changes its prefix is followed.
+        if self.prefix.is_full() && !self.prefix.iter().any(|(c, _)| c == cidr) {
+            let expired = self.prefix.iter().position(|(_, i)| !i.is_valid(now));
+            let old = expired.or_else(|| self.prefix.iter().position(|(_, i)| i.preferred_until <= now));
+            if let Some(i) = old {
+                self.prefix.remove(i);
+            }
+        }
         if let Some((_, old_info)) = self.prefix.iter_mut().find(|(c, _)| c == cidr) {
             *old_info = prefix_info;
         } else if self.prefix.push((*cidr, prefix_info)).is_err() {
@@ -204,7 +217,11 @@ impl Slaac {
         }
     }
 
-    fn add_route(&mut self, cidr: &Ipv6Cidr, router: &Ipv6Addr, valid_until: Instant) {
+    fn add_route(&mut self, cidr: &Ipv6Cidr, router: &Ipv6Addr, valid_until: Instant, now: Instant) {
+        // Modified for VTS1176: a full table gives up an expired router.
+        if self.routes.is_full() && !self.routes.iter().any(|r| r.same_route(cidr, router)) {
+            self.routes.retain(|r| r.is_valid(now));
+        }
         if let Some(route) = self.routes.iter_mut().find(|r| r.same_route(cidr, router)) {
             route.valid_until = valid_until;
         } else if self
@@ -264,7 +281,7 @@ impl Slaac {
         }
 
         if router_lifetime > Duration::ZERO {
-            self.add_route(&IPV6_DEFAULT, source, now + router_lifetime);
+            self.add_route(&IPV6_DEFAULT, source, now + router_lifetime, now);
         } else {
             self.expire_route(&IPV6_DEFAULT, source, now);
         }
@@ -422,19 +439,22 @@ impl IfaceState<'_> {
         //
         // Every valid prefix gets its address, and the address of every expired
         // prefix goes. A prefix forms at most one address in the table.
+        //
+        // Modified for VTS1176: so does the address of a prefix that gave up its
+        // slot in the table. Only addresses we installed go.
+        self.ip_addrs.retain(|a| {
+            a.origin != AddrOrigin::Slaac
+                || slaac.prefix.iter().any(|(prefix, info)| {
+                    info.is_valid(timestamp)
+                        && from_link_prefix(prefix, hardware_addr).is_some_and(|x| a.cidr == IpCidr::V6(x))
+                })
+        });
         for (prefix, prefixinfo) in slaac.prefix.iter() {
             let Some(address) = from_link_prefix(prefix, hardware_addr) else {
                 continue;
             };
             let existing = self.ip_addrs.iter().position(|a| a.cidr == IpCidr::V6(address));
             if !prefixinfo.is_valid(timestamp) {
-                // Only one we installed. Somebody else's address that happens to be
-                // the one this prefix forms is not ours to remove.
-                if let Some(i) = existing
-                    && self.ip_addrs[i].origin == AddrOrigin::Slaac
-                {
-                    self.ip_addrs.remove(i);
-                }
                 continue;
             }
             // A preferred lifetime that has run out is not kept as a time.
@@ -479,13 +499,14 @@ impl IfaceState<'_> {
                     _ => false,
                 }
         };
-        for route in slaac.routes.iter() {
-            if !route.is_valid(timestamp) {
-                let existing = inner.routes.iter().position(|r| installed(r, route));
-                if let Some(i) = existing {
-                    inner.routes.remove(i);
-                }
-            } else if let Some(existing) = inner.routes.iter_mut().find(|r| installed(r, route)) {
+        // Modified for VTS1176: also the route of a router that gave up its slot.
+        inner.routes.retain(|r| {
+            r.origin != RouteOrigin::Slaac
+                || r.iface != handle
+                || slaac.routes.iter().any(|x| x.is_valid(timestamp) && installed(r, x))
+        });
+        for route in slaac.routes.iter().filter(|r| r.is_valid(timestamp)) {
+            if let Some(existing) = inner.routes.iter_mut().find(|r| installed(r, route)) {
                 existing.expires_at = Some(route.valid_until);
             } else {
                 let new_route = IfaceRoute {

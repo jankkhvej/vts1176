@@ -124,6 +124,78 @@ fn router_advertisement_flood() {
     assert_eq!(n.s.routes().len(), xarxa::config::SLAAC_ROUTER_COUNT);
 }
 
+/// A router advertisement with the prefix 2001:db8:1:ID::/64 only.
+fn prefix_advert(id: u16, valid: u32, preferred: u32) -> Vec<u8> {
+    let mut b = vec![134, 0, 0, 0, 64, 0, 7, 8, 0, 0, 0, 0, 0, 0, 0, 0, 3, 4, 64, 0xc0];
+    b.extend(valid.to_be_bytes());
+    b.extend(preferred.to_be_bytes());
+    b.extend([0, 0, 0, 0, 0x20, 1, 0xd, 0xb8, 0, 1]);
+    b.extend(id.to_be_bytes());
+    b.extend([0; 8]);
+    icmp6(LL6, ALL6, &b)
+}
+
+/// A full prefix table makes room for a new prefix, and the old address goes.
+#[test]
+fn network_changes_its_prefixes() {
+    let full = xarxa::config::SLAAC_PREFIX_COUNT as u16;
+    // The first prefix is deprecated, or withdrawn just before the new one.
+    for withdrawn in [false, true] {
+        let mut n = Host::new(setup(true, 4096, 4096));
+        n.poll(0);
+        for id in 0..full {
+            give(&mut n, prefix_advert(id, 7200, 3600));
+        }
+        n.poll(1);
+        give(&mut n, prefix_advert(0, if withdrawn { 0 } else { 7200 }, 0));
+        give(&mut n, prefix_advert(99, 7200, 3600));
+        n.poll(2);
+        let has = |n: &mut Host, id: u16| {
+            let ip = std::net::Ipv6Addr::new(0x2001, 0xdb8, 1, id, 0, 0xff, 0xfe00, 1);
+            n.s.iface(n.i)
+                .ip_addrs()
+                .iter()
+                .any(|a| a.cidr.address().to_string() == ip.to_string())
+        };
+        assert!(
+            has(&mut n, 1) && has(&mut n, 99) && !has(&mut n, 0),
+            "{:?}",
+            n.addresses()
+        );
+        assert_eq!(n.addresses().len(), 1 + usize::from(full));
+    }
+}
+
+/// Full IPv6 tables leave room for the address and the route from DHCP.
+#[test]
+fn dhcp_with_full_ipv6_tables() {
+    let mut n = Host::new(setup(true, 4096, 4096));
+    let mut p = Peer::new(false);
+    n.poll(0);
+    for id in 0..100u16 {
+        let mut f = prefix_advert(id, 7200, 3600);
+        f[30..32].copy_from_slice(&id.to_be_bytes());
+        let (src, dst): ([u8; 16], [u8; 16]) = (f[22..38].try_into().unwrap(), f[38..54].try_into().unwrap());
+        seal(&src, &dst, 58, 2, &mut f[54..]);
+        give(&mut n, f);
+    }
+    for t in 1..300 {
+        n.poll(t * 100);
+        for o in serve(&mut n, &mut p) {
+            if let Out::Dhcp(req, k) = o {
+                give(&mut n, dhcp(&req, H4, if k == 1 { 2 } else { 5 }, &lease(H4, 3600)));
+            }
+        }
+    }
+    assert!(
+        n.addresses().iter().any(|a| a.contains("192.168.69.1")),
+        "{:?}",
+        n.addresses()
+    );
+    assert!(n.s.routes().default_ipv4_route().is_some());
+    assert_eq!(n.s.routes().len(), 1 + xarxa::config::SLAAC_ROUTER_COUNT);
+}
+
 /// smoltcp #1256: a neighbor discovery option of length 0.
 #[test]
 fn zero_length_option() {

@@ -33,7 +33,8 @@ Bugs fixed in the code that stays:
 - A connection in LAST-ACK with data still to send ignored window updates, so it
   hung when the peer had shut its window.
 - With `alloc`, router advertisements could fill the memory: the tables of
-  prefixes, routers, addresses and routes had no limit. They have one now.
+  prefixes, routers, addresses and routes had no limit. They have one now. Full
+  tables give up expired and deprecated entries first.
 - The DNS client took answers from any host that sends from port 5353.
 - A DNS answer with a malformed alias spoiled the query that is sent again.
 
