@@ -38,8 +38,9 @@ hdmi_mode=87
 # because the terminal draws on two pages next to each other, each with a
 # few spare rows, and shows one of them (docs/brief.md, Renderer): with
 # 1536 the firmware capped the width at 3072.
+# With rotation 0 or 180 the pages lie one below the other.
 max_framebuffer_width=4096
-max_framebuffer_height=2048
+max_framebuffer_height=4096
 
 # Fallback: 768x1024 at 60 Hz, which the panel's driver board scales up
 # exactly 2x. Use these three lines instead of the block above.

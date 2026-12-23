@@ -300,6 +300,11 @@ impl<'a> Renderer<'a> {
         Some(r)
     }
 
+    /// The shadow and the glyph slots, for another renderer in place of this one.
+    pub fn into_buffers(self) -> (&'a mut [Cell], &'a mut [Glyph]) {
+        (self.shadow, self.glyphs)
+    }
+
     /// Grid size in cells: (columns, rows).
     pub fn size(&self) -> (u16, u16) {
         (self.cols, self.rows)

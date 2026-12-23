@@ -155,6 +155,11 @@ impl Alacritty {
         self.shared.borrow_mut().theme = theme;
     }
 
+    /// The size of a cell in pixels has changed (another font).
+    pub fn set_cell_px(&mut self, cell_px: (u16, u16)) {
+        self.shared.borrow_mut().cell_px = cell_px;
+    }
+
     /// The cursor until the host asks for another one, and what DECSCUSR 0 returns to. The
     /// default is the VT220's: a blinking block.
     pub fn set_cursor(&mut self, cursor: CursorStyle) {

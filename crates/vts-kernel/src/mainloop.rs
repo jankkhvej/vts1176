@@ -93,8 +93,10 @@ static mut SHADOW: [Cell; MAX_CELLS] = [ZERO_CELL; MAX_CELLS];
 static mut GLYPHS: [Glyph; GLYPH_SLOTS] = [Glyph::EMPTY; GLYPH_SLOTS];
 static BUFFERS_TAKEN: AtomicBool = AtomicBool::new(false);
 
+type Buffers = (&'static mut [Cell], &'static mut [Glyph]);
+
 /// The renderer's shadow and glyph buffers; `None` after the first call.
-fn take_buffers() -> Option<(&'static mut [Cell], &'static mut [Glyph])> {
+fn take_buffers() -> Option<Buffers> {
     if BUFFERS_TAKEN.swap(true, Ordering::Relaxed) {
         return None;
     }
@@ -234,9 +236,147 @@ impl Write for SerialLine {
     }
 }
 
+/// The framebuffer and what draws on it, for one font and one rotation.
+struct Picture {
+    display: FbDisplay,
+    renderer: Renderer<'static>,
+    /// Pixels of a cell.
+    cell_px: (u16, u16),
+    font: FontSize,
+    rotation: Rotation,
+}
+
+impl Picture {
+    /// With the boot log's framebuffer, or a new one. Without any it says so and falls
+    /// back to the display test's own framebuffer handling.
+    fn new(
+        fb: Option<Framebuffer>,
+        copy: FbCopy,
+        two_pages: bool,
+        font: FontSize,
+        rotation: Rotation,
+        buffers: Buffers,
+    ) -> Self {
+        let size = fb::display_size().unwrap_or(fb::FALLBACK_SIZE);
+        let (fb, large) = if two_pages {
+            two_page_framebuffer(fb, size, rotation)
+        } else {
+            (fb, false)
+        };
+        let fb = match fb.map(Ok).unwrap_or_else(|| fb::init(size.0, size.1)) {
+            Ok(fb) => fb,
+            Err(e) => {
+                let _ = write!(console::Log, "main loop: no framebuffer ({e:?})\r\n");
+                crate::demo::run("main loop had no framebuffer", 0, "", "", None)
+            }
+        };
+        let window = large.then_some(display::Window { size, rotation });
+        Picture::on(FbDisplay { fb, copy, window }, font, rotation, buffers)
+    }
+
+    /// The same with another font or rotation. `two_pages` as for `new`.
+    fn change(self, two_pages: bool, font: FontSize, rotation: Rotation) -> Self {
+        let buffers = self.renderer.into_buffers();
+        let mut display = self.display;
+        // The two pages lie side by side or one below the other.
+        if two_pages && is_sideways(rotation) != is_sideways(self.rotation) {
+            return Picture::new(
+                Some(display.fb),
+                display.copy,
+                two_pages,
+                font,
+                rotation,
+                buffers,
+            );
+        }
+        if let Some(window) = &mut display.window {
+            window.rotation = rotation;
+        }
+        Picture::on(display, font, rotation, buffers)
+    }
+
+    fn on(
+        mut display: FbDisplay,
+        font: FontSize,
+        rotation: Rotation,
+        (shadow, glyphs): Buffers,
+    ) -> Self {
+        let size = display.size();
+        let (lw, _) = rotation.logical(size);
+        let large = match font {
+            FontSize::Auto => lw >= 1600,
+            FontSize::Small => false,
+            FontSize::Large => true,
+        };
+        let normal = if large {
+            text::large_font()
+        } else {
+            text::small_font()
+        };
+        let fonts = Fonts {
+            normal,
+            bold: Some(text::bold_font(large)),
+        };
+        let (cols, rows) = render::grid_size(size, rotation, &normal);
+        // A very large screen with the small font has more cells than the
+        // shadow holds: use the rows that fit (the rest stays margin).
+        let fit = shadow.len() / usize::from(cols.max(1));
+        let rows = rows.min(fit.min(usize::from(u16::MAX)) as u16);
+        let Some(mut renderer) = Renderer::new(fonts, rotation, size, cols, rows, shadow, glyphs)
+        else {
+            let _ = write!(
+                console::Log,
+                "main loop: no grid fits a {}x{} screen\r\n",
+                size.0,
+                size.1
+            );
+            crate::demo::run("main loop had no grid", 0, "", "", Some(display.fb))
+        };
+        let (cols, rows) = renderer.size();
+        let cell_px = (normal.width() as u16, normal.height() as u16);
+        let _ = write!(
+            console::Log,
+            "main loop: {}x{} framebuffer, rotation {}, {cols}x{rows} cells of {}x{}, frame {} ms, budgets render {} ms, parser {} ms, copy {}\r\n",
+            size.0,
+            size.1,
+            rotation.degrees(),
+            cell_px.0,
+            cell_px.1,
+            FRAME_US / 1000,
+            RENDER_BUDGET_US / 1000,
+            PARSER_BUDGET_US / 1000,
+            display.copy.name(),
+        );
+        // From here on the terminal owns the screen; a fault report paints
+        // over it.
+        let shown = display.fb.part(0, 0, size);
+        console::show(&shown, surface_rotation(rotation));
+        let buffer = (display.fb.width, display.fb.height);
+        if display.window.is_some() && !renderer.use_buffer(buffer, &mut display) {
+            // The one page is the first.
+            let _ = display.move_window(0, 0);
+        }
+        let _ = match renderer.spare_rows() {
+            Some(n) => write!(
+                console::Log,
+                "main loop: two pages in a {}x{} buffer, {n} spare rows each\r\n",
+                buffer.0,
+                buffer.1
+            ),
+            None => write!(console::Log, "main loop: one page, drawn in sight\r\n"),
+        };
+        Picture {
+            display,
+            renderer,
+            cell_px,
+            font,
+            rotation,
+        }
+    }
+}
+
 /// Run the loop with the boot log's framebuffer (or a new one). Never
-/// returns; without a framebuffer it says so and falls back to the
-/// display test's own framebuffer handling.
+/// returns.
 pub fn run(
     fb: Option<Framebuffer>,
     copy: FbCopy,
@@ -248,91 +388,20 @@ pub fn run(
     mut setup: Setup,
     key_test: bool,
 ) -> ! {
-    let rotation = settings.rotation;
-    let size = fb::display_size().unwrap_or(fb::FALLBACK_SIZE);
-    let (fb, large_fb) = if two_pages {
-        two_page_framebuffer(fb, size, rotation)
-    } else {
-        (fb, false)
-    };
-    let fb = match fb.map(Ok).unwrap_or_else(|| fb::init(size.0, size.1)) {
-        Ok(fb) => fb,
-        Err(e) => {
-            let _ = write!(console::Log, "main loop: no framebuffer ({e:?})\r\n");
-            crate::demo::run("main loop had no framebuffer", 0, "", "", None)
-        }
-    };
-    let window = large_fb.then_some(display::Window { size, rotation });
-    let mut display = FbDisplay { fb, copy, window };
-    let size = display.size();
-    let (lw, _) = rotation.logical(size);
-    let large = match settings.font {
-        FontSize::Auto => lw >= 1600,
-        FontSize::Small => false,
-        FontSize::Large => true,
-    };
-    let normal = if large {
-        text::large_font()
-    } else {
-        text::small_font()
-    };
-    let fonts = Fonts {
-        normal,
-        bold: Some(text::bold_font(large)),
-    };
-    let (cols, rows) = render::grid_size(size, rotation, &normal);
-    let (shadow, glyphs) = take_buffers().expect("main loop runs once");
-    // A very large screen with the small font has more cells than the
-    // shadow holds: use the rows that fit (the rest stays margin).
-    let rows =
-        rows.min((shadow.len() / usize::from(cols.max(1))).min(usize::from(u16::MAX)) as u16);
-    let Some(mut renderer) = Renderer::new(fonts, rotation, size, cols, rows, shadow, glyphs)
-    else {
-        let _ = write!(
-            console::Log,
-            "main loop: no grid fits a {}x{} screen\r\n",
-            size.0,
-            size.1
-        );
-        crate::demo::run("main loop had no grid", 0, "", "", Some(display.fb))
-    };
-    let (cols, rows) = renderer.size();
-    let cell_px = (normal.width() as u16, normal.height() as u16);
-    let mut screen = Alacritty::new(cols, rows, cell_px);
+    let buffers = take_buffers().expect("main loop runs once");
+    let mut picture = Picture::new(
+        fb,
+        copy,
+        two_pages,
+        settings.font,
+        settings.rotation,
+        buffers,
+    );
+    let (mut cols, mut rows) = picture.renderer.size();
+    let mut screen = Alacritty::new(cols, rows, picture.cell_px);
     screen.set_theme(settings.theme);
     screen.set_cursor(settings.cursor);
     let limit = heap::stats().map_or(usize::MAX, |s| memory::heap_limit(s.size));
-
-    let _ = write!(
-        console::Log,
-        "main loop: {}x{} framebuffer, rotation {}, {cols}x{rows} cells of {}x{}, frame {} ms, budgets render {} ms, parser {} ms, copy {}\r\n",
-        size.0,
-        size.1,
-        rotation.degrees(),
-        cell_px.0,
-        cell_px.1,
-        FRAME_US / 1000,
-        RENDER_BUDGET_US / 1000,
-        PARSER_BUDGET_US / 1000,
-        copy.name(),
-    );
-    // From here on the terminal owns the screen; a fault report paints
-    // over it.
-    let shown = display.fb.part(0, 0, size);
-    console::show(&shown, surface_rotation(rotation));
-    let buffer = (display.fb.width, display.fb.height);
-    if large_fb {
-        renderer.use_buffer(buffer, &mut display);
-    }
-    let _ = match renderer.spare_rows() {
-        Some(n) => write!(
-            console::Log,
-            "main loop: two pages in a {}x{} buffer, {n} spare rows each\r\n",
-            buffer.0,
-            buffer.1
-        ),
-        None => write!(console::Log, "main loop: one page, drawn in sight\r\n"),
-    };
     watchdog::set_timeout(watchdog::TIMEOUT_MS);
 
     led::init();
@@ -407,8 +476,8 @@ pub fn run(
             let _ = timers.schedule(TimerId::DemoPart, frame_start + TYPING_US);
         }
         if pressed.setup && !setup.is_open() && key_test.is_none() {
-            setup.open((cols, rows), cell_px);
-            renderer.invalidate();
+            setup.open((cols, rows), picture.cell_px);
+            picture.renderer.invalidate();
         }
         win.input
             .record((timer::now() - frame_start) as u32, INPUT_BUDGET_US);
@@ -420,7 +489,7 @@ pub fn run(
                 next_render = frame_start + RENDER_PERIOD_US;
             }
             // While a state is unfinished the parser waits, so its time
-            // goes to the renderer.
+            // goes to the picture.renderer.
             let budget = if render_done {
                 RENDER_BUDGET_US
             } else {
@@ -431,11 +500,14 @@ pub fn run(
                 Some(menu) => menu,
                 None => &mut screen,
             });
-            let out = renderer.render_until(&mut shown, &mut display, frame_start, &mut || {
-                timer::now() < deadline
-            });
+            let out = picture.renderer.render_until(
+                &mut shown,
+                &mut picture.display,
+                frame_start,
+                &mut || timer::now() < deadline,
+            );
             if out.drew {
-                display.present();
+                picture.display.present();
             }
             if out.waiting {
                 // The other page is still on the display: try again in the
@@ -565,6 +637,20 @@ pub fn run(
             screen.set_cursor(settings.cursor);
             let host = ssh::Config::new(&setup.words, &settings);
             input.use_settings(&settings, host, &mut serial);
+            if (settings.font, settings.rotation) != (picture.font, picture.rotation) {
+                let start = timer::now();
+                picture = picture.change(two_pages, settings.font, settings.rotation);
+                (cols, rows) = picture.renderer.size();
+                screen.resize(cols, rows);
+                screen.set_cell_px(picture.cell_px);
+                setup.resize((cols, rows), picture.cell_px);
+                input.resize((cols, rows));
+                // The demo's page has the old size.
+                page_pending = !session;
+                (render_done, full_pending, drawing_us) = (true, true, 0);
+                let took = (timer::now() - start) / 1000;
+                let _ = write!(serial, "main loop: another picture after {took} ms\r\n");
+            }
             if !session && input.start_session((cols, rows)) {
                 // In place of the demo.
                 session = true;
@@ -575,7 +661,7 @@ pub fn run(
             }
         }
         if setup.take_closed() {
-            renderer.invalidate();
+            picture.renderer.invalidate();
         }
 
         // 7. Timers, then sleep until the next frame or timer.
@@ -585,7 +671,7 @@ pub fn run(
             let again = match id {
                 TimerId::Status => {
                     last = win.take();
-                    let pages = if renderer.spare_rows().is_some() {
+                    let pages = if picture.renderer.spare_rows().is_some() {
                         2
                     } else {
                         1
@@ -633,7 +719,7 @@ pub fn run(
                         }
                     };
                     // Time the next screen state's drawing from scratch.
-                    renderer.invalidate();
+                    picture.renderer.invalidate();
                     full_pending = true;
                     drawing_us = 0;
                     now + DEMO_PART_US
@@ -776,6 +862,10 @@ impl Typed {
     }
 }
 
+fn is_sideways(rotation: Rotation) -> bool {
+    matches!(rotation, Rotation::R90 | Rotation::R270)
+}
+
 /// A framebuffer with room for two screens one below the other (as the
 /// rotated terminal sees them), in exchange for `fb`. Without one, a
 /// framebuffer of the display's size, or `None` if that fails too. The
@@ -785,7 +875,7 @@ fn two_page_framebuffer(
     size: (u32, u32),
     rotation: Rotation,
 ) -> (Option<Framebuffer>, bool) {
-    let sideways = matches!(rotation, Rotation::R90 | Rotation::R270);
+    let sideways = is_sideways(rotation);
     let (long, asked) = if sideways {
         (size.0, (MAX_FB_SIDE, size.1))
     } else {

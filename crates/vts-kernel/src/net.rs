@@ -198,6 +198,47 @@ impl Network {
         }
     }
 
+    /// Work with other settings. A connection that is there ends if its address is gone.
+    pub fn set_settings(&mut self, settings: settings::Network) {
+        if settings == self.settings {
+            return;
+        }
+        self.settings = settings;
+        let Some(net) = &mut self.running else {
+            return;
+        };
+        let old = core::mem::replace(&mut net.settings, settings);
+        // Look at the DNS servers again.
+        net.generation = u32::MAX;
+        self.next_poll = 0;
+        if (settings::Network {
+            dns: old.dns,
+            ..settings
+        }) == old
+        {
+            return;
+        }
+        // A new interface has nothing left of the old addresses, routes and timers.
+        net.stack.remove_iface(net.iface);
+        {
+            let mut q = self.queues.borrow_mut();
+            q.received.clear();
+            q.to_send.clear();
+        }
+        let port = Box::new(Port(self.queues.clone()));
+        match net.stack.add_iface(port) {
+            Ok(iface) => {
+                net.iface = iface;
+                configure(&mut net.stack, iface, &settings);
+            }
+            Err(_) => {
+                let _ = write!(console::Log, "network: off, the stack refused it\r\n");
+                self.running = None;
+                self.off = true;
+            }
+        }
+    }
+
     /// The SSH session, if there is a host. After typing into it or reading
     /// from it call [`wake`](Self::wake).
     pub fn ssh(&mut self) -> Option<&mut Ssh> {

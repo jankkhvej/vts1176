@@ -139,6 +139,7 @@ impl Input {
             self.encoder.set_layouts(layouts, settings.switch);
             log_layouts(&self.encoder, log);
         }
+        self.network.set_settings(settings.network);
         if let Some(ssh) = self.network.ssh() {
             ssh.session.set_locale(settings.locale);
             if let Some(host) = host {
@@ -146,6 +147,14 @@ impl Input {
             }
         } else {
             self.ssh = host;
+        }
+    }
+
+    /// The terminal has another size: the host must know.
+    pub fn resize(&mut self, (cols, rows): (u16, u16)) {
+        if let Some(ssh) = self.network.ssh() {
+            ssh.session.resize(cols, rows);
+            self.network.wake();
         }
     }
 
