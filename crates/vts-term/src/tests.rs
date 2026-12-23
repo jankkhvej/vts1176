@@ -372,6 +372,27 @@ fn cursor_style_follows_decscusr_and_mode_12() {
 }
 
 #[test]
+fn another_default_cursor() {
+    use vts_core::{CursorShape, CursorStyle};
+    let mine = CursorStyle {
+        shape: CursorShape::Bar,
+        blinking: false,
+    };
+    let mut s = engine(10, 3);
+    s.feed(b"1\r\n2\r\n3\r\n4");
+    s.set_cursor(mine);
+    assert_eq!(s.cursor_style(), mine);
+    // Nothing else changes.
+    assert_eq!((s.scrollback_lines(), s.cell(0, 2).ch), (1, '4'));
+    // The host's choice goes first until it gives it up.
+    s.feed(b"\x1b[3 q");
+    s.set_cursor(mine);
+    assert_eq!(s.cursor_style().shape, CursorShape::Underline);
+    s.feed(b"\x1b[0 q");
+    assert_eq!(s.cursor_style(), mine);
+}
+
+#[test]
 fn demo_page_fits_and_ends_at_the_prompt() {
     let mut s = engine(128, 48);
     vts_core::sample::demo_page(128, &mut |b| s.feed(b));

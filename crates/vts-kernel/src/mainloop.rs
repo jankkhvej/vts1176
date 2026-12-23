@@ -298,6 +298,7 @@ pub fn run(
     let cell_px = (normal.width() as u16, normal.height() as u16);
     let mut screen = Alacritty::new(cols, rows, cell_px);
     screen.set_theme(settings.theme);
+    screen.set_cursor(settings.cursor);
     let limit = heap::stats().map_or(usize::MAX, |s| memory::heap_limit(s.size));
 
     let _ = write!(

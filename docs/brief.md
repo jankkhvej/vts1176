@@ -407,13 +407,14 @@ The terminal comes up online when the network answers and in its setup menu when
 Done 23 Dec 2026 (`vts_core::settings`, without hardware access and without a heap; [example](../boot/terminal.example.toml)):
 
 - The kernel reads the file once, after the start of the card. Without a card or a file the defaults apply and nothing is said on the screen. If the card fails while the file is read, the terminal says so and goes on with the defaults.
-- Sections: `[host]` (name, port, user), `[terminal]` (language, font, rotation), `[keyboard]` (layouts), `[colors]` (foreground, background, `color0` to `color15`), `[network]` (address, router, dns, ipv6).
+- Sections: `[host]` (name, port, user), `[terminal]` (language, font, rotation, cursor, cursor\_blink), `[keyboard]` (layouts, switch, setup\_f3), `[colors]` (foreground, background, `color0` to `color15`), `[network]` (address, router, dns, ipv6).
 - A value is a string without escapes, a decimal number, `true` or `false`, or a list of strings on one line. Everything else in TOML is reported as not understood, never read as something else.
 - Nothing in the file is fatal. A wrong line is reported on the screen, in the language of the file, with its number and the name of the setting but not the value, and its setting keeps the default. Eight problems are listed, more are counted. If a setting is there twice, the first one counts.
 - The card is not trusted: at most 16 KB are read, the text must be UTF-8, and control characters are not allowed in strings, so that a name cannot send escape sequences to the screen.
 - **`cmdline.txt` goes first** (decided 23 Dec 2026): `vts.ssh`, `vts.lang`, `vts.layouts` and `vts.rotate` win over the file, so that tests in QEMU need no card. All other `vts.` words are for tests only and have no setting.
 - Font `auto` takes 16x32 on screens at least 1600 pixels wide. With 8x16 the panel shows 256x96 characters, and the renderer's shadow has room for two such pages.
 - Host programs that ask for the colours (OSC 4, 10, 11) get the ones from the file, and a reset goes back to them.
+- The setup menu changes single values in the text of the file (`vts_setup::edit`, 23 Dec 2026). Comments, the order of the lines and what the terminal does not understand stay as they are. A new setting goes to the end of its section. Setting something back to "none" (a fixed address) takes its line out.
 - With a fixed address there is no DHCP. DNS servers from the file are asked before those that the network offers. `ipv6 = false` also takes the link-local address away, so the terminal does not answer on IPv6. There is no setting for a fixed IPv6 address.
 
 Tests: every setting, wrong lines and values, 20,000 files broken at random, and the example, which must name every setting and show the defaults. In QEMU the kernel logs in to `sshd` with everything it needs from a card made by macOS, with a fixed address and without IPv6, and reports a file with mistakes.

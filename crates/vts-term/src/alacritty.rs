@@ -112,6 +112,22 @@ fn clamp_size(cols: u16, rows: u16) -> (u16, u16) {
     )
 }
 
+/// `cursor` is the one that DECSCUSR 0 returns to.
+fn config(cursor: CursorStyle) -> Config {
+    Config {
+        scrolling_history: SCROLLBACK,
+        default_cursor_style: ansi::CursorStyle {
+            shape: match cursor.shape {
+                CursorShape::Block => ansi::CursorShape::Block,
+                CursorShape::Underline => ansi::CursorShape::Underline,
+                CursorShape::Bar => ansi::CursorShape::Beam,
+            },
+            blinking: cursor.blinking,
+        },
+        ..Config::default()
+    }
+}
+
 impl Alacritty {
     /// A screen of `cols` x `rows` cells; `cell_px` is the cell size in
     /// pixels (width, height), reported to hosts that ask.
@@ -122,16 +138,7 @@ impl Alacritty {
             size: (cols, rows),
             ..Default::default()
         }));
-        let config = Config {
-            scrolling_history: SCROLLBACK,
-            // The VT220's cursor: a blinking block. DECSCUSR 0 returns
-            // to it.
-            default_cursor_style: ansi::CursorStyle {
-                shape: ansi::CursorShape::Block,
-                blinking: true,
-            },
-            ..Config::default()
-        };
+        let config = config(CursorStyle::default());
         let term = Term::new(config, &Size(cols, rows), Listener(shared.clone()));
         Alacritty {
             term,
@@ -146,6 +153,12 @@ impl Alacritty {
     pub fn set_theme(&mut self, theme: Theme) {
         self.theme = theme;
         self.shared.borrow_mut().theme = theme;
+    }
+
+    /// The cursor until the host asks for another one, and what DECSCUSR 0 returns to. The
+    /// default is the VT220's: a blinking block.
+    pub fn set_cursor(&mut self, cursor: CursorStyle) {
+        self.term.set_options(config(cursor));
     }
 
     /// The engine's grid, for tests that look past the `Screen` trait

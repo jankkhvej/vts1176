@@ -328,6 +328,7 @@ font = "8x16"
 rotation = 0
 [keyboard]
 layouts = ["us", "pl"]
+switch = "caps-lock"
 [network]
 address = "10.0.2.77/24"
 router = "10.0.2.2"
@@ -336,7 +337,7 @@ ipv6 = false
 """)
         missing, text = ssh_session(image, card, sshd, "rotation 0", "uk_UA")
     missing = missing or check(text, [
-        r"settings: terminal.toml, \d+ bytes, 0 problem\(s\)\n", r"keyboard: layouts us pl\n",
+        r"settings: terminal.toml, \d+ bytes, 0 problem\(s\)\n", r"keyboard: layouts us pl, caps-lock switches\n",
         r"rotation 0, \d+x\d+ cells of 8x16", MAIN_LOOP,
         r"network: link .*; address 10\.0\.2\.77/24",
     ]) or check(text, [
@@ -370,7 +371,7 @@ layouts = ["us"]
         r"terminal.toml, line 2: unknown setting: host.nmae\n",
         r"terminal.toml, line 6: .*: terminal.font\n",
         r"terminal.toml: a setting is missing: host.name\n",
-        r"keyboard: layouts pl ua\n", r"rotation 90, ", MAIN_LOOP,
+        r"keyboard: layouts pl ua, gui-space switches\n", r"rotation 90, ", MAIN_LOOP,
     ]), text
 
 

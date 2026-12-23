@@ -70,6 +70,7 @@ crates/vts-fat/      FAT32 with long names (no_std): reads files, saves small on
 crates/vts-files/    reads and saves files in small steps while the main loop runs (no_std)
 crates/vts-session/  an SSH session as the user sees it (no_std): questions, messages, typing,
                      known hosts, the seed file for random numbers
+crates/vts-setup/    the setup menu (no_std), so far the part that changes terminal.toml
 crates/vts-sunset/   SSH client: cut-down fork of sunset (0BSD)
 crates/vts-desktop/  macOS test harness: minifb window + local shell on a PTY
 crates/vts-kernel/   bare-metal kernel.img for the Pi: startup, MMU and caches, exception

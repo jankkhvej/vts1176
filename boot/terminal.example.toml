@@ -18,11 +18,19 @@ language = "en_US"
 font = "auto"
 # Degrees clockwise: 0, 90, 180 or 270.
 rotation = 270
+# block, underline or bar, until the host asks for another one.
+cursor = "block"
+cursor_blink = true
 
 [keyboard]
-# us, uk, ua and pl, in the order in which GUI+Space switches. The first
+# us, uk, ua and pl, in the order in which the next key switches. The first
 # one is active at the start.
 layouts = ["us", "uk", "ua", "pl"]
+# The key that switches: gui-space, ctrl-shift, alt-shift or caps-lock.
+switch = "gui-space"
+# Print Screen opens the setup menu, and so does Ctrl+Shift+F3, unless this is
+# false.
+setup_f3 = true
 
 [colors]
 #foreground = "#c0c0c0"

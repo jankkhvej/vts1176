@@ -9,12 +9,13 @@
 
 use core::fmt::{self, Write};
 use core::net::{IpAddr, Ipv4Addr};
+use core::ops::Range;
 
-use crate::Rgb;
-use crate::keyboard::{Layout, MAX_LAYOUTS};
+use crate::keyboard::{Layout, MAX_LAYOUTS, SwitchKey};
 use crate::render::Rotation;
 use crate::screen::Theme;
 use crate::strings::{Locale, Strings};
+use crate::{CursorShape, CursorStyle, Rgb};
 
 /// The file's name, in the root directory of the card.
 pub const FILE: &str = "terminal.toml";
@@ -41,7 +42,13 @@ pub struct Settings<'a> {
     pub font: FontSize,
     /// `None`: as the display is mounted by default.
     pub rotation: Option<Rotation>,
+    /// Until the host asks for another one.
+    pub cursor: CursorStyle,
     pub layouts: Layouts,
+    /// The key that switches between them.
+    pub switch: SwitchKey,
+    /// Ctrl+Shift+F3 opens the setup menu, as Print Screen always does.
+    pub setup_f3: bool,
     pub theme: Theme,
     pub network: Network,
 }
@@ -130,7 +137,10 @@ impl Default for Settings<'_> {
             locale: Locale::default(),
             font: FontSize::default(),
             rotation: None,
+            cursor: CursorStyle::default(),
             layouts: Layouts::default(),
+            switch: SwitchKey::default(),
+            setup_f3: true,
             theme: Theme::DEFAULT,
             network: Network {
                 address: None,
@@ -311,6 +321,73 @@ pub fn parse(file: &[u8]) -> (Settings<'_>, Problems<'_>) {
     (settings, problems)
 }
 
+/// Where a setting is in the text of a file, to change it there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// It is there. `value` is what stands behind the `=`, without a comment behind
+    /// that; `line` is the whole line with its end.
+    Here {
+        line: Range<usize>,
+        value: Range<usize>,
+    },
+    /// It is not there, but its section is: a line for it can go in here, where a line
+    /// begins or the text ends.
+    Section(usize),
+    Nowhere,
+}
+
+/// Look for a setting as [`parse`] does: the first line that makes sense counts. If there
+/// is none, a line with its name that makes no sense is taken.
+pub fn find(text: &str, section: &str, key: &str) -> Place {
+    // All parts are slices of the text.
+    let offset = |part: &str| part.as_ptr() as usize - text.as_ptr() as usize;
+    let mut inside = false;
+    let mut end_of_section = None;
+    let mut broken = None;
+    let body = text.strip_prefix('\u{feff}').unwrap_or(text);
+    for whole in body.split_inclusive('\n') {
+        let start = offset(whole);
+        let end = start + whole.len();
+        let line = whole.strip_suffix('\n').unwrap_or(whole);
+        let line = trim(line.strip_suffix('\r').unwrap_or(line));
+        if let Some(rest) = line.strip_prefix('[') {
+            inside = section_name(rest) == Some(section);
+        }
+        if !inside || line.is_empty() {
+            continue;
+        }
+        end_of_section = Some(end);
+        let Some((name, rest)) = line.split_once('=') else {
+            continue;
+        };
+        if trim(name) != key {
+            continue;
+        }
+        let rest = trim(rest);
+        let good = value(rest).filter(|(_, after)| is_end(after));
+        let len = good
+            .as_ref()
+            .map_or(rest.len(), |(_, after)| rest.len() - after.len());
+        let from = if rest.is_empty() {
+            offset(line) + line.len()
+        } else {
+            offset(rest)
+        };
+        let here = Place::Here {
+            line: start..end,
+            value: from..from + len,
+        };
+        match good {
+            Some(_) => return here,
+            None => broken = broken.or(Some(here)),
+        }
+    }
+    broken.unwrap_or(match end_of_section {
+        Some(end) => Place::Section(end),
+        None => Place::Nowhere,
+    })
+}
+
 const SECTIONS: [&str; 5] = ["host", "terminal", "keyboard", "colors", "network"];
 
 enum Set {
@@ -334,6 +411,13 @@ impl<'a> Settings<'a> {
                 let degrees = value.number().and_then(Rotation::from_degrees);
                 put_some(&mut self.rotation, degrees)
             }
+            ("terminal", "cursor") => put(&mut self.cursor.shape, value.cursor()),
+            ("terminal", "cursor_blink") => put(&mut self.cursor.blinking, value.boolean()),
+            ("keyboard", "switch") => put(
+                &mut self.switch,
+                value.text().and_then(SwitchKey::from_code),
+            ),
+            ("keyboard", "setup_f3") => put(&mut self.setup_f3, value.boolean()),
             ("keyboard", "layouts") => {
                 let codes = value.list().map(|l| l.iter().copied());
                 put(&mut self.layouts, codes.and_then(Layouts::from_codes))
@@ -437,6 +521,15 @@ impl<'a> Value<'a> {
             "auto" => Some(FontSize::Auto),
             "8x16" => Some(FontSize::Small),
             "16x32" => Some(FontSize::Large),
+            _ => None,
+        }
+    }
+
+    fn cursor(&self) -> Option<CursorShape> {
+        match self.text()? {
+            "block" => Some(CursorShape::Block),
+            "underline" => Some(CursorShape::Underline),
+            "bar" => Some(CursorShape::Bar),
             _ => None,
         }
     }
@@ -614,7 +707,11 @@ mod tests {
              language = \"uk_UA\"\n\
              font = \"8x16\"\n\
              rotation = 0\n\
+             cursor = \"underline\"\n\
+             cursor_blink = false\n\
              [keyboard]\n\
+             switch = \"caps-lock\"\n\
+             setup_f3 = false\n\
              layouts = [ \"ua\" , 'pl', ]\n\
              [colors]\n\
              foreground = \"#33FF66\"\n\
@@ -633,7 +730,13 @@ mod tests {
         assert_eq!(s.locale, Locale::UkUa);
         assert_eq!(s.font, FontSize::Small);
         assert_eq!(s.rotation, Some(Rotation::R0));
+        assert_eq!(s.cursor.shape, CursorShape::Underline);
+        assert!(!s.cursor.blinking);
+        let bar = good("[terminal]\ncursor = \"bar\"");
+        assert_eq!(bar.cursor.shape, CursorShape::Bar);
         assert_eq!(s.layouts.as_slice(), [Layout::Ukrainian, Layout::Polish]);
+        assert_eq!(s.switch, SwitchKey::CapsLock);
+        assert!(!s.setup_f3);
         let rgb = |r, g, b| Rgb { r, g, b };
         assert_eq!(s.theme.foreground, rgb(0x33, 0xff, 0x66));
         assert_eq!(s.theme.background, rgb(1, 2, 3));
@@ -748,6 +851,11 @@ mod tests {
             ("terminal", "language = \"de_DE\""),
             ("terminal", "font = \"16x16\""),
             ("terminal", "rotation = 45"),
+            ("terminal", "cursor = \"beam\""),
+            ("terminal", "cursor = 1"),
+            ("terminal", "cursor_blink = \"yes\""),
+            ("keyboard", "switch = \"ctrl-space\""),
+            ("keyboard", "setup_f3 = 1"),
             ("keyboard", "layouts = []"),
             ("keyboard", "layouts = \"pl\""),
             ("keyboard", "layouts = [\"pl\", \"de\"]"),
@@ -857,6 +965,45 @@ mod tests {
         assert_eq!(parse(&large[..MAX_BYTES]).0.host.port, 5);
     }
 
+    /// What is found: the value and the line, or the text in front of the place.
+    fn found<'t>(text: &'t str, section: &str, key: &str) -> (&'t str, &'t str) {
+        match find(text, section, key) {
+            Place::Here { line, value } => (&text[value], &text[line]),
+            Place::Section(at) => ("(section)", &text[..at]),
+            Place::Nowhere => ("(nowhere)", ""),
+        }
+    }
+
+    #[test]
+    fn finding_a_setting() {
+        let text = "\u{feff}[host] # a\r\n\tport\t= 22 # b\r\n#name = 1\r\nuser = 'a#b'# c\n\n\
+                    [colors]\ncolor1=\"#000000\"  \n\n[network]\ndns = [ 'a', \"b\" ]";
+        assert_eq!(found(text, "host", "port"), ("22", "\tport\t= 22 # b\r\n"));
+        assert_eq!(found(text, "host", "user"), ("'a#b'", "user = 'a#b'# c\n"));
+        assert_eq!(found(text, "colors", "color1").0, "\"#000000\"");
+        assert_eq!(found(text, "network", "dns").0, "[ 'a', \"b\" ]");
+        // Not in another section, nor from a comment.
+        let (what, before) = found(text, "host", "name");
+        assert_eq!((what, before.ends_with("# c\n")), ("(section)", true));
+        assert_eq!(found(text, "colors", "port").0, "(section)");
+        assert_eq!(found(text, "network", "port"), ("(section)", text));
+        assert_eq!(found(text, "terminal", "font").0, "(nowhere)");
+        assert_eq!(found("", "host", "port").0, "(nowhere)");
+    }
+
+    /// As `parse` sees it: the first good one counts. One that makes no sense is
+    /// better than none.
+    #[test]
+    fn finding_one_of_several() {
+        let text = "[host]\nport = x # y\nport =\n[wifi]\nport = 1\n[host]\nport = 2\nport = 3";
+        assert_eq!(found(text, "host", "port").0, "2");
+        let text = "[host]\nport = x # y\nport = z";
+        assert_eq!(found(text, "host", "port").0, "x # y");
+        assert_eq!(found("[host]\nport = # y\n", "host", "port").0, "# y");
+        assert_eq!(found("[host]\nport =\t\n", "host", "port").0, "");
+        assert_eq!(found("[host\nport = 1", "host", "port").0, "(nowhere)");
+    }
+
     #[test]
     fn many_problems_are_counted() {
         let (_, problems) = parse(b"a\nb\nc\nd\ne\nf\ng\nh\ni\nj");
@@ -917,6 +1064,12 @@ mod tests {
                     1 => drop(file.remove(at)),
                     2 => file.truncate(at + 1),
                     _ => file[at] = random(256) as u8,
+                }
+            }
+            if let Ok(text) = core::str::from_utf8(&file) {
+                // Everything it says can be cut out of the text.
+                for (section, key) in [("host", "port"), ("terminal", "font"), ("network", "dns")] {
+                    found(text, section, key);
                 }
             }
             let (s, problems) = parse(&file);
