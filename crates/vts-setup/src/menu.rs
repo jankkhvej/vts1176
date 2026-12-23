@@ -2,17 +2,21 @@
 
 use alloc::format;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt::Write;
 
 use vts_core::settings::{self, Kind, MAX_BYTES, parse};
 use vts_core::strings::{Setup, Strings};
+use vts_crypto::SigningKey;
+use vts_crypto::random::Random;
 use vts_files::{Done, Error, Job, Outcome};
 use vts_session::known_hosts;
 
 use crate::edit;
 use crate::field::Field;
 use crate::item::{Item, Page, Row};
+use crate::new_key::NewKey;
 
 /// A key press, from the bytes that a host would get.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -126,6 +130,8 @@ enum Card {
     Save(String),
     /// The keys of known hosts are read, or saved without this one's.
     Forget(String),
+    /// It has a job of the [`NewKey`].
+    Key,
 }
 
 enum Mode {
@@ -135,6 +141,8 @@ enum Mode {
     Ask,
     /// Forget the key of this host? As it is named in the file.
     AskForget(String),
+    /// An SSH key is made or shown, in place of the list.
+    Key(NewKey),
     Closed,
 }
 
@@ -152,6 +160,7 @@ pub struct Menu {
     applied: bool,
     /// The host's key is to be forgotten.
     forgotten: bool,
+    new_key: Option<Arc<SigningKey>>,
     dirty: bool,
 }
 
@@ -169,6 +178,7 @@ impl Menu {
             message: message.into(),
             applied: false,
             forgotten: false,
+            new_key: None,
             dirty: true,
         }
     }
@@ -199,9 +209,27 @@ impl Menu {
         core::mem::take(&mut self.forgotten)
     }
 
+    /// A key that was made and is on the card now, once.
+    pub fn take_key(&mut self) -> Option<Arc<SigningKey>> {
+        self.new_key.take()
+    }
+
+    /// Do a part of the work on a new key, if there is one. Call it once per frame: a part
+    /// can take most of a frame ([`vts_session::BCRYPT_STEPS`]).
+    pub fn work(&mut self, random: &mut Random) {
+        if let Mode::Key(key) = &mut self.mode {
+            key.work(random);
+        }
+    }
+
     /// Something to do for the SD card. One at a time: the next one comes only after
     /// [`job_done`](Self::job_done).
     pub fn take_job(&mut self) -> Option<Job> {
+        if let (Card::Idle, Mode::Key(key)) = (&self.card, &mut self.mode) {
+            let job = key.take_job()?;
+            self.card = Card::Key;
+            return Some(job);
+        }
         self.job.take()
     }
 
@@ -212,13 +240,22 @@ impl Menu {
 
     /// A key press, as the bytes that a host would get.
     pub fn typed(&mut self, bytes: &[u8]) {
-        let Some(key) = Key::from_bytes(bytes) else {
-            return;
-        };
         // What is being saved must not change.
         if self.is_closed() || !matches!(self.card, Card::Idle | Card::Look) {
             return;
         }
+        // Its secrets take no way round.
+        if let Mode::Key(new) = &mut self.mode {
+            self.message.clear();
+            self.dirty = true;
+            if new.typed(bytes) {
+                self.mode = Mode::Choose;
+            }
+            return;
+        }
+        let Some(key) = Key::from_bytes(bytes) else {
+            return;
+        };
         self.message.clear();
         self.dirty = true;
         match &mut self.mode {
@@ -250,7 +287,7 @@ impl Menu {
                 Key::Text("n" | "N" | "т" | "Т") | Key::Escape => self.mode = Mode::Choose,
                 _ => {}
             },
-            Mode::Closed => {}
+            Mode::Key(_) | Mode::Closed => {}
         }
     }
 
@@ -269,6 +306,7 @@ impl Menu {
             Key::Enter => match self.at {
                 Item::Save => self.save(),
                 Item::Back => self.back(),
+                Item::OwnKey => self.mode = Mode::Key(NewKey::new(self.texts())),
                 Item::ForgetHost => {
                     let text = self.draft.text();
                     let host = parse(text.as_bytes()).0.host;
@@ -369,6 +407,12 @@ impl Menu {
         if let Card::Forget(host) = card {
             return self.forget(host, outcome);
         }
+        if let Card::Key = card {
+            if let Mode::Key(key) = &mut self.mode {
+                self.new_key = key.job_done(outcome);
+            }
+            return;
+        }
         // Whether the card has the file as it is in the draft now.
         let mut there = true;
         match (&card, outcome) {
@@ -421,7 +465,7 @@ impl Menu {
                 self.apply(text);
                 self.mode = Mode::Closed;
             }
-            Card::Idle | Card::Look | Card::Forget(_) => {}
+            Card::Idle | Card::Look | Card::Forget(_) | Card::Key => {}
         }
     }
 
@@ -478,9 +522,10 @@ impl Menu {
         let s = &values.locale.strings().setup;
         let mut page = Lines::new();
 
-        let title = match self.page {
-            Page::Main => s.title,
-            Page::Colors => s.colors,
+        let title = match (&self.mode, self.page) {
+            (Mode::Key(_), _) => s.own_key,
+            (_, Page::Main) => s.title,
+            (_, Page::Colors) => s.colors,
         };
         page.at(0);
         let _ = write!(
@@ -489,7 +534,14 @@ impl Menu {
             format!(" {}  {title}", vts_core::NAME)
         );
 
-        let list = self.page.rows(s);
+        let mut cursor = None;
+        let list = match &self.mode {
+            Mode::Key(key) => {
+                cursor = draw_key(&mut page, key, cols);
+                Vec::new()
+            }
+            _ => self.page.rows(s),
+        };
         let labels = list.iter().filter_map(|r| match r {
             Row::Item(item) => Some(item.label(s).chars().count()),
             _ => None,
@@ -513,7 +565,6 @@ impl Menu {
                 let _ = write!(page.out, "\x1b[{}G{mark}", cols.saturating_sub(1));
             }
         }
-        let mut cursor = None;
         for (i, row) in list.iter().skip(top).take(height).enumerate() {
             page.at(2 + i);
             let item = match row {
@@ -546,10 +597,11 @@ impl Menu {
         }
 
         let footer = rows.saturating_sub(5);
-        for (i, line) in wrap(self.at.hint(s), cols.saturating_sub(4))
-            .take(2)
-            .enumerate()
-        {
+        let hint = match self.mode {
+            Mode::Key(_) => "",
+            _ => self.at.hint(s),
+        };
+        for (i, line) in wrap(hint, cols.saturating_sub(4)).take(2).enumerate() {
             page.at(footer + i);
             let _ = write!(page.out, "  {line}");
         }
@@ -569,6 +621,7 @@ impl Menu {
         page.at(rows.saturating_sub(1));
         let keys = match self.mode {
             Mode::Type(_) => s.keys_edit,
+            Mode::Key(_) => s.keys_key,
             Mode::Ask | Mode::AskForget(_) => "",
             _ => s.keys_list,
         };
@@ -578,6 +631,28 @@ impl Menu {
         }
         page.out
     }
+}
+
+/// What there is to say about the key. Returns row and column of the cursor, from 1 on, if
+/// something is typed.
+fn draw_key(page: &mut Lines, key: &NewKey, cols: usize) -> Option<(usize, usize)> {
+    let width = cols.saturating_sub(4).max(1);
+    let mut row = 2;
+    let mut end = 0;
+    for line in key.text().lines().flat_map(|l| wrap(l, width)) {
+        page.at(row);
+        let _ = write!(page.out, "  {line}");
+        row += 1;
+        end = line.chars().count();
+    }
+    // It has no spaces to part it at. All of it is ASCII.
+    for part in key.line().as_bytes().chunks(width) {
+        page.at(row + 1);
+        let part = core::str::from_utf8(part).unwrap_or_default();
+        let _ = write!(page.out, "  \x1b[1m{part}");
+        row += 1;
+    }
+    key.asks().then_some((row, end + 4))
 }
 
 /// The whole screen, row by row.

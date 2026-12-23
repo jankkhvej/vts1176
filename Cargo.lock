@@ -523,6 +523,7 @@ name = "vts-setup"
 version = "0.1.0"
 dependencies = [
  "vts-core",
+ "vts-crypto",
  "vts-fat",
  "vts-files",
  "vts-session",

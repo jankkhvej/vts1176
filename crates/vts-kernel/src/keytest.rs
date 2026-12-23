@@ -7,8 +7,8 @@
 //! how long it was from one picture to the next and from one frame of the loop
 //! to the next.
 //!
-//! In a real session no text comes in while a key is worked on, so this is
-//! harder than what the user ever meets.
+//! While a key is unlocked there is no text from the host yet. Only a key that is made
+//! in the setup menu during a session can meet it.
 
 use alloc::boxed::Box;
 use core::fmt::Write;

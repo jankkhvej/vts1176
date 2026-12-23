@@ -402,7 +402,7 @@ user = "{first.user}"
         with Sshd(address=("127.0.0.1", first.port)) as second:
             texts.append(ssh_boot(image, second, second.seed, "ssh: session open", (
                 ("ssh: the host key is not the right one\r\n", ""), ("timer overflows", keys("print")),
-                ("setup: open", keys(*["tab"] * 4, "ret", "y")), ("host's key is forgotten", ""),
+                ("setup: open", keys(*["tab"] * 5, "ret", "y")), ("host's key is forgotten", ""),
                 ("timer overflows", keys("esc")), ("setup: closed", keys("ret")),
                 ("ssh: host key SHA256", ""), ("timer overflows", keys("y")),
             ), card))
@@ -530,8 +530,8 @@ user = "{sshd.user}"
 
 
 def new_key(image: pathlib.Path) -> tuple[str | None, str]:
-    """Make a key on the terminal, with a passphrase. ssh-keygen can open it, the next boot
-    logs in with it, and neither the secret key nor the passphrase is left in the memory."""
+    """Make a key in the setup menu, with a passphrase. The next connection offers it without
+    asking, ssh-keygen can open it, the next boot logs in with it, and neither the secret key nor the passphrase is left in the memory."""
     texts = []
     phrase = "kwz7hdqv"
     with tempfile.TemporaryDirectory() as tmp, Sshd() as sshd:
@@ -545,11 +545,14 @@ user = "{sshd.user}"
         # The host takes no passwords and knows no key of ours yet, so the login ends.
         texts.append(ssh_boot(image, sshd, None, "nothing", (
             ("ssh: host key SHA256", ""), ("timer overflows", "sendkey y"), ("ssh: error", ""),
-            ("timer overflows", "sendkey k"),
+            ("timer overflows", keys("print")),
+            ("setup: open", keys(*["tab"] * 4, "ret")),
             ("timer overflows", type_keys(phrase) + "\n" + type_keys(phrase)),
-            ("ssh: key saved", ""), ("timer overflows", f'pmemsave 0 0x20000000 "{dump}"\nquit'),
+            ("setup: ssh key saved", keys("esc", "esc")), ("setup: closed", keys("ret")),
+            ("ssh: host key known", ""), ("ssh: error", ""), ("timer overflows", f'pmemsave 0 0x20000000 "{dump}"\nquit'),
         ), card))
-        if missing := check(texts[-1], [r"ssh: host key saved\n", r"ssh: key saved\n"]):
+        if missing := check(texts[-1], [
+                r"ssh: host key saved\n", r"setup: ssh key saved\n", r"ssh: host key known\n", r"ssh: error"]):
             return missing, "\n".join(texts)
         locked, public = read_card(card, "id_ed25519", "id_ed25519.pub")
         key = pathlib.Path(tmp) / "key"
@@ -588,7 +591,7 @@ def setup_menu(image: pathlib.Path) -> tuple[str | None, str]:
                                  "tab", "ret", *sshd.user, "ret", "home", "ret")),
             ("ssh: host key SHA256", ""), ("timer overflows", keys("y")), ("ssh: session open", ""),
             ("timer overflows", keys("ctrl-shift-f3")),
-            ("setup: open", keys("x", *["tab"] * 5, "left", "esc", "y")),
+            ("setup: open", keys("x", *["tab"] * 6, "left", "esc", "y")),
             ("setup: closed", keys("o", "k", "ret")),
         ), card)
         missing = check(text, [
@@ -638,7 +641,7 @@ user = "{sshd.user}"
             ("ssh: host key SHA256", ""), ("timer overflows", keys("y")), ("ssh: session open", ""),
             ("timer overflows", keys("print")),
             # 8x16 comes after "automatic", and rotation 0 after 270.
-            ("setup: open", keys(*["tab"] * 6, "spc", "tab", "spc", "esc", "y")),
+            ("setup: open", keys(*["tab"] * 7, "spc", "tab", "spc", "esc", "y")),
             ("setup: closed", keys("a", "ret")),
             ("timer overflows", keys("print")),
             ("setup: open", keys("end", "up", "up", "up", "ret", *address, "ret", "esc", "y")),
@@ -896,7 +899,7 @@ def main() -> int:
         ("host key kept on the SD card, with sshd", lambda: known_hosts(image)),
         ("seed file on the SD card, and none of it in memory", lambda: seed_file(image)),
         ("key on the SD card, with and without a passphrase", lambda: key_login(image)),
-        ("key made on the terminal (K)", lambda: new_key(image)),
+        ("key made in the setup menu", lambda: new_key(image)),
         ("setup menu, with sshd", lambda: setup_menu(image)),
         ("setup menu, font, rotation and network", lambda: setup_live(image)),
         ("SSH login refused", lambda: ssh_refused(image)),

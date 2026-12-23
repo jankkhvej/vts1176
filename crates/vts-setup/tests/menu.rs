@@ -1,10 +1,12 @@
 //! The menu on a real terminal screen, with a card that these tests play.
 
+mod common;
+
 use vts_core::screen::Screen;
 use vts_core::settings::{self, parse};
 use vts_core::strings::{Locale, Setup};
 use vts_files::{Done, Error, Job, Outcome};
-use vts_session::known_hosts;
+use vts_session::{key_file, known_hosts};
 use vts_setup::{Draft, Menu};
 use vts_term::Alacritty;
 
@@ -139,6 +141,7 @@ fn the_first_look() {
     Name or address                box.example
     Port                           22
     User                           me
+    SSH key of this terminal
     Forget the key of the host
 
   Terminal
@@ -147,8 +150,7 @@ fn the_first_look() {
     Rotation                       270°
     Cursor                         block
     Cursor blinks                  yes
-    Colours
-                                                                              ↓
+    Colours                                                                   ↓
 
 
 
@@ -192,6 +194,7 @@ fn all_texts_have_room_on_80_columns() {
         let hints = [
             s.hint_host,
             s.hint_port,
+            s.hint_own_key,
             s.hint_forget_host,
             s.hint_language,
             s.hint_font,
@@ -734,7 +737,7 @@ fn forgetting_a_host_that_the_card_does_not_know() {
     // The port as it is shown counts, also before it is saved.
     let mut t = Test::open(FILE);
     t.go_to(s().port);
-    t.keys(&["\r", CLEAR, "7", "\r", DOWN, DOWN, "\r", "y"]);
+    t.keys(&["\r", CLEAR, "7", "\r", DOWN, DOWN, DOWN, "\r", "y"]);
     known(&mut t, text("[box.example]:7 ssh-ed25519 AAAA\n"));
     assert!(matches!(t.menu.take_job(), Some(Job::Save { .. })));
     t.done(Err(Error::TooLarge));
@@ -801,13 +804,14 @@ fn any_keys() {
     ];
     let mut card = FILE.to_owned();
     let mut draft = Draft::new(FILE);
-    let (mut saved, mut closed, mut forgotten) = (0, 0, 0);
+    let (mut saved, mut closed, mut forgotten, mut keys_begun) = (0, 0, 0, 0);
+    let mut numbers = common::random(1);
     for _ in 0..600 {
         let size = (random(140) as u16 + 1, random(60) as u16 + 1);
         let mut t = Test::waiting(draft, size);
         if random(4) == 0 {
             // Random keys seldom come this far.
-            t.keys(&[HOME, DOWN, DOWN, DOWN, DOWN]);
+            t.keys(&[HOME, DOWN, DOWN, DOWN, DOWN, DOWN][random(2)..]);
         }
         for _ in 0..400 {
             t.keys(&[keys[random(keys.len())]]);
@@ -817,6 +821,14 @@ fn any_keys() {
                     Some(_) if random(4) == 0 => t.done(Err(Error::NO_CARD)),
                     Some(Job::Read { path }) if path == known_hosts::FILE => {
                         t.done(text("* ssh-ed25519 AAAA\n"));
+                    }
+                    // The card never has a key.
+                    Some(Job::Read { path }) if path == key_file::FILE => {
+                        keys_begun += 1;
+                        t.done(Err(Error::NO_FILE));
+                    }
+                    Some(Job::Save { path, .. }) if path.starts_with(key_file::FILE) => {
+                        t.done(Ok(Done::Saved));
                     }
                     Some(Job::Save { path, bytes, .. }) if path == known_hosts::FILE => {
                         assert!(bytes.is_empty());
@@ -833,6 +845,7 @@ fn any_keys() {
                     }
                 }
             }
+            t.menu.work(&mut numbers);
             t.look();
             if let Some(text) = t.menu.take_settings() {
                 let (_, problems) = parse(text.as_bytes());
@@ -849,8 +862,8 @@ fn any_keys() {
         draft = t.menu.into_draft();
     }
     assert!(
-        saved > 20 && closed > 100 && forgotten > 5,
-        "{saved} saved, {closed} closed, {forgotten} forgotten"
+        saved > 20 && closed > 100 && forgotten > 5 && keys_begun > 5,
+        "{saved} saved, {closed} closed, {forgotten} forgotten, {keys_begun} keys begun"
     );
     assert!(card.starts_with("# My terminal.\n[host]\n"));
 }

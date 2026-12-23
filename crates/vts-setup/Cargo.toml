@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 vts-core.workspace = true
+# For the SSH key that is made here.
+vts-crypto.workspace = true
 # The jobs for the SD card: the menu only says what it needs.
 vts-files.workspace = true
 # The files with the keys.
