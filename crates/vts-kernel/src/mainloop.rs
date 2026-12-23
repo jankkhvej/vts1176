@@ -245,8 +245,7 @@ pub fn run(
     problems: &Problems,
     key_test: bool,
 ) -> ! {
-    // The panel's landscape mounting.
-    let rotation = settings.rotation.unwrap_or(Rotation::R270);
+    let rotation = settings.rotation;
     let size = fb::display_size().unwrap_or(fb::FALLBACK_SIZE);
     let (fb, large_fb) = if two_pages {
         two_page_framebuffer(fb, size, rotation)

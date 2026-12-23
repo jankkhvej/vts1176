@@ -1,4 +1,15 @@
-//! The setup menu, without hardware. So far the part that changes the settings file.
+//! The setup menu, without hardware: keys go in, text for a terminal screen comes out,
+//! and what it needs from the SD card it asks for as a job.
+//!
+//! [`Menu`] works on the text of `terminal.toml` itself. What the user changes is a list of
+//! changes to that text ([`Draft`]), and what is shown is what the parser reads from the
+//! result. So the menu cannot show anything else than what the terminal will do, and all
+//! that people wrote in the file stays.
+//!
+//! The file is read when the menu opens and once more just before it is saved, because the
+//! card may have been changed on a computer in between.
+//!
+//! Try it in any terminal: `cargo run -p vts-setup --example menu -- DIRECTORY`.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -6,3 +17,8 @@
 extern crate alloc;
 
 pub mod edit;
+mod field;
+mod item;
+mod menu;
+
+pub use menu::{Draft, Menu};

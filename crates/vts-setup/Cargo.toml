@@ -8,3 +8,9 @@ publish.workspace = true
 
 [dependencies]
 vts-core.workspace = true
+# The jobs for the SD card: the menu only says what it needs.
+vts-files.workspace = true
+
+[dev-dependencies]
+vts-term = { path = "../vts-term" }
+vts-fat.workspace = true
