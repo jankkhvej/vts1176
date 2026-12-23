@@ -10,9 +10,11 @@ use vts_core::layoutbar::{LayoutBar, Overlay};
 use vts_core::screen::Screen;
 use vts_core::settings::Settings;
 use vts_crypto::random::Random;
+use vts_files::Error;
 use vts_usb::hid;
 use vts_usb::host::{At, Event, Host, Role};
 
+use crate::files::Files;
 use crate::net::{LinkText, Network};
 use crate::ssh::{self, Ssh};
 use crate::text::Line;
@@ -116,6 +118,35 @@ impl Input {
         if let Some(ssh) = self.network.ssh() {
             ssh.session.typed(bytes);
             self.network.wake();
+        }
+    }
+
+    /// Carry jobs and their outcomes between the session and the SD card. `None`:
+    /// there is no controller for it.
+    pub fn serve_files(&mut self, files: Option<&mut Files>) {
+        let Some(ssh) = self.network.ssh() else {
+            return;
+        };
+        match files {
+            Some(files) => {
+                let outcome = files.take_outcome();
+                let ended = outcome.is_some();
+                if let Some(outcome) = outcome {
+                    ssh.session.job_done(outcome);
+                }
+                if let Some(job) = ssh.session.take_job() {
+                    files.start(job);
+                }
+                if ended {
+                    self.network.wake();
+                }
+            }
+            None => {
+                if ssh.session.take_job().is_some() {
+                    ssh.session.job_done(Err(Error::NO_CARD));
+                    self.network.wake();
+                }
+            }
         }
     }
 

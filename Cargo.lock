@@ -509,6 +509,7 @@ dependencies = [
  "base64",
  "vts-core",
  "vts-crypto",
+ "vts-files",
  "vts-sunset",
 ]
 

@@ -70,8 +70,14 @@ pub struct Strings {
     pub accept_host_key: &'static str,
     /// Followed by the fingerprint.
     pub host_key_changed: &'static str,
-    /// After it: connecting again does not help.
+    /// After it, for a key that only the terminal's memory has.
     pub host_key_forget: &'static str,
+    /// After it, for a key on the SD card. Followed by the file and the line.
+    pub host_key_replace: &'static str,
+    /// Followed by the fingerprint, the file and the line.
+    pub host_key_revoked: &'static str,
+    /// Followed by the reason.
+    pub host_key_not_saved: &'static str,
     /// Followed by `user@host: `.
     pub password: &'static str,
     pub wrong_password: &'static str,
@@ -120,6 +126,9 @@ const EN: Strings = Strings {
     accept_host_key: "Is it the right one? Y: yes, N: no",
     host_key_changed: "WARNING: the key of this host has changed! Someone may be pretending to be the host. The connection is blocked. The new fingerprint:",
     host_key_forget: "If you know why it changed: switch the terminal off and on again, and it will ask about the new key.",
+    host_key_replace: "If you know why it changed, remove the old key: on a computer, delete this line from the file on the SD card, then connect again:",
+    host_key_revoked: "WARNING: this key of the host is marked as revoked. The connection is blocked. The fingerprint:",
+    host_key_not_saved: "The key was not saved, so the terminal will ask about it again after it was switched off:",
     password: "Password for",
     wrong_password: "The host did not accept that.",
     login_refused: "The host does not accept any way to log in that is available here.",
@@ -161,6 +170,9 @@ const UK: Strings = Strings {
     accept_host_key: "Він правильний? Y: так, N: ні",
     host_key_changed: "УВАГА: ключ цього хоста змінився! Хтось може видавати себе за нього. З'єднання заблоковано. Новий відбиток:",
     host_key_forget: "Якщо ви знаєте, чому він змінився: вимкніть і знову ввімкніть термінал, і він запитає про новий ключ.",
+    host_key_replace: "Якщо ви знаєте, чому він змінився, видаліть старий ключ: на комп'ютері зітріть цей рядок із файлу на SD-карті й з'єднайтеся знову:",
+    host_key_revoked: "УВАГА: цей ключ хоста позначено як відкликаний. З'єднання заблоковано. Відбиток:",
+    host_key_not_saved: "Ключ не збережено, тож після вимкнення термінал запитає про нього знову:",
     password: "Пароль для",
     wrong_password: "Хост цього не прийняв.",
     login_refused: "Хост не приймає жодного з доступних тут способів входу.",
@@ -202,6 +214,9 @@ const PL: Strings = Strings {
     accept_host_key: "Czy jest właściwy? Y: tak, N: nie",
     host_key_changed: "UWAGA: klucz tego hosta się zmienił! Ktoś może się pod niego podszywać. Połączenie zostało zablokowane. Nowy odcisk:",
     host_key_forget: "Jeśli wiesz, dlaczego się zmienił: wyłącz i włącz terminal, a zapyta o nowy klucz.",
+    host_key_replace: "Jeśli wiesz, dlaczego się zmienił, usuń stary klucz: na komputerze skasuj ten wiersz z pliku na karcie SD i połącz się ponownie:",
+    host_key_revoked: "UWAGA: ten klucz hosta jest oznaczony jako unieważniony. Połączenie zostało zablokowane. Odcisk:",
+    host_key_not_saved: "Klucz nie został zapisany, więc po wyłączeniu terminal zapyta o niego ponownie:",
     password: "Hasło dla",
     wrong_password: "Host tego nie przyjął.",
     login_refused: "Host nie przyjmuje żadnego z dostępnych tu sposobów logowania.",

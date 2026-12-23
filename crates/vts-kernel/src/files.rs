@@ -9,14 +9,23 @@ use alloc::vec::Vec;
 use core::fmt::Write;
 
 use vts_core::strings::Locale;
-use vts_files::{Done, Error, Job};
+use vts_files::{Done, Error, Job, Outcome};
 
 use crate::sd::{Card, Emmc};
 use crate::text::Line;
 use crate::{cpu, timer};
 
+/// Who asked for a job.
+enum Who {
+    Session,
+    Test,
+}
+
 pub struct Files {
-    files: vts_files::Files<Emmc>,
+    files: vts_files::Files<Emmc, Who>,
+    /// The session's next job, and what has come of the last one.
+    job: Option<Job>,
+    outcome: Option<Outcome>,
     test: Option<Test>,
 }
 
@@ -24,13 +33,28 @@ impl Files {
     pub fn new(card: Card, test: bool) -> Self {
         Files {
             files: vts_files::Files::new(card),
+            job: None,
+            outcome: None,
             test: test.then(Test::new),
         }
     }
 
+    /// Take a job for the session. It gives the next one only when it has the outcome
+    /// of this one.
+    pub fn start(&mut self, job: Job) {
+        self.job = Some(job);
+    }
+
+    /// What has come of the session's job, once.
+    pub fn take_outcome(&mut self) -> Option<Outcome> {
+        self.outcome.take()
+    }
+
     /// Whether `poll` has something to do.
     pub fn busy(&self) -> bool {
-        self.files.busy() || self.test.as_ref().is_some_and(|t| t.is_due(timer::now()))
+        self.files.busy()
+            || self.job.is_some()
+            || self.test.as_ref().is_some_and(|t| t.is_due(timer::now()))
     }
 
     /// Go on with the job until this time. A step is a poll of the card's driver, at
@@ -42,18 +66,28 @@ impl Files {
             if start >= end {
                 break;
             }
-            if !self.files.busy()
-                && let Some(test) = &mut self.test
-            {
-                let _ = self.files.start(test.next_job(start));
+            if !self.files.busy() {
+                // The session goes first.
+                let next = match (self.job.take(), &mut self.test) {
+                    (Some(job), _) => Some((Who::Session, job)),
+                    (None, Some(test)) => Some((Who::Test, test.next_job(start))),
+                    (None, None) => None,
+                };
+                if let Some((who, job)) = next {
+                    let _ = self.files.start(who, job);
+                }
             }
-            let outcome = self.files.poll(start);
+            let ended = self.files.poll(start);
+            let now = timer::now();
             if let Some(test) = &mut self.test {
-                let now = timer::now();
                 test.longest_step = test.longest_step.max((now - start) as u32);
-                if let Some(outcome) = outcome {
+            }
+            match (ended, &mut self.test) {
+                (Some((Who::Session, outcome)), _) => self.outcome = Some(outcome),
+                (Some((Who::Test, outcome)), Some(test)) => {
                     test.done(outcome, now, self.files.repeated());
                 }
+                _ => {}
             }
         }
         cpu::dmb();

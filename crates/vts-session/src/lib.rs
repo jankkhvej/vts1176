@@ -3,6 +3,7 @@
 //! [`Session`] stands between three others and knows none of them: the
 //! network (bytes in and out, connected or not), the keyboard (bytes as the
 //! terminal would send them) and the screen (text to feed to the terminal).
+//! What it needs from the SD card it asks for as a job ([`Session::take_job`]).
 //! It asks the user about the host key and for the password, says what goes
 //! wrong in their language, and passes everything on while the shell runs.
 //!
@@ -12,6 +13,8 @@
 #![forbid(unsafe_code)]
 
 extern crate alloc;
+
+pub mod known_hosts;
 
 use alloc::{format, string::String, sync::Arc, vec::Vec};
 use core::fmt::Write;
@@ -24,6 +27,9 @@ use sunset::sshwire::encode;
 use sunset::{Error, Event, Exit, Runner};
 use vts_core::strings::{Locale, Strings};
 use vts_crypto::{SigningKey, sha256, wipe};
+use vts_files::{Done, Job, Outcome};
+
+use known_hosts::Found;
 
 /// Keys that wait for the connection, in bytes. More are dropped and counted.
 const TYPED: usize = 1024;
@@ -84,6 +90,16 @@ impl Drop for Password {
     }
 }
 
+/// How far the host's key is with the file of known hosts.
+#[derive(Clone, Copy)]
+enum Check {
+    /// The file is being read. After the user has accepted the key this is done once more,
+    /// because the card may be another one by then.
+    Read { accepted: bool },
+    /// The file is being saved with the key in it.
+    Save,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
     /// The caller is still looking for the host.
@@ -121,12 +137,19 @@ pub struct Session {
     locale: Locale,
     user: String,
     host: String,
+    port: u16,
     cols: u16,
     rows: u16,
     key: Option<Arc<SigningKey>>,
-    /// Accepted by the user; asked only once per start of the terminal until
-    /// it can be stored.
+    /// Accepted by the user, but not on the card: asked once per start of the
+    /// terminal.
     known_host: Option<[u8; 32]>,
+    /// The host's key while the card is busy with it.
+    check: Option<([u8; 32], Check)>,
+    /// A job that nobody has taken yet.
+    job: Option<Job>,
+    /// A job is under way, and whether its outcome is still of interest.
+    job_taken: Option<bool>,
     state: State,
     runner: Option<Runner>,
     ask: Ask,
@@ -151,7 +174,7 @@ impl Session {
     pub fn new(
         locale: Locale,
         user: &str,
-        host: &str,
+        (host, port): (&str, u16),
         (cols, rows): (u16, u16),
         key: Option<Arc<SigningKey>>,
     ) -> Self {
@@ -160,10 +183,14 @@ impl Session {
             locale,
             user: user.into(),
             host: host.into(),
+            port,
             cols,
             rows,
             key,
             known_host: None,
+            check: None,
+            job: None,
+            job_taken: None,
             state: State::Connecting,
             runner: None,
             ask: Ask::Nothing,
@@ -328,10 +355,10 @@ impl Session {
             }
             Ask::HostKey(key) => match core::str::from_utf8(bytes) {
                 Ok("y" | "Y" | "н" | "Н") => {
-                    self.known_host = Some(*key);
+                    let key = *key;
                     self.ask = Ask::Nothing;
                     self.say("Y");
-                    self.accept_host_key();
+                    self.read_known_hosts(key, true);
                 }
                 Ok("n" | "N" | "т" | "Т") => self.cancel(),
                 _ if cancel => self.cancel(),
@@ -415,11 +442,9 @@ impl Session {
             Next::Again => {}
             Next::Slow => return Step::Slow,
             Next::HostKey(key) => {
-                self.host_key(key);
-                return match self.state {
-                    State::Ended => Step::Ended,
-                    _ => Step::Slow,
-                };
+                let _ = writeln!(self.log, "host key {}", fingerprint(&key));
+                self.read_known_hosts(key, false);
+                return Step::Slow;
             }
             Next::Username => {
                 if let Some(runner) = &mut self.runner
@@ -503,28 +528,130 @@ impl Session {
         }
     }
 
-    fn host_key(&mut self, key: [u8; 32]) {
+    /// Something to do for the SD card. One at a time: the next one comes only after
+    /// [`job_done`](Self::job_done).
+    pub fn take_job(&mut self) -> Option<Job> {
+        if self.job_taken.is_some() {
+            return None;
+        }
+        let job = self.job.take()?;
+        self.job_taken = Some(true);
+        Some(job)
+    }
+
+    /// What has come of the job.
+    pub fn job_done(&mut self, outcome: Outcome) {
+        // The connection for which it was may be over.
+        if self.job_taken.take() != Some(true) {
+            return;
+        }
+        match self.check.take() {
+            Some((key, Check::Read { accepted })) => self.known_hosts(key, accepted, outcome),
+            Some((key, Check::Save)) => {
+                match outcome {
+                    Ok(_) => {
+                        self.log.push_str("host key saved\n");
+                        self.known_host = None;
+                    }
+                    Err(e) => self.not_saved(key, e.text(self.strings)),
+                }
+                self.accept_host_key();
+            }
+            None => {}
+        }
+    }
+
+    fn read_known_hosts(&mut self, key: [u8; 32], accepted: bool) {
+        self.check = Some((key, Check::Read { accepted }));
+        self.job = Some(Job::Read {
+            path: known_hosts::FILE.into(),
+        });
+    }
+
+    /// The host's key and what the file says. If there is no such file, or no card, the
+    /// user decides.
+    fn known_hosts(&mut self, key: [u8; 32], accepted: bool, outcome: Outcome) {
+        let s = self.strings;
+        let name = known_hosts::name(&self.host, self.port);
+        let mut trouble = None;
+        let file = match outcome {
+            Ok(Done::Read(bytes)) => Some(bytes),
+            Ok(Done::Saved) | Err(vts_files::Error::NO_FILE) => Some(Vec::new()),
+            Err(e) => {
+                trouble = Some(e.text(s));
+                None
+            }
+        };
         let print = fingerprint(&key);
-        let _ = writeln!(self.log, "host key {print}");
+        let file_name = known_hosts::FILE;
+        match known_hosts::look_up(file.as_deref().unwrap_or_default(), &name, &key) {
+            Found::Known => {
+                self.log.push_str("host key known\n");
+                self.known_host = None;
+                return self.accept_host_key();
+            }
+            Found::Other(line) => {
+                return self.block(&format!(
+                    "{} {print}\r\n{} {file_name}, {} {line}.",
+                    s.host_key_changed, s.host_key_replace, s.settings_line
+                ));
+            }
+            Found::Revoked(line) => {
+                return self.block(&format!(
+                    "{} {print}\r\n{file_name}, {} {line}.",
+                    s.host_key_revoked, s.settings_line
+                ));
+            }
+            Found::Nothing => {}
+        }
         match self.known_host {
-            None => {
-                let s = self.strings;
+            Some(known) if known != key => self.block(&format!(
+                "{} {print}\r\n{}",
+                s.host_key_changed, s.host_key_forget
+            )),
+            None if !accepted => {
+                if let Some(why) = trouble {
+                    self.say(&format!("{file_name}: {why}"));
+                }
                 self.say(s.new_host_key);
-                let line = format!("ssh-ed25519 {print}");
-                self.say(&line);
+                self.say(&format!("ssh-ed25519 {print}"));
                 self.push_text(s.accept_host_key.as_bytes());
                 self.push_text(b" ");
                 self.ask = Ask::HostKey(key);
             }
-            Some(known) if known == key => self.accept_host_key(),
-            Some(_) => {
-                self.log.push_str("the host key has changed\n");
-                self.goodbye(SSH_DISCONNECT_HOST_KEY_NOT_VERIFIABLE);
-                let s = self.strings;
-                let text = format!("{} {print}\r\n{}", s.host_key_changed, s.host_key_forget);
-                self.end(&text);
+            known => {
+                if let Some(mut bytes) = file
+                    && known_hosts::add(&mut bytes, &name, &key)
+                {
+                    self.check = Some((key, Check::Save));
+                    self.job = Some(Job::Save {
+                        path: file_name.into(),
+                        bytes,
+                        keep_old: true,
+                    });
+                    return;
+                }
+                // Said once, not for every connection.
+                if known.is_none() {
+                    self.not_saved(key, trouble.unwrap_or(s.card_failed));
+                }
+                self.accept_host_key();
             }
         }
+    }
+
+    fn not_saved(&mut self, key: [u8; 32], why: &str) {
+        self.log.push_str("host key not saved\n");
+        self.known_host = Some(key);
+        let text = format!("{} {why}", self.strings.host_key_not_saved);
+        self.say(&text);
+    }
+
+    /// End the connection because of the host's key.
+    fn block(&mut self, text: &str) {
+        self.log.push_str("the host key is not the right one\n");
+        self.goodbye(SSH_DISCONNECT_HOST_KEY_NOT_VERIFIABLE);
+        self.end(text);
     }
 
     fn accept_host_key(&mut self) {
@@ -573,6 +700,8 @@ impl Session {
         }
         self.state = State::Ended;
         self.ask = Ask::Nothing;
+        self.job = None;
+        self.job_taken = self.job_taken.map(|_| false);
         self.submit = false;
         self.typed.clear();
         self.say("");

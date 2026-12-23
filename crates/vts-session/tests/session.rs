@@ -12,6 +12,8 @@ use sunset::packets::*;
 use sunset::sshwire::BinString;
 use vts_core::strings::Locale;
 use vts_crypto::SigningKey;
+use vts_files::{Done, Error, Job, Outcome};
+use vts_session::known_hosts::{FILE, Found, add, look_up, name};
 use vts_session::{Session, Step, Trouble, fingerprint};
 
 struct User {
@@ -20,11 +22,19 @@ struct User {
     screen: String,
     log: String,
     slow: usize,
+    /// The file of known hosts, if there is one.
+    file: Option<Vec<u8>>,
+    /// What reading and saving end with.
+    no_read: Option<Error>,
+    no_save: Option<Error>,
+    jobs: Vec<&'static str>,
+    /// The card takes its time.
+    late: bool,
 }
 
 impl User {
     fn new(locale: Locale, key: Option<SigningKey>) -> Self {
-        let mut session = Session::new(locale, "user", "host", (128, 48), key.map(Arc::new));
+        let mut session = Session::new(locale, "user", ("host", 22), (128, 48), key.map(Arc::new));
         session.connecting();
         let mut user = User {
             session,
@@ -32,6 +42,11 @@ impl User {
             screen: String::new(),
             log: String::new(),
             slow: 0,
+            file: None,
+            no_read: None,
+            no_save: None,
+            jobs: vec![],
+            late: false,
         };
         user.connect();
         user
@@ -40,6 +55,33 @@ impl User {
     fn connect(&mut self) {
         self.server.start();
         self.session.connected(Runner::from_seed(&[4; 32]));
+    }
+
+    /// What the SD card does with a job.
+    fn card(&mut self, job: Job) -> Outcome {
+        match job {
+            Job::Read { path } => {
+                assert_eq!(path, FILE);
+                self.jobs.push("read");
+                match self.no_read {
+                    Some(e) => Err(e),
+                    None => self.file.clone().map(Done::Read).ok_or(Error::NO_FILE),
+                }
+            }
+            Job::Save {
+                path,
+                bytes,
+                keep_old,
+            } => {
+                assert!(path == FILE && keep_old);
+                self.jobs.push("save");
+                if let Some(e) = self.no_save {
+                    return Err(e);
+                }
+                self.file = Some(bytes);
+                Ok(Done::Saved)
+            }
+        }
     }
 
     /// Until both sides are at rest.
@@ -58,6 +100,14 @@ impl User {
             self.screen += std::str::from_utf8(&text).unwrap();
             self.log += &self.session.take_log();
             moved |= !output.is_empty() || n > 0 || !text.is_empty();
+            if !self.late
+                && let Some(job) = self.session.take_job()
+            {
+                assert!(self.session.take_job().is_none());
+                let outcome = self.card(job);
+                self.session.job_done(outcome);
+                moved = true;
+            }
             if !moved {
                 return;
             }
@@ -204,8 +254,10 @@ fn connecting_again() {
     user.server = Server::new();
     user.connect();
     user.screen.clear();
+    user.jobs.clear();
     user.run();
     assert_eq!(user.screen, "Password for user@host: ");
+    assert_eq!(user.jobs, ["read"]);
 
     // But not with another key.
     user.session.trouble(Trouble::Lost);
@@ -219,9 +271,288 @@ fn connecting_again() {
     user.screen.clear();
     user.run();
     user.sees("WARNING");
-    user.sees("switch the terminal off and on again");
+    user.sees("known_hosts, line 1.");
     user.sees(&print);
     assert_eq!(user.server.kexes, 0);
+}
+
+fn with_card(file: Option<&[u8]>) -> User {
+    let mut user = User::new(Locale::EnUs, None);
+    user.file = file.map(Vec::from);
+    user
+}
+
+/// The line for a host key as `ssh` writes it.
+fn line(name: &str, key: &[u8; 32]) -> String {
+    let mut file = vec![];
+    assert!(add(&mut file, name, key));
+    String::from_utf8(file).unwrap()
+}
+
+#[test]
+fn the_host_key_is_kept_on_the_card() {
+    let mut user = with_card(None);
+    user.run();
+    assert!(!user.screen.contains("known_hosts"), "{}", user.screen);
+    assert_eq!(user.types("y"), "Y\r\nPassword for user@host: ");
+    assert_eq!(user.jobs, ["read", "read", "save"]);
+    let host = *user.server.host.public();
+    assert_eq!(user.file.clone().unwrap(), line("host", &host).as_bytes());
+    // After the next start nobody asks.
+    let file = user.file.take();
+    let mut user = with_card(file.as_deref());
+    user.run();
+    user.sees("Connecting to host...\r\nPassword for user@host: ");
+    assert!(user.log.contains("host key known"));
+    assert_eq!(user.jobs, ["read"]);
+}
+
+#[test]
+fn what_is_in_the_file_stays() {
+    let other = line("other", &[1; 32]);
+    let mut user = with_card(Some(other.trim_end().as_bytes()));
+    user.run();
+    user.types("y");
+    let host = line("host", user.server.host.public());
+    assert_eq!(user.file.unwrap(), (other + &host).as_bytes());
+}
+
+#[test]
+fn a_changed_key_in_the_file() {
+    let old = line("x", &[1; 32]) + &line("host", &[1; 32]);
+    let mut user = with_card(Some(old.as_bytes()));
+    user.run();
+    user.sees("WARNING: the key of this host has changed!");
+    user.sees(&fingerprint(user.server.host.public()));
+    user.sees("connect again: known_hosts, line 2.\r\n");
+    assert!(user.session.is_ended() && user.server.kexes == 0);
+    // Yes is no answer here.
+    user.types("y");
+    assert!(user.session.is_ended() && user.jobs == ["read"]);
+    // The line was deleted on a computer; no need to switch off.
+    user.file = Some(line("x", &[1; 32]).into());
+    user.types("\r");
+    assert!(user.session.take_reconnect());
+    user.server = Server::new();
+    user.connect();
+    user.run();
+    user.sees("Is it the right one?");
+}
+
+#[test]
+fn a_revoked_key() {
+    let mut user = with_card(None);
+    let good = line("host", user.server.host.public());
+    let revoked = good.replace("host", "@revoked *");
+    user.file = Some((good + &revoked).into());
+    user.run();
+    user.sees("marked as revoked");
+    user.sees("known_hosts, line 2.");
+    assert_eq!(user.server.kexes, 0);
+}
+
+#[test]
+fn without_a_card() {
+    let mut user = with_card(None);
+    user.no_read = Some(Error::NO_CARD);
+    user.run();
+    user.sees("known_hosts: there is no SD card.\r\nThis host is not known yet.");
+    user.types("y");
+    user.sees("was switched off: there is no SD card.\r\nPassword");
+    // Not asked again, and not told again.
+    let again = |user: &mut User| {
+        user.session.trouble(Trouble::Lost);
+        user.types("\r");
+        assert!(user.session.take_reconnect());
+        user.server = Server::new();
+        user.connect();
+        user.screen.clear();
+        user.jobs.clear();
+        user.run();
+    };
+    again(&mut user);
+    assert_eq!(user.screen, "Password for user@host: ");
+    // Another key is refused as well.
+    user.session.trouble(Trouble::Lost);
+    user.types("\r");
+    assert!(user.session.take_reconnect());
+    user.server = Server::new();
+    user.server.host = SigningKey::from_seed(&[9; 32]);
+    user.connect();
+    user.run();
+    user.sees("switch the terminal off and on again");
+    assert_eq!(user.server.kexes, 0);
+    // A card at last: the key gets there without a question.
+    user.no_read = None;
+    again(&mut user);
+    assert_eq!(user.screen, "Password for user@host: ");
+    assert_eq!(user.jobs, ["read", "save"]);
+    let host = *user.server.host.public();
+    let file = user.file.replace(vec![]).unwrap();
+    assert_eq!(look_up(&file, "host", &host), Found::Known);
+    // From now on only the card counts: the line was deleted.
+    again(&mut user);
+    user.sees("Is it the right one?");
+}
+
+#[test]
+fn the_card_is_full() {
+    let mut user = with_card(None);
+    user.no_save = Some(Error::TooLarge);
+    user.run();
+    user.types("y");
+    user.sees("was switched off: the file is too large.\r\nPassword");
+}
+
+#[test]
+fn another_card_before_the_answer() {
+    let mut user = with_card(None);
+    user.run();
+    let other = line("other", &[1; 32]);
+    user.file = Some(other.clone().into());
+    user.types("y");
+    assert!(user.file.as_ref().unwrap().starts_with(other.as_bytes()));
+    // This one knows the host by another key.
+    let mut user = with_card(None);
+    user.run();
+    user.file = Some(line("host", &[1; 32]).into());
+    user.types("y");
+    user.sees("WARNING");
+    assert!(user.session.is_ended() && user.server.kexes == 0);
+}
+
+#[test]
+fn an_outcome_that_comes_too_late() {
+    let mut user = with_card(None);
+    user.late = true;
+    user.run();
+    // Keys do not count before there is a question.
+    user.types("y");
+    let job = user.session.take_job().unwrap();
+    user.types("\u{3}");
+    user.sees("Cancelled.");
+    user.types("\r");
+    assert!(user.session.take_reconnect());
+    user.server = Server::new();
+    user.server.host = SigningKey::from_seed(&[9; 32]);
+    user.connect();
+    user.run();
+    // The new connection waits for its own job.
+    assert!(user.session.take_job().is_none());
+    user.screen.clear();
+    let outcome = user.card(job);
+    user.session.job_done(outcome);
+    user.run();
+    assert_eq!(user.screen, "");
+    let job = user.session.take_job().unwrap();
+    let outcome = user.card(job);
+    user.session.job_done(outcome);
+    user.run();
+    user.sees(&fingerprint(user.server.host.public()));
+    // One that nobody has taken is forgotten.
+    let mut user = with_card(None);
+    user.late = true;
+    user.run();
+    user.types("\u{3}");
+    assert!(user.session.take_job().is_none());
+}
+
+#[test]
+fn another_port() {
+    let mut session = Session::new(Locale::EnUs, "user", ("host", 2222), (80, 24), None);
+    let mut server = Server::new();
+    server.start();
+    session.connected(Runner::from_seed(&[4; 32]));
+    let mut saved = None;
+    for _ in 0..100 {
+        let output = session.output().to_vec();
+        session.consume_output(output.len());
+        server.input(&output);
+        let n = session.input(&server.out);
+        server.out.drain(..n);
+        session.step();
+        session.typed(b"y");
+        match session.take_job() {
+            Some(Job::Read { .. }) => session.job_done(Err(Error::NO_FILE)),
+            Some(Job::Save { bytes, .. }) => saved = Some(bytes),
+            None => {}
+        }
+    }
+    let want = line("[host]:2222", server.host.public());
+    assert_eq!(saved.unwrap(), want.as_bytes());
+}
+
+#[test]
+fn names_in_the_file() {
+    assert_eq!(name("host", 22), "host");
+    assert_eq!(name("fe80::1", 2222), "[fe80::1]:2222");
+    let key = [7; 32];
+    let text = line("host", &key);
+    // From `ssh-keyscan`-like tools: the blob of 32 bytes of 7.
+    assert_eq!(
+        text,
+        "host ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH\n"
+    );
+    let rest = text.strip_prefix("host").unwrap().trim_end();
+    for (names, host, found) in [
+        ("host", "host", true),
+        ("HOST", "host", true),
+        ("host", "hosts", false),
+        ("hosts", "host", false),
+        ("a,host,b", "host", true),
+        ("h*", "host", true),
+        ("*st", "host", true),
+        ("*s*t*", "host", true),
+        ("h?st", "host", true),
+        ("host?", "host", false),
+        ("*a*", "host", false),
+        ("*.example.org", "a.b.example.org", true),
+        ("*ab", "aab", true),
+        ("*", "host", true),
+        ("*,!host", "host", false),
+        ("!other", "host", false),
+        ("[host]:2222", "[host]:2222", true),
+        ("host", "[host]:2222", false),
+        (
+            "|1|JfKTdBh7rNbXkVAQCRp4OQoPfmI=|USECr3SWf1JUPsms5AqfD5QfxkM=",
+            "host",
+            false,
+        ),
+        ("#host", "#host", false),
+        ("@cert-authority host", "host", false),
+        ("", "host", false),
+    ] {
+        let want = if found { Found::Known } else { Found::Nothing };
+        for file in [
+            format!("{names}{rest}"),
+            format!("\r\n  {names} \t{rest} a comment\r\n"),
+        ] {
+            assert_eq!(
+                look_up(file.as_bytes(), host, &key),
+                want,
+                "{file:?} {host}"
+            );
+        }
+    }
+    for bad in ["*", "a b", "a,b", "!a", "|1|a", "#a", "@a", "a\nb", "a?"] {
+        let mut file = vec![];
+        assert!(!add(&mut file, bad, &key) && file.is_empty());
+    }
+}
+
+#[test]
+fn several_lines_for_a_host() {
+    let key = [7; 32];
+    let (old, new) = (line("host", &[1; 32]), line("host", &key));
+    let rsa = "host ssh-rsa AAAAB3NzaC1yc2E\nhost\nhost ssh-ed25519\n\0\u{ff}\n";
+    let look = |file: String| look_up(file.as_bytes(), "host", &key);
+    assert_eq!(look(String::new()), Found::Nothing);
+    assert_eq!(look(rsa.into()), Found::Nothing);
+    assert_eq!(look(format!("{rsa}{old}{old}")), Found::Other(5));
+    // Any of them will do.
+    assert_eq!(look(format!("{old}{new}{old}")), Found::Known);
+    assert_eq!(look(format!("{new}@revoked {new}{new}")), Found::Revoked(2));
+    assert_eq!(look(format!("@revoked {old}")), Found::Nothing);
 }
 
 #[test]
@@ -253,7 +584,7 @@ fn trouble_on_the_way() {
         (Trouble::NoAnswer, "Host nie odpowiada.\r\n"),
         (Trouble::NoRandom, "Generator liczb losowych"),
     ] {
-        let mut session = Session::new(Locale::PlPl, "user", "host", (80, 24), None);
+        let mut session = Session::new(Locale::PlPl, "user", ("host", 22), (80, 24), None);
         session.typed(b"\r");
         session.trouble(trouble);
         // Only the first reason counts.

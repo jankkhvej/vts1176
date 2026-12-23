@@ -63,9 +63,11 @@ fn stored(d: &Disk) -> HashMap<u32, Vec<u32>> {
 }
 
 struct Test {
-    files: Files<Slot>,
+    files: Files<Slot, u32>,
     slot: Slot,
     now: u64,
+    /// The mark of the last job.
+    who: u32,
 }
 
 impl Test {
@@ -76,16 +78,25 @@ impl Test {
             files: Files::new(Sd::new(slot.clone(), 250_000_000)),
             slot,
             now: 1_000,
+            who: 0,
         }
+    }
+
+    fn start(&mut self, job: Job) -> Result<(), Job> {
+        self.files.start(self.who + 1, job)?;
+        self.who += 1;
+        Ok(())
     }
 
     fn step(&mut self) -> Option<Result<Done, Error>> {
         self.now += 10;
-        self.files.poll(self.now)
+        let (who, outcome) = self.files.poll(self.now)?;
+        assert_eq!(who, self.who);
+        Some(outcome)
     }
 
     fn run(&mut self, job: Job) -> Result<Done, Error> {
-        self.files.start(job).unwrap();
+        self.start(job).unwrap();
         for _ in 0..3_000_000 {
             if let Some(outcome) = self.step() {
                 assert!(!self.files.busy());
@@ -216,7 +227,7 @@ fn the_power_may_go_at_every_write() {
 fn each_poll_does_little() {
     // At most one block to or from the card, and at most two commands.
     let mut t = Test::new(&disk());
-    t.files.start(save(&content(9000))).unwrap();
+    t.start(save(&content(9000))).unwrap();
     let mut polls = 0;
     loop {
         let before = {
@@ -240,10 +251,10 @@ fn one_job_at_a_time() {
     let mut t = Test::new(&disk());
     assert!(!t.files.busy());
     assert_eq!(t.step(), None);
-    t.files.start(save(b"one")).unwrap();
+    t.start(save(b"one")).unwrap();
     assert!(t.files.busy());
     t.step();
-    assert_eq!(t.files.start(save(b"two")), Err(save(b"two")));
+    assert_eq!(t.start(save(b"two")), Err(save(b"two")));
     while t.step().is_none() {}
     assert_eq!(on_disk(&t.disk(), NAME).unwrap(), b"one");
 }
@@ -292,7 +303,7 @@ fn pulled_out_at_every_moment() {
     for moment in (0..).step_by(5) {
         let mut t = Test::new(&before);
         t.run(read(NAME)).unwrap();
-        t.files.start(save(&new)).unwrap();
+        t.start(save(&new)).unwrap();
         let mut outcome = None;
         for _ in 0..moment {
             outcome = outcome.or(t.step());
