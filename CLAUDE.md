@@ -96,10 +96,13 @@ errors, and held keys may slow only themselves.
     their port stays disabled after five failures until they are replugged.
 11. Hardware watchdog kicked once per loop; a 2 s stall reboots and the reason is
     shown on next boot.
-12. Never write to the SD card while running. Only explicit setup-menu saves and
-    first-use host keys, done with `vts_fat`'s `save`: the new contents go
-    into free clusters, then one block write switches the directory entry to
-    them. The old file stays as `terminal.toml.bak`.
+12. Never write to the SD card while running. Only explicit setup-menu saves,
+    first-use host keys, an SSH key that the user makes (K after a session),
+    and the seed file, once, right after one of these saves. All are done with
+    `vts_fat`'s `save`: the new contents go into free clusters, then one block
+    write switches the directory entry to them. The old file stays as `.bak`
+    (for example `terminal.toml.bak`), except for the seed file and the public
+    key.
 
 Keep code simple and readable. Prefer plain, obvious code over clever
 abstractions; keep `unsafe` small, local and commented with its invariant.
