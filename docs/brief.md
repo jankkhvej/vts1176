@@ -375,6 +375,8 @@ Done 23 Dec 2026 (`vts_core::settings`, without hardware access and without a he
 
 Tests: every setting, wrong lines and values, 20,000 files broken at random, and the example, which must name every setting and show the defaults. In QEMU the kernel logs in to `sshd` with everything it needs from a card made by macOS, with a fixed address and without IPv6, and reports a file with mistakes.
 
+Board test (23 Dec 2026): with an empty `cmdline.txt` the terminal took host, user, language, layouts, colours, 8x16 font and a fixed address from the card, named the one unknown setting in the file, and a password login and six minutes of work in a shell went well. A full redraw of 256x96 characters takes 40.5 ms (22.1 ms at 128x48), and with the fastest output 15 states per second are drawn at up to 612 KB/s. The parser's slices then take up to 5.6 ms instead of 4 ms, because one slice of 4 KB is more work with long lines; that costs no frames worth mentioning (11 late ones in the whole test). No USB errors, damaged frames or dropped log lines. 8x16 is very small on this panel, so `auto` stays at 16x32 there.
+
 ## MVP scope and later milestones
 
 The MVP is done when a cold boot lands in an SSH session on a host from `terminal.toml`, typed on a USB keyboard and shown on the iPad panel.
