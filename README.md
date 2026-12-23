@@ -11,9 +11,10 @@ for the ARM1176JZF-S core inside the BCM2835.
 > HDMI framebuffer, reads the display's EDID and runs a display test with the
 > built-in Terminus font, including software screen rotation. The terminal
 > engine is linked in and checked at boot (memory and speed), but nothing
-> draws it yet, and there is no keyboard or network. A macOS desktop harness runs a local
-> shell in a window with the same keyboard code and the chosen terminal engine
-> (a no_std fork of `alacritty_terminal`, `TERM=xterm-256color`). See the
+> draws it yet. USB keyboards and the Ethernet port work on the board; the
+> TCP/IP stack (DHCP, DNS, ping) so far only runs in QEMU, and there is no SSH
+> yet. A macOS desktop harness runs a local shell in a window with the same
+> keyboard code and the chosen terminal engine (a no_std fork of `alacritty_terminal`, `TERM=xterm-256color`). See the
 > [project brief](docs/brief.md).
 
 ## What it is
@@ -56,7 +57,7 @@ crates/vts-usb/      USB host core (no_std): DWC2 register values, control trans
 crates/vts-term/     terminal state behind Screen (no_std): the alacritty fork driven by vte
 crates/vts-alacritty/ no_std fork of alacritty_terminal 0.26 grid and term (Apache-2.0)
 crates/vts-vte/      fork of the vte 0.15 escape sequence parser (Apache-2.0 OR MIT)
-crates/vts-xarxa/    cut-down fork of the xarxa 0.15 TCP/IP stack (0BSD), not in the kernel yet
+crates/vts-xarxa/    cut-down fork of the xarxa 0.15 TCP/IP stack (0BSD)
 crates/vts-desktop/  macOS test harness: minifb window + local shell on a PTY
 crates/vts-kernel/   bare-metal kernel.img for the Pi: startup, MMU and caches, exception
                      report, interrupts, wake-up timer, UART, mailbox, framebuffer, USB,
@@ -138,8 +139,9 @@ says so at its top.
 and stays under its own licence, 0BSD (`LICENSE-0BSD.txt`); its `README.md`
 lists the changes.
 
-`crates/vts-board/src/wdog.rs` holds watchdog register values ported from
-[FreeBSD](https://www.freebsd.org/)'s `bcm2835_wdog.c` and keeps its BSD
-2-Clause licence and copyright notice; `crates/vts-usb/src/dwc2.rs` does the same
+`crates/vts-board/src/wdog.rs` and `rng.rs` hold register values of the watchdog
+and the random number generator ported from
+[FreeBSD](https://www.freebsd.org/)'s `bcm2835_wdog.c` and `bcm2835_rng.c` and keep
+their BSD 2-Clause licence and copyright notices; `crates/vts-usb/src/dwc2.rs` does the same
 for the USB controller's register layout from `dwc_otgreg.h`. FreeBSD is the main reference for this
 project's Raspberry Pi hardware code.

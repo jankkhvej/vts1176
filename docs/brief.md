@@ -98,7 +98,7 @@ Done 20 Dec 2026 (`crates/vts-kernel/src/mainloop.rs`): after the boot checks th
 
 **How each threat is handled**
 
-- **Ping floods and junk traffic.** The LAN9512’s hardware MAC filter drops frames not addressed to us. Receive work is capped per frame, and ICMP echo and ARP replies are rate-limited (10 per second). A flood fills the receive memory of the LAN9512 and is dropped there: the next read from the chip starts only when the frames of the last one were taken; keyboard and screen run anyway because they come first.
+- **Ping floods and junk traffic.** The LAN9512’s hardware MAC filter drops frames not addressed to us. Receive work is capped per frame, and ICMP echo and ARP replies are to be rate-limited (10 per second; not done yet, 23 Dec 2026). A flood fills the receive memory of the LAN9512 and is dropped there: the next read from the chip starts only when the frames of the last one were taken; keyboard and screen run anyway because they come first.
 - **Fast host output (`cat` of a huge file).** The parser takes at most its slice, the renderer draws only the latest screen, and TCP flow control pushes back on the host. Ctrl+C still gets through because keyboard input is phase 1.
 - **Holding the space bar.** USB keyboards do not repeat keys; we generate repeats from our own timer, capped at 30 per second. If the SSH send buffer is backed up, pending repeats collapse to one instead of piling up.
 - **USB hotplug, errors and broken devices.** Port changes are flags, handled one step at a time by a small state machine with timeouts. A device that keeps failing gets a port reset with growing back-off (100 ms, 1 s, 10 s), and after five failures its port stays disabled until it is replugged (see USB host). The keyboard keeps working if the Ethernet side misbehaves, and the screen keeps working if both do.
@@ -164,18 +164,29 @@ In QEMU a keyboard works behind a hub and on the root port, at full and high spe
 
 **Ethernet (started 23 Dec 2026).** `crates/vts-usb/src/lan95xx.rs` holds what is special about the LAN9512 (registers, bring-up, link checks, frame headers), `host/net.rs` moves frames over two bulk channels, and the network phase (`crates/vts-kernel/src/net.rs`) takes them. The driver is written from Microchip's LAN950x data sheet (DS00001875E), which lists the registers of the same Ethernet core; the LAN9512's own data sheet (DS00002304A) describes the chip as a whole. FreeBSD `if_smsc.c` was only compared for the order of the bring-up, because its register header says that it comes from the Linux driver. Decisions:
 
-- The chip's 20 KB receive memory is the queue. A read brings up to 8 KB of frames, and the next one starts only when all of them were taken, so a flood is dropped in the chip. There is no queue of our own.
+- The chip's 20 KB receive memory is the queue. A read brings up to 8 KB of frames, and the next one starts only when all of them were taken, so a flood is dropped in the chip. After it there are only the 8 frames on their way into the TCP/IP stack.
 - With nothing to receive the chip answers with an empty packet and is asked again after 2 ms. Frames go out one at a time.
 - The chip lets through our own address and broadcasts only. IPv6 needs multicast and will add the hash filter. No checksum offload and no flow control (pause frames) for now.
 - The MAC address comes from the firmware (mailbox tag `0x00010003`), because the board has no memory for it at the chip. Without an answer the network stays off.
 - The link is checked every 500 ms through the PHY's registers. The transmitter and receiver are on only while there is a link, with the duplex mode that was negotiated.
-- Frames whose last USB packet is full are not followed by an empty one: by the data sheet (5.3.1.2) the chip takes the frames apart by their length. The ARP probes below are 60 and 504 bytes long in turn, and on the board both are answered.
+- Frames whose last USB packet is full are not followed by an empty one: by the data sheet (5.3.1.2) the chip takes the frames apart by their length. On the board frames of 60 and 504 bytes got through (the longer one fills its last USB packet).
 - A bulk transfer that breaks off goes on where it stopped: a frame on its way out from the packets that got through, a read from the next short packet. An endpoint that keeps failing counts as a failure of the device, with the back-off described above.
 - A small driver for CDC-ECM adapters shares the bulk path (moved forward from milestone 8), because QEMU has such an adapter and no LAN9512. It takes adapters that are not behind a hub's transaction translator, and their link counts as always up. Such an adapter filters by its own address, not ours, so it is asked for every frame and the driver keeps what is for us.
 - The loop goes to sleep only if no transfer has ended since USB was last looked at (checked with interrupts masked); otherwise a frame could wait for the next 16 ms frame.
-- Until there is a TCP/IP stack, `vts.arp=ADDRESS` in `cmdline.txt` asks once a second who has that IPv4 address, logs the first answer and counts those that come before the next question; the serial log has the frame counters every 5 s.
+- The serial log has the frame counters every 5 s.
 
-In QEMU ARP probes are answered through a CDC-ECM adapter behind a hub while a keyboard next to it types (`qemu-faults.py`). On the board (23 Dec 2026), with a cable straight to a computer, the LAN9512 comes up at 100 Mbit/s full duplex and probes of both lengths are answered once a second. Pulling out the cable for 9 s is seen, and the answers come back by themselves. A keyboard was typed on before, during and after that: no USB errors, no bad frames, no overruns; the network phase takes 1 µs per frame on average and 4 µs at most.
+On the board (23 Dec 2026, before the TCP/IP stack), with a cable straight to a computer, the LAN9512 comes up at 100 Mbit/s full duplex and ARP probes of both lengths are answered once a second. Pulling out the cable for 9 s is seen, and the answers come back by themselves. A keyboard was typed on before, during and after that: no USB errors, no bad frames, no overruns; the network phase takes 1 µs per frame on average and 4 µs at most.
+
+**TCP/IP (started 23 Dec 2026).** The network phase gives the frames to the stack (`crates/vts-xarxa`), lets it work and sends what it has. Decisions:
+
+- The stack and the adapter meet in two queues of 8 frames. When the stack has no buffer for another frame, frames wait in the LAN9512.
+- The stack works when a frame came in, the link changed or one of its timers is due, not in every pass of the loop.
+- The IPv4 address, router and DNS servers come from DHCP, and the lease is asked for again after the link was down. The stack answers pings.
+- Ports and sequence numbers start from the hardware random number generator, started early in the boot because it has to warm up. If it gives nothing for 2 s, the time since boot is the seed and the serial log says so. The stack's own generator is not a cryptographic one, so SSH must take its random numbers from the hardware directly.
+- Short frames are filled up to 60 bytes with zeros, so that no old data leaves the terminal.
+- `vts.dns=NAME` in `cmdline.txt` looks up a name after each new lease and logs its addresses, for tests only.
+
+In QEMU (`qemu-faults.py` with the small network in `qemu_lan.py`) the kernel gets an address and a name and answers pings of 0 to 1472 bytes while a key is typed; every IPv4 frame from the kernel is checked, checksums included. Not on the board yet. IPv6 has only its link-local address so far: the multicast filter, address detection and router advertisements come next.
 
 ### Reusing FreeBSD’s Pi drivers
 
@@ -186,7 +197,7 @@ FreeBSD is the main donor for low-level code: it supported the Pi 1 from 2012, a
 | `bcm2835_mbox.c`, `bcm2835_mbox_prop.h` | GPU mailbox: framebuffer setup, clocks, power, board info | Port to Rust, small |
 | `bcm2835_fb.c`, `bcm2835_fbd.c` | Framebuffer allocation via mailbox | Port to Rust |
 | `bcm2835_intr.c` | Interrupt controller | Not needed (decided 19 Dec 2026): written from the datasheet, chapter 7, which describes the pending registers and the shortcut masking in full |
-| `bcm2835_rng.c` | Hardware random number generator | Port to Rust |
+| `bcm2835_rng.c` | Hardware random number generator | Ported (register values and start-up order), 23 Dec 2026 |
 | `bcm2835_wdog.c` | Watchdog and reset | Ported (register values only), 19 Dec 2026 |
 | `bcm2835_dma.c` | DMA engine (later: fast scroll and fill) | Port at milestone 7 |
 | `bcm2835_sdhci.c`, `bcm2835_sdhost.c` + FreeBSD `sdhci` | SD card controller | Port; the generic SDHCI layer is the larger part |

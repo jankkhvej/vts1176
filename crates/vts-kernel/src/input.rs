@@ -3,7 +3,6 @@
 //! on the same USB, so its phase (net.rs) is reached through here too.
 
 use core::fmt::Write;
-use core::net::Ipv4Addr;
 
 use vts_core::KeyEvent;
 use vts_core::keyboard::{
@@ -14,7 +13,7 @@ use vts_core::screen::Screen;
 use vts_usb::hid;
 use vts_usb::host::{At, Event, Host, Role};
 
-use crate::net::{LinkState, Network};
+use crate::net::{LinkText, Network};
 use crate::text::Line;
 use crate::usb::{self, Usb};
 use crate::{console, mailbox, timer};
@@ -40,7 +39,7 @@ impl Input {
     /// Set the USB controller up and say how it went. Without one the
     /// terminal runs on, just without a keyboard. `layouts` lists the
     /// layouts to switch between, such as `pl,ua`; the first is active.
-    pub fn new(keylog: bool, layouts: Option<&str>, probe: Option<Ipv4Addr>) -> Self {
+    pub fn new(keylog: bool, layouts: Option<&str>, lookup: Option<&'static str>) -> Self {
         let mut list = Layout::ALL;
         let mut count = list.len();
         if let Some(codes) = layouts {
@@ -94,7 +93,7 @@ impl Input {
             repeat: Autorepeat::default(),
             keylog,
             presses: 0,
-            network: Network::new(mac, probe),
+            network: Network::new(mac, lookup),
         }
     }
 
@@ -255,7 +254,7 @@ impl Input {
                 refused(accepted)
             ),
             Event::Chip { id } => write!(l, "network: LAN9512, id {id:#010x}\r\n"),
-            Event::Link(link) => write!(l, "network: {}\r\n", LinkState(link)),
+            Event::Link(link) => write!(l, "network: {}\r\n", LinkText(link)),
         };
         Some(l)
     }
