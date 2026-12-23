@@ -10,12 +10,13 @@
 //! order follows Plan 9 `usbdwc.c` (MIT) and FreeBSD `dwc_otg.c`
 //! (BSD-2-Clause).
 
-use core::ptr::{addr_of, addr_of_mut};
+use core::ptr::addr_of_mut;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use vts_board::intc::Irq;
 use vts_usb::dwc2::{self, Next, Part, gahbcfg, gint, grstctl, gusbcfg, hcfg, hcint, hprt, reg};
 use vts_usb::host::CHANNELS;
+use vts_usb::host::net::{RX_CHANNEL, TX_CHANNEL, capacity};
 use vts_usb::{Controller, Dir, Endpoint, MAX_TRANSFER, Outcome, Pid, RootPort, Speed};
 
 use crate::mmio::{self, PERIPHERAL_BASE};
@@ -66,9 +67,29 @@ pub static LAST_ERROR: AtomicU32 = AtomicU32::new(0);
 
 /// DMA buffers, whole cache lines each.
 #[repr(C, align(32))]
-struct Buffer([u8; MAX_TRANSFER]);
-static mut BUFFERS: [Buffer; CHANNELS] = [const { Buffer([0; MAX_TRANSFER]) }; CHANNELS];
-const _: () = assert!(MAX_TRANSFER.is_multiple_of(cpu::CACHE_LINE));
+struct Buffer<const N: usize>([u8; N]);
+const SMALL: usize = CHANNELS - 2;
+static mut BUFFERS: [Buffer<MAX_TRANSFER>; SMALL] = [const { Buffer([0; MAX_TRANSFER]) }; SMALL];
+static mut TX_BUFFER: Buffer<{ capacity(TX_CHANNEL) }> = Buffer([0; _]);
+static mut RX_BUFFER: Buffer<{ capacity(RX_CHANNEL) }> = Buffer([0; _]);
+const _: () = {
+    assert!(TX_CHANNEL == SMALL && RX_CHANNEL == SMALL + 1);
+    let mut ch = 0;
+    while ch < CHANNELS {
+        assert!(capacity(ch).is_multiple_of(cpu::CACHE_LINE));
+        ch += 1;
+    }
+};
+
+/// The buffer of a channel; it is `capacity(ch)` bytes long.
+fn buffer(ch: usize) -> *mut u8 {
+    match ch {
+        TX_CHANNEL => addr_of_mut!(TX_BUFFER).cast(),
+        RX_CHANNEL => addr_of_mut!(RX_BUFFER).cast(),
+        // SAFETY: only the address is computed, and the index is checked.
+        _ => unsafe { addr_of_mut!(BUFFERS[ch]).cast() },
+    }
+}
 
 static TAKEN: AtomicBool = AtomicBool::new(false);
 
@@ -125,6 +146,7 @@ struct Started {
 pub struct Usb {
     started: [Started; CHANNELS],
     received: [usize; CHANNELS],
+    moved: [u32; CHANNELS],
 }
 
 /// Switch the controller on, reset it and put it into host mode with power
@@ -214,6 +236,7 @@ pub fn init() -> Result<(Usb, Info), InitError> {
     let usb = Usb {
         started: [nothing; CHANNELS],
         received: [0; CHANNELS],
+        moved: [0; CHANNELS],
     };
     Ok((usb, info))
 }
@@ -322,31 +345,31 @@ impl Controller for Usb {
         if STATE[ch].load(Ordering::Relaxed) != state::IDLE {
             return false;
         }
-        // SAFETY: the channel is idle, so the controller does not use its
-        // buffer, and only this struct (of which there is one) touches the
-        // buffers on the CPU.
-        let buffer = unsafe { &mut (*addr_of_mut!(BUFFERS))[ch].0 };
+        let (address, room) = (buffer(ch) as usize, capacity(ch));
         let max = usize::from(ep.max_packet.max(1));
         let len = match dir {
             Dir::Out => {
-                let n = out.len().min(MAX_TRANSFER);
-                buffer[..n].copy_from_slice(&out[..n]);
+                let n = out.len().min(room);
+                // SAFETY: the channel is idle, so the controller does not
+                // use its buffer, and only this struct (of which there is
+                // one) touches the buffers on the CPU. `n` bytes fit.
+                let to = unsafe { core::slice::from_raw_parts_mut(buffer(ch), n) };
+                to.copy_from_slice(&out[..n]);
                 n
             }
             // The controller receives whole packets.
             Dir::In => {
                 let whole = in_len.next_multiple_of(max);
-                if whole > MAX_TRANSFER {
-                    MAX_TRANSFER / max * max
+                if whole > room {
+                    room / max * max
                 } else {
                     whole
                 }
             }
         };
-        let address = buffer.as_ptr() as usize;
         // For Out, the data must be in RAM; for In, no dirty line may be
         // written back over what arrives.
-        cpu::clean_dcache(address, MAX_TRANSFER);
+        cpu::clean_dcache(address, len.next_multiple_of(cpu::CACHE_LINE));
         self.started[ch] = Started {
             dir,
             pid,
@@ -377,25 +400,28 @@ impl Controller for Usb {
         }
         STATE[ch].store(state::IDLE, Ordering::Relaxed);
         let s = self.started[ch];
+        let hctsiz = LEFT[ch].load(Ordering::Relaxed);
+        self.moved[ch] =
+            dwc2::packets(s.len, s.max_packet).saturating_sub(dwc2::packets_left(hctsiz));
         Some(match RESULT[ch].load(Ordering::Relaxed) {
             code::DONE => {
-                let len = match s.dir {
-                    Dir::Out => s.len,
+                let (len, packets) = match s.dir {
+                    Dir::Out => (s.len, dwc2::packets(s.len, s.max_packet)),
                     Dir::In => {
-                        let left = dwc2::bytes_left(LEFT[ch].load(Ordering::Relaxed));
+                        let len = s.len.saturating_sub(dwc2::bytes_left(hctsiz));
                         // The lines are clean (see `start`); drop them, so
                         // the CPU reads what the controller wrote.
                         cpu::invalidate_dcache(
-                            addr_of!(BUFFERS) as usize + ch * size_of::<Buffer>(),
-                            MAX_TRANSFER,
+                            buffer(ch) as usize,
+                            len.next_multiple_of(cpu::CACHE_LINE),
                         );
-                        s.len.saturating_sub(left)
+                        (len, dwc2::packets_received(len, s.len, s.max_packet))
                     }
                 };
                 self.received[ch] = len;
                 Outcome::Done {
                     len,
-                    next: s.pid.after(dwc2::packets(len, s.max_packet)),
+                    next: s.pid.after(packets),
                 }
             }
             code::NAK => Outcome::Nak,
@@ -404,11 +430,16 @@ impl Controller for Usb {
         })
     }
 
+    fn packets_moved(&self, ch: usize) -> u32 {
+        self.moved[ch]
+    }
+
     fn data(&self, ch: usize) -> &[u8] {
+        let len = self.received[ch].min(capacity(ch));
         // SAFETY: the borrow of `self` keeps `start` from being called, so
-        // the controller does not write to the buffer meanwhile.
-        let buffer = unsafe { &(*addr_of!(BUFFERS))[ch].0 };
-        &buffer[..self.received[ch].min(MAX_TRANSFER)]
+        // the controller does not write to the buffer meanwhile. `len`
+        // bytes are inside it.
+        unsafe { core::slice::from_raw_parts(buffer(ch), len) }
     }
 
     fn cancel(&mut self, ch: usize) {

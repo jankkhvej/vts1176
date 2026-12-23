@@ -2,6 +2,8 @@
 //! can be plugged in and pulled out, and can be told to misbehave.
 
 use super::*;
+use crate::lan95xx::{self, tests::Registers};
+use std::boxed::Box;
 use std::collections::VecDeque;
 use std::vec;
 use std::vec::Vec;
@@ -11,6 +13,9 @@ enum What {
     Hub(u8),
     Keyboard,
     Disk,
+    Lan9512,
+    /// A CDC Ethernet adapter whose first configuration is another one.
+    Ecm,
 }
 
 struct Dev {
@@ -40,6 +45,23 @@ struct Dev {
     /// NAKs this many control packets first.
     naks: u32,
     resets: u32,
+    net: Box<NetDev>,
+}
+
+/// The network side of an adapter.
+#[derive(Default)]
+struct NetDev {
+    regs: Registers,
+    /// Bulk transfers waiting for a read, and frames sent, as they came.
+    bursts: VecDeque<Vec<u8>>,
+    sent: Vec<Vec<u8>>,
+    sending: Vec<u8>,
+    toggles: [Option<Pid>; 2],
+    /// Break the next transfers in and out after this many packets.
+    breaks: [VecDeque<usize>; 2],
+    stall: bool,
+    filter: u8,
+    reads: u32,
 }
 
 #[derive(Default)]
@@ -54,7 +76,31 @@ struct Bus {
     tt_busy: Vec<(u8, u8)>,
     tt_cleared: Vec<(u8, u8)>,
     transfers: u32,
+    moved: [u32; CHANNELS],
 }
+
+/// Interfaces of the configurations of a CDC Ethernet adapter: the one we
+/// have no driver for, then the one of the class.
+const OTHER_NET: [u8; 32] = [
+    9, 4, 0, 0, 0, 2, 2, 0xff, 0, //
+    9, 4, 1, 0, 2, 10, 0, 0, 0, //
+    7, 5, 0x82, 2, 64, 0, 0, //
+    7, 5, 2, 2, 64, 0, 0,
+];
+const ECM: [u8; 48] = [
+    9, 4, 0, 0, 1, 2, 6, 0, 0, //
+    7, 5, 0x81, 3, 16, 0, 32, //
+    9, 4, 1, 0, 0, 10, 0, 0, 0, //
+    9, 4, 1, 1, 2, 10, 0, 0, 0, //
+    7, 5, 0x82, 2, 64, 0, 0, //
+    7, 5, 2, 2, 64, 0, 0,
+];
+const LAN9512: [u8; 30] = [
+    9, 4, 0, 0, 3, 0xff, 0, 0xff, 0, //
+    7, 5, 0x81, 2, 0, 2, 0, //
+    7, 5, 2, 2, 0, 2, 0, //
+    7, 5, 0x83, 3, 16, 0, 4,
+];
 
 impl Bus {
     fn plug(&mut self, what: What, speed: Speed, at: Option<(usize, u8)>) -> usize {
@@ -83,6 +129,7 @@ impl Bus {
             refuses_lights: false,
             naks: 0,
             resets: 0,
+            net: Box::default(),
         });
         let i = self.devs.len() - 1;
         self.set_plugged(i, true);
@@ -120,6 +167,10 @@ impl Bus {
         d.boot_protocol = false;
         d.toggle = Pid::Data0;
         d.resets += 1;
+        let cable = d.net.regs.cable;
+        d.net.regs = Registers::default();
+        d.net.regs.cable = cable;
+        d.net.toggles = [None; 2];
         d.ports.fill((false, false, 0));
     }
 
@@ -156,13 +207,17 @@ impl Bus {
 
     fn control_reply(&mut self, i: usize) -> Option<Vec<u8>> {
         let d = &self.devs[i];
-        let [kind, what, v0, v1, i0, ..] = d.setup;
+        let [kind, what, v0, v1, i0, i1, ..] = d.setup;
         let speed = d.speed;
         let max0 = if speed == Speed::Low { 8 } else { 64 };
         Some(match (kind, what) {
             (0x80, 6) if v1 == 1 => {
                 let mut r = vec![18, 1, 0, 2, 0, 0, 0, max0];
-                r.extend([0x24, 0x04, 0x12, 0x95, 0, 1, 0, 0, 0, 1]);
+                r.extend(match d.what {
+                    What::Lan9512 => [0x24, 0x04, 0x00, 0xec, 0, 2, 0, 0, 0, 1],
+                    What::Ecm => [0x25, 0x05, 0xa2, 0xa4, 0, 0, 0, 0, 0, 2],
+                    _ => [0x24, 0x04, 0x12, 0x95, 0, 1, 0, 0, 0, 1],
+                });
                 r
             }
             (0x80, 6) if v1 == 2 => {
@@ -179,8 +234,11 @@ impl Bus {
                         7, 5, 0x81, 3, 8, 0, 10,
                     ],
                     What::Disk => &[9, 4, 0, 0, 0, 8, 6, 80, 0],
+                    What::Lan9512 => &LAN9512,
+                    What::Ecm if v0 == 0 => &OTHER_NET,
+                    What::Ecm => &ECM,
                 };
-                let mut r = vec![9, 2, 9 + body.len() as u8, 0, 1, 1, 0, 0x80, 50];
+                let mut r = vec![9, 2, 9 + body.len() as u8, 0, 1, v0 + 1, 0, 0x80, 50];
                 r.extend(body);
                 r
             }
@@ -189,13 +247,33 @@ impl Bus {
                 vec![]
             }
             (0, 9) => {
-                assert_eq!(v0, 1);
+                assert_eq!(v0, if d.what == What::Ecm { 2 } else { 1 });
+                let what = d.what;
                 self.devs[i].configured = true;
+                if what == What::Lan9512 {
+                    self.devs[i].net.toggles = [Some(Pid::Data0); 2];
+                }
                 vec![]
             }
             (0x21, 0x0b) => {
                 assert_eq!((v0, i0), (0, 1), "boot protocol, interface 1");
                 self.devs[i].boot_protocol = true;
+                vec![]
+            }
+            (0xc0, 0xa1) => {
+                let r = u16::from_le_bytes([i0, i1]);
+                self.devs[i].net.regs.read(r).to_le_bytes().to_vec()
+            }
+            // The register is written once its data is here.
+            (0x40, 0xa0) => vec![],
+            (1, 11) => {
+                assert_eq!((v0, i0, d.what), (1, 1, What::Ecm));
+                self.devs[i].net.toggles = [Some(Pid::Data0); 2];
+                vec![]
+            }
+            (0x21, 0x43) => {
+                assert_eq!(i0, 0, "the control interface");
+                self.devs[i].net.filter = v0;
                 vec![]
             }
             // SET_IDLE is refused.
@@ -306,6 +384,15 @@ impl Bus {
             len,
             next: pid.after(crate::dwc2::packets(len, ep.max_packet)),
         };
+        if ep.kind == Kind::Bulk {
+            let (moved, outcome, data) = self.devs[i].bulk(ep, dir, pid, out, in_len);
+            self.moved[if dir == Dir::In {
+                net::RX_CHANNEL
+            } else {
+                net::TX_CHANNEL
+            }] = moved;
+            return (outcome, data);
+        }
         if ep.kind == Kind::Interrupt {
             let d = &mut self.devs[i];
             assert!(d.configured && d.boot_protocol && ep.number == 1);
@@ -341,6 +428,13 @@ impl Bus {
             return (Outcome::Stall, vec![]);
         }
         let sends = d.setup[0] & 0x80 == 0;
+        if sends && d.setup[6] == 4 && dir == Dir::Out {
+            let r = u16::from_le_bytes([d.setup[4], d.setup[5]]);
+            d.net
+                .regs
+                .write(r, u32::from_le_bytes(out.try_into().unwrap()));
+            return (done(4), vec![]);
+        }
         if sends && d.setup[6] > 0 && dir == Dir::Out {
             assert_eq!((pid, out.len()), (Pid::Data1, 1));
             d.lights.push(out[0]);
@@ -360,6 +454,84 @@ impl Bus {
             d.address = a;
         }
         (done(0), vec![])
+    }
+}
+
+impl Dev {
+    /// A bulk transfer: packets that got through, how it ended, and data.
+    fn bulk(
+        &mut self,
+        ep: &Endpoint,
+        dir: Dir,
+        pid: Pid,
+        out: &[u8],
+        in_len: usize,
+    ) -> (u32, Outcome, Vec<u8>) {
+        let n = &mut *self.net;
+        let max = usize::from(ep.max_packet);
+        let (side, number) = match (dir, self.what) {
+            (Dir::In, What::Ecm) => (0, 2),
+            (Dir::In, _) => (0, 1),
+            (Dir::Out, _) => (1, 2),
+        };
+        assert_eq!(ep.number, number);
+        assert_eq!(Some(pid), n.toggles[side], "data toggle, {dir:?}");
+        if n.stall {
+            return (0, Outcome::Stall, vec![]);
+        }
+        let mut data = match dir {
+            Dir::Out => out.to_vec(),
+            Dir::In => {
+                n.reads += 1;
+                match n.bursts.pop_front() {
+                    None if self.what == What::Ecm => return (0, Outcome::Nak, vec![]),
+                    b => b.unwrap_or_default(),
+                }
+            }
+        };
+        if dir == Dir::In && data.len() >= in_len {
+            // More, or at least an empty packet, comes with the next read.
+            n.bursts.push_front(data.split_off(in_len));
+        }
+        let all = match dir {
+            Dir::Out => crate::dwc2::packets(data.len(), ep.max_packet),
+            Dir::In => crate::dwc2::packets_received(data.len(), in_len, ep.max_packet),
+        };
+        let moved = n.breaks[side]
+            .pop_front()
+            .map_or(all, |b| all.min(b as u32));
+        n.toggles[side] = Some(pid.after(moved));
+        let broken = moved < all;
+        if broken {
+            let rest = data.split_off(moved as usize * max);
+            if dir == Dir::In {
+                n.bursts.push_front(rest);
+            }
+        }
+        let len = data.len();
+        if dir == Dir::Out && moved > 0 {
+            n.sending.append(&mut data);
+            let end = match self.what {
+                What::Ecm => len % max != 0 || len == 0,
+                _ => {
+                    let size = u32::from_le_bytes(n.sending[4..8].try_into().unwrap()) as usize;
+                    assert!(n.sending.len() <= size + 8);
+                    n.sending.len() == size + 8
+                }
+            };
+            if end {
+                n.sent.push(core::mem::take(&mut n.sending));
+            }
+        }
+        let outcome = if broken {
+            Outcome::Error
+        } else {
+            Outcome::Done {
+                len,
+                next: pid.after(moved),
+            }
+        };
+        (moved, outcome, data)
     }
 }
 
@@ -393,6 +565,8 @@ impl Controller for Bus {
         in_len: usize,
     ) -> bool {
         assert!(self.result[ch].is_none(), "channel {ch} is busy");
+        assert!(out.len() <= net::capacity(ch) && in_len <= net::capacity(ch));
+        assert!(ep.kind != Kind::Bulk || in_len.is_multiple_of(usize::from(ep.max_packet)));
         self.transfers += 1;
         if ep.tt.is_some() {
             assert_eq!(self.busy_split, None, "two splits at a time");
@@ -417,6 +591,10 @@ impl Controller for Bus {
             self.release(ch);
         }
         result
+    }
+
+    fn packets_moved(&self, ch: usize) -> u32 {
+        self.moved[ch]
     }
 
     fn data(&self, ch: usize) -> &[u8] {
@@ -820,4 +998,253 @@ fn pulling_a_hub_is_no_failure_whenever_it_happens() {
         assert_eq!(w.failures(), 0, "pulled after {ms} ms");
         assert_eq!(w.bus.tt_busy, []);
     }
+}
+
+const MAC: [u8; 6] = [2, 0, 0, 0, 0, 1];
+
+/// The board with our address set, so its Ethernet function gets used.
+fn board_with_net() -> (World, usize, usize) {
+    let mut w = World::new();
+    w.host.set_mac(MAC);
+    let hub = w.bus.plug(What::Hub(3), Speed::High, None);
+    let net = w.bus.plug(What::Lan9512, Speed::High, Some((hub, 1)));
+    let kbd = w.bus.plug(What::Keyboard, Speed::Low, Some((hub, 3)));
+    w.run_ms(1500);
+    (w, net, kbd)
+}
+
+/// QEMU's network adapter on the root port.
+fn ecm() -> (World, usize) {
+    let mut w = World::new();
+    w.host.set_mac(MAC);
+    let net = w.bus.plug(What::Ecm, Speed::Full, None);
+    w.run_ms(500);
+    (w, net)
+}
+
+fn links(w: &World) -> Vec<Option<(u16, bool)>> {
+    let link = |e: &Event| match e {
+        Event::Link(l) => Some(l.map(|l| (l.mbit, l.full_duplex))),
+        _ => None,
+    };
+    w.events.iter().filter_map(link).collect()
+}
+
+/// Poll for `ms`, taking all frames.
+fn receive(w: &mut World, ms: u64) -> Vec<Vec<u8>> {
+    let mut frames = vec![];
+    for _ in 0..ms {
+        w.run_ms(1);
+        while let Some(f) = w.host.receive(&w.bus) {
+            frames.push(f.to_vec());
+        }
+    }
+    frames
+}
+
+fn frame(len: usize) -> Vec<u8> {
+    (0..len).map(|i| (i % 251) as u8).collect()
+}
+
+/// A bulk transfer of a LAN9512 with these frames.
+fn burst(frames: &[Vec<u8>]) -> Vec<u8> {
+    let mut b = vec![];
+    for f in frames {
+        b.resize(b.len().next_multiple_of(4), 0);
+        b.extend(lan95xx::tests::received(f, 0));
+    }
+    b
+}
+
+#[test]
+fn lan9512_comes_up_next_to_a_keyboard() {
+    let (mut w, net, k) = board_with_net();
+    assert!(w.attached().contains(&(At::Hub(1, 1), Role::Network)));
+    assert!(w.events.contains(&Event::Chip { id: 0xec00_0002 }));
+    assert_eq!(links(&w), [Some((100, true))]);
+    let regs = &w.bus.devs[net].net.regs;
+    assert_eq!(regs.address, [2, 0x100]);
+    assert_eq!(regs.mac_cr, 1 << 20 | 1 << 3 | 1 << 2);
+    a(&mut w.bus, k);
+    w.run_ms(50);
+    assert_eq!(w.keys, [(4, true), (4, false)]);
+    assert_eq!(w.failures(), 0);
+    // A quiet network is asked at most every 2 ms.
+    let before = w.bus.devs[net].net.reads;
+    w.run_ms(1000);
+    let reads = w.bus.devs[net].net.reads - before;
+    assert!((300..=500).contains(&reads), "{reads} reads a second");
+}
+
+#[test]
+fn without_our_address_the_adapter_is_left_alone() {
+    let mut w = World::new();
+    w.bus.plug(What::Lan9512, Speed::High, None);
+    w.run_ms(500);
+    assert_eq!(w.attached(), [(At::Root, Role::Unused)]);
+    assert!(!w.host.send(w.now, &frame(60), &mut w.bus));
+}
+
+#[test]
+fn frames_arrive_in_order_and_wait_until_taken() {
+    let (mut w, net, _) = board_with_net();
+    let sent: Vec<_> = [60, 61, 1514, 502, 14, 502].map(frame).into();
+    let n = &mut w.bus.devs[net].net;
+    // The last one fills a packet, so an empty packet ends it.
+    assert_eq!(burst(&sent[5..]).len(), 512);
+    n.bursts
+        .extend([burst(&sent[..3]), burst(&sent[3..5]), burst(&sent[5..])]);
+    // Nobody takes them: nothing more is read.
+    w.run_ms(100);
+    assert_eq!(w.bus.devs[net].net.bursts.len(), 2);
+    assert_eq!(receive(&mut w, 20), sent);
+    w.bus.devs[net].net.bursts.push_back(burst(&sent[..1]));
+    assert_eq!(receive(&mut w, 20), sent[..1]);
+    let stats = w.host.net_stats();
+    assert_eq!((stats.received, stats.received_bytes), (7, 2713));
+    assert_eq!((stats.bad, stats.errors), (0, 0));
+}
+
+#[test]
+fn a_full_burst_is_followed_by_an_empty_packet() {
+    let (mut w, net, _) = board_with_net();
+    // Five frames of 1,524 bytes with their headers, one that fills up.
+    let mut frames = vec![frame(1514); 5];
+    let rest = lan95xx::BURST - burst(&frames).len() - 10;
+    frames.push(frame(rest));
+    let b = burst(&frames);
+    assert_eq!(b.len(), lan95xx::BURST);
+    let n = &mut w.bus.devs[net].net;
+    n.bursts.extend([b, burst(&[frame(99)])]);
+    frames.push(frame(99));
+    assert_eq!(receive(&mut w, 20), frames);
+}
+
+#[test]
+fn a_broken_read_loses_its_frames_and_no_others() {
+    let (mut w, net, _) = board_with_net();
+    for packets in 0..=4 {
+        let n = &mut w.bus.devs[net].net;
+        let lost = vec![frame(1000), frame(1000)];
+        n.bursts.extend([burst(&lost), burst(&[frame(77)])]);
+        n.breaks[0].push_back(packets);
+        let got = receive(&mut w, 50);
+        if packets == 0 || packets == 4 {
+            // Nothing had moved yet, or all of it.
+            assert_eq!(got.len(), 3);
+        } else {
+            assert!(got == [frame(77)], "after {packets} packets");
+        }
+    }
+    assert_eq!(w.failures(), 0);
+    assert_eq!(w.host.net_stats().bad, 3);
+}
+
+/// Both kinds of adapter, ready.
+fn adapters() -> [(World, usize); 2] {
+    let (w, net, _) = board_with_net();
+    [ecm(), (w, net)]
+}
+
+#[test]
+fn frames_go_out_one_at_a_time() {
+    for (mut w, net) in adapters() {
+        let lan = w.bus.devs[net].what == What::Lan9512;
+        // With the header, 504 bytes fill a packet of the LAN9512; 512 and
+        // 64 fill packets of the other.
+        for len in [14, 64, 504, 512, 1514] {
+            assert!(w.host.send(w.now, &frame(len), &mut w.bus));
+            assert!(!w.host.can_send());
+            assert!(!w.host.send(w.now, &frame(60), &mut w.bus), "busy");
+            w.run_ms(2);
+            assert!(w.host.can_send());
+            let mut got = w.bus.devs[net].net.sent.pop().unwrap();
+            if lan {
+                assert_eq!(got[..8], lan95xx::tx_header(len));
+                got.drain(..8);
+            }
+            assert_eq!(got, frame(len));
+            assert!(w.bus.devs[net].net.sent.is_empty());
+        }
+        for len in [0, 13, 1515] {
+            assert!(!w.host.send(w.now, &frame(len), &mut w.bus));
+        }
+        let stats = w.host.net_stats();
+        assert_eq!((stats.sent, stats.sent_bytes), (5, 2608));
+    }
+}
+
+#[test]
+fn a_broken_send_goes_on_where_it_stopped() {
+    for (mut w, net) in adapters() {
+        let lan = w.bus.devs[net].what == What::Lan9512;
+        for breaks in [vec![0], vec![1], vec![2], vec![1, 0, 1], vec![0, 0, 1, 0]] {
+            let n = &mut w.bus.devs[net].net;
+            n.breaks[1].extend(&breaks);
+            assert!(w.host.send(w.now, &frame(1400), &mut w.bus));
+            w.run_ms(20);
+            let got = w.bus.devs[net].net.sent.pop().unwrap();
+            assert_eq!(got[if lan { 8 } else { 0 }..], frame(1400), "{breaks:?}");
+            assert!(w.bus.devs[net].net.breaks[1].is_empty());
+        }
+        assert_eq!(w.failures(), 0);
+    }
+}
+
+#[test]
+fn an_adapter_that_stalls_or_dies_is_set_up_again() {
+    let (mut w, net, k) = board_with_net();
+    for silent in [false, true] {
+        let failures = w.failures();
+        w.bus.devs[net].net.stall = !silent;
+        w.bus.devs[net].silent = silent;
+        while w.failures() == failures {
+            w.run_ms(1);
+        }
+        assert_eq!(w.host.link(), None);
+        assert!(!w.host.can_send());
+        w.bus.devs[net].net.stall = false;
+        w.bus.devs[net].silent = false;
+        w.run_ms(3000);
+        assert!(w.host.can_send());
+        w.bus.devs[net].net.bursts.push_back(burst(&[frame(60)]));
+        assert_eq!(receive(&mut w, 20), [frame(60)]);
+    }
+    a(&mut w.bus, k);
+    w.run_ms(50);
+    assert_eq!(w.keys, [(4, true), (4, false)]);
+}
+
+#[test]
+fn pulling_the_cable_ends_the_link() {
+    let (mut w, net, _) = board_with_net();
+    let cable = core::mem::take(&mut w.bus.devs[net].net.regs.cable);
+    w.run_ms(600);
+    assert!(!w.host.can_send());
+    w.bus.devs[net].net.regs.cable = cable;
+    w.run_ms(600);
+    assert!(w.host.can_send());
+    let up = Some((100, true));
+    assert_eq!(links(&w), [up, None, up]);
+    assert_eq!(w.failures(), 0);
+}
+
+#[test]
+fn ecm_adapter_with_the_right_configuration() {
+    let (mut w, net) = ecm();
+    assert_eq!(w.attached(), [(At::Root, Role::Network)]);
+    assert_eq!(w.bus.devs[net].net.filter, 0xc);
+    assert_eq!(links(&w), [Some((100, true))]);
+    let n = &mut w.bus.devs[net].net;
+    n.bursts.extend([frame(60), frame(64), vec![], frame(1514)]);
+    n.bursts.extend([frame(5), frame(1600)]);
+    assert_eq!(receive(&mut w, 100), [frame(60), frame(64), frame(1514)]);
+    assert_eq!(w.host.net_stats().bad, 2, "too short and too long");
+    // Pulled out while a read waits.
+    w.bus.set_plugged(net, false);
+    w.run_ms(50);
+    assert_eq!(w.host.link(), None);
+    w.bus.set_plugged(net, true);
+    w.run_ms(500);
+    assert!(w.host.can_send());
 }

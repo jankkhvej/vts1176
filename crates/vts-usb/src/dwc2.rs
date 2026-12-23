@@ -238,6 +238,16 @@ pub fn packets(len: usize, max_packet: u16) -> u32 {
     len.div_ceil(usize::from(max_packet.max(1))).max(1) as u32
 }
 
+/// Packets that brought `len` of the `wanted` bytes (whole packets). A
+/// read that ends early ends with a short packet, which may be empty.
+pub fn packets_received(len: usize, wanted: usize, max_packet: u16) -> u32 {
+    if len < wanted {
+        (len / usize::from(max_packet.max(1))) as u32 + 1
+    } else {
+        packets(len, max_packet)
+    }
+}
+
 /// HCTSIZ for `len` bytes.
 pub fn hctsiz(len: usize, packets: u32, pid: Pid) -> u32 {
     let pid = match pid {
@@ -251,6 +261,11 @@ pub fn hctsiz(len: usize, packets: u32, pid: Pid) -> u32 {
 /// Bytes HCTSIZ says are still missing.
 pub fn bytes_left(hctsiz: u32) -> usize {
     (hctsiz & 0x7_ffff) as usize
+}
+
+/// Packets HCTSIZ says are still missing.
+pub fn packets_left(hctsiz: u32) -> u32 {
+    hctsiz >> 19 & 0x3ff
 }
 
 /// HCINT: why a channel stopped.
@@ -372,8 +387,14 @@ mod tests {
         assert_eq!(packets(0, 64), 1);
         assert_eq!(packets(64, 64), 1);
         assert_eq!(packets(65, 64), 2);
+        assert_eq!(packets_received(1024, 8192, 512), 3, "an empty one last");
+        assert_eq!(packets_received(1025, 8192, 512), 3);
+        assert_eq!(packets_received(8192, 8192, 512), 16);
+        assert_eq!(packets_received(0, 8192, 512), 1);
+        assert_eq!(packets_received(0, 0, 64), 1);
         assert_eq!(hctsiz(8, 1, Pid::Setup), 3 << 29 | 1 << 19 | 8);
         assert_eq!(bytes_left(hctsiz(130, 3, Pid::Data1)), 130);
+        assert_eq!(packets_left(hctsiz(130, 3, Pid::Data1)), 3);
     }
 
     #[test]

@@ -13,6 +13,7 @@
 #[cfg(any(feature = "pack", test))]
 extern crate alloc;
 
+pub mod arp;
 pub mod font;
 pub mod keyboard;
 pub mod layout;
