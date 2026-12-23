@@ -258,7 +258,9 @@ Still missing in the stack: putting fragments together. SSH does not need it. It
 - After each register write the driver waits for two clocks of the card, at most 6 µs, because this controller can lose writes that follow each other faster (known from FreeBSD).
 - The card's start-up is written from FreeBSD's sources (BSD-2-Clause) and the datasheet, not from the SD Association's specification, whose download asks for a contract.
 
-`vts.run=sd-bench` reads 4 MB in pieces of three sizes, compares them and logs the speed and the longest poll, then goes on to the main loop. In QEMU SDSC and SDHC cards work, the checksum equals the one of the image file, and a card that is taken out while it is read ends in an error and the boot goes on. The board test is still to be done.
+`vts.run=sd-bench` reads 4 MB in pieces of three sizes, compares them and logs the speed and the longest poll, then goes on to the main loop. In QEMU SDSC and SDHC cards work, the checksum equals the one of the image file, and a card that is taken out while it is read ends in an error and the boot goes on.
+
+Board test (23 Dec 2026, one SDHC card of 16 GB, together with FAT32): the card was ready 30 ms after the driver started and read without a repeat, with the same data in all three sizes of pieces: 1.6 MB/s in pieces of 512 bytes, 6.1 MB/s in 4 KB and 10.7 MB/s in 64 KB. The longest poll took 23 µs, so the main loop can bear it. The firmware leaves GPIO 48 to 53 already set to EMMC (ALT3), the controller's control registers at 0 and its clock at 200 MHz. Finding the FAT32 volume and reading `config.txt` took 8 ms; `kernel.img` was read at 7.3 MB/s and its SHA-256 was right.
 
 **FAT32 (started 23 Dec 2026).** `crates/vts-fat` reads files, without hardware access and without allocating: it finds the volume, goes through directories with long names and reads files from start to end. Writing comes later. Decisions:
 

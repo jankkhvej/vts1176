@@ -14,7 +14,7 @@ for the ARM1176JZF-S core inside the BCM2835.
 > it yet. USB keyboards and the Ethernet port work on the board, with IPv4
 > (DHCP), IPv6 (SLAAC), DNS and answers to pings. An SSH session to one host
 > works on the board, with a password or a test key. Files on a FAT32 SD
-> card can be read, so far tested in QEMU only. A macOS
+> card can be read, also on the board. A macOS
 > desktop harness runs a local shell in a window with the same keyboard code and
 > the chosen terminal engine (a no_std fork of `alacritty_terminal`,
 > `TERM=xterm-256color`). See the [project brief](docs/brief.md).
