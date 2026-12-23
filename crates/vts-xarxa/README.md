@@ -28,4 +28,15 @@ errors passed on to the sockets.
   stack that need raw sockets. They use the stack's own generator instead of
   `rand`.
 
+Bugs fixed in the code that stays:
+
+- A connection in LAST-ACK with data still to send ignored window updates, so it
+  hung when the peer had shut its window.
+- With `alloc`, router advertisements could fill the memory: the tables of
+  prefixes, routers, addresses and routes had no limit. They have one now.
+- The DNS client took answers from any host that sends from port 5353.
+- A DNS answer with a malformed alias spoiled the query that is sent again.
+
+`tests/broken_packets.rs` sends broken and hostile packets to the whole stack.
+
 Changes to lines that stay are marked "Modified for VTS1176".

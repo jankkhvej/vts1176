@@ -1,11 +1,15 @@
-//! A growable array, bounded only without `alloc`.
+//! A growable array with a limit.
 
 use core::fmt;
 use core::ops::{Deref, DerefMut};
 
 use crate::error::Full;
 
-/// A growable array, bounded to `N` items without `alloc`.
+/// A growable array of at most `N` items.
+///
+/// Modified for VTS1176: upstream ignores `N` with `alloc`. Some of these tables
+/// are filled from the network, by router advertisements for example, so there
+/// any host on the link could use up the memory.
 pub(crate) struct Vec<T, const N: usize> {
     inner: alloc::vec::Vec<T>,
 }
@@ -18,10 +22,11 @@ impl<T, const N: usize> Vec<T, N> {
 
     /// Append an item, handing it back if there is no room.
     pub fn push(&mut self, item: T) -> Result<(), T> {
-        {
-            self.inner.push(item);
-            Ok(())
+        if self.is_full() {
+            return Err(item);
         }
+        self.inner.push(item);
+        Ok(())
     }
 
     /// Append every item of `iter`, stopping at the first that does not fit.
@@ -32,9 +37,9 @@ impl<T, const N: usize> Vec<T, N> {
         Ok(())
     }
 
-    /// Whether another `push` would fail. Never true with `alloc`.
+    /// Whether another `push` would fail.
     pub fn is_full(&self) -> bool {
-        false
+        self.inner.len() >= N
     }
 
     /// Remove the item at `index`, shifting the ones after it down.

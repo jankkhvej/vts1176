@@ -2,8 +2,8 @@
 //!
 //! Modified for VTS1176: upstream sets these from cargo features and
 //! environment variables, through a build script. Here they are plain constants
-//! with upstream's defaults. The ones "ignored with `alloc`" have no effect,
-//! since this fork always uses `alloc`.
+//! with upstream's defaults. The ones which are "not a limit" size only things
+//! that the application adds itself.
 
 /// The index type of the handles.
 pub(crate) mod index {
@@ -24,7 +24,7 @@ pub(crate) use index as udp_index;
 
 /// Max interfaces a [`Stack`](crate::Stack) can hold.
 ///
-/// Ignored with `alloc`. Default: 2.
+/// Not a limit here, more can be added. Default: 2.
 pub const IFACE_COUNT: usize = 2;
 
 /// Max IP addresses an interface can hold.
@@ -32,7 +32,7 @@ pub const IFACE_COUNT: usize = 2;
 /// This counts addresses from all sources: set by the application, learned from
 /// DHCP or from SLAAC.
 ///
-/// Ignored with `alloc`. Default: 4.
+/// A limit. Default: 4.
 pub const IFACE_ADDR_COUNT: usize = 4;
 
 /// Max routes the routing table can hold.
@@ -40,22 +40,22 @@ pub const IFACE_ADDR_COUNT: usize = 4;
 /// This counts routes from all sources: added by the application, learned from
 /// DHCP or from router advertisements.
 ///
-/// Ignored with `alloc`. Default: 4.
+/// A limit. Default: 4.
 pub const ROUTE_COUNT: usize = 4;
 
 /// Max multicast groups a [`Stack`](crate::Stack) can be joined to.
 ///
-/// Ignored with `alloc`. Default: 8.
+/// A limit. Default: 8.
 pub const MULTICAST_GROUP_COUNT: usize = 8;
 
 /// Max advertised prefixes SLAAC tracks per interface.
 ///
-/// Ignored with `alloc`. Default: 2.
+/// A limit. Default: 2.
 pub const SLAAC_PREFIX_COUNT: usize = 2;
 
 /// Max default routers SLAAC tracks per interface.
 ///
-/// Ignored with `alloc`. Default: 2.
+/// A limit. Default: 2.
 pub const SLAAC_ROUTER_COUNT: usize = 2;
 
 // ======== Neighbors
@@ -68,55 +68,55 @@ pub const SLAAC_ROUTER_COUNT: usize = 2;
 /// Each entry also holds one packet for its neighbor while it is resolved, so
 /// this bounds the packets waiting for resolution too.
 ///
-/// This is a limit with and without `alloc`. Default: 8.
+/// A limit. Default: 8.
 pub const NEIGHBOR_CACHE_COUNT: usize = 8;
 
 // ======== Sockets
 
 /// Max UDP sockets a [`Stack`](crate::Stack) can hold.
 ///
-/// Ignored with `alloc`. Default: 4.
+/// Not a limit here, more can be added. Default: 4.
 pub const UDP_SOCKET_COUNT: usize = 4;
 
 /// Max TCP sockets a [`Stack`](crate::Stack) can hold.
 ///
-/// Ignored with `alloc`. Default: 4.
+/// Not a limit here, more can be added. Default: 4.
 pub const TCP_SOCKET_COUNT: usize = 4;
 
 /// Max datagrams a UDP socket queues for receiving.
 ///
 /// Datagrams arriving on a full queue are dropped.
 ///
-/// This is a limit with and without `alloc`. Default: 4.
+/// A limit. Default: 4.
 pub const UDP_RX_QUEUE_COUNT: usize = 4;
 
 // ======== Reassembly
 
 /// Max contiguous data ranges tracked while reassembling.
 ///
-/// This is used both for TCP receive and for IP or 6LoWPAN reassembly.
+/// This is used both for TCP receive and for IP reassembly.
 /// When the assembler is full, data that would need tracking one more range is dropped and has to be retransmitted.
 ///
-/// This is a limit with and without `alloc`. Default: 4.
+/// A limit. Default: 4.
 pub const ASSEMBLER_MAX_SEGMENT_COUNT: usize = 4;
 
 // ======== DNS and DHCP
 
 /// Max DNS queries in flight.
 ///
-/// Ignored with `alloc`. Default: 4.
+/// Not a limit here, more can be added. Default: 4.
 pub const DNS_MAX_QUERY_COUNT: usize = 4;
 
 /// Max addresses one DNS query returns.
 ///
 /// Further addresses in the answer are ignored.
 ///
-/// This is a limit with and without `alloc`. Default: 4.
+/// A limit. Default: 4.
 pub const DNS_MAX_RESULT_COUNT: usize = 4;
 
 /// Max DNS servers a `DnsClient` can be given.
 ///
-/// This is a limit with and without `alloc`. Default: 4.
+/// A limit. Default: 4.
 pub const DNS_MAX_SERVER_COUNT: usize = 4;
 
 /// Longest DNS name that can be queried, in wire format, in bytes.
@@ -125,10 +125,10 @@ pub const DNS_MAX_SERVER_COUNT: usize = 4;
 /// takes one byte more than its dotted form. 255 is the most the DNS protocol
 /// allows.
 ///
-/// This is a limit with and without `alloc`. Default: 255.
+/// A limit. Default: 255.
 pub const DNS_MAX_NAME_SIZE: usize = 255;
 
 /// Max DNS servers kept from a DHCP lease.
 ///
-/// This is a limit with and without `alloc`. Default: 3.
+/// A limit. Default: 3.
 pub const DHCP_MAX_DNS_SERVER_COUNT: usize = 3;

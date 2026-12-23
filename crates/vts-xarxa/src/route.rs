@@ -98,8 +98,7 @@ impl Route {
 pub enum RouteError {
     /// The router address is not unicast.
     NotUnicast,
-    /// The table has no room for another route. Only possible without the
-    /// `alloc` feature, where the limit is [`ROUTE_COUNT`].
+    /// The table has no room for another route. The limit is [`ROUTE_COUNT`].
     Full,
 }
 
@@ -136,8 +135,7 @@ impl Routes {
     ///
     /// # Errors
     /// - `NotUnicast`: if `via_router` is not a unicast address.
-    /// - `Full`: if the table has no room. Only possible without the `alloc`
-    ///   feature, where the limit is [`ROUTE_COUNT`].
+    /// - `Full`: if the table has no room. The limit is [`ROUTE_COUNT`].
     pub fn add(&mut self, route: Route) -> Result<(), RouteError> {
         if !route.via_router.is_unicast() {
             return Err(RouteError::NotUnicast);
@@ -190,8 +188,7 @@ impl Routes {
     ///
     /// # Errors
     /// - `NotUnicast`: if `gateway` is not a unicast address.
-    /// - `Full`: if the table has no room. Only possible without the `alloc`
-    ///   feature, where the limit is [`ROUTE_COUNT`].
+    /// - `Full`: if the table has no room. The limit is [`ROUTE_COUNT`].
     pub fn add_default_ipv4_route(
         &mut self,
         gateway: Ipv4Addr,
@@ -213,8 +210,7 @@ impl Routes {
     ///
     /// # Errors
     /// - `NotUnicast`: if `gateway` is not a unicast address.
-    /// - `Full`: if the table has no room. Only possible without the `alloc`
-    ///   feature, where the limit is [`ROUTE_COUNT`].
+    /// - `Full`: if the table has no room. The limit is [`ROUTE_COUNT`].
     pub fn add_default_ipv6_route(
         &mut self,
         gateway: Ipv6Addr,

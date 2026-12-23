@@ -17,8 +17,7 @@ use crate::wire::*;
 pub enum MulticastError {
     /// Cannot join/leave the given multicast group.
     Unaddressable,
-    /// The group table is full. Only possible without the `alloc` feature, where
-    /// the limit is [`MULTICAST_GROUP_COUNT`].
+    /// The group table is full. The limit is [`MULTICAST_GROUP_COUNT`].
     TooManyGroups,
 }
 

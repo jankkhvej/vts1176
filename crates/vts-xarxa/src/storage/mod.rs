@@ -1,15 +1,12 @@
 //! The stack's storage: growable containers with a compile-time bound, and the
 //! lent-or-boxed wrapper for what the user gives the stack.
 //!
-//! This is where the `alloc` feature is decided. With it, [`Vec`] and [`Slab`]
-//! grow on the heap and their bound `N` is ignored; without it they hold at most
-//! `N` items inline. [`BoundedVec`] and [`BoundedDeque`] hold at most `N` items
-//! in both modes: their bound is a policy (how many neighbors to remember, how
-//! much a slow consumer may pin), not an allocator limitation, and keeping it the
-//! same in both modes means the full-table paths are exercised by the hosted
-//! tests.
+//! Everything is on the heap. [`Slab`] ignores its bound `N`: only the application
+//! adds items to it. [`Vec`], [`BoundedVec`] and [`BoundedDeque`] hold at most `N`
+//! items: their bound is a policy (how many neighbors to remember, how
+//! much a slow consumer may pin), and some are filled from the network.
 //!
-//! The bounds come from the knobs in `crate::config`.
+//! The bounds come from `crate::config`.
 
 // Which methods are used depends on the enabled features; the unused ones are
 // not worth a `#[cfg]` each.

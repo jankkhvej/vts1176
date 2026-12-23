@@ -25,7 +25,6 @@ use crate::wire::dns::{Flags, HEADER_LEN, Opcode, Packet, Question, Rcode, Recor
 use crate::wire::{IpAddr, ListenSocketAddr, SocketAddr};
 
 const DNS_PORT: u16 = 53;
-const MDNS_DNS_PORT: u16 = 5353;
 const RETRANSMIT_DELAY: Duration = Duration::from_millis(1_000);
 const MAX_RETRANSMIT_DELAY: Duration = Duration::from_millis(10_000);
 const RETRANSMIT_TIMEOUT: Duration = Duration::from_millis(10_000); // Should generally be 2-10 secs
@@ -323,7 +322,9 @@ impl DnsClient {
     }
 
     fn accepts(&self, remote: SocketAddr) -> bool {
-        (remote.port == DNS_PORT && self.servers.contains(&remote.addr)) || (remote.port == MDNS_DNS_PORT)
+        // Modified for VTS1176: upstream also takes answers from any host that
+        // sends from the multicast DNS port, even without multicast DNS.
+        remote.port == DNS_PORT && self.servers.contains(&remote.addr)
     }
 
     fn process(&mut self, stack: &mut Stack) {
@@ -453,10 +454,14 @@ impl DnsClient {
                                 // records for the CNAME when we parse them later.
                                 // I believe it's mandatory the CNAME results MUST come *after* in the
                                 // packet, so it's enough to do one linear pass over it.
-                                if copy_name(&mut pq.name, p.parse_name(name)).is_err() {
+                                // Modified for VTS1176: a malformed name must not
+                                // spoil the query, which may still be sent again.
+                                let mut target = Vec::new();
+                                if copy_name(&mut target, p.parse_name(name)).is_err() {
                                     trace!("dns answer cname malformed");
                                     break 'queries;
                                 }
+                                pq.name = target;
                             }
                             RecordData::Other(type_, data) => {
                                 trace!("unknown: {:?} {:?}", type_, data)

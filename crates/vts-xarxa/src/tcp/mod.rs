@@ -1522,7 +1522,6 @@ impl<'d> TcpSocketState<'d> {
                 if self.send_window_shift.is_none() {
                     self.recv_window_shift = 0;
                 }
-                // Timestamps stay on only if the remote offered them too.
 
                 if repr.ack_number.is_some() {
                     self.set_state(State::Established);
@@ -1557,13 +1556,15 @@ impl<'d> TcpSocketState<'d> {
             (State::LastAck, TcpControl::None) => {
                 if ack_of_fin {
                     self.end_connection(CloseReason::Graceful);
-                } else if ack_len == 0 {
-                    // Duplicate ACK; our FIN has not been acknowledged.
-                    // Per RFC 9293 (3.10.7.4), send a challenge ACK.
+                } else if ack_len == 0 && self.tx_buffer.is_empty() && self.send_max != self.send_unack {
+                    // Duplicate ACK, and only our FIN is waiting to be acknowledged:
+                    // send a challenge ACK.
                     self.challenge_ack(now);
-                    return ProcessResult::None;
                 }
-                // Partial ACK: fall through to advance SND.UNA normally.
+                // Modified for VTS1176: every ACK falls through. Data may still be
+                // queued in this state, so window updates, answers to zero-window
+                // probes and duplicate ACKs count here as in ESTABLISHED. Upstream
+                // returns above, and the connection hangs once the window shuts.
             }
 
             _ => {
@@ -7062,6 +7063,69 @@ mod test {
         assert_eq!(s.state, State::LastAck);
         // SND.UNA has advanced to the partial ACK number.
         assert_eq!(s.send_unack, LOCAL_SEQ + 1 + 1);
+    }
+
+    // The remote closed first, and its window is shut while we still have data to
+    // send: the pure ACK that opens the window must not be ignored.
+    // Added for VTS1176.
+    #[test]
+    fn test_last_ack_window_update_with_queued_data() {
+        let mut s = socket_close_wait();
+        let zero_window = TcpRepr {
+            seq_number: REMOTE_SEQ + 1 + 1,
+            ack_number: Some(LOCAL_SEQ + 1),
+            window_len: 0,
+            ..SEND_TEMPL
+        };
+        s.view().send_slice(b"abcdef").unwrap();
+        send!(s, zero_window);
+        s.view().close();
+        assert_eq!(s.state, State::LastAck);
+
+        // The window is shut: only a probe goes out, and its answer changes nothing.
+        recv_nothing!(s, time 999);
+        recv!(
+            s,
+            time 1000,
+            [TcpRepr {
+                seq_number: LOCAL_SEQ,
+                ack_number: Some(REMOTE_SEQ + 1 + 1),
+                ..RECV_TEMPL
+            }]
+        );
+        send!(s, time 1100, zero_window);
+        recv_nothing!(s, time 1100);
+
+        // The window opens: the data and the FIN go out at once.
+        send!(
+            s,
+            time 1200,
+            TcpRepr {
+                window_len: 256,
+                ..zero_window
+            }
+        );
+        recv!(
+            s,
+            time 1200,
+            [TcpRepr {
+                control: TcpControl::Fin,
+                seq_number: LOCAL_SEQ + 1,
+                ack_number: Some(REMOTE_SEQ + 1 + 1),
+                payload: &b"abcdef"[..],
+                ..RECV_TEMPL
+            }]
+        );
+        send!(
+            s,
+            time 1300,
+            TcpRepr {
+                seq_number: REMOTE_SEQ + 1 + 1,
+                ack_number: Some(LOCAL_SEQ + 1 + 6 + 1),
+                ..SEND_TEMPL
+            }
+        );
+        assert_eq!(s.state, State::Closed);
     }
 
     #[test]

@@ -5,7 +5,6 @@
 //!
 //! Interfaces can be configured manually, or automatically with [`dhcpv4`] or [`slaac`].
 //!
-//! An interface can also hand out addresses itself, as a [`dhcpv4_server`].
 
 pub mod dhcpv4;
 pub mod slaac;
@@ -29,8 +28,8 @@ define_handle! {
 /// Error returned by [`Stack::add_iface`] and [`Stack::add_iface_borrowed`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AddIfaceError {
-    /// The stack has no room for another interface. Only possible without the
-    /// `alloc` feature, where the limit is [`IFACE_COUNT`].
+    /// The stack has no room for another interface. Never here: interfaces have
+    /// no limit.
     Full,
     /// The build has no `medium-*` feature for the device's medium.
     UnsupportedMedium,
@@ -73,8 +72,7 @@ pub enum AddrError {
     /// or the network or broadcast address of its own subnet (for IPv4 prefixes
     /// shorter than /31).
     NotUnicast,
-    /// The interface has no room for another address. Only possible without
-    /// the `alloc` feature, where the limit is [`IFACE_ADDR_COUNT`].
+    /// The interface has no room for another address. The limit is [`IFACE_ADDR_COUNT`].
     Full,
 }
 
@@ -429,9 +427,7 @@ impl<'d> Iface<'_, 'd> {
     /// # Errors
     /// - `NotUnicast`: if the address can't name this host. See
     ///   [`AddrError::NotUnicast`].
-    /// - `Full`: if the interface has no room for another address. Only possible
-    ///   without the `alloc` feature, where the limit is
-    ///   [`IFACE_ADDR_COUNT`].
+    /// - `Full`: if the interface has no room for another address. The limit is [`IFACE_ADDR_COUNT`].
     pub fn add_ip_addr(&mut self, cidr: IpCidr) -> Result<Option<IpCidr>, AddrError> {
         check_assignable(&cidr)?;
 
@@ -472,8 +468,7 @@ impl<'d> Iface<'_, 'd> {
     /// # Errors
     /// - `NotUnicast`: if any of the addresses can't name this host. See
     ///   [`AddrError::NotUnicast`].
-    /// - `Full`: if the addresses do not fit. Only possible without the `alloc`
-    ///   feature, where the limit is [`IFACE_ADDR_COUNT`].
+    /// - `Full`: if the addresses do not fit. The limit is [`IFACE_ADDR_COUNT`].
     pub fn set_ip_addrs(&mut self, new_addrs: impl IntoIterator<Item = IpCidr>) -> Result<(), AddrError> {
         #[allow(unused_mut)]
         let mut addrs: Vec<IfaceAddr, IFACE_ADDR_COUNT> = Vec::new();

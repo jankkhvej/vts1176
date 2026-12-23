@@ -63,13 +63,8 @@ macro_rules! open_enum {
     }
 }
 
-/// Define a handle type over one of the generated `config::*_index` modules.
-///
-/// Each handle wraps an index type chosen by `build.rs` from the matching
-/// `*_COUNT` knob: `()` when only one slot exists, `u8`/`u16`/`u32` for
-/// larger counts, and `usize` with `alloc` (where the knobs are ignored).
-/// The generated `config::*_index` modules hold the type and its `usize`
-/// conversions.
+/// Define a handle type over `config::index`, which holds the index type and its
+/// `usize` conversions.
 macro_rules! define_handle {
     ($(#[$m:meta])* $name:ident($($index:ident)::+)) => {
         $(#[$m])*
@@ -94,29 +89,12 @@ macro_rules! define_handle {
 mod tests {
     use core::mem::size_of;
 
-    /// The size a handle over a slab of `count` slots should have.
-    ///
-    /// Mirrors the type choice in `build.rs`. With `alloc` the knobs are
-    /// ignored and every handle is a `usize`.
-    fn expected_size(count: usize) -> usize {
-        if true {
-            size_of::<usize>()
-        } else {
-            match count {
-                1 => 0,
-                2..=256 => 1,
-                257..=65536 => 2,
-                _ => 4,
-            }
-        }
-    }
-
     /// Check a handle's size, and that `new`/`index` round-trip every index a
     /// full slab can hold.
     macro_rules! check_handle {
         ($handle:ty, $count:expr) => {
             let count: usize = $count;
-            assert_eq!(size_of::<$handle>(), expected_size(count));
+            assert_eq!(size_of::<$handle>(), size_of::<usize>());
             for i in 0..count {
                 let h = <$handle>::new(i);
                 assert_eq!(h.index(), i);

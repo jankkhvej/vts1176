@@ -11,11 +11,10 @@ use crate::driver::{DriverBuf, PacketMeta, RawDriverBuf};
 /// before that, the allocation aborts, like any other heap allocation. Make sure
 /// the heap has room for `max_count` buffers.
 ///
-/// [`StaticPool`](super::StaticPool) explains how to pick `SIZE`.
+/// `SIZE` must hold the largest frame with the headroom the driver asks for.
 ///
 /// `ALIGN` can be 1, 2, 4, 8, 16, 32 or 64.
 ///
-/// The build fails for the same buffer sizes that fail with `StaticPool`.
 ///
 /// A pool belongs to one stack, which takes it by `&'static mut`:
 ///
