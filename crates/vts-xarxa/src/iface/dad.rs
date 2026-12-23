@@ -54,6 +54,7 @@ impl IfaceState<'_> {
             return;
         }
         let mut changed = false;
+        let had_link_local = self.link_local_ipv6_address().is_some();
         for a in self.ip_addrs.iter_mut() {
             a.state = match a.state {
                 AddrState::Waiting(until) if clock.expired(until) => AddrState::Due,
@@ -64,6 +65,11 @@ impl IfaceState<'_> {
         }
         if changed {
             self.config_changed();
+        }
+        // The reports so far came from the unspecified address, which routers ignore,
+        // and maybe switches too. RFC 3590 §4: say it again from the new address.
+        if !had_link_local && self.link_local_ipv6_address().is_some() {
+            self.multicast.rejoin();
         }
     }
 
@@ -85,8 +91,11 @@ impl IfaceState<'_> {
                     self.ip_addrs[i].state = AddrState::Waiting(until);
                 }
                 AddrState::Due if !self.multicast.report_waits(cidr.address().solicited_node().into()) => {
-                    let (a, b) = (inner.rand.rand_u32().to_be_bytes(), inner.rand.rand_u32().to_be_bytes());
-                    self.dad.nonce = [a[0], a[1], a[2], a[3], b[0], b[1]];
+                    // Probes that overlap share one: a loop may bring back any of them.
+                    if !self.ip_addrs.iter().any(|a| matches!(a.state, AddrState::Probed(_))) {
+                        let (a, b) = (inner.rand.rand_u32().to_be_bytes(), inner.rand.rand_u32().to_be_bytes());
+                        self.dad.nonce = [a[0], a[1], a[2], a[3], b[0], b[1]];
+                    }
                     match inner.transmit_dad_probe(self, cidr.address()) {
                         Ok(()) => self.ip_addrs[i].state = AddrState::Probed(clock.after(RETRANS_TIMER)),
                         Err(blocked) => blocked.schedule_retry(clock),

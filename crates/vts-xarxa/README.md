@@ -43,6 +43,7 @@ Bugs fixed in the code that stays:
   tables give up expired and deprecated entries first.
 - The DNS client took answers from any host that sends from port 5353.
 - A DNS answer with a malformed alias spoiled the query that is sent again.
+- A DNS query failed for good if there was no address to send it from at the moment.
 
 `tests/broken_packets.rs` sends broken and hostile packets to the whole stack.
 

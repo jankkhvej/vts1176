@@ -389,7 +389,15 @@ impl Slaac {
     }
 
     /// Solicit again, keeping the prefixes and routes already learned. RFC 4861 §6.3.7.
+    ///
+    /// Modified for VTS1176: not the DNS servers. They may be those of another network,
+    /// and would keep the new ones out of a full table. The answer to the solicitation
+    /// brings them back.
     pub(crate) fn restart(&mut self) {
+        if !self.dns.is_empty() {
+            self.dns.clear();
+            self.sync_required = true;
+        }
         self.phase = Phase::Start;
         self.num_solicitations = MAX_RTR_SOLICITATIONS;
     }

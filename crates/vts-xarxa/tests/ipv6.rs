@@ -122,6 +122,73 @@ fn an_address_is_checked_first() {
     assert!(assigned(&mut n, GLOBAL));
 }
 
+/// The report before the probe comes from nowhere, which routers ignore. So there is
+/// another one from the new address (RFC 3590).
+#[test]
+fn the_group_is_reported_again_from_the_address() {
+    let mut n = host();
+    let m = of(&run(&mut n, 0, 3000), 143);
+    let from: Vec<_> = m.iter().filter(|m| m.3[12..28] == group(OUR_LL)).map(|m| m.1).collect();
+    assert_eq!(from, [NONE, OUR_LL]);
+}
+
+/// A loop on the link brings all frames back while two addresses are checked.
+#[test]
+fn a_loop_is_not_another_host() {
+    let mut n = host();
+    run(&mut n, 0, 3000);
+    give(&mut n, router_advert(64, &[]));
+    run(&mut n, 3000, 6000);
+    n.wire().borrow_mut().down = true;
+    n.poll(6000);
+    n.wire().borrow_mut().down = false;
+    let mut probes = vec![];
+    for t in (6010..9000).step_by(10) {
+        for m in of(&run(&mut n, t, t + 10), 135) {
+            // The first one once more after the second.
+            probes.push(m);
+            for m in &probes {
+                give(&mut n, icmp6(m.1, m.2, &m.3));
+            }
+        }
+    }
+    assert_eq!(probes.len(), 2);
+    assert!(probes[1].0 - probes[0].0 < 1000, "they overlap");
+    assert!(assigned(&mut n, OUR_LL) && assigned(&mut n, GLOBAL));
+}
+
+/// A name server with an IPv6 address, asked while our addresses are being checked.
+#[test]
+fn a_query_waits_for_an_address() {
+    let mut n = host();
+    run(&mut n, 0, 3000);
+    give(&mut n, router_advert(64, &[]));
+    run(&mut n, 3000, 6000);
+    n.wire().borrow_mut().down = true;
+    n.poll(6000);
+    n.wire().borrow_mut().down = false;
+    n.poll(6010);
+    assert!(!assigned(&mut n, OUR_LL) && !assigned(&mut n, GLOBAL));
+    n.d.update_servers(&[std::net::IpAddr::from(LL6).into()]);
+    n.dns("example.com", true);
+    let mut asked = false;
+    for t in (6020..16_000).step_by(10) {
+        n.poll(t);
+        let sent = std::mem::take(&mut n.wire().borrow_mut().tx);
+        for f in sent {
+            if f[12..14] != [0x86, 0xdd] {
+                continue;
+            }
+            if f[20] == 58 && f[54] == 135 && f[62..78] == LL6 {
+                let na = [&[136, 0, 0, 0, 0x60, 0, 0, 0][..], &LL6, &[2, 1], &PEER_MAC].concat();
+                give(&mut n, icmp6(LL6, OUR_LL, &na));
+            }
+            asked |= f[20] == 17 && f[56..58] == [0, 53];
+        }
+    }
+    assert!(asked);
+}
+
 /// An answer, or a probe of another host, before or after ours.
 #[test]
 fn a_taken_address_is_not_used() {
@@ -287,6 +354,25 @@ fn dns_servers_from_advertisements() {
     let mut group = option(5000, &[8]);
     group[8] = 0xff;
     assert!(!servers(group, 10).contains(&8));
+    // Another network, maybe: its servers must find room.
+    n.wire().borrow_mut().down = true;
+    n.poll(now);
+    n.wire().borrow_mut().down = false;
+    now += 10;
+    n.poll(now);
+    assert_eq!(n.s.iface(n.i).slaac_dns_servers().count(), 0);
+    let mut servers = |options: Vec<u8>, after: u32| {
+        give(&mut n, router_advert(64, &options));
+        n.poll(now);
+        now += after;
+        n.poll(now);
+        let i = n.i;
+        n.s.iface(i)
+            .slaac_dns_servers()
+            .map(|a| a.octets()[15])
+            .collect::<Vec<u8>>()
+    };
+    assert_eq!(servers(option(60, &[9]), 10), [9]);
     // Time runs out.
     assert_eq!(servers(vec![], 1_250_000), [0; 0]);
 }

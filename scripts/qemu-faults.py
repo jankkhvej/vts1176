@@ -203,13 +203,15 @@ def usb_network(image: pathlib.Path) -> tuple[str | None, str]:
         )
     missing = check(text, [
         r"usb: hub 1 port 1 device 2, .*: network adapter",
-        r"network: address 192\.0\.2\.15/24 from DHCP, router 192\.0\.2\.1\n",
-        rf"network: {re.escape(NAME)} is at 192\.0\.2\.77\n",
         r"key: 0x04 down", r"key: 0x04 up",
         r"network: link .* 0 bad; .* 0 usb errors; address 192\.0\.2\.15/24",
         r"key: 0x05 down", r"key: 0x05 up",
     ])
-    # DHCP and IPv6 run side by side, in no fixed order.
+    # DHCP and IPv6 run side by side and next to USB, in no fixed order.
+    missing = missing or check(text, [
+        r"network: address 192\.0\.2\.15/24 from DHCP, router 192\.0\.2\.1\n",
+        rf"network: {re.escape(NAME)} is at 192\.0\.2\.77\n",
+    ])
     for prefix in (bytes.fromhex("fe80") + bytes(6), PREFIX):
         address = ipaddress.IPv6Address(lan.address6(prefix))
         missing = missing or check(text, [rf"network: address {address}/64\n"])
