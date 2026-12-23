@@ -44,6 +44,7 @@ only); booting is in
 qemu_boot.py.
 """
 
+import base64
 import hashlib
 import ipaddress
 import pathlib
@@ -250,12 +251,13 @@ def usb_network(image: pathlib.Path) -> tuple[str | None, str]:
     return missing or lan.problem(), text
 
 
-def ssh_boot(image: pathlib.Path, sshd: Sshd, seed: bytes, until: str,
+def ssh_boot(image: pathlib.Path, sshd: Sshd, seed: bytes | None, until: str,
              then: tuple[tuple[str, str], ...], card: pathlib.Path | None = None) -> str:
-    """With a `card` the host is in the settings there."""
+    """With a `card` the host is in the settings there, and without a `seed` the key as well."""
+    key = f"vts.testkey={seed.hex()} " if seed else ""
     host = "" if card else f"vts.ssh={sshd.user}@10.0.2.2:{sshd.port} vts.lang=pl_PL "
     return boot(
-        image, f"{host}vts.testkey={seed.hex()} vts.keylog=on", until, timeout_s=40,
+        image, f"{host}{key}vts.keylog=on", until, timeout_s=40,
         # QEMU's own network: 10.0.2.2 is this computer.
         options=(
             "-netdev", "user,id=lan", "-device", "usb-hub,port=1",
@@ -298,12 +300,14 @@ def ssh_session(image: pathlib.Path, card: pathlib.Path | None = None, sshd: Ssh
         return missing, text
 
 
-def card_with(tmp: str, settings: str) -> pathlib.Path:
-    """A card made by macOS with this `terminal.toml`."""
+def card_with(tmp: str, settings: str, more: dict[str, bytes] | None = None) -> pathlib.Path:
+    """A card made by macOS with this `terminal.toml` and more files."""
     files, card = pathlib.Path(tmp) / "files", pathlib.Path(tmp) / "card.img"
     files.mkdir()
     shutil.copyfile(DEFAULT_IMAGE.parents[1] / "boot" / "config.txt", files / "config.txt")
     (files / "terminal.toml").write_text(settings)
+    for name, contents in (more or {}).items():
+        (files / name).write_bytes(contents)
     make_card(card, files, 128)
     return card
 
@@ -450,6 +454,51 @@ user = "{sshd.user}"
                 return missing, "\n".join(texts)
     if seeds[0] != seeds[1]:
         return "the same seed file after the second boot", "\n".join(texts)
+    return None, "\n".join(texts)
+
+
+def key_login(image: pathlib.Path) -> tuple[str | None, str]:
+    """Log in with a key that ssh-keygen made, from the card: once without a passphrase
+    and once with one, which is typed. Afterwards neither the secret key as it is in the
+    file nor the passphrase is left in the memory."""
+    texts = []
+    phrase = "kwz7hdqv"
+    with tempfile.TemporaryDirectory() as tmp, Sshd() as sshd:
+        key = pathlib.Path(tmp) / "key"
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "test", "-f", key], check=True)
+        shutil.copyfile(f"{key}.pub", sshd.dir / "keys")
+        opened = key.read_bytes()
+        plain = base64.b64decode(b"".join(opened.splitlines()[1:-1]))
+        public = base64.b64decode(pathlib.Path(f"{key}.pub").read_text().split()[1])[-32:]
+        seed = plain[plain.rindex(public) - 32:plain.rindex(public)]
+        # The line of the file with the most of the seed in it.
+        line = opened.splitlines()[1 + (plain.index(seed) + 16) * 4 // 3 // 70]
+        subprocess.run(["ssh-keygen", "-q", "-p", "-P", "", "-N", phrase, "-f", key,
+                        "-Z", "chacha20-poly1305@openssh.com"], check=True)
+        host = f"""
+[host]
+name = "10.0.2.2"
+port = {sshd.port}
+user = "{sshd.user}"
+"""
+        yes = (("ssh: host key SHA256", ""), ("timer overflows", "sendkey y"))
+        # The question for the passphrase comes when the host key was saved.
+        typed = "\n".join(f"sendkey {k}" for k in (*phrase, "ret"))
+        for name, file, then, want in (
+            ("open", opened, yes, [r"ssh: key read\n", r"ssh: logged in\n"]),
+            ("locked", key.read_bytes(), (*yes, ("random: seed file saved", ""), ("timer overflows", typed)),
+             [r"ssh: unlocking the key\n", r"ssh: key unlocked\n", r"ssh: logged in\n"]),
+        ):
+            folder = pathlib.Path(tmp) / name
+            folder.mkdir()
+            card = card_with(folder, host, {"id_ed25519": file})
+            dump = folder / "memory"
+            then = (*then, ("ssh: session open", f'pmemsave 0 0x20000000 "{dump}"\nquit'))
+            texts.append(ssh_boot(image, sshd, None, "nothing", then, card))
+            missing = check(texts[-1], want) or left_in_memory(
+                dump, b'name = "10.0.2.2"', {"key": seed, "key's file": line, "passphrase": phrase.encode()})
+            if missing:
+                return f"{name}: {missing}", "\n".join(texts)
     return None, "\n".join(texts)
 
 
@@ -682,6 +731,7 @@ def main() -> int:
         ("mistakes in terminal.toml", lambda: settings_wrong(image)),
         ("host key kept on the SD card, with sshd", lambda: known_hosts(image)),
         ("seed file on the SD card, and none of it in memory", lambda: seed_file(image)),
+        ("key on the SD card, with and without a passphrase", lambda: key_login(image)),
         ("SSH login refused", lambda: ssh_refused(image)),
         ("USB keyboard on the root port", lambda: usb_keyboard_on_root(image)),
         ("SD card, files saved (vts.run=sd-write-test)", lambda: sd_write(image)),
