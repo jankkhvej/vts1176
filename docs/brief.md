@@ -127,7 +127,7 @@ Every building block has a permissively licensed candidate or is small enough to
 | USB host | Our own small core; controller logic from the Synopsys DWC2 documentation and FreeBSD `dwc_otg.c` | ours / BSD-2-Clause | Use |
 | LAN9512 driver | Our own, from the Microchip LAN9512 datasheet; FreeBSD `if_smsc.c` as reference | ours / BSD-2-Clause | Use |
 | SD card | Our own BCM2835 EMMC driver (FreeBSD `bcm2835_sdhci.c` as reference) | ours / BSD-2-Clause | Use |
-| FAT32 | Our own small FAT32 (Microsoft FAT specification; FreeBSD `msdosfs` as reference): read files with long names, write small files, rename | ours / BSD-4-Clause reference | Use |
+| FAT32 | Our own small FAT32 (Microsoft FAT specification): read files with long names, write small files, rename | ours | Use |
 | Config | Our own flat TOML-subset parser | ours | Use |
 | Font, MVP | Terminus 4.49.1, 8x16 and 16x32, normal and bold (1,356 glyphs: Latin-1, Latin Extended-A, Cyrillic with Ukrainian letters, Greek, box drawing, block elements) | SIL OFL 1.1 | Use (OFL is allowed for bundled fonts) |
 | Font, later | [`fontdue`](https://github.com/mooman219/fontdue) 0.9.5 (no\_std TTF rasterizer) with Noto Sans Mono and monochrome Noto Emoji | MIT OR Apache-2.0 OR Zlib; fonts OFL 1.1 | Use |
@@ -260,6 +260,17 @@ Still missing in the stack: putting fragments together. SSH does not need it. It
 
 `vts.run=sd-bench` reads 4 MB in pieces of three sizes, compares them and logs the speed and the longest poll, then goes on to the main loop. In QEMU SDSC and SDHC cards work, the checksum equals the one of the image file, and a card that is taken out while it is read ends in an error and the boot goes on. The board test is still to be done.
 
+**FAT32 (started 23 Dec 2026).** `crates/vts-fat` reads files, without hardware access and without allocating: it finds the volume, goes through directories with long names and reads files from start to end. Writing comes later. Decisions:
+
+- Written from Microsoft's FAT32 specification 1.03. FreeBSD's `msdosfs` was not needed so far.
+- The first FAT32 partition of the partition table (types 0x0b and 0x0c) that holds a volume is used, or a volume that fills the disk without a partition table. No GPT, because the Pi's firmware boots from MBR cards.
+- A volume counts as FAT32 when the two fields that only FAT12 and FAT16 use are zero. The specification goes by the number of clusters, but some formatters make smaller FAT32 volumes when told to, and those are readable too.
+- Sectors of 512 bytes only, as on every SD card.
+- The card is not trusted. All numbers are checked against the size of the volume, a directory ends after 65,536 entries and a file cannot be larger than the volume, so no chain of clusters runs forever. Control characters in names are shown as `?`.
+- After an error of the card nothing has changed for the caller, who can make the same call again.
+
+At boot the kernel finds the volume and reads `config.txt`; the boot log shows its size and first line. `vts.run=sd-bench` also lists the root directory and reads `kernel.img`, and logs the speed and the SHA-256 of the file. The tests have volumes of our own making, whole and with 100,000 kinds of random damage, and volumes of 128 MB and 8 GB made by macOS (`scripts/fat_image.py`), with Polish and Ukrainian names and emoji. In QEMU the kernel reads a card made by macOS and gets the right SHA-256.
+
 ### Reusing FreeBSD’s Pi drivers
 
 FreeBSD is the main donor for low-level code: it supported the Pi 1 from 2012, and its BCM2835 drivers are BSD-2-Clause. FreeBSD 15.0 retired armv6, so the Pi 1 itself is no longer a FreeBSD target; the drivers are still maintained because newer Pi boards share them, but nobody tests them on a Pi 1 any more. FreeBSD code we reuse is credited in `DEPENDENCIES.md` and the README. The code is written against FreeBSD’s kernel frameworks (newbus, bus\_space, busdma, mutexes, callouts), so it is ported, not dropped in: we keep the register sequences and hardware quirks, and replace the framework calls with a thin shim (plain volatile reads and writes, no locks in a single-threaded loop, timers from our own timer queue). [RTEMS libbsd](https://github.com/RTEMS/rtems-libbsd) runs the FreeBSD USB stack on a small RTOS the same way, which shows the shim approach works.
@@ -276,7 +287,7 @@ FreeBSD is the main donor for low-level code: it supported the Pi 1 from 2012, a
 | `usb/controller/dwc_otg.c` | DWC2 USB host, including split transactions | Reference for the controller logic in our USB core |
 | `usb/net/if_smsc.c` | LAN9512 Ethernet | Reference next to the datasheet |
 | `usb/input/ukbd.c` | USB keyboard, HID boot protocol | Reference; the HID boot protocol is simple enough to write directly |
-| `fs/msdosfs/` | FAT file system (BSD-4-Clause) | Reference for our own small FAT32 |
+| `fs/msdosfs/` | FAT file system (BSD-4-Clause) | Possible reference for writing; reading did not need it (23 Dec 2026) |
 
 The system timer needs no donor: it is a free-running 1 MHz counter with compare registers, fully described in the BCM2835 ARM Peripherals datasheet. Porting FreeBSD’s whole USB stack through a shim would bring tens of thousands of lines, so the USB core is our own (decided 19 Dec 2026).
 

@@ -1,0 +1,9 @@
+[package]
+name = "vts-fat"
+description = "Small FAT32, read only for now: partition table, directories with long names, files. Needs no hardware; tested on the host with disk images, used by the kernel."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]

@@ -20,6 +20,8 @@ vts-board.workspace = true
 vts-core.workspace = true
 # SSH's cryptography: HACL*, C code compiled by its build script.
 vts-crypto.workspace = true
+# FAT32, read only.
+vts-fat.workspace = true
 # The SD card driver; the registers are in sd.rs.
 vts-sd.workspace = true
 # The terminal engine: our alacritty_terminal fork driven by our vte copy.

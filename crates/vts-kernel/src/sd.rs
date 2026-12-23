@@ -10,6 +10,8 @@
 use core::fmt::Write;
 
 use vts_board::resetnote::{Phase, Reason};
+use vts_crypto::Sha256;
+use vts_fat::{Blocks, Kind, Volume};
 use vts_sd::{BLOCK, Error, Regs, Sd, Status, regs};
 
 use crate::mailbox::{self, Clock, Device};
@@ -51,7 +53,12 @@ pub type Card = Sd<Emmc>;
 /// the firmware left behind and what card there is.
 pub fn init() -> Option<Card> {
     note::set(Reason::Running(Phase::SdCard));
-    let card = connect();
+    let mut card = connect();
+    if let Some(card) = &mut card
+        && let Err(e) = show_volume(card)
+    {
+        let _ = write!(console::Log, "fat: {e:?}\r\n");
+    }
     note::set(Reason::Running(Phase::Boot));
     card
 }
@@ -133,6 +140,99 @@ pub fn read_blocks(sd: &mut Card, first: u32, buf: &mut [u8]) -> Result<(), Erro
     finish(sd, buf).map(|_| ())
 }
 
+/// The card as a disk for `vts_fat`, for the boot only.
+struct BootDisk<'a>(&'a mut Card);
+
+impl Blocks for BootDisk<'_> {
+    type Error = Error;
+
+    fn count(&self) -> u32 {
+        self.0.info().map_or(0, |i| i.blocks)
+    }
+
+    fn read(&mut self, first: u32, buf: &mut [u8]) -> Result<(), Error> {
+        read_blocks(self.0, first, buf)
+    }
+}
+
+type FatError = vts_fat::Error<Error>;
+
+/// Find the FAT32 volume and read a file that every boot card has. The boot
+/// log gets its size and its first line.
+fn show_volume(card: &mut Card) -> Result<(), FatError> {
+    let start = timer::now();
+    let mut volume = Volume::mount(BootDisk(card))?;
+    let _ = write!(
+        console::Log,
+        "fat: FAT32, {} MB in clusters of {} bytes\r\n",
+        volume.size() >> 11,
+        volume.cluster_bytes(),
+    );
+    let mut file = volume.open("config.txt")?;
+    let mut buf = [0; BLOCK];
+    let len = volume.read(&mut file, &mut buf)?;
+    let line = buf[..len].split(|b| matches!(b, b'\r' | b'\n')).next();
+    let _ = write!(
+        console::Log,
+        "fat: config.txt, {} bytes, read in {} ms: \"{}\"\r\n",
+        file.size(),
+        (timer::now() - start) / 1000,
+        // At most a line of the screen, and nothing but ASCII.
+        line.unwrap_or(&[])[..]
+            .iter()
+            .take(60)
+            .map(|b| match b {
+                b' '..=b'~' => char::from(*b),
+                _ => '?',
+            })
+            .collect::<alloc::string::String>(),
+    );
+    Ok(())
+}
+
+/// List the root directory and read the kernel's own file: how fast files
+/// are, and a checksum to compare with `shasum -a 256 kernel.img`.
+fn bench_files(card: &mut Card) -> Result<(), FatError> {
+    let mut volume = Volume::mount(BootDisk(card))?;
+    let mut dir = volume.root();
+    while let Some(entry) = volume.next(&mut dir)? {
+        let _ = match entry.kind {
+            Kind::Dir(_) => write!(console::Log, "sd-bench: {}/\r\n", entry.name),
+            Kind::File(f) => {
+                write!(
+                    console::Log,
+                    "sd-bench: {}, {} bytes\r\n",
+                    entry.name,
+                    f.size()
+                )
+            }
+        };
+    }
+    let mut file = volume.open("kernel.img")?;
+    let mut buf = alloc::vec![0; 64 << 10];
+    let mut hash = Sha256::new();
+    let mut busy = 0;
+    loop {
+        let start = timer::now();
+        let len = volume.read(&mut file, &mut buf)?;
+        busy += timer::now() - start;
+        if len == 0 {
+            break;
+        }
+        hash.update(&buf[..len]);
+    }
+    let _ = write!(
+        console::Log,
+        "sd-bench: kernel.img, {} KB/s, SHA-256 ",
+        (u64::from(file.size()) * 1_000_000 / busy.max(1)) >> 10,
+    );
+    for byte in hash.digest() {
+        let _ = write!(console::Log, "{byte:02x}");
+    }
+    let _ = write!(console::Log, "\r\n");
+    Ok(())
+}
+
 /// How much `bench` reads for each size of read.
 const BENCH_BYTES: usize = 4 << 20;
 
@@ -173,7 +273,7 @@ pub fn bench(sd: &mut Card) {
     let same = sums.iter().all(|s| *s == sums[0]);
     let _ = write!(
         console::Log,
-        "sd-bench: {}, {} reads repeated, checksum {:08x}\r\nsd-bench: done\r\n",
+        "sd-bench: {}, {} reads repeated, checksum {:08x}\r\n",
         if same {
             "same data every time"
         } else {
@@ -182,5 +282,9 @@ pub fn bench(sd: &mut Card) {
         sd.repeated,
         sums[0],
     );
+    if let Err(e) = bench_files(sd) {
+        let _ = write!(console::Log, "sd-bench: files: {e:?}\r\n");
+    }
+    let _ = write!(console::Log, "sd-bench: done\r\n");
     note::set(Reason::Running(Phase::Boot));
 }

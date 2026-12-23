@@ -468,6 +468,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "vts-fat"
+version = "0.1.0"
+
+[[package]]
 name = "vts-kernel"
 version = "0.1.0"
 dependencies = [
@@ -475,6 +479,7 @@ dependencies = [
  "vts-board",
  "vts-core",
  "vts-crypto",
+ "vts-fat",
  "vts-sd",
  "vts-session",
  "vts-sunset",
