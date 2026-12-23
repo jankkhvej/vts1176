@@ -10,6 +10,9 @@
 //! no runtime. There is one job at a time, and its outcome comes back with the
 //! mark of whoever asked for it.
 //!
+//! A file may be a private key, so everything that held its contents is wiped after
+//! use ([`Contents`]). While a job is polled the caller holds a `vts_crypto::quiet`.
+//!
 //! Each job looks for the volume anew and starts the card if it has to. So a
 //! card may be taken out, changed on a computer and put back between two jobs.
 //! If it is taken out during one, that job ends with an error.
@@ -24,16 +27,61 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
+use core::fmt;
 use core::future::poll_fn;
+use core::ops::Deref;
 use core::pin::Pin;
 use core::task::{Context, Poll, Waker};
 
 use vts_core::strings::Strings;
+use vts_crypto::{Secret, wipe};
 use vts_fat::{Blocks, BlocksMut, Volume};
 use vts_sd::{BLOCK, Regs, Sd, Status};
 
 /// The largest file that a job reads or saves. It is in memory as a whole.
 pub const MAX_BYTES: usize = 64 << 10;
+
+/// What is in a file. Wiped when dropped, and `Debug` shows only the length.
+#[derive(PartialEq, Eq)]
+pub struct Contents(Vec<u8>);
+
+impl Contents {
+    /// The caller's copy is the caller's to wipe.
+    pub fn copy(bytes: &[u8]) -> Self {
+        Contents(bytes.into())
+    }
+
+    fn zero(len: usize) -> Self {
+        Contents(alloc::vec![0; len])
+    }
+}
+
+/// A vector that has grown may have left copies behind: only for what is not secret.
+impl From<Vec<u8>> for Contents {
+    fn from(bytes: Vec<u8>) -> Self {
+        Contents(bytes)
+    }
+}
+
+impl Deref for Contents {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl Drop for Contents {
+    fn drop(&mut self) {
+        wipe(&mut self.0);
+    }
+}
+
+impl fmt::Debug for Contents {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{} bytes", self.0.len())
+    }
+}
 
 /// What to do. Paths are from the root on, like `keys/id_ed25519`.
 #[derive(Debug, PartialEq, Eq)]
@@ -44,7 +92,7 @@ pub enum Job {
     /// See `vts_fat::Volume::save`.
     Save {
         path: String,
-        bytes: Vec<u8>,
+        bytes: Contents,
         keep_old: bool,
     },
 }
@@ -52,7 +100,7 @@ pub enum Job {
 /// What has come of a job.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Done {
-    Read(Vec<u8>),
+    Read(Contents),
     /// The file is on the card.
     Saved,
 }
@@ -152,8 +200,8 @@ async fn run<R: Regs>(disk: Disk<R>, job: Job) -> Outcome {
             if len > MAX_BYTES {
                 return Err(Error::TooLarge);
             }
-            let mut bytes = alloc::vec![0; len];
-            volume.read(&mut file, &mut bytes).await?;
+            let mut bytes = Contents::zero(len);
+            volume.read(&mut file, &mut bytes.0).await?;
             Ok(Done::Read(bytes))
         }
         Job::Save {
@@ -246,6 +294,9 @@ impl<R: Regs> BlocksMut for Disk<R> {
             let Shared { card, now } = &mut *self.0.borrow_mut();
             card.write(block, *now)?;
         }
-        self.finish(&mut data.clone()).await
+        // The driver wants a buffer that it could change.
+        let mut copy = Secret::<BLOCK>::zero();
+        copy.expose_mut().copy_from_slice(data);
+        self.finish(copy.expose_mut()).await
     }
 }

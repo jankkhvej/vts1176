@@ -23,7 +23,8 @@ SD card (sd.rs), one of them with a FAT32 volume made by macOS. Two more save fi
 such a card from the main loop (files.rs) while keys are typed; one is stopped
 while it does and the other loses its card. Two read their settings from one: a
 good file, with which the terminal logs in to sshd, and one with mistakes. One keeps
-the host key of an sshd there from one boot to the next. The others
+the host key of an sshd there from one boot to the next, and one the seed file, which
+must not be left in the memory. The others
 have none. QEMU
 has no LAN9512, so that chip's driver is not part of this.
 
@@ -56,6 +57,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from fat_image import make as make_card
+from fat_image import read as read_card
 from qemu_boot import DEFAULT_IMAGE, boot
 from qemu_lan import NAME, PREFIX, Lan
 from qemu_ssh import Sshd
@@ -397,12 +399,57 @@ user = "{first.user}"
             if missing := check(texts[-1], [r"ssh: host key SHA256", r"the host key is not the right one\n"]):
                 return missing, "\n".join(texts)
         host = f"[10.0.2.2]:{first.port}"
-        lines = re.findall(re.escape(host.encode()) + rb" ssh-ed25519 [^\n]+\n", card.read_bytes())
+        lines = (read_card(card, "known_hosts")[0] or b"").splitlines()
         found = pathlib.Path(tmp) / "known_hosts"
-        found.write_bytes(b"".join(lines))
+        found.write_bytes(b"\n".join(lines) + b"\n")
         said = subprocess.run(["ssh-keygen", "-l", "-F", host, "-f", found], capture_output=True, text=True)
     if len(lines) != 1 or first.fingerprint not in said.stdout:
         return f"one line for the host, got {lines} and {said}", "\n".join(texts)
+    return None, "\n".join(texts)
+
+
+def left_in_memory(dump: pathlib.Path, there: bytes, secrets: dict[str, bytes]) -> str | None:
+    """What of the secrets is in a copy of the machine's memory. `there` has to be in it,
+    to see that the copy is good."""
+    memory = dump.read_bytes()
+    if there not in memory:
+        return f"{there!r} in a copy of the memory"
+    for name, secret in secrets.items():
+        for at in range(0, len(secret) - 7, 8):
+            if (found := memory.find(secret[at:at + 8])) >= 0:
+                return f"no {name} in memory (byte {at} is at {found:#x})"
+    return None
+
+
+def seed_file(image: pathlib.Path) -> tuple[str | None, str]:
+    """The seed file is written after the first host key was saved, used at the next boot
+    and not changed there. Both times nothing of it is left in the memory."""
+    texts = []
+    seeds = []
+    with tempfile.TemporaryDirectory() as tmp, Sshd() as sshd:
+        card = card_with(tmp, f"""
+[host]
+name = "10.0.2.2"
+port = {sshd.port}
+user = "{sshd.user}"
+""")
+        for then, want in (
+            ((("ssh: host key SHA256", ""), ("timer overflows", "sendkey y"), ("random: seed file saved", "")),
+             [r"ssh: host key saved\n", r"random: seed file saved\n"]),
+            ((("ssh: session open", ""),), [r"random: seed file in use\n", r"ssh: host key known\n"]),
+        ):
+            dump = pathlib.Path(tmp) / f"memory{len(texts)}"
+            then = (*then[:-1], (then[-1][0], f'pmemsave 0 0x20000000 "{dump}"\nquit'))
+            texts.append(ssh_boot(image, sshd, sshd.seed, "nothing", then, card))
+            seeds.append(read_card(card, "random.seed")[0] or b"")
+            missing = check(texts[-1], want)
+            if missing is None and len(set(seeds[-1])) < 16:
+                missing = f"32 random bytes on the card, got {len(seeds[-1])}"
+            missing = missing or left_in_memory(dump, b'name = "10.0.2.2"', {"seed": seeds[-1]})
+            if missing:
+                return missing, "\n".join(texts)
+    if seeds[0] != seeds[1]:
+        return "the same seed file after the second boot", "\n".join(texts)
     return None, "\n".join(texts)
 
 
@@ -633,6 +680,7 @@ def main() -> int:
         ("settings from terminal.toml, with sshd", lambda: settings_file(image)),
         ("mistakes in terminal.toml", lambda: settings_wrong(image)),
         ("host key kept on the SD card, with sshd", lambda: known_hosts(image)),
+        ("seed file on the SD card, and none of it in memory", lambda: seed_file(image)),
         ("SSH login refused", lambda: ssh_refused(image)),
         ("USB keyboard on the root port", lambda: usb_keyboard_on_root(image)),
         ("SD card, files saved (vts.run=sd-write-test)", lambda: sd_write(image)),

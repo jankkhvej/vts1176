@@ -7,3 +7,5 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Blocks of files are wiped after use, because a file may be a private key.
+vts-crypto.workspace = true

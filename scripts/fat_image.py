@@ -9,12 +9,14 @@ another implementation. Used by its test `macos` and by qemu-faults.py. macOS an
 Python 3, standard library only.
 """
 
+import contextlib
 import pathlib
 import plistlib
 import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 
 
 def run(*args: str) -> bytes:
@@ -24,31 +26,21 @@ def run(*args: str) -> bytes:
     return done.stdout
 
 
-def make(image: pathlib.Path, files: pathlib.Path, megabytes: int = 512) -> None:
-    with image.open("wb") as f:
-        f.truncate(megabytes << 20)
-    attached = plistlib.loads(run(
+@contextlib.contextmanager
+def attached(image: pathlib.Path) -> Iterator[str]:
+    """The image as a disk, not mounted."""
+    done = plistlib.loads(run(
         "hdiutil", "attach", "-nomount", "-plist", "-imagekey", "diskimage-class=CRawDiskImage",
         str(image),
     ))
-    disk = attached["system-entities"][0]["dev-entry"]
+    # The disk and, if there is one already, its partition, in any order.
+    disk = min((e["dev-entry"] for e in done["system-entities"]), key=len)
     try:
         # Only ever a disk that is our file.
         info = plistlib.loads(run("diskutil", "info", "-plist", disk))
-        if info["VirtualOrPhysical"] != "Virtual" or info["Size"] != megabytes << 20:
+        if info["VirtualOrPhysical"] != "Virtual" or info["Size"] != image.stat().st_size:
             raise RuntimeError(f"{disk} is not the image")
-        run("diskutil", "partitionDisk", disk, "MBR", "MS-DOS FAT32", "VTSTEST", "R")
-        # partitionDisk mounts it for the Finder; mount it again out of sight.
-        volume = f"{disk}s1"
-        run("diskutil", "unmount", volume)
-        run("diskutil", "mount", "nobrowse", volume)
-        try:
-            mount = plistlib.loads(run("diskutil", "info", "-plist", volume))["MountPoint"]
-            if not mount:
-                raise RuntimeError(f"{volume} is not mounted")
-            shutil.copytree(files, mount, dirs_exist_ok=True, copy_function=shutil.copyfile)
-        finally:
-            run("diskutil", "unmount", volume)
+        yield disk
     finally:
         for attempt in range(5):
             try:
@@ -58,6 +50,36 @@ def make(image: pathlib.Path, files: pathlib.Path, megabytes: int = 512) -> None
                 if attempt == 4:
                     raise
                 time.sleep(1)
+
+
+@contextlib.contextmanager
+def mounted(volume: str, *options: str) -> Iterator[pathlib.Path]:
+    """A volume of an attached image, out of the Finder's sight."""
+    run("diskutil", "mount", *options, "nobrowse", volume)
+    try:
+        mount = plistlib.loads(run("diskutil", "info", "-plist", volume))["MountPoint"]
+        if not mount:
+            raise RuntimeError(f"{volume} is not mounted")
+        yield pathlib.Path(mount)
+    finally:
+        run("diskutil", "unmount", volume)
+
+
+def make(image: pathlib.Path, files: pathlib.Path, megabytes: int = 512) -> None:
+    with image.open("wb") as f:
+        f.truncate(megabytes << 20)
+    with attached(image) as disk:
+        run("diskutil", "partitionDisk", disk, "MBR", "MS-DOS FAT32", "VTSTEST", "R")
+        # partitionDisk mounts it for the Finder; mount it again.
+        run("diskutil", "unmount", f"{disk}s1")
+        with mounted(f"{disk}s1") as mount:
+            shutil.copytree(files, mount, dirs_exist_ok=True, copy_function=shutil.copyfile)
+
+
+def read(image: pathlib.Path, *names: str) -> list[bytes | None]:
+    """These files from the root of such an image; `None` for one that is not there."""
+    with attached(image) as disk, mounted(f"{disk}s1", "readOnly") as mount:
+        return [(mount / n).read_bytes() if (mount / n).exists() else None for n in names]
 
 
 if __name__ == "__main__":

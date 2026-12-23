@@ -19,6 +19,8 @@
 
 use core::future::Future;
 
+use vts_crypto::Secret;
+
 use crate::{
     BLOCK, Blocks, Dir, Entry, Error, File, Kind, MAX_ENTRIES, PER_BLOCK, Result, Slot, Volume,
     long, name, short,
@@ -236,10 +238,10 @@ impl<B: BlocksMut> Volume<B> {
             pos: 0,
             cluster: content.cluster,
         };
-        let mut buf = [0; BLOCK];
+        let mut buf = Secret::<BLOCK>::zero();
         for part in bytes.chunks(BLOCK) {
-            match self.read(&mut file, &mut buf).await {
-                Ok(len) if buf[..len] == *part => {}
+            match self.read(&mut file, buf.expose_mut()).await {
+                Ok(len) if buf.expose()[..len] == *part => {}
                 Ok(_) | Err(Error::Damaged) => return Ok(false),
                 Err(e) => return Err(e),
             }
@@ -270,9 +272,9 @@ impl<B: BlocksMut> Volume<B> {
             let cluster = self.free_cluster(last.map_or(2, |c| c + 1)).await?;
             let first = self.first_block(cluster)?;
             for (block, part) in (first..).zip(piece.chunks(BLOCK)) {
-                let mut data = [0; BLOCK];
-                data[..part.len()].copy_from_slice(part);
-                self.put(block, &data).await?;
+                let mut data = Secret::zero();
+                data.expose_mut()[..part.len()].copy_from_slice(part);
+                self.put(block, data.expose()).await?;
             }
             // The end first, so that no chain ever leads to a free cluster.
             self.link(cluster, END).await?;
@@ -474,9 +476,9 @@ impl<B: BlocksMut> Volume<B> {
             self.cached = None;
         }
         self.disk.write(block, data).await?;
-        let mut now = [0; BLOCK];
-        self.disk.read(block, &mut now).await?;
-        if now != *data {
+        let mut now = Secret::zero();
+        self.disk.read(block, now.expose_mut()).await?;
+        if now.expose() != data {
             return Err(Error::NotWritten);
         }
         Ok(())

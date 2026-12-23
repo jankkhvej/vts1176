@@ -10,11 +10,12 @@ use vts_core::layoutbar::{LayoutBar, Overlay};
 use vts_core::screen::Screen;
 use vts_core::settings::Settings;
 use vts_crypto::random::Random;
-use vts_files::Error;
+use vts_files::{Done, Error};
+use vts_session::seed_file::{self, SeedFile};
 use vts_usb::hid;
 use vts_usb::host::{At, Event, Host, Role};
 
-use crate::files::Files;
+use crate::files::{Files, Who};
 use crate::net::{LinkText, Network};
 use crate::ssh::{self, Ssh};
 use crate::text::Line;
@@ -39,6 +40,7 @@ pub struct Input {
     /// Random numbers for the network and for keys. The times of key events
     /// go into it.
     random: Random,
+    seed: SeedFile,
     /// The host to connect to.
     ssh: Option<ssh::Config>,
 }
@@ -87,8 +89,15 @@ impl Input {
             presses: 0,
             network: Network::new(mac, settings.network, lookup),
             random: Random::new(),
+            seed: SeedFile::new(false),
             ssh: None,
         }
+    }
+
+    /// The contents of the seed file, before the first random number is made.
+    pub fn set_seed(&mut self, seed: &[u8; seed_file::BYTES]) {
+        self.random.seed_file(seed);
+        self.seed = SeedFile::new(true);
     }
 
     pub fn set_ssh(&mut self, config: Option<ssh::Config>) {
@@ -121,32 +130,51 @@ impl Input {
         }
     }
 
-    /// Carry jobs and their outcomes between the session and the SD card. `None`:
-    /// there is no controller for it.
-    pub fn serve_files(&mut self, files: Option<&mut Files>) {
+    /// Carry jobs and their outcomes between the session, the seed file and the SD
+    /// card. `None`: there is no controller for it.
+    pub fn serve_files(&mut self, files: Option<&mut Files>, log: &mut impl Write) {
         let Some(ssh) = self.network.ssh() else {
             return;
         };
-        match files {
-            Some(files) => {
-                let outcome = files.take_outcome();
-                let ended = outcome.is_some();
-                if let Some(outcome) = outcome {
-                    ssh.session.job_done(outcome);
-                }
-                if let Some(job) = ssh.session.take_job() {
-                    files.start(job);
-                }
-                if ended {
-                    self.network.wake();
+        let session = &mut ssh.session;
+        let Some(files) = files else {
+            if session.take_job().is_some() {
+                session.job_done(Err(Error::NO_CARD));
+                self.network.wake();
+            }
+            return;
+        };
+        let mut wake = false;
+        match files.take_outcome() {
+            Some((Who::Seed, outcome)) => {
+                if let Some(result) = self.seed.job_done(outcome, &mut self.random) {
+                    let mut line = Line::new();
+                    let _ = match result {
+                        Ok(()) => write!(line, "random: seed file saved\r\n"),
+                        Err(e) => write!(line, "random: no seed file: {e:?}\r\n"),
+                    };
+                    let _ = log.write_str(line.as_str());
                 }
             }
-            None => {
-                if ssh.session.take_job().is_some() {
-                    ssh.session.job_done(Err(Error::NO_CARD));
-                    self.network.wake();
+            Some((_, outcome)) => {
+                // The user has just caused a save, so this is a moment for another.
+                if outcome == Ok(Done::Saved) {
+                    self.seed.make();
                 }
+                session.job_done(outcome);
+                wake = true;
             }
+            None => {}
+        }
+        if files.is_free() {
+            if let Some(job) = session.take_job() {
+                files.start(Who::Session, job);
+            } else if let Some(job) = self.seed.take_job(&mut self.random) {
+                files.start(Who::Seed, job);
+            }
+        }
+        if wake {
+            self.network.wake();
         }
     }
 

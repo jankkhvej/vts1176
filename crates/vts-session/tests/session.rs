@@ -65,7 +65,11 @@ impl User {
                 self.jobs.push("read");
                 match self.no_read {
                     Some(e) => Err(e),
-                    None => self.file.clone().map(Done::Read).ok_or(Error::NO_FILE),
+                    None => self
+                        .file
+                        .clone()
+                        .map(|f| Done::Read(f.into()))
+                        .ok_or(Error::NO_FILE),
                 }
             }
             Job::Save {
@@ -78,7 +82,7 @@ impl User {
                 if let Some(e) = self.no_save {
                     return Err(e);
                 }
-                self.file = Some(bytes);
+                self.file = Some(bytes.to_vec());
                 Ok(Done::Saved)
             }
         }
@@ -474,7 +478,7 @@ fn another_port() {
         session.typed(b"y");
         match session.take_job() {
             Some(Job::Read { .. }) => session.job_done(Err(Error::NO_FILE)),
-            Some(Job::Save { bytes, .. }) => saved = Some(bytes),
+            Some(Job::Save { bytes, .. }) => saved = Some(bytes.to_vec()),
             None => {}
         }
     }

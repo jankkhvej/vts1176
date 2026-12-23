@@ -16,16 +16,22 @@ use crate::text::Line;
 use crate::{cpu, timer};
 
 /// Who asked for a job.
-enum Who {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Who {
     Session,
+    /// The seed file (`vts_session::seed_file`).
+    Seed,
     Test,
 }
 
 pub struct Files {
     files: vts_files::Files<Emmc, Who>,
-    /// The session's next job, and what has come of the last one.
-    job: Option<Job>,
-    outcome: Option<Outcome>,
+    /// The next job of the session or for the seed file, and what has come of the last
+    /// one.
+    job: Option<(Who, Job)>,
+    outcome: Option<(Who, Outcome)>,
+    /// From one to the other.
+    asked: bool,
     test: Option<Test>,
 }
 
@@ -35,19 +41,26 @@ impl Files {
             files: vts_files::Files::new(card),
             job: None,
             outcome: None,
+            asked: false,
             test: test.then(Test::new),
         }
     }
 
-    /// Take a job for the session. It gives the next one only when it has the outcome
-    /// of this one.
-    pub fn start(&mut self, job: Job) {
-        self.job = Some(job);
+    /// Whether the last outcome was fetched, so that `start` can come.
+    pub fn is_free(&self) -> bool {
+        !self.asked
     }
 
-    /// What has come of the session's job, once.
-    pub fn take_outcome(&mut self) -> Option<Outcome> {
-        self.outcome.take()
+    pub fn start(&mut self, who: Who, job: Job) {
+        self.asked = true;
+        self.job = Some((who, job));
+    }
+
+    /// What has come of the job, once.
+    pub fn take_outcome(&mut self) -> Option<(Who, Outcome)> {
+        let outcome = self.outcome.take()?;
+        self.asked = false;
+        Some(outcome)
     }
 
     /// Whether `poll` has something to do.
@@ -61,15 +74,17 @@ impl Files {
     /// most the copying of one block, so it ends soon after.
     pub fn poll(&mut self, end: u64) {
         cpu::dmb();
+        // The file may be a key.
+        let _quiet = vts_crypto::quiet();
         while self.busy() {
             let start = timer::now();
             if start >= end {
                 break;
             }
             if !self.files.busy() {
-                // The session goes first.
+                // The test goes last.
                 let next = match (self.job.take(), &mut self.test) {
-                    (Some(job), _) => Some((Who::Session, job)),
+                    (Some(job), _) => Some(job),
                     (None, Some(test)) => Some((Who::Test, test.next_job(start))),
                     (None, None) => None,
                 };
@@ -83,11 +98,11 @@ impl Files {
                 test.longest_step = test.longest_step.max((now - start) as u32);
             }
             match (ended, &mut self.test) {
-                (Some((Who::Session, outcome)), _) => self.outcome = Some(outcome),
                 (Some((Who::Test, outcome)), Some(test)) => {
                     test.done(outcome, now, self.files.repeated());
                 }
-                _ => {}
+                (Some(ended), _) => self.outcome = Some(ended),
+                (None, _) => {}
             }
         }
         cpu::dmb();
@@ -179,7 +194,7 @@ impl Test {
             },
             Step::Save => Job::Save {
                 path: FILE.into(),
-                bytes: content(self.next),
+                bytes: content(self.next).into(),
                 keep_old: true,
             },
         }
@@ -188,7 +203,7 @@ impl Test {
     fn done(&mut self, outcome: Result<Done, Error>, now: u64, repeated: u32) {
         let mut line = Line::new();
         let bytes = match outcome {
-            Ok(Done::Read(bytes)) => bytes,
+            Ok(Done::Read(bytes)) => bytes.to_vec(),
             Ok(Done::Saved) => return self.saved(now),
             // The first time there are no files.
             Err(Error::Fat(vts_fat::Error::NotFound)) if !matches!(self.step, Step::Save) => {

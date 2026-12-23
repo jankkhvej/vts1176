@@ -17,6 +17,10 @@
 //! caller polls the future, and wakers are not used. Between two polls there is
 //! at most the work on one block, or a few hundred looks at the same one.
 //!
+//! Copies of a file's blocks are wiped after use, because the file may be a key.
+//! That leaves the caller's own buffers, and the card itself, where the old contents
+//! of a file stay in clusters that are free now.
+//!
 //! Nothing is allocated, and an error while reading changes nothing: the
 //! same call can be made again.
 //!
@@ -34,6 +38,8 @@ use core::task::Poll;
 
 pub use name::Name;
 pub use write::BlocksMut;
+
+use vts_crypto::Secret;
 
 /// Bytes in a block of the disk, and in a sector of the volumes we read.
 pub const BLOCK: usize = 512;
@@ -109,7 +115,7 @@ pub struct Volume<B> {
     disk: B,
     layout: Layout,
     /// One block of the FAT, of a directory, or an end of a file.
-    block: [u8; BLOCK],
+    block: Secret<BLOCK>,
     /// Which one it is.
     cached: Option<u32>,
     /// How often it was used since the caller last had a turn.
@@ -221,7 +227,7 @@ impl<B: Blocks> Volume<B> {
         Volume {
             disk,
             layout,
-            block: [0; BLOCK],
+            block: Secret::zero(),
             cached: None,
             hits: 0,
         }
@@ -438,13 +444,13 @@ impl<B: Blocks> Volume<B> {
             self.hits = 0;
             // Whatever a failed read leaves behind does not count.
             self.cached = None;
-            self.disk.read(block, &mut self.block).await?;
+            self.disk.read(block, self.block.expose_mut()).await?;
             self.cached = Some(block);
         } else if self.hits >= HITS {
             self.hits = 0;
             pause().await;
         }
-        Ok(&self.block)
+        Ok(self.block.expose())
     }
 }
 
