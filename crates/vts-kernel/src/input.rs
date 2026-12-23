@@ -15,6 +15,7 @@ use vts_usb::hid;
 use vts_usb::host::{At, Event, Host, Role};
 
 use crate::net::{LinkText, Network};
+use crate::ssh::{self, Ssh};
 use crate::text::Line;
 use crate::usb::{self, Usb};
 use crate::{console, mailbox, rng, timer};
@@ -37,6 +38,8 @@ pub struct Input {
     /// Random numbers for the network and for keys. The times of key events
     /// go into it.
     random: Random,
+    /// The host to connect to.
+    ssh: Option<ssh::Config>,
 }
 
 impl Input {
@@ -99,7 +102,54 @@ impl Input {
             presses: 0,
             network: Network::new(mac, lookup),
             random: Random::new(),
+            ssh: None,
         }
+    }
+
+    pub fn set_ssh(&mut self, config: Option<ssh::Config>) {
+        self.ssh = config;
+    }
+
+    /// Start the SSH session for a terminal of this size. False: there is no
+    /// host.
+    pub fn start_session(&mut self, size: (u16, u16)) -> bool {
+        let Some(config) = self.ssh.take() else {
+            return false;
+        };
+        self.network.set_ssh(Ssh::new(config, size));
+        true
+    }
+
+    /// A new frame of the main loop: the session may do its next slow
+    /// calculation.
+    pub fn new_frame(&mut self) {
+        if self.network.ssh().is_some_and(Ssh::new_frame) {
+            self.network.wake();
+        }
+    }
+
+    /// Bytes for the host, one key or one answer of the terminal.
+    pub fn to_host(&mut self, bytes: &[u8]) {
+        if let Some(ssh) = self.network.ssh() {
+            ssh.session.typed(bytes);
+            self.network.wake();
+        }
+    }
+
+    /// Give `feed` up to `max` bytes of the session's output. Returns how many
+    /// there were.
+    pub fn from_host(&mut self, max: usize, feed: impl FnOnce(&[u8])) -> usize {
+        let Some(ssh) = self.network.ssh() else {
+            return 0;
+        };
+        let text = ssh.session.text();
+        let len = text.len().min(max);
+        if len > 0 {
+            feed(&text[..len]);
+            ssh.session.consume_text(len);
+            self.network.wake();
+        }
+        len
     }
 
     /// Handle network frames until `end` at most. The network waits for
@@ -109,7 +159,11 @@ impl Input {
         if let Some(result) = self.random.poll(now, rng::next) {
             let mut line = Line::new();
             let _ = match result {
-                Ok(()) => write!(line, "random: hardware checked at {} ms\r\n", now / 1000),
+                Ok(()) => {
+                    // A connection may be waiting for this.
+                    self.network.wake();
+                    write!(line, "random: hardware checked at {} ms\r\n", now / 1000)
+                }
                 Err(fault) => {
                     self.network.turn_off();
                     write!(

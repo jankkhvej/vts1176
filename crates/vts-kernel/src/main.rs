@@ -48,6 +48,7 @@ mod net;
 mod note;
 mod pan;
 mod rng;
+mod ssh;
 mod surface;
 mod text;
 mod timer;
@@ -136,6 +137,10 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             let words = c.split_ascii_whitespace();
             let others = words.clone().filter(|w| !w.starts_with("vts.")).count();
             for w in words.filter(|w| w.starts_with("vts.")) {
+                let w = match w.starts_with("vts.testkey=") {
+                    true => "vts.testkey=(not shown)",
+                    false => w,
+                };
                 let _ = write!(console::Log, " {w}");
             }
             let _ = write!(console::Log, " (+{others} firmware words)\r\n");
@@ -267,8 +272,18 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     };
     // vts.pages=1 draws on the visible screen, to compare.
     let two_pages = arg("vts.pages") != Some("1");
-    let keylog = arg("vts.keylog") == Some("on");
-    let input = input::Input::new(keylog, arg("vts.layouts"), arg("vts.dns"));
+    // With a host, passwords are typed.
+    let mut keylog = arg("vts.keylog") == Some("on");
+    if keylog && arg("vts.ssh").is_some() {
+        let _ = write!(console::Log, "vts.keylog: off, because of vts.ssh\r\n");
+        keylog = false;
+    }
+    let mut input = input::Input::new(keylog, arg("vts.layouts"), arg("vts.dns"));
+    input.set_ssh(ssh::Config::new(
+        arg("vts.ssh"),
+        arg("vts.lang"),
+        arg("vts.testkey"),
+    ));
     mainloop::run(fb, rotation, copy, two_pages, input)
 }
 

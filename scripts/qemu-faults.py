@@ -17,7 +17,8 @@ goes from the bench through one pass of the pan test (pan.rs) to the main
 loop. Two runs type on a USB keyboard (input.rs, usb.rs) through QEMU's
 monitor, one of them behind a hub and with a keyboard unplugged and plugged
 in again. One run has a USB network adapter (net.rs) next to a keyboard and
-gets an address, a name and pings from a network of ours (qemu_lan.py); QEMU
+gets an address, a name and pings from a network of ours (qemu_lan.py), and
+two log in to an sshd on this computer (ssh.rs, qemu_ssh.py); QEMU
 has no LAN9512, so that chip's driver is not part of this.
 
 The hang test arms the watchdog and stops; QEMU resets at once (it does
@@ -43,6 +44,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from qemu_boot import DEFAULT_IMAGE, boot
 from qemu_lan import NAME, PREFIX, Lan
+from qemu_ssh import Sshd
 
 # QEMUs at a time: few enough that none of them runs late.
 PARALLEL = 4
@@ -231,6 +233,66 @@ def usb_network(image: pathlib.Path) -> tuple[str | None, str]:
     return missing or lan.problem(), text
 
 
+def ssh_boot(image: pathlib.Path, sshd: Sshd, seed: bytes, until: str,
+             then: tuple[tuple[str, str], ...]) -> str:
+    return boot(
+        image, f"vts.ssh={sshd.user}@10.0.2.2:{sshd.port} vts.lang=pl_PL vts.testkey={seed.hex()} "
+        "vts.keylog=on",
+        until, timeout_s=40,
+        # QEMU's own network: 10.0.2.2 is this computer.
+        options=(
+            "-netdev", "user,id=lan", "-device", "usb-hub,port=1",
+            "-device", "usb-net,netdev=lan,port=1.1", "-device", "usb-kbd,port=1.2",
+        ),
+        then=then,
+    )
+
+
+def ssh_session(image: pathlib.Path) -> tuple[str | None, str]:
+    """Log in to OpenSSH's sshd with a key made for this run. Its shell is a
+    script that writes down the terminal's size, `LANG` and `TERM`, sends more than a
+    window of text, waits for a typed line and ends with status 7."""
+    with Sshd() as sshd:
+        text = ssh_boot(
+            image, sshd, sshd.seed, "ssh: session closed\r\n",
+            # The question about the host key comes before or after the
+            # keyboard is found; both are there by the first report.
+            then=(
+                ("ssh: host key ", ""), ("timer overflows", "sendkey y"),
+                ("ssh: session open", ""),
+                # By the time of the next report all the output is there.
+                ("timer overflows", "sendkey o\nsendkey k\nsendkey ret"),
+            ),
+        )
+        missing = check(text, [
+            rf"ssh: host key {re.escape(sshd.fingerprint)}\n", r"ssh: logged in\n",
+            r"ssh: session open\n", r"ssh: shell ended, status 7\n", r"ssh: session closed\n",
+        ])
+        if missing is None and sshd.seed.hex() in text:
+            missing = "a log without the key"
+        if missing is None and "key: 0x" in text:
+            missing = "a log without what is typed"
+        size = re.search(r"rotation 270, (\d+)x(\d+) cells", text)
+        want = f"pl_PL.UTF-8 xterm-256color {size[2]} {size[1]} ok" if size else "a size"
+        if missing is None and sshd.result() != want:
+            missing = f"{want!r} from the shell, got {sshd.result()!r}"
+        return missing, text
+
+
+def ssh_refused(image: pathlib.Path) -> tuple[str | None, str]:
+    """A key that the host does not know, and no password asked for: the session
+    ends with a message, and Enter tries again without asking about the host."""
+    with Sshd() as sshd:
+        text = ssh_boot(
+            image, sshd, bytes(32), "nothing", then=(
+                ("ssh: host key ", ""), ("timer overflows", "sendkey y"),
+                ("ssh: error: no way left", "sendkey ret"),
+                ("ssh: error: no way left", "quit"),
+            ),
+        )
+        return check(text, [r"ssh: host key SHA256:", "ssh: error: no way left"] * 2), text
+
+
 def display_test(image: pathlib.Path) -> tuple[str | None, str]:
     text = boot(image, "vts.run=display-test vts.mode=hello", "step 1:", timeout_s=30)
     return check(text, [r"Last reset: power-on", r"step 1:"]), text
@@ -305,6 +367,8 @@ def main() -> int:
         ("cryptography (vts.run=crypto-bench)", lambda: crypto_bench(image)),
         ("USB keyboard behind a hub", lambda: usb_keyboard(image)),
         ("USB network adapter and keyboard", lambda: usb_network(image)),
+        ("SSH session with sshd", lambda: ssh_session(image)),
+        ("SSH login refused", lambda: ssh_refused(image)),
         ("USB keyboard on the root port", lambda: usb_keyboard_on_root(image)),
         ("display test (vts.run=display-test)", lambda: display_test(image)),
     ] + [(name, lambda name=name: fault_test(image, name)) for name in TESTS]
