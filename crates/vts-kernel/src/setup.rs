@@ -76,6 +76,15 @@ impl Setup {
         self.say("open");
     }
 
+    /// The terminal has another size.
+    pub fn resize(&mut self, (cols, rows): (u16, u16), cell_px: (u16, u16)) {
+        if let Some(open) = &mut self.open {
+            open.menu.resize((cols, rows));
+            open.screen.resize(cols, rows);
+            open.screen.set_cell_px(cell_px);
+        }
+    }
+
     /// The menu's screen, if that is what the user sees.
     pub fn screen(&mut self) -> Option<&mut dyn Screen> {
         self.open.as_mut().map(|o| &mut o.screen as &mut dyn Screen)

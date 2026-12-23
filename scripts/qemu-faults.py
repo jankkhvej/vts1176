@@ -252,12 +252,13 @@ def usb_network(image: pathlib.Path) -> tuple[str | None, str]:
 
 
 def ssh_boot(image: pathlib.Path, sshd: Sshd, seed: bytes | None, until: str,
-             then: tuple[tuple[str, str], ...], card: pathlib.Path | None = None) -> str:
+             then: tuple[tuple[str, str], ...], card: pathlib.Path | None = None,
+             timeout_s: float = 40) -> str:
     """With a `card` the host is in the settings there, and without a `seed` the key as well."""
     key = f"vts.testkey={seed.hex()} " if seed else ""
     host = "" if card else f"vts.ssh={sshd.user}@10.0.2.2:{sshd.port} vts.lang=pl_PL "
     return boot(
-        image, f"{host}{key}vts.keylog=on", until, timeout_s=40,
+        image, f"{host}{key}vts.keylog=on", until, timeout_s=timeout_s,
         # QEMU's own network: 10.0.2.2 is this computer.
         options=(
             "-netdev", "user,id=lan", "-device", "usb-hub,port=1",
@@ -471,8 +472,14 @@ def secret_of(key: pathlib.Path) -> tuple[bytes, bytes]:
     return plain[at:at + 32], max(pieces, key=len)
 
 
+def keys(*names: str) -> str:
+    """For QEMU's monitor. In long rows use Tab and Space in the setup menu: an arrow key takes two
+    places in the queue of QEMU's keyboard, which then overflows."""
+    return "\n".join(f"sendkey {n}" for n in names)
+
+
 def type_keys(text: str) -> str:
-    return "\n".join(f"sendkey {k}" for k in (*text, "ret"))
+    return keys(*text, "ret")
 
 
 def key_login(image: pathlib.Path) -> tuple[str | None, str]:
@@ -564,20 +571,17 @@ def setup_menu(image: pathlib.Path) -> tuple[str | None, str]:
     """Without a host the setup key opens the menu, the host is typed there and saved, and
     the terminal connects at once. Opened again during the session, the menu keeps its keys
     to itself, and the session goes on in it."""
-    def keys(*names: str) -> str:
-        return "\n".join(f"sendkey {n}" for n in names)
-
     old = "# Mine.\n[terminal]\nrotation = 270 # as it stands\n"
     with tempfile.TemporaryDirectory() as tmp, Sshd() as sshd:
         card = card_with(tmp, old)
         host = ["dot" if c == "." else c for c in "10.0.2.2"]
         text = ssh_boot(image, sshd, sshd.seed, "ssh: session closed\r\n", (
             ("timer overflows", keys("print")),
-            ("setup: open", keys("down", "ret", *host, "ret", "down", "ret", "ctrl-u", *str(sshd.port), "ret",
-                                 "down", "ret", *sshd.user, "ret", "home", "ret")),
+            ("setup: open", keys("tab", "ret", *host, "ret", "tab", "ret", "ctrl-u", *str(sshd.port), "ret",
+                                 "tab", "ret", *sshd.user, "ret", "home", "ret")),
             ("ssh: host key SHA256", ""), ("timer overflows", keys("y")), ("ssh: session open", ""),
             ("timer overflows", keys("ctrl-shift-f3")),
-            ("setup: open", keys("x", "down", "down", "down", "down", "left", "esc", "y")),
+            ("setup: open", keys("x", "tab", "tab", "tab", "tab", "left", "esc", "y")),
             ("setup: closed", keys("o", "k", "ret")),
         ), card)
         missing = check(text, [
@@ -597,6 +601,50 @@ user = "{sshd.user}"
         got = [(f or b"").decode() for f in read_card(card, "terminal.toml", "terminal.toml.bak")]
         if missing is None and got != want:
             missing = f"the settings on the card {want}, got {got}"
+        return missing, text
+
+
+def setup_live(image: pathlib.Path) -> tuple[str | None, str]:
+    """Rotation, font and network change in the menu without a restart: the shell learns the
+    new size, and after the loss of the old address the next login comes from the new one."""
+    script = """#!/bin/sh
+stty -echo
+read line
+size=$(stty size)
+# The corner of the screen, as the terminal sees it.
+stty raw
+printf '\\033[999;999H\\033[6n'
+corner=$(dd bs=1 count=8 2>/dev/null | tr -d '\\033')
+stty -raw
+echo "$size $line $corner" >> "{out}"
+read line
+"""
+    with tempfile.TemporaryDirectory() as tmp, Sshd(script) as sshd:
+        card = card_with(tmp, f"""
+[host]
+name = "10.0.2.2"
+port = {sshd.port}
+user = "{sshd.user}"
+""")
+        address = ["dot" if c == "." else "slash" if c == "/" else c for c in "10.0.2.77/24"]
+        text = ssh_boot(image, sshd, sshd.seed, "nothing", (
+            ("ssh: host key SHA256", ""), ("timer overflows", keys("y")), ("ssh: session open", ""),
+            ("timer overflows", keys("print")),
+            # 8x16 comes after "automatic", and rotation 0 after 270.
+            ("setup: open", keys(*["tab"] * 5, "spc", "tab", "spc", "esc", "y")),
+            ("setup: closed", keys("a", "ret")),
+            ("timer overflows", keys("print")),
+            ("setup: open", keys("end", "up", "up", "up", "ret", *address, "ret", "esc", "y")),
+            ("setup: closed", ""), ("ssh: Lost", keys("ret")), ("ssh: session open", "quit"),
+        ), card, timeout_s=70)
+        missing = check(text, [
+            r"rotation 270, \d+x\d+ cells", r"ssh: session open\n", r"rotation 0, \d+x\d+ cells of 8x16",
+            r"another picture after \d+ ms\n", MAIN_LOOP, r"network: fixed address 10\.0\.2\.77/24\n",
+            r"ssh: Lost\n", r"ssh: logged in\n", r"ssh: session open\n",
+        ])
+        size = re.search(r"rotation 0, (\d+)x(\d+) cells", text)
+        if missing is None and sshd.result().strip() != f"{size[2]} {size[1]} a [{size[2]};{size[1]}R":
+            missing = f"the new size {size[0]!r} in the shell, got {sshd.result()!r}"
         return missing, text
 
 
@@ -843,6 +891,7 @@ def main() -> int:
         ("key on the SD card, with and without a passphrase", lambda: key_login(image)),
         ("key made on the terminal (K)", lambda: new_key(image)),
         ("setup menu, with sshd", lambda: setup_menu(image)),
+        ("setup menu, font, rotation and network", lambda: setup_live(image)),
         ("SSH login refused", lambda: ssh_refused(image)),
         ("USB keyboard on the root port", lambda: usb_keyboard_on_root(image)),
         ("SD card, files saved (vts.run=sd-write-test)", lambda: sd_write(image)),
