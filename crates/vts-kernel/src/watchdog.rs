@@ -56,6 +56,16 @@ pub fn arm() {
     cpu::dmb();
 }
 
+/// Restart the board, also if the watchdog is off.
+pub fn restart() -> ! {
+    // Long enough for the last bytes of the serial line.
+    TIMEOUT.store(20, Ordering::Relaxed);
+    arm();
+    loop {
+        core::hint::spin_loop();
+    }
+}
+
 /// The power-management registers the watchdog uses, raw.
 #[derive(Clone, Copy)]
 pub struct Registers {

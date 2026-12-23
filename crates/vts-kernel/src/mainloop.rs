@@ -796,6 +796,14 @@ pub fn run(
         {
             let _ = serial.write_str(line.as_str());
         }
+        // All is said, and the card has all that there is to save.
+        if setup.wants_restart()
+            && serial.is_empty()
+            && files.as_ref().is_none_or(|f| f.is_free() && !f.busy())
+        {
+            note::set(Reason::Restart(note::phase()));
+            watchdog::restart();
+        }
         if serial.is_empty()
             && let Some(line) = key_test.as_mut().and_then(KeyTest::event_line)
         {

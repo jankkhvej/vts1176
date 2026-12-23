@@ -152,7 +152,15 @@ impl Setup {
                 self.line = Some(line);
             }
             open.menu.job_done(outcome);
+            if open.menu.wants_restart() {
+                self.say("display mode saved, restart");
+            }
         }
+    }
+
+    /// There is a new display mode: restart, once nothing else is being saved.
+    pub fn wants_restart(&self) -> bool {
+        self.open.as_ref().is_some_and(|o| o.menu.wants_restart())
     }
 
     /// The text of the settings, if others are in use from now on. Said once.

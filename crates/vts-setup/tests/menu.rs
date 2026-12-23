@@ -7,7 +7,7 @@ use vts_core::settings::{self, parse};
 use vts_core::strings::{Locale, Setup};
 use vts_files::{Done, Error, Job, Outcome};
 use vts_session::{key_file, known_hosts};
-use vts_setup::{Draft, Menu};
+use vts_setup::{Draft, Menu, display};
 use vts_term::Alacritty;
 
 const FILE: &str = "\
@@ -174,7 +174,7 @@ fn all_texts_have_room_on_80_columns() {
         let mut t = Test::open(&file);
         let s = &locale.strings().setup;
         let mut seen = Vec::new();
-        for page in 0..2 {
+        for page in 0..3 {
             for _ in 0..30 {
                 seen.extend(t.look());
                 t.keys(&[DOWN]);
@@ -182,6 +182,12 @@ fn all_texts_have_room_on_80_columns() {
             if page == 0 {
                 t.go_to(s.colors);
                 t.keys(&["\r"]);
+            } else if page == 1 {
+                // A colour is typed.
+                t.keys(&["\r"]);
+                seen.extend(t.look());
+                t.keys(&[ESC, ESC]);
+                display_page(&mut t, s, CONFIG);
             }
         }
         t.keys(&["\r"]);
@@ -199,6 +205,8 @@ fn all_texts_have_room_on_80_columns() {
             s.hint_language,
             s.hint_font,
             s.hint_cursor,
+            s.hint_display,
+            s.hint_mode,
             s.hint_layouts,
             s.hint_setup_f3,
             s.hint_address,
@@ -783,6 +791,121 @@ fn texts_about_a_forgotten_host_have_room() {
         assert_eq!(message(&mut t).trim(), s.host_forgotten);
         // The message about a changed key names the line of the menu.
         assert!(locale.strings().host_key_replace.contains(s.forget_host));
+    }
+}
+
+/// The real one.
+const CONFIG: &str = include_str!("../../../boot/config.txt");
+
+fn config(t: &mut Test, outcome: Outcome) {
+    let path = display::FILE.into();
+    assert_eq!(t.menu.take_job(), Some(Job::Read { path }));
+    t.done(outcome);
+}
+
+fn display_page(t: &mut Test, s: &Setup, file: &str) {
+    t.go_to(s.display);
+    t.keys(&["\r"]);
+    config(t, text(file));
+}
+
+#[test]
+fn another_display_mode_is_saved_for_the_restart() {
+    let mut t = Test::open(FILE);
+    display_page(&mut t, s(), CONFIG);
+    let row = |t: &mut Test, label| {
+        let rows = t.look();
+        rows.into_iter().find(|r| r.contains(label)).unwrap()
+    };
+    assert!(row(&mut t, "1536x2048").ends_with(s().in_use));
+    assert!(!row(&mut t, "768x1024").contains(s().in_use));
+    // The one in use only leads back.
+    t.go_to("1536x2048, 30 Hz");
+    t.keys(&["\r"]);
+    assert_eq!(t.chosen().trim(), s().display);
+    display_page(&mut t, s(), CONFIG);
+    t.go_to("768x1024, 60 Hz");
+    for no in ["n", ESC] {
+        t.keys(&["\r"]);
+        assert!(t.sees(s().ask_display));
+        t.keys(&["x", no]);
+        assert!(!t.sees(s().ask_display));
+        assert_eq!(t.menu.take_job(), None);
+    }
+    t.keys(&["\r", "y"]);
+    // Changed on a computer since.
+    let newer = format!("{CONFIG}gpu_mem=64\n");
+    config(&mut t, text(&newer));
+    let Some(Job::Save {
+        path,
+        bytes,
+        keep_old: true,
+    }) = t.menu.take_job()
+    else {
+        panic!("nothing is saved");
+    };
+    assert_eq!(path, display::FILE);
+    assert_eq!(*bytes, *display::Mode::Half.put(newer.as_bytes()));
+    assert!(!t.menu.wants_restart());
+    t.done(Ok(Done::Saved));
+    assert!(t.menu.wants_restart() && t.sees(s().restarting));
+    // It is too late for anything else.
+    t.keys(&[ESC, ESC, "y"]);
+    assert!(t.menu.wants_restart() && !t.menu.is_closed());
+    assert_eq!(t.menu.take_job(), None);
+}
+
+#[test]
+fn a_display_mode_that_cannot_be_read_or_saved() {
+    let mut t = Test::open(FILE);
+    t.go_to(s().display);
+    t.keys(&["\r"]);
+    config(&mut t, Err(Error::NO_FILE));
+    assert!(t.sees("config.txt: there is no such file."));
+    assert_eq!(t.chosen().trim(), s().display);
+    display_page(&mut t, s(), "hdmi_group=1\n");
+    assert!(!t.sees(s().in_use));
+    t.go_to(s().automatic);
+    t.keys(&["\r", "y"]);
+    config(&mut t, text("hdmi_group=1\n"));
+    assert!(t.menu.take_job().is_some());
+    t.done(Err(Error::Fat(vts_fat::Error::Full)));
+    assert!(t.sees("config.txt: the SD card is full."));
+    assert!(!t.menu.wants_restart());
+    t.keys(&[ESC, ESC]);
+    assert!(t.menu.is_closed());
+}
+
+#[test]
+fn a_restart_does_not_lose_changes() {
+    let mut t = Test::open(FILE);
+    t.go_to(s().rotation);
+    t.keys(&[RIGHT]);
+    t.go_to(s().display);
+    t.keys(&["\r"]);
+    assert!(t.sees(s().save_first));
+    assert_eq!(t.menu.take_job(), None);
+    // And it waits for the first look.
+    let mut t = Test::waiting(Draft::new(FILE), (80, 24));
+    t.go_to(s().display);
+    t.keys(&["\r"]);
+    t.read(FILE);
+    assert_eq!(t.menu.take_job(), None);
+}
+
+#[test]
+fn texts_about_the_display_mode_have_room() {
+    for locale in Locale::ALL {
+        let s = &locale.strings().setup;
+        let mut t = Test::open(&format!("[terminal]\nlanguage = \"{}\"\n", locale.code()));
+        display_page(&mut t, s, "");
+        t.keys(&[END, "\r"]);
+        for text in [s.ask_display, s.save_first, s.restarting] {
+            assert!(text.chars().count() <= 2 * 76 - 20, "{text}");
+        }
+        let rows = t.look();
+        let shown = format!("{} {}", rows[21].trim(), rows[22].trim());
+        assert_eq!(shown.trim(), s.ask_display);
     }
 }
 

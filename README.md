@@ -131,7 +131,14 @@ in it are reported on the screen. The terminal shows the fingerprint of the host
 `chacha20-poly1305@openssh.com` or not at all) or asks for the password. When a session
 has ended, Enter connects again. The setup menu also makes such an SSH key and shows the line
 for the host. The menu opens by itself when there is no host, no network,
-or no answer. `vts.run=demo` in `cmdline.txt` runs a demo in place of a host.
+or no answer.
+
+The menu can also change the display mode: automatic (what the screen asks for), 1536x2048
+at 30 Hz or 768x1024 at 60 Hz. It changes the display lines in `config.txt` and restarts the
+terminal. If the screen stays black after that, put the SD card into a computer and replace
+`config.txt` with `config.txt.bak`, the file as it was before.
+
+`vts.run=demo` in `cmdline.txt` runs a demo in place of a host.
 
 ## Contributing
 

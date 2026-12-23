@@ -706,6 +706,33 @@ user = "{sshd.user}"
         return missing, text
 
 
+def setup_display(image: pathlib.Path) -> tuple[str | None, str]:
+    """Another display mode goes to `config.txt`, and the terminal restarts by itself,
+    without holding the boot log."""
+    with tempfile.TemporaryDirectory() as tmp:
+        card = card_with(tmp, "[terminal]\nfont = \"8x16\"\n")
+        text = boot(
+            image, "", "nothing", timeout_s=60, then=(
+                ("setup: open by itself", ""), ("timer overflows", keys(*["tab"] * 12, "ret")),
+                ("timer overflows", keys("tab", "tab", "tab", "ret", "y")),
+                ("setup: display mode saved, restart", ""), ("setup: open by itself", "quit"),
+            ),
+            options=("-device", "usb-kbd,port=1", "-drive", f"if=sd,format=raw,file={card}"),
+        )
+        got = read_card(card, "config.txt", "config.txt.bak")
+    missing = check(text, [
+        r"setup: display mode saved, restart\n", r"random: seed file saved\n", r"Last reset: for a new display mode", r"setup: open by itself\n",
+    ])
+    if missing is None and "holding this screen" in text:
+        missing = "a start without a wait"
+    old = (DEFAULT_IMAGE.parents[1] / "boot" / "config.txt").read_bytes()
+    before, rest = old.split(b"\nhdmi_timings=", 1)
+    new = before + b"\nhdmi_cvt=768 1024 60 1 0 0 1\n" + rest.split(b"\n", 1)[1]
+    if missing is None and list(got) != [new, old]:
+        missing = f"config.txt with the new mode and the old one as its backup, got {got}"
+    return missing, text
+
+
 def ssh_refused(image: pathlib.Path) -> tuple[str | None, str]:
     """A key that the host does not know, and no password asked for: the session
     ends with a message, and Enter tries again without asking about the host."""
@@ -951,6 +978,7 @@ def main() -> int:
         ("setup menu, with sshd", lambda: setup_menu(image)),
         ("setup menu, font, rotation and network", lambda: setup_live(image)),
         ("setup menu that opens by itself", lambda: setup_by_itself(image)),
+        ("setup menu, display mode and restart", lambda: setup_display(image)),
         ("SSH login refused", lambda: ssh_refused(image)),
         ("USB keyboard on the root port", lambda: usb_keyboard_on_root(image)),
         ("SD card, files saved (vts.run=sd-write-test)", lambda: sd_write(image)),
