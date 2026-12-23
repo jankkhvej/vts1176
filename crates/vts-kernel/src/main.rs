@@ -89,7 +89,16 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     note::set(Reason::Running(Phase::Boot));
     console::init_screen();
     // A device tree from the firmware stays out of the heap.
-    heap_check(arm_ram_end, fdt::extent(boot_tags));
+    let reserved = fdt::extent(boot_tags);
+    let start = timer::now();
+    let cleared = heap::clear(arm_ram_end, reserved);
+    let _ = write!(
+        console::Log,
+        "memory: {} MB cleared in {} ms\r\n",
+        cleared >> 20,
+        (timer::now() - start) / 1000
+    );
+    heap_check(arm_ram_end, reserved);
     let last_reset = last_reset_line(last, found);
     let _ = write!(console::Log, "{}\r\n", last_reset.as_str());
     let _ = write!(
@@ -190,6 +199,7 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
                 console::Log,
                 "fault test {name}: skipped, one already ran since power-on\r\n"
             );
+            faulttest::check_cleared(name);
         } else {
             note::mark_fault_test_done();
             faulttest::run(name);

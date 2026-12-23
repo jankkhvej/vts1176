@@ -8,7 +8,7 @@
 //! the main key's stream; the payload starts at block 1. The tag covers the
 //! encrypted length and payload.
 
-use crate::{Secret, chacha20, equal, poly1305};
+use crate::{Secret, chacha20, equal, poly1305, quiet};
 
 /// Size of the length field in front of each packet.
 pub const LENGTH: usize = 4;
@@ -39,6 +39,7 @@ impl PacketCipher {
     /// `keys`: the 64 bytes derived for this direction. The first half is
     /// the main key.
     pub fn new(keys: &Secret<64>) -> PacketCipher {
+        let _quiet = quiet();
         let mut cipher = PacketCipher {
             main: Secret::zero(),
             length: Secret::zero(),
@@ -59,6 +60,7 @@ impl PacketCipher {
     }
 
     fn tag(&self, sequence: u32, packet: &[u8]) -> [u8; TAG] {
+        let _quiet = quiet();
         let mut key = Secret::<32>::zero();
         chacha20(self.main.expose(), &nonce(sequence), 0, key.expose_mut());
         poly1305(key.expose(), packet)

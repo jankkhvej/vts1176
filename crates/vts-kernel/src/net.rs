@@ -16,6 +16,7 @@ use core::fmt::Write;
 use core::ptr::addr_of_mut;
 use core::sync::atomic::{AtomicBool, Ordering};
 
+use vts_crypto::random::Random;
 use vts_usb::host::Host;
 use vts_usb::lan95xx::{self, Groups, Link};
 use xarxa::dns::{DnsClient, DnsQueryHandle, GetQueryResultError};
@@ -27,7 +28,6 @@ use xarxa::wire::{DnsType, IpAddr, IpCidr};
 use xarxa::{Stack, StaticPool};
 
 use crate::console;
-use crate::rng;
 use crate::text::Line;
 use crate::timer;
 use crate::usb::Usb;
@@ -42,8 +42,6 @@ const BUFFERS: usize = 64;
 const LONGEST: usize = 1514;
 /// The shortest frame of Ethernet, without its checksum.
 const SHORTEST: usize = 60;
-/// How long after the first call to wait for the random number generator.
-const RNG_WAIT_US: u64 = 2_000_000;
 /// The stack is asked at least this often.
 const POLL_US: u64 = 1_000_000;
 
@@ -150,10 +148,9 @@ pub struct Network {
     queues: Rc<RefCell<Queues>>,
     /// Not before there is a random seed.
     running: Option<Running>,
-    /// Without an Ethernet address the network stays off.
+    /// Without an Ethernet address or random numbers the network stays off.
     off: bool,
     lookup: Option<&'static str>,
-    started: Option<u64>,
     /// When to ask the stack again, if nothing else happens.
     next_poll: u64,
 }
@@ -178,34 +175,26 @@ impl Network {
             running: None,
             off: mac.is_none(),
             lookup,
-            started: None,
             next_poll: 0,
         }
     }
 
     /// Start the stack once there is a random seed for its ports and sequence
     /// numbers.
-    fn start(&mut self, now: u64) {
-        let since = *self.started.get_or_insert(now);
-        let seed = match (rng::next(), now - since > RNG_WAIT_US) {
-            (Some(a), _) => {
-                // The second word follows soon, or the time will do.
-                u64::from(a) << 32 | u64::from(rng::next().unwrap_or(now as u32))
-            }
-            (None, false) => return,
-            (None, true) => {
-                let _ = write!(
-                    console::Log,
-                    "network: no random numbers, ports can be guessed\r\n"
-                );
-                now
-            }
-        };
+    ///
+    /// The stack's own generator is a simple one: who sees enough of its
+    /// numbers can compute the seed. So the seed is made for this and used
+    /// for nothing else.
+    fn start(&mut self, random: &mut Random) {
+        let mut seed = [0; 8];
+        if random.fill(&mut seed).is_err() {
+            return;
+        }
         let Some(pool) = take_packets() else {
             self.off = true;
             return;
         };
-        let mut stack = Stack::new(pool, seed);
+        let mut stack = Stack::new(pool, u64::from_le_bytes(seed));
         let port = Box::new(Port(self.queues.clone()));
         let Ok(iface) = stack.add_iface(port) else {
             let _ = write!(console::Log, "network: off, the stack refused it\r\n");
@@ -228,14 +217,25 @@ impl Network {
         });
     }
 
+    pub fn turn_off(&mut self) {
+        self.off = true;
+    }
+
     /// Take the frames that came in, until `end` at most, let the stack work
     /// and send what it has.
-    pub fn run(&mut self, end: u64, host: &mut Host, usb: &mut Usb, log: &mut impl Write) {
+    pub fn run(
+        &mut self,
+        end: u64,
+        host: &mut Host,
+        usb: &mut Usb,
+        random: &mut Random,
+        log: &mut impl Write,
+    ) {
         if self.off {
             return;
         }
         if self.running.is_none() {
-            self.start(timer::now());
+            self.start(random);
         }
         let Some(net) = &mut self.running else {
             return;

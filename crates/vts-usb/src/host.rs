@@ -511,6 +511,11 @@ impl Host {
         self.keys.pop()
     }
 
+    /// How many key events wait for [`key`](Self::key).
+    pub fn waiting_keys(&self) -> usize {
+        self.keys.len
+    }
+
     /// Key events lost because nobody took them.
     pub fn dropped_keys(&self) -> u32 {
         self.keys.dropped

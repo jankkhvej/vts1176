@@ -10,13 +10,14 @@ use vts_core::keyboard::{
 };
 use vts_core::layoutbar::{LayoutBar, Overlay};
 use vts_core::screen::Screen;
+use vts_crypto::random::Random;
 use vts_usb::hid;
 use vts_usb::host::{At, Event, Host, Role};
 
 use crate::net::{LinkText, Network};
 use crate::text::Line;
 use crate::usb::{self, Usb};
-use crate::{console, mailbox, timer};
+use crate::{console, mailbox, rng, timer};
 
 /// Key events handled per frame at most; the rest waits in the queue.
 const KEYS_PER_FRAME: usize = 16;
@@ -33,6 +34,9 @@ pub struct Input {
     pub presses: u32,
     /// Behind the same USB controller.
     network: Network,
+    /// Random numbers for the network and for keys. The times of key events
+    /// go into it.
+    random: Random,
 }
 
 impl Input {
@@ -94,13 +98,31 @@ impl Input {
             keylog,
             presses: 0,
             network: Network::new(mac, lookup),
+            random: Random::new(),
         }
     }
 
-    /// Handle network frames until `end` at most.
+    /// Handle network frames until `end` at most. The network waits for
+    /// random numbers and stays off without them.
     pub fn network(&mut self, end: u64, log: &mut impl Write) {
+        let now = timer::now();
+        if let Some(result) = self.random.poll(now, rng::next) {
+            let mut line = Line::new();
+            let _ = match result {
+                Ok(()) => write!(line, "random: hardware checked at {} ms\r\n", now / 1000),
+                Err(fault) => {
+                    self.network.turn_off();
+                    write!(
+                        line,
+                        "random: the hardware generator failed ({fault:?}); no network\r\n"
+                    )
+                }
+            };
+            let _ = log.write_str(line.as_str());
+        }
         if let Some(usb) = &mut self.usb {
-            self.network.run(end, &mut self.host, usb, log);
+            self.network
+                .run(end, &mut self.host, usb, &mut self.random, log);
         }
     }
 
@@ -111,7 +133,13 @@ impl Input {
     /// Let USB do what is due.
     pub fn poll_usb(&mut self) {
         if let Some(usb) = &mut self.usb {
+            let waiting = self.host.waiting_keys();
             self.host.poll(timer::now(), usb);
+            if self.host.waiting_keys() > waiting {
+                // Here and not in `keys`, which runs once per frame: the
+                // exact time is what cannot be guessed.
+                self.random.key_event(timer::now());
+            }
         }
     }
 

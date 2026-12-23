@@ -98,6 +98,48 @@ pub unsafe fn copy_bursts(dst: *mut u8, src: *const u8, len: usize) {
     }
 }
 
+/// Fill `len` bytes at `dst` with zeros, 8 words per store (see
+/// [`copy_bursts`]).
+///
+/// # Safety
+///
+/// `dst` is 4-byte aligned, `len` is a multiple of [`BURST`], and
+/// `dst..dst + len` is writable and not in use.
+pub unsafe fn clear_bursts(dst: *mut u8, len: usize) {
+    debug_assert!(dst as usize % 4 == 0 && len.is_multiple_of(BURST));
+    let mut d = dst;
+    let end = dst.wrapping_add(len);
+    while d != end {
+        // SAFETY: the caller's contract covers the 32 bytes at `d`. The
+        // registers in the list are operands or declared as clobbered, so
+        // `d` lives in another.
+        unsafe {
+            asm!(
+                "mov r2, #0",
+                "mov r3, #0",
+                "mov r4, #0",
+                "mov r5, #0",
+                "mov r8, #0",
+                "mov r10, #0",
+                "stm {d}!, {{r0, r1, r2, r3, r4, r5, r8, r10}}",
+                d = inout(reg) d,
+                in("r0") 0, in("r1") 0,
+                out("r2") _, out("r3") _, out("r4") _,
+                out("r5") _, out("r8") _, out("r10") _,
+                options(nostack, preserves_flags),
+            )
+        }
+    }
+}
+
+/// Write everything in the data cache back to RAM.
+pub fn clean_whole_dcache() {
+    // SAFETY: CP15 c7,c10,0 cleans the entire data cache (TRM 3.2.22). It
+    // changes no data as seen by the CPU.
+    unsafe { asm!("mcr p15, 0, {0}, c7, c10, 0", in(reg) 0u32, options(nostack, preserves_flags)) }
+    dsb();
+}
+
 /// The Auxiliary Control Register (TRM 3.2.8): branch prediction, return
 /// stack and the low-latency bits, as the firmware left them.
 pub fn auxiliary_control() -> u32 {

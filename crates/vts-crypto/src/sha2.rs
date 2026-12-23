@@ -2,7 +2,7 @@
 
 use core::ffi::c_void;
 
-use crate::{SHALLOW, ffi, wipe, wipe_stack};
+use crate::{SHALLOW, ffi, quiet, wipe, wipe_stack};
 
 macro_rules! hash {
     ($name:ident, $oneshot:ident, $doc:literal, $word:ty, $block:literal, $out:literal,
@@ -37,6 +37,7 @@ macro_rules! hash {
             }
 
             pub fn update(&mut self, data: &[u8]) {
+                let _quiet = quiet();
                 for part in data.chunks(1 << 30) {
                     let mut view = self.view();
                     // SAFETY: the view points to `self`'s state and block;
@@ -51,6 +52,7 @@ macro_rules! hash {
 
             /// The hash of everything so far; more data can follow.
             pub fn digest(&mut self) -> [u8; $out] {
+                let _quiet = quiet();
                 let mut out = [0; $out];
                 let mut view = self.view();
                 // SAFETY: as in `update`; `out` has the hash's size.

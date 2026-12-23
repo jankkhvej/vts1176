@@ -20,6 +20,35 @@ static CONSTANT: u32 = 0x5254_4f44;
 /// `bx lr`, to be run from a writable (execute-never) place.
 static mut RETURN_INSN: [u32; 1] = [0xe12f_ff1e];
 
+/// What the hang test leaves in RAM, as if it were a key: the next boot must
+/// have cleared it.
+const LEFT: u32 = 0x5ec2_e75a;
+
+/// Where: free memory in the heap's region, near its start and further up,
+/// and the far end of the main stack.
+fn left_at() -> [*mut u32; 3] {
+    let stack = mmu::svc_guard_page() as usize + 0x1000 + 64;
+    [0x0300_0000, 0x0640_0000, stack].map(|at| at as *mut u32)
+}
+
+/// After the reset of the hang test: is what it left in RAM gone?
+pub fn check_cleared(name: &str) {
+    if name != "hang" {
+        return;
+    }
+    // SAFETY: mapped RAM (see `left_at`), only read.
+    let found = left_at().map(|p| unsafe { read_volatile(p) });
+    let verdict = if found.contains(&LEFT) {
+        "STILL THERE"
+    } else {
+        "gone"
+    };
+    let _ = write!(
+        console::Log,
+        "fault test {name}: what the last run left in RAM is {verdict}\r\n"
+    );
+}
+
 pub fn run(name: &str) {
     // Through the boot log, so the board shows on the screen what the test
     // expects (and "NO FAULT" if the access succeeds); the fault report
@@ -71,6 +100,8 @@ pub fn run(name: &str) {
         }
         "undefined" => {
             let _ = write!(out, "expect an undefined instruction 0xe7f000f0\r\n");
+            // Cryptography that is over must not hide the registers.
+            black_box(vts_crypto::sha256(b"done"));
             // A permanently undefined encoding (ARM ARM, A3.13.1).
             unsafe { core::arch::asm!(".inst 0xe7f000f0") };
         }
@@ -80,6 +111,12 @@ pub fn run(name: &str) {
                 "expect the watchdog to restart the board within {} ms\r\n",
                 watchdog::TIMEOUT_MS
             );
+            for p in left_at() {
+                // SAFETY: mapped RAM that nothing uses: the heap has given
+                // out only its first few MB, and the stack is nearly empty.
+                unsafe { write_volatile(p, LEFT) };
+                cpu::clean_dcache(p as usize, 4);
+            }
             // Arm even when the watchdog is off (QEMU resets at once).
             watchdog::arm();
             cpu::disable_irq();
@@ -98,6 +135,17 @@ pub fn run(name: &str) {
             loop {
                 blocks.push(black_box(alloc::vec::Vec::<u8>::with_capacity(1 << 20)));
             }
+        }
+        "crypto-abort" => {
+            let _ = write!(
+                out,
+                "expect a translation fault reading 0x30000000, without registers\r\n"
+            );
+            // In the middle of the C code, with a key at hand.
+            let nothing = unsafe {
+                core::slice::from_raw_parts(black_box(0x3000_0000usize) as *const u8, 64)
+            };
+            black_box(vts_crypto::poly1305(&[0x42; 32], nothing));
         }
         "svc" => {
             let _ = write!(out, "expect a supervisor call\r\n");

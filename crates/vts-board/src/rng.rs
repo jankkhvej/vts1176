@@ -44,15 +44,17 @@ pub const STATUS: usize = 0x04;
 pub const DATA: usize = 0x08;
 
 const CTRL_ENABLE: u32 = 1;
+/// Twice the speed. What that does to the numbers is not documented.
+const CTRL_2X: u32 = 2;
 /// The first numbers after the start, which the generator throws away.
 const WARM_UP: u32 = 0x4_0000;
 
-/// Start the generator. Numbers come once it has warmed up. `reg` reads a
+/// Start the generator, at its normal speed. Numbers come once it has warmed up. `reg` reads a
 /// register, or writes it if it gets a value.
 pub fn start(mut reg: impl FnMut(usize, Option<u32>) -> u32) {
     reg(STATUS, Some(WARM_UP));
     let ctrl = reg(CTRL, None);
-    reg(CTRL, Some(ctrl | CTRL_ENABLE));
+    reg(CTRL, Some(ctrl & !CTRL_2X | CTRL_ENABLE));
 }
 
 /// The next random word, or `None` if there is none yet. `reg` as in
@@ -82,7 +84,7 @@ mod tests {
                     self.count += 1;
                     0
                 }
-                (CTRL, None) => 0x10,
+                (CTRL, None) => 0x12,
                 (STATUS, None) => self.waiting << 24 | 0x1234,
                 (DATA, None) => {
                     self.waiting = self.waiting.checked_sub(1).expect("read too early");
@@ -97,7 +99,7 @@ mod tests {
     fn starts_with_a_warm_up() {
         let mut r = Regs::default();
         start(|at, v| r.access(at, v));
-        // Bits that were set stay.
+        // Bits that were set stay, but for the double speed.
         assert_eq!(r.writes, [(STATUS, 0x4_0000), (CTRL, 0x11)]);
     }
 
