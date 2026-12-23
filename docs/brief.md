@@ -169,13 +169,13 @@ In QEMU a keyboard works behind a hub and on the root port, at full and high spe
 - The chip lets through our own address and broadcasts only. IPv6 needs multicast and will add the hash filter. No checksum offload and no flow control (pause frames) for now.
 - The MAC address comes from the firmware (mailbox tag `0x00010003`), because the board has no memory for it at the chip. Without an answer the network stays off.
 - The link is checked every 500 ms through the PHY's registers. The transmitter and receiver are on only while there is a link, with the duplex mode that was negotiated.
-- Frames whose last USB packet is full are not followed by an empty one: by the data sheet (5.3.1.2) the chip takes the frames apart by their length. The ARP probes below are 60 and 504 bytes long in turn, so the board test shows it.
+- Frames whose last USB packet is full are not followed by an empty one: by the data sheet (5.3.1.2) the chip takes the frames apart by their length. The ARP probes below are 60 and 504 bytes long in turn, and on the board both are answered.
 - A bulk transfer that breaks off goes on where it stopped: a frame on its way out from the packets that got through, a read from the next short packet. An endpoint that keeps failing counts as a failure of the device, with the back-off described above.
 - A small driver for CDC-ECM adapters shares the bulk path (moved forward from milestone 8), because QEMU has such an adapter and no LAN9512. It takes adapters that are not behind a hub's transaction translator, and their link counts as always up. Such an adapter filters by its own address, not ours, so it is asked for every frame and the driver keeps what is for us.
 - The loop goes to sleep only if no transfer has ended since USB was last looked at (checked with interrupts masked); otherwise a frame could wait for the next 16 ms frame.
 - Until there is a TCP/IP stack, `vts.arp=ADDRESS` in `cmdline.txt` asks once a second who has that IPv4 address, logs the first answer and counts those that come before the next question; the serial log has the frame counters every 5 s.
 
-In QEMU ARP probes are answered through a CDC-ECM adapter behind a hub while a keyboard next to it types (`qemu-faults.py`). The LAN9512 part is tested against a simulated chip only; the board test is still to come.
+In QEMU ARP probes are answered through a CDC-ECM adapter behind a hub while a keyboard next to it types (`qemu-faults.py`). On the board (23 Dec 2026), with a cable straight to a computer, the LAN9512 comes up at 100 Mbit/s full duplex and probes of both lengths are answered once a second. Pulling out the cable for 9 s is seen, and the answers come back by themselves. A keyboard was typed on before, during and after that: no USB errors, no bad frames, no overruns; the network phase takes 1 µs per frame on average and 4 µs at most.
 
 ### Reusing FreeBSD’s Pi drivers
 
