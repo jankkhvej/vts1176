@@ -12,7 +12,8 @@
 //! (fbbench.rs), `vts.run=crypto-bench` a check and timings of the
 //! cryptography (cryptobench.rs), `vts.run=sd-bench` the read speed of the SD
 //! card (sd.rs), `vts.run=sd-write-test` saves a file on it for 20 s, both then
-//! the main loop, `vts.run=all` the memory bench, one pass of the pan test and
+//! the main loop, `vts.run=key-test` shows whether the work on an SSH key disturbs the
+//! screen (keytest.rs), `vts.run=all` the memory bench, one pass of the pan test and
 //! then the main loop; `vts.fbcopy=bursts|memcpy` picks how the terminal
 //! copies pixels to the framebuffer (display.rs), `vts.keylog=on` writes key
 //! events to the serial log (input.rs), and `vts.dns=NAME` looks up a name once
@@ -45,6 +46,7 @@ mod files;
 mod heap;
 mod input;
 mod irq;
+mod keytest;
 mod led;
 mod mailbox;
 mod mainloop;
@@ -309,7 +311,12 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     }
     // vts.pages=1 draws on the visible screen, to compare.
     let two_pages = arg("vts.pages") != Some("1");
-    let host = ssh::Config::new(arg("vts.ssh"), &settings, arg("vts.testkey"));
+    let key_test = arg("vts.run") == Some("key-test");
+    // That test needs the demo's text.
+    let host = match key_test {
+        true => None,
+        false => ssh::Config::new(arg("vts.ssh"), &settings, arg("vts.testkey")),
+    };
     // With a host, passwords are typed.
     let mut keylog = arg("vts.keylog") == Some("on");
     if keylog && host.is_some() {
@@ -322,7 +329,9 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     }
     input.set_ssh(host);
     let files = card.map(|c| files::Files::new(c, arg("vts.run") == Some("sd-write-test")));
-    mainloop::run(fb, copy, two_pages, input, files, &settings, &problems)
+    mainloop::run(
+        fb, copy, two_pages, input, files, &settings, &problems, key_test,
+    )
 }
 
 /// Read `terminal.toml`. Without a card or a file these are the defaults.

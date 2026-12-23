@@ -40,6 +40,7 @@ use crate::display::{self, FbCopy, FbDisplay};
 use crate::fb::{self, Framebuffer};
 use crate::files::Files;
 use crate::input::Input;
+use crate::keytest::{self, KeyTest};
 use crate::text::{self, Line};
 use crate::{console, heap, led, note, surface, timer, uart, usb, watchdog};
 
@@ -242,6 +243,7 @@ pub fn run(
     mut files: Option<Files>,
     settings: &Settings,
     problems: &Problems,
+    key_test: bool,
 ) -> ! {
     // The panel's landscape mounting.
     let rotation = settings.rotation.unwrap_or(Rotation::R270);
@@ -343,7 +345,8 @@ pub fn run(
         (false, true) => (Part::Typing, false),
         (false, false) => (Part::Page, true),
     };
-    if !session {
+    let mut key_test = key_test.then(|| KeyTest::new(start, 3 * STATUS_US));
+    if !session && key_test.is_none() {
         let wait = if told { TYPING_US } else { DEMO_PART_US };
         let _ = timers.schedule(TimerId::DemoPart, start + wait);
     }
@@ -371,6 +374,9 @@ pub fn run(
     loop {
         let frame_start = timer::now();
         watchdog::kick();
+        if let Some(turn) = key_test.as_mut().and_then(|t| t.frame(frame_start)) {
+            part = if turn.fast { Part::Scroll } else { Part::Lines };
+        }
 
         // 1. Keyboard, with the USB transfers behind it.
         note::set(Reason::Running(Phase::Usb));
@@ -381,7 +387,7 @@ pub fn run(
         });
         if session {
             typed.to_host(&mut input);
-        } else if pressed {
+        } else if pressed && key_test.is_none() {
             if part != Part::Typing {
                 part = Part::Typing;
                 page_pending = true;
@@ -425,6 +431,9 @@ pub fn run(
             render_done = out.done;
             if out.done {
                 if out.drew {
+                    if let Some(test) = &mut key_test {
+                        test.picture(timer::now());
+                    }
                     win.complete += 1;
                     win.state.record(drawing_us, 0);
                 }
@@ -508,6 +517,10 @@ pub fn run(
         note::set(Reason::Running(Phase::Network));
         let start = timer::now();
         input.network(start + u64::from(NETWORK_BUDGET_US), &mut serial);
+        if let Some(test) = &mut key_test {
+            // Where the session does it.
+            test.work(timer::now);
+        }
         win.network
             .record((timer::now() - start) as u32, NETWORK_BUDGET_US);
 
@@ -542,6 +555,7 @@ pub fn run(
                             &last,
                             full_redraw_us,
                             part,
+                            key_test.as_ref().and_then(KeyTest::turn),
                             pages,
                             &input,
                         );
@@ -598,6 +612,11 @@ pub fn run(
         }
         if serial.is_empty()
             && let Some(line) = files.as_mut().and_then(Files::event_line)
+        {
+            let _ = serial.write_str(line.as_str());
+        }
+        if serial.is_empty()
+            && let Some(line) = key_test.as_mut().and_then(KeyTest::event_line)
         {
             let _ = serial.write_str(line.as_str());
         }
@@ -779,6 +798,7 @@ fn status_line(
     w: &Window,
     full_us: u32,
     part: Part,
+    key_test: Option<keytest::Turn>,
     pages: u32,
     input: &Input,
 ) {
@@ -804,7 +824,7 @@ fn status_line(
         let _ = write!(
             l,
             " {} {pages}p | state avg {}.{} max {}.{} ms, full {}.{} ms, {}/s | parse {} KB/s, waited {}/s | over R{} P{} F{} | heap {} KB | {} s",
-            part.name(),
+            key_test.map_or(part.name(), keytest::name),
             avg.0,
             avg.1,
             max.0,
