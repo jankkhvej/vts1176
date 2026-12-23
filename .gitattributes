@@ -1,3 +1,4 @@
 # Vendored crates are checked against .cargo-checksum.json byte for byte:
-# never convert their line endings.
+# never convert their line endings. The same for third_party/ (SHA256SUMS).
 vendor/** -text
+third_party/** -text

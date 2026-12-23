@@ -1,0 +1,11 @@
+[package]
+name = "vts-crypto-check"
+description = "Tests only: compares vts-crypto (HACL*) with the C code of OpenBSD and LibreSSL. Never part of the kernel."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[dependencies]
+vts-crypto.workspace = true

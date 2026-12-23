@@ -1,0 +1,174 @@
+//! Check and timings of the cryptography (`vts.run=crypto-bench`).
+//!
+//! First the self-test of vts-crypto: a value that depends on every
+//! function, computed here by the ARM code and on the Mac by HACL* and by
+//! OpenBSD's code. Then how long each function takes, how much stack it
+//! uses, and whether it leaves anything on the stack. A call cannot be
+//! interrupted by the main loop, so the times decide how the SSH handshake
+//! has to be run (docs/brief.md, SSH and crypto).
+//!
+//! Test code: the keys are constants. The results go to the serial log and
+//! the boot log on the screen; the ACT LED blinks when it is done.
+
+use alloc::vec;
+use core::fmt::Write;
+use core::hint::black_box;
+use core::ptr::{addr_of, read_volatile, write_volatile};
+
+use vts_board::resetnote::{Phase, Reason};
+use vts_crypto::selftest::{self, Hacl};
+use vts_crypto::ssh::PacketCipher;
+use vts_crypto::{self as crypto, Secret, SigningKey};
+
+use crate::{console, led, note, timer, watchdog};
+
+const WATCHDOG_MS: u32 = 10_000;
+/// Data for the ciphers and hashes: the size of a full SSH packet's payload.
+const BULK: usize = 32 * 1024;
+
+/// Stack looked at below the measuring function, out of 64 KB.
+const PAINTED: usize = 32 * 1024;
+/// Left out next to the measuring function's own frame.
+const NEAR: usize = 64;
+const PATTERN: u32 = 0x5ac3_96e1;
+
+/// What a call left behind on the stack.
+struct Stack {
+    /// How deep it went, in bytes.
+    used: usize,
+    /// Words deeper than 512 bytes that are not zero. The wrappers in
+    /// vts-crypto wipe what the C code used, their own small frames hold no
+    /// secrets.
+    left: usize,
+}
+
+/// Run `f` on a stack filled with a pattern and see what changed.
+#[inline(never)]
+fn stack_of(f: &mut dyn FnMut()) -> Stack {
+    let here = 0u32;
+    let top = (addr_of!(here) as usize - NEAR) & !3;
+    let word = |depth: usize| (top - depth) as *mut u32;
+    // SAFETY: the main stack is 64 KB and little of it is in use here; this
+    // is below everything live, and interrupts have a stack of their own.
+    // The loops call nothing.
+    unsafe {
+        for depth in (4..=PAINTED).step_by(4) {
+            write_volatile(word(depth), PATTERN);
+        }
+        f();
+        let (mut used, mut left) = (0, 0);
+        for depth in (4..=PAINTED).step_by(4) {
+            let v = read_volatile(word(depth));
+            if v != PATTERN {
+                used = depth;
+                left += usize::from(depth > 512 && v != 0);
+            }
+        }
+        Stack { used, left }
+    }
+}
+
+/// Time `f` (average and longest of `runs`) and look at its stack.
+fn measure(name: &str, runs: u32, bytes: usize, mut f: impl FnMut()) {
+    let (mut total, mut max) = (0u32, 0u32);
+    for _ in 0..runs {
+        let start = timer::now();
+        f();
+        let us = (timer::now() - start) as u32;
+        total += us;
+        max = max.max(us);
+        watchdog::kick();
+    }
+    let stack = stack_of(&mut f);
+    watchdog::kick();
+    let avg = total / runs;
+    let _ = write!(console::Log, "crypto-bench: {name}: {avg} us, max {max} us");
+    if bytes > 0 {
+        let kb = (bytes as u64 * 1_000_000 / 1024).checked_div(u64::from(avg));
+        let _ = write!(console::Log, ", {} KB/s", kb.unwrap_or(0));
+    }
+    let _ = write!(
+        console::Log,
+        ", stack {} bytes, {} words left\r\n",
+        stack.used,
+        stack.left
+    );
+}
+
+pub fn run() -> ! {
+    note::set(Reason::Running(Phase::DisplayTest));
+    watchdog::set_timeout(WATCHDOG_MS);
+
+    let start = timer::now();
+    let value = selftest::chain::<Hacl>(selftest::ROUNDS, watchdog::kick);
+    let ms = (timer::now() - start) / 1000;
+    let verdict = if value == selftest::EXPECTED {
+        "ok"
+    } else {
+        "WRONG RESULT"
+    };
+    let _ = write!(
+        console::Log,
+        "crypto-bench: self-test {verdict}, {} rounds in {ms} ms\r\n",
+        selftest::ROUNDS
+    );
+
+    let a = [0x42; 32];
+    let b = crypto::x25519_public(&[0x17; 32]);
+    let key = SigningKey::from_seed(&a);
+    // What the client signs at login is a few hundred bytes.
+    let message = [0x33; 300];
+    let signature = key.sign(&message);
+    measure("X25519 public key", 5, 0, || {
+        black_box(crypto::x25519_public(black_box(&a)));
+    });
+    measure("X25519 shared secret", 5, 0, || {
+        black_box(crypto::x25519(black_box(&a), &b).is_some());
+    });
+    measure("Ed25519 key from seed", 5, 0, || {
+        black_box(SigningKey::from_seed(black_box(&a)).public());
+    });
+    measure("Ed25519 sign", 5, 0, || {
+        black_box(key.sign(black_box(&message)));
+    });
+    measure("Ed25519 verify", 5, 0, || {
+        assert!(crypto::ed25519_verify(
+            key.public(),
+            black_box(&message),
+            &signature
+        ));
+    });
+
+    let mut data = vec![0u8; BULK];
+    measure("SHA-256 32 KB", 4, BULK, || {
+        black_box(crypto::sha256(black_box(&data)));
+    });
+    measure("SHA-512 32 KB", 4, BULK, || {
+        black_box(crypto::sha512(black_box(&data)));
+    });
+    measure("Poly1305 32 KB", 4, BULK, || {
+        black_box(crypto::poly1305(&a, black_box(&data)));
+    });
+    measure("ChaCha20 32 KB", 4, BULK, || {
+        crypto::chacha20(&a, &[0; 12], 0, black_box(&mut data));
+    });
+    let cipher = PacketCipher::new(&Secret::take(&mut [0x24; 64]));
+    for (name, len) in [
+        ("packet of 32 bytes", 32),
+        ("packet of 1 KB", 1024),
+        ("packet of 32 KB", BULK),
+    ] {
+        let packet = &mut data[..len];
+        measure(name, 8, len, || {
+            black_box(cipher.seal(7, black_box(&mut *packet)));
+        });
+    }
+
+    let _ = write!(console::Log, "crypto-bench: done\r\n");
+    led::init();
+    loop {
+        watchdog::kick();
+        led::toggle();
+        timer::delay_ms(500);
+    }
+}

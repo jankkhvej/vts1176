@@ -1,0 +1,8 @@
+[package]
+name = "vts-crypto"
+description = "The cryptography of the SSH client: a safe interface to the vendored HACL* C code (third_party/hacl-star)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+build = "build.rs"

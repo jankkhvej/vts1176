@@ -35,7 +35,7 @@ The Pi 1 Model B is a single 700 MHz ARMv6 core with 256 MB shared between CPU a
 | Display | HDMI and composite. Modes set through the GPU firmware (mailbox property calls or `config.txt`) | Any mode the firmware accepts is usable. No display driver to write. |
 | Storage | SD card (EMMC controller). Boots via closed GPU firmware: `bootcode.bin`, `start.elf`, `fixup.dat`, then our `kernel.img` | Config and SSH keys live on the FAT boot partition. |
 | Debug | Mini UART and PL011 UART on GPIO 14/15 (3.3 V). ARM JTAG (the ARM1176JZF-S has JTAG debug only, no Serial Wire Debug) | A 3.3 V USB-serial cable gives boot logs. Worth ordering early. On rev 1 the JTAG mode-select signal ARM_TMS is not on the P1 header (it is only on GPIO 12 and GPIO 27, and pin 13 is GPIO 21 on rev 1), so JTAG needs a wire soldered to the board. The ACT LED (GPIO 16 on the Model B) blinks as the main loop's heartbeat. |
-| RNG | On-chip hardware random number generator, not described in the public BCM2835 datasheet | Seed for SSH key exchange. Register use and warm-up come from FreeBSD `bcm2835_rng.c`. |
+| RNG | On-chip hardware random number generator, not described in the public BCM2835 datasheet | One of the sources for SSH's keys (see SSH and crypto). Register use and warm-up come from FreeBSD `bcm2835_rng.c`. |
 | Clock | No battery-backed real-time clock | Time comes from the network (SNTP) if needed. SSH does not need it. |
 
 **Display plan for the iPad panel (1536x2048 portrait, 9.7 inch, about 264 ppi)**
@@ -120,7 +120,7 @@ Every building block has a permissively licensed candidate or is small enough to
 | TCP/IP | [`smoltcp`](https://github.com/smoltcp-rs/smoltcp) 0.14 | 0BSD | Not selected: panics on known broken packets in the same tests |
 | SSH | [`sunset`](https://github.com/mkj/sunset) 0.6: no\_std, no alloc, client and server, strict kex | 0BSD | Use as a fork: protocol code kept, all crypto replaced (see below) |
 | SSH, alt | `russh` | Apache-2.0 | Not selected: needs std and Tokio |
-| Crypto | [HACL\*](https://github.com/hacl-star/hacl-star) portable C from `dist/`, pinned commit: X25519, Ed25519, ChaCha20, Poly1305, SHA-2 | MIT (generated C) | Use: one small vendored C crypto core via FFI |
+| Crypto | [HACL\*](https://github.com/hacl-star/hacl-star) portable C from `dist/`, commit `f5572590`: X25519, Ed25519, ChaCha20, Poly1305, SHA-2 | MIT (generated C) | Use: one small vendored C crypto core via FFI |
 | Crypto, fallback | [Monocypher](https://monocypher.org) 4.0.3 | CC0-1.0 or BSD-2-Clause | Fallback if HACL\* proves too large or slow |
 | Crypto | `ed25519-dalek`, `x25519-dalek` and other crypto crates | various | Not selected: HACL\* covers all primitives |
 | Post-quantum KEM | `libcrux-ml-kem` | Apache-2.0 | Not selected for now: pre-1.0 |
@@ -139,7 +139,18 @@ Excluded outright: Circle and USPi (GPLv3, the usual Pi bare-metal stacks), Linu
 
 Not selected: `os-terminal` and `embedded-term` (no\_std terminal crates); `avt` (see the spike); TinyUSB; Embedded Xinu as a reference (the headers of its DWC2 and LAN9512 code say they were written from the Linux drivers); CSUD (unmaintained since about 2013); `embedded-sdmmc` (no rename, which safe saves need, and proc-macro dependencies); ChaN FatFs and `fatfs` (a small FAT32 of our own covers what we need); DejaVu Sans Mono (Bitstream Vera licence, not OFL; Noto Sans Mono instead).
 
-**SSH and crypto.** Crypto is one vendored C library, [HACL\*](https://github.com/hacl-star/hacl-star), whose code is machine-checked for correctness, memory safety and constant-time behaviour, instead of a wide tree of crypto crates. HACL\* is in maintenance mode (fixes only), which suits stable primitives; we vendor the portable C from `dist/` at a pinned commit (`Hacl_Curve25519_51`, which builds on 32-bit ARM with a slower 128-bit arithmetic fallback; the `_64` variant uses x86-64 assembly). Randomness comes straight from the BCM2835 hardware RNG.
+**SSH and crypto.** Crypto is one vendored C library, [HACL\*](https://github.com/hacl-star/hacl-star), whose code is machine-checked for correctness, memory safety and constant-time behaviour, instead of a wide tree of crypto crates. HACL\* is in maintenance mode (fixes only), which suits stable primitives; we vendor the portable C from `dist/` at a pinned commit (`Hacl_Curve25519_51`, which builds on 32-bit ARM with a slower 128-bit arithmetic fallback; the `_64` variant uses x86-64 assembly).
+
+Done 23 Dec 2026 (`third_party/hacl-star`, `crates/vts-crypto`): 31 unmodified files, called only through `vts-crypto`. What the claims rest on:
+
+- *Proven* by HACL\*'s authors, not repeated by us: the generated C computes what the standards say, stays inside its memory, and has no branches or addresses that depend on secrets. Trusted without proof: the proof tools themselves, five lemmas about Ed25519, a few hand-written header files, and clang.
+- *Checked by us:* all of the C that is compiled was read; the tables of curve points and the constants were recomputed. Results match the examples of RFC 7748, 8032 and 8439 and NIST, the Wycheproof vectors, and OpenBSD's and LibreSSL's independent code on thousands of random and edge inputs (`crates/vts-crypto-check`, never in the kernel). The ARM code is checked against the same two implementations through one value that depends on every function (`vts.run=crypto-bench`). In the ARM code of the functions with secrets, every conditional branch was looked at: they depend only on loop counters and lengths, and table lookups read the whole table. This holds for clang 23.1.8 with our flags, so the build refuses any other version; a new compiler or new files mean looking again.
+- *Not covered by tests:* carries so rare that no test input reaches them (for one in the final reduction about 1 in 2^150). There the proof is all there is.
+- *Added by `vts-crypto`*, because HACL\* leaves it to the caller: an all-zero X25519 result ends the connection (RFC 8731), Ed25519 keys of small order are refused, secrets and the stack they were on are wiped, and SSH's own ChaCha20-Poly1305 packet format, which checks the tag before it decrypts anything.
+
+Counted in QEMU: X25519 takes 2.5 million instructions (twice per key exchange), Ed25519 signing 1.7 and verifying 3.9 million, a 32 KB packet 2.1 million. That suggests milliseconds on the board, to be measured there. A call cannot be interrupted, so the handshake will do one such step per frame at most; how exactly is decided after the measurement.
+
+Randomness (decided 23 Dec 2026): the hardware random number generator is not the only source, because nobody outside Broadcom can check it. Keys come from a generator that mixes its output with a seed file on the SD card (written once in the setup menu, together with the SSH key) and the times of key presses, so that one bad source does no harm. It refuses to work if the hardware generator is silent or stuck. Nothing raw from it leaves the device, as TCP sequence numbers do now.
 
 sunset 0.6 uses Rust crypto crates throughout: in `kex.rs`, `encrypt.rs`, `ssh_chapoly.rs`, `sign.rs` and `mldsa.rs`, and constant-time comparison and zeroing helpers across the code. Our fork replaces all of them with one small crate of our own (`vts-crypto`: HACL\* bindings, constant-time compare, zeroing), keeps the protocol code and strict kex (the Terrapin fix) as upstream, and trims the algorithm list to curve25519-sha256, ssh-ed25519 and chacha20-poly1305@openssh.com. AES-CTR, HMAC, RSA, ECDSA, ML-KEM and ML-DSA are removed. sunset forbids `unsafe`, so the FFI lives in `vts-crypto`. The fork is real work (about five files plus the helpers) and is kept small so upstream changes merge easily.
 
@@ -182,7 +193,7 @@ On the board (23 Dec 2026, before the TCP/IP stack), with a cable straight to a 
 - The stack and the adapter meet in two queues of 8 frames. When the stack has no buffer for another frame, frames wait in the LAN9512. All 64 packet buffers (about 100 KB) are reserved at boot, not taken from the heap.
 - The stack works when a frame came in, the link changed or one of its timers is due, not in every pass of the loop.
 - The IPv4 address, router and DNS servers come from DHCP, and the lease is asked for again after the link was down. The stack answers pings.
-- Ports and sequence numbers start from the hardware random number generator, started early in the boot because it has to warm up. If it gives nothing for 2 s, the time since boot is the seed and the serial log says so. The stack's own generator is not a cryptographic one, so SSH must take its random numbers from the hardware directly.
+- Ports and sequence numbers start from the hardware random number generator, started early in the boot because it has to warm up. If it gives nothing for 2 s, the time since boot is the seed and the serial log says so. The stack's own generator is not a cryptographic one, so SSH does not use it (see SSH and crypto).
 - Short frames are filled up to 60 bytes with zeros, so that no old data leaves the terminal.
 - IPv6 addresses come from router advertisements (SLAAC), made from the hardware address. Each one, the link-local one too, is used only after nobody on the link has claimed it for a second, and is checked again when the link comes back (RFC 4862, 5.4). If the link-local address is taken, IPv6 stays off and the serial log says so. IPv4 goes on.
 - A single advertisement cannot cut the lifetime of an address below two hours (RFC 4862, 5.5.3).
@@ -332,7 +343,7 @@ USB is the risk that decides the project: until the DWC2 host, hub and LAN9512 d
 | DWC2 USB host on BCM2835 | The controller needs software-driven split transactions for low- and full-speed devices behind the high-speed hub, and has known errata | Small USB core of our own from the Synopsys documentation, FreeBSD `dwc_otg.c` (BSD-2) and Plan 9 `usbdwc.c` (MIT) as references; the keyboard works in QEMU (23 Dec 2026), split transactions still have to prove themselves on the board |
 | LAN9512 Ethernet | No permissive Rust driver; Linux driver is GPL | Write it from the Microchip datasheet, with FreeBSD `if_smsc.c` (BSD-2) as reference |
 | Rust on ARMv6 bare metal | `armv6-none-eabihf` is Tier 3: nightly toolchain, `-Zbuild-std=core,alloc`, few users; most Pi Rust tutorials target 64-bit Pi 3/4 | Pin a nightly version; keep startup assembly small; fall back to `armv5te-none-eabi` if codegen breaks |
-| SSH crypto speed | Key exchange and ciphers on a 700 MHz ARM11 without crypto instructions may make connecting slow; HACL\*’s portable Curve25519 uses a slower 128-bit fallback on 32-bit | Benchmark early (an estimate of a few hundred milliseconds per handshake is unmeasured); offer only chacha20-poly1305, curve25519-sha256 and ssh-ed25519, which every current OpenSSH supports |
+| SSH crypto speed | Key exchange and ciphers on a 700 MHz ARM11 without crypto instructions may make connecting slow; HACL\*’s portable Curve25519 uses a slower 128-bit fallback on 32-bit | Counted in QEMU, a handshake is about 11 million instructions (23 Dec 2026); measure on the board with `vts.run=crypto-bench`; offer only chacha20-poly1305, curve25519-sha256 and ssh-ed25519, which every current OpenSSH supports |
 | sunset fork | Upstream uses Rust crypto crates across five files plus helpers; upstream keeps moving (ML-DSA, P-256 host keys in Dec 2026) | One small `vts-crypto` crate behind the fork’s crypto calls; trim algorithms; merge upstream regularly |
 | Display mode on the iPad panel | The driver board may refuse low refresh rates at 2048x1536 | Resolved on 19 Dec 2026: 1536x2048 at 30 Hz and 24 Hz work natively; 768x1024 at 60 Hz with clean 2x scaling is the fallback |
 | Rendering speed | A 700 MHz ARM11 cannot redraw 3 million pixels per keystroke | Dirty-cell rendering, pre-rendered glyph atlas, DMA for scrolling |
@@ -340,7 +351,7 @@ USB is the risk that decides the project: until the DWC2 host, hub and LAN9512 d
 
 ## Open questions
 
-- [ ] C compiler for HACL\*: which clang builds the vendored C reproducibly for `armv6-none-eabihf` (the Rust toolchain ships none).
+- [x] C compiler for HACL\*: Homebrew's clang 23.1.8, the LLVM version of the pinned Rust toolchain; the build script accepts no other. Two builds in different directories give the same image (23 Dec 2026).
 - [ ] Board revision of the test Pi (0002 or 0003 for rev 1), read with the get-board-revision mailbox tag.
 - [x] Whether a RAM word survives a watchdog reset: yes, both copies of the reset note survive (board, 19 Dec 2026). RAM can also survive a short power-off, so a valid note does not prove there was no power-off.
 - [ ] Whether `hdmi_blanking=1` puts this panel into standby.
