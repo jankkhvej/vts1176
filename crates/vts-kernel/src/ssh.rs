@@ -1,19 +1,20 @@
 //! The way from the TCP/IP stack to the SSH session (`vts-session`): find the
 //! host's address, connect, and carry bytes.
 //!
-//! Until there is `terminal.toml`, the host comes from `cmdline.txt`:
+//! The host comes from `terminal.toml`, or from `cmdline.txt`, which goes first:
 //!
 //! - `vts.ssh=user@host`, with `:port` behind it if it is not 22. An IPv6
-//!   address with a port is written in brackets. Without this word the kernel
-//!   runs its demo.
-//! - `vts.lang=pl_PL` (or `en_US`, `en_GB`, `uk_UA`) for the texts and `LANG`.
+//!   address with a port is written in brackets.
 //! - `vts.testkey=` and 64 hexadecimal digits: the seed of a key for tests. Never
 //!   a real key: the card can be read by anyone who holds it.
+//!
+//! Without a host the kernel runs its demo.
 
 use alloc::sync::Arc;
 use core::fmt::Write;
 
 use sunset::Runner;
+use vts_core::settings::{SSH_PORT, Settings};
 use vts_core::strings::Locale;
 use vts_crypto::random::Random;
 use vts_crypto::{Secret, SigningKey};
@@ -27,7 +28,6 @@ use xarxa::wire::{DnsType, IpAddr};
 use crate::console;
 use crate::timer;
 
-const PORT: u16 = 22;
 /// What the host may send before the parser has read it (brief, table of
 /// phases).
 const RECEIVE: usize = 64 * 1024;
@@ -37,7 +37,7 @@ const SEND: usize = 16 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(20);
 const KEEP_ALIVE: Duration = Duration::from_secs(10);
 
-/// What `cmdline.txt` says about the host.
+/// The host and how to log in there.
 pub struct Config {
     user: &'static str,
     host: &'static str,
@@ -47,24 +47,23 @@ pub struct Config {
 }
 
 impl Config {
-    /// `None` without a host, or with one that makes no sense.
+    /// `target` is the word from `cmdline.txt`. `None` without a host, or with
+    /// one there that makes no sense.
     pub fn new(
         target: Option<&'static str>,
-        lang: Option<&str>,
+        settings: &Settings<'static>,
         test_key: Option<&str>,
     ) -> Option<Self> {
-        let target = target?;
-        let Some((user, host, port)) = parse_target(target) else {
-            let _ = write!(console::Log, "vts.ssh={target}: not user@host[:port]\r\n");
-            return None;
+        let (user, host, port) = match target {
+            Some(target) => {
+                let parsed = parse_target(target);
+                if parsed.is_none() {
+                    let _ = write!(console::Log, "vts.ssh={target}: not user@host[:port]\r\n");
+                }
+                parsed?
+            }
+            None => (settings.host.user?, settings.host.name?, settings.host.port),
         };
-        let locale = lang.map_or(Some(Locale::default()), Locale::from_code);
-        if locale.is_none() {
-            let _ = write!(
-                console::Log,
-                "vts.lang: not en_US, en_GB, uk_UA or pl_PL; using en_US\r\n"
-            );
-        }
         let key = test_key.and_then(|digits| {
             let key = parse_key(digits);
             let what = if key.is_some() { "in use" } else { "not a key" };
@@ -75,7 +74,7 @@ impl Config {
             user,
             host,
             port,
-            locale: locale.unwrap_or_default(),
+            locale: settings.locale,
             key,
         })
     }
@@ -94,7 +93,7 @@ fn parse_target(target: &str) -> Option<(&str, &str, u16)> {
             None => (rest, None),
         }
     };
-    let port = port.map_or(Some(PORT), |p| p.parse().ok().filter(|p| *p != 0))?;
+    let port = port.map_or(Some(SSH_PORT), |p| p.parse().ok().filter(|p| *p != 0))?;
     (!user.is_empty() && !host.is_empty()).then_some((user, host, port))
 }
 

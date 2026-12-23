@@ -420,3 +420,29 @@ fn cells_match_single_cells() {
         }
     }
 }
+
+#[test]
+fn a_theme_is_drawn_and_told_to_hosts() {
+    let rgb = |v| vts_core::Rgb { r: v, g: v, b: v };
+    let mut theme = screen::Theme::DEFAULT;
+    (theme.foreground, theme.background) = (rgb(0x11), rgb(0x22));
+    theme.ansi[1] = rgb(0x33);
+    let mut s = Alacritty::new(10, 2, (8, 16));
+    s.set_theme(theme);
+    s.feed(b"a\x1b[31mb");
+    assert_eq!((s.cell(0, 0).fg, s.cell(0, 0).bg), (rgb(0x11), rgb(0x22)));
+    assert_eq!(s.cell(1, 0).fg, rgb(0x33));
+    assert_eq!(s.background(), rgb(0x22));
+    // Colours that the host asks for, sets and resets.
+    let mut buf = [0; 200];
+    s.feed(b"\x1b]10;?\x07\x1b]11;?\x07\x1b]4;1;?\x07");
+    let len = s.take_reply(&mut buf);
+    let said = core::str::from_utf8(&buf[..len]).unwrap();
+    for wanted in ["10;rgb:1111/", "11;rgb:2222/", "4;1;rgb:3333/"] {
+        assert!(said.contains(wanted), "{said:?}");
+    }
+    s.feed(b"\x1b]11;#444444\x07");
+    assert_eq!(s.background(), rgb(0x44));
+    s.feed(b"\x1b]111\x07");
+    assert_eq!(s.background(), rgb(0x22));
+}

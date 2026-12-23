@@ -13,12 +13,15 @@
 //! cryptography (cryptobench.rs), `vts.run=sd-bench` the read speed of the SD
 //! card (sd.rs), `vts.run=sd-write-test` saves a file on it for 20 s, both then
 //! the main loop, `vts.run=all` the memory bench, one pass of the pan test and
-//! then the main loop; `vts.rotate=0|90|180|270` turns the terminal (270 by
-//! default, the panel's landscape mounting) and `vts.fbcopy=bursts|memcpy`
-//! picks how it copies pixels to the framebuffer (display.rs).
-//! `vts.layouts=pl,ua` picks the keyboard layouts, the first one active;
-//! `vts.keylog=on` writes key events to the serial log (input.rs), and
-//! `vts.dns=NAME` looks up a name once the network is up (net.rs).
+//! then the main loop; `vts.fbcopy=bursts|memcpy` picks how the terminal
+//! copies pixels to the framebuffer (display.rs), `vts.keylog=on` writes key
+//! events to the serial log (input.rs), and `vts.dns=NAME` looks up a name once
+//! the network is up (net.rs).
+//!
+//! The user's settings are in `terminal.toml` on the card
+//! (`vts_core::settings`). Four of them can also be given on the command line,
+//! which then counts, so that tests need no card: `vts.ssh=USER@HOST[:PORT]`,
+//! `vts.lang=pl_PL`, `vts.layouts=pl,ua` and `vts.rotate=0|90|180|270`.
 
 #![no_std]
 #![no_main]
@@ -65,6 +68,8 @@ use core::panic::PanicInfo;
 use vts_board::fault::Exception;
 use vts_board::resetnote::{Phase, Reason, Record};
 use vts_core::render::Rotation;
+use vts_core::settings::{self, Layouts, Problem, Problems, Settings};
+use vts_core::strings::Locale;
 
 use crate::display::FbCopy;
 use crate::text::Line;
@@ -188,6 +193,7 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
         engine::check();
     }
     let mut card = sd::init();
+    let (mut settings, problems) = load_settings(card.as_mut());
     // After a reset that was not a power-on, or after any boot when
     // vts.hold is set (to read the reset status after a power-on), keep
     // the boot log on the screen long enough to photograph it.
@@ -271,34 +277,86 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
         }
         _ => {}
     }
-    let rotation = match arg("vts.rotate") {
-        None => Rotation::R270,
-        Some(s) => match s.parse().ok().and_then(Rotation::from_degrees) {
-            Some(r) => r,
+    // The command line goes before terminal.toml; a wrong word there changes
+    // nothing.
+    if let Some(s) = arg("vts.rotate") {
+        match s.parse().ok().and_then(Rotation::from_degrees) {
+            Some(r) => settings.rotation = Some(r),
+            None => {
+                let _ = write!(console::Log, "vts.rotate={s}: not 0, 90, 180 or 270\r\n");
+            }
+        }
+    }
+    if let Some(s) = arg("vts.lang") {
+        match Locale::from_code(s) {
+            Some(locale) => settings.locale = locale,
             None => {
                 let _ = write!(
                     console::Log,
-                    "vts.rotate={s}: not 0, 90, 180 or 270; using 270\r\n"
+                    "vts.lang={s}: not en_US, en_GB, uk_UA or pl_PL\r\n"
                 );
-                Rotation::R270
             }
-        },
-    };
+        }
+    }
+    if let Some(s) = arg("vts.layouts") {
+        match Layouts::from_codes(s.split(',')) {
+            Some(layouts) => settings.layouts = layouts,
+            None => {
+                let _ = write!(
+                    console::Log,
+                    "vts.layouts={s}: not a list of us, uk, ua and pl\r\n"
+                );
+            }
+        }
+    }
     // vts.pages=1 draws on the visible screen, to compare.
     let two_pages = arg("vts.pages") != Some("1");
+    let host = ssh::Config::new(arg("vts.ssh"), &settings, arg("vts.testkey"));
     // With a host, passwords are typed.
     let mut keylog = arg("vts.keylog") == Some("on");
-    if keylog && arg("vts.ssh").is_some() {
-        let _ = write!(console::Log, "vts.keylog: off, because of vts.ssh\r\n");
+    if keylog && host.is_some() {
+        let _ = write!(console::Log, "vts.keylog: off, because there is a host\r\n");
         keylog = false;
     }
-    let mut input = input::Input::new(keylog, arg("vts.layouts"), arg("vts.dns"));
-    input.set_ssh(ssh::Config::new(
-        arg("vts.ssh"),
-        arg("vts.lang"),
-        arg("vts.testkey"),
-    ));
-    mainloop::run(fb, rotation, copy, two_pages, input)
+    let mut input = input::Input::new(keylog, &settings, arg("vts.dns"));
+    input.set_ssh(host);
+    mainloop::run(fb, copy, two_pages, input, &settings, &problems)
+}
+
+/// Read `terminal.toml`. Without a card or a file these are the defaults.
+fn load_settings(card: Option<&mut sd::Card>) -> (Settings<'static>, Problems<'static>) {
+    let file = match card.map(sd::read_settings) {
+        Some(Ok(Some(file))) => file,
+        Some(Err(e)) => {
+            let _ = write!(console::Log, "settings: {}: {e:?}\r\n", settings::FILE);
+            let mut problems = Problems::default();
+            problems.add(Problem::UNREADABLE);
+            return (Settings::default(), problems);
+        }
+        None | Some(Ok(None)) => {
+            let _ = write!(
+                console::Log,
+                "settings: no {}, using the defaults\r\n",
+                settings::FILE
+            );
+            return Default::default();
+        }
+    };
+    let size = file.len();
+    // Host and user are needed as long as the terminal runs.
+    let (settings, problems) = settings::parse(file.leak());
+    let _ = write!(
+        console::Log,
+        "settings: {}, {size} bytes, {} problem(s)\r\n",
+        settings::FILE,
+        problems.count
+    );
+    for problem in problems.iter() {
+        let mut line = Line::new();
+        let _ = problem.describe(Locale::EnUs.strings(), &mut line);
+        let _ = write!(console::Log, "settings: {}\r\n", line.as_str());
+    }
+    (settings, problems)
 }
 
 /// How long `vts.run=all` keeps the bench's results on the screen

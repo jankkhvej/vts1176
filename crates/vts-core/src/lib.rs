@@ -21,6 +21,7 @@ pub mod memory;
 pub mod render;
 pub mod sample;
 pub mod screen;
+pub mod settings;
 pub mod strings;
 
 /// Product name, shown on the boot screen and in logs. Not translated.

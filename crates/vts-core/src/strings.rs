@@ -83,6 +83,19 @@ pub struct Strings {
     pub cancelled: &'static str,
     pub session_closed: &'static str,
     pub reconnect: &'static str,
+    /// Between the file's name and a number.
+    pub settings_line: &'static str,
+    pub settings_unreadable: &'static str,
+    pub settings_not_understood: &'static str,
+    /// Followed by the section.
+    pub settings_unknown_section: &'static str,
+    /// This and the next three are followed by the setting's name.
+    pub settings_unknown_key: &'static str,
+    pub settings_wrong_value: &'static str,
+    pub settings_twice: &'static str,
+    pub settings_missing: &'static str,
+    /// Followed by how many.
+    pub settings_more: &'static str,
 }
 
 const EN: Strings = Strings {
@@ -107,6 +120,15 @@ const EN: Strings = Strings {
     cancelled: "Cancelled.",
     session_closed: "The session has ended.",
     reconnect: "Enter: connect again",
+    settings_line: "line",
+    settings_unreadable: "the file cannot be read. The defaults are used.",
+    settings_not_understood: "this line is not understood.",
+    settings_unknown_section: "unknown section:",
+    settings_unknown_key: "unknown setting:",
+    settings_wrong_value: "this value is not possible, the default is used:",
+    settings_twice: "set before, the first value counts:",
+    settings_missing: "a setting is missing:",
+    settings_more: "More problems in the settings:",
 };
 
 const UK: Strings = Strings {
@@ -131,6 +153,15 @@ const UK: Strings = Strings {
     cancelled: "Скасовано.",
     session_closed: "Сеанс завершено.",
     reconnect: "Enter: з'єднатися знову",
+    settings_line: "рядок",
+    settings_unreadable: "не вдалося прочитати файл. Використано типові значення.",
+    settings_not_understood: "незрозумілий рядок.",
+    settings_unknown_section: "невідомий розділ:",
+    settings_unknown_key: "невідоме налаштування:",
+    settings_wrong_value: "неможливе значення, використано типове:",
+    settings_twice: "вже задано раніше, діє перше значення:",
+    settings_missing: "бракує налаштування:",
+    settings_more: "Інших проблем у налаштуваннях:",
 };
 
 const PL: Strings = Strings {
@@ -155,6 +186,15 @@ const PL: Strings = Strings {
     cancelled: "Anulowano.",
     session_closed: "Sesja zakończona.",
     reconnect: "Enter: połącz ponownie",
+    settings_line: "wiersz",
+    settings_unreadable: "nie można odczytać pliku. Użyto wartości domyślnych.",
+    settings_not_understood: "niezrozumiały wiersz.",
+    settings_unknown_section: "nieznana sekcja:",
+    settings_unknown_key: "nieznane ustawienie:",
+    settings_wrong_value: "niemożliwa wartość, użyto domyślnej:",
+    settings_twice: "ustawione już wcześniej, liczy się pierwsza wartość:",
+    settings_missing: "brakuje ustawienia:",
+    settings_more: "Innych problemów w ustawieniach:",
 };
 
 #[cfg(test)]

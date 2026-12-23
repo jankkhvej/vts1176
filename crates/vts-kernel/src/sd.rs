@@ -11,6 +11,7 @@ use alloc::vec::Vec;
 use core::fmt::Write;
 
 use vts_board::resetnote::{Phase, Reason};
+use vts_core::settings;
 use vts_crypto::Sha256;
 use vts_fat::{Blocks, BlocksMut, Kind, Volume};
 use vts_sd::{BLOCK, Error, Regs, Sd, Status, regs};
@@ -211,6 +212,30 @@ fn show_volume(card: &mut Card) -> Result<(), FatError> {
             .collect::<alloc::string::String>(),
     );
     Ok(())
+}
+
+/// The settings file, whole. `None` if there is none, or no volume that could
+/// have one.
+pub fn read_settings(card: &mut Card) -> Result<Option<Vec<u8>>, FatError> {
+    let mut volume = match Volume::mount(BootDisk::new(card)) {
+        Err(FatError::NoVolume | FatError::Unsupported) => return Ok(None),
+        mounted => mounted?,
+    };
+    let mut file = match volume.open(settings::FILE) {
+        Err(FatError::NotFound) => return Ok(None),
+        opened => opened?,
+    };
+    // One byte more than allowed is enough to see that it is too large.
+    let mut bytes = alloc::vec![0; settings::MAX_BYTES + 1];
+    let mut len = 0;
+    while len < bytes.len() {
+        match volume.read(&mut file, &mut bytes[len..])? {
+            0 => break,
+            n => len += n,
+        }
+    }
+    bytes.truncate(len);
+    Ok(Some(bytes))
 }
 
 /// List the root directory and read the kernel's own file: how fast files

@@ -1,0 +1,56 @@
+# Settings of the terminal. Copy this file to the SD card's boot partition as
+# terminal.toml and put your own host and user in.
+#
+# The format is a small part of TOML: sections, and "key = value" on one line
+# each. Strings have no escapes. Without a setting its default applies. What the
+# terminal does not understand it reports on the screen at the start.
+
+[host]
+# Name or address of the SSH host.
+name = "host.example"
+port = 22
+user = "user"
+
+[terminal]
+# Texts on the screen, and LANG for the host: en_US, en_GB, uk_UA or pl_PL.
+language = "en_US"
+# 8x16 or 16x32 pixels, or auto: 16x32 on screens at least 1600 pixels wide.
+font = "auto"
+# Degrees clockwise: 0, 90, 180 or 270.
+rotation = 270
+
+[keyboard]
+# us, uk, ua and pl, in the order in which GUI+Space switches. The first
+# one is active at the start.
+layouts = ["us", "uk", "ua", "pl"]
+
+[colors]
+#foreground = "#c0c0c0"
+#background = "#000000"
+# The 16 colours that programs use by number: black, red, green, yellow, blue,
+# magenta, cyan and white, then their bright variants.
+#color0 = "#000000"
+#color1 = "#cd0000"
+#color2 = "#00cd00"
+#color3 = "#cdcd00"
+#color4 = "#0000ee"
+#color5 = "#cd00cd"
+#color6 = "#00cdcd"
+#color7 = "#e5e5e5"
+#color8 = "#7f7f7f"
+#color9 = "#ff0000"
+#color10 = "#00ff00"
+#color11 = "#ffff00"
+#color12 = "#5c5cff"
+#color13 = "#ff00ff"
+#color14 = "#00ffff"
+#color15 = "#ffffff"
+
+[network]
+# Without an address the terminal asks the network for one (DHCP).
+#address = "192.0.2.10/24"
+# Only used together with an address.
+#router = "192.0.2.1"
+# Up to three. They are asked before those that the network offers.
+#dns = ["192.0.2.1"]
+ipv6 = true
