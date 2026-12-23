@@ -1,0 +1,9 @@
+[package]
+name = "vts-sd"
+description = "SD card driver for the BCM2835's EMMC controller: start-up and block reads as a state machine that never waits. Needs no hardware; tested on the host, used by the kernel."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]

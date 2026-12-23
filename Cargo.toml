@@ -8,6 +8,7 @@ members = [
     "crates/vts-crypto-check",
     "crates/vts-desktop",
     "crates/vts-kernel",
+    "crates/vts-sd",
     "crates/vts-session",
     "crates/vts-sunset",
     "crates/vts-term",
@@ -24,6 +25,7 @@ default-members = [
     "crates/vts-crypto",
     "crates/vts-crypto-check",
     "crates/vts-desktop",
+    "crates/vts-sd",
     "crates/vts-session",
     "crates/vts-sunset",
     "crates/vts-term",
@@ -42,6 +44,7 @@ publish = false
 vts-board = { path = "crates/vts-board" }
 vts-core = { path = "crates/vts-core" }
 vts-crypto = { path = "crates/vts-crypto" }
+vts-sd = { path = "crates/vts-sd" }
 vts-usb = { path = "crates/vts-usb" }
 
 [profile.release]

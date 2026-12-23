@@ -44,6 +44,7 @@ vts-kernel v0.1.0 (./crates/vts-kernel)
 ├── vts-board v0.1.0 (./crates/vts-board)
 ├── vts-core v0.1.0 (./crates/vts-core)
 ├── vts-crypto v0.1.0 (./crates/vts-crypto)
+├── vts-sd v0.1.0 (./crates/vts-sd)
 ├── vts-session v0.1.0 (./crates/vts-session)
 │   ├── base64 v0.22.1
 │   ├── vts-core v0.1.0 (./crates/vts-core)
@@ -58,6 +59,8 @@ vts-kernel v0.1.0 (./crates/vts-kernel)
     └── bitflags v2.13.2
 [build-dependencies]
 └── vts-core v0.1.0 (./crates/vts-core)
+
+vts-sd v0.1.0 (./crates/vts-sd)
 
 vts-session v0.1.0 (./crates/vts-session) (*)
 
@@ -106,6 +109,8 @@ vts-desktop v0.1.0 (./crates/vts-desktop)
 └── vts-term v0.1.0 (./crates/vts-term)
     ├── vts-alacritty v0.26.0 (./crates/vts-alacritty) (*)
     └── vts-core v0.1.0 (./crates/vts-core)
+
+vts-sd v0.1.0 (./crates/vts-sd)
 
 vts-session v0.1.0 (./crates/vts-session)
 ├── base64 v0.22.1

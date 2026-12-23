@@ -50,6 +50,7 @@ pub enum Phase {
     /// USB and the keyboard.
     Usb = 8,
     Network = 9,
+    SdCard = 10,
 }
 
 impl Phase {
@@ -64,6 +65,7 @@ impl Phase {
             Phase::Timers,
             Phase::Usb,
             Phase::Network,
+            Phase::SdCard,
         ]
         .into_iter()
         .find(|p| *p as u32 == n)
@@ -80,6 +82,7 @@ impl Phase {
             Phase::Timers => "running timers or sleeping (main loop)",
             Phase::Usb => "reading USB and the keyboard (main loop)",
             Phase::Network => "handling network frames (main loop)",
+            Phase::SdCard => "reading the SD card",
         }
     }
 }

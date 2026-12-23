@@ -247,6 +247,19 @@ IPv6 on the board (23 Dec 2026, same setup): both addresses, the DNS server from
 
 Still missing in the stack: putting fragments together. SSH does not need it. It shows with macOS: its `ping6` splits everything above 1280 bytes unless told otherwise (`-m`, as root), so `ping6 -s 1233` and larger gets no answer.
 
+**SD card (started 23 Dec 2026).** `crates/vts-sd` is the driver, without hardware access: a state machine over the registers of the EMMC controller, tested on the Mac against a simulated controller and card. `crates/vts-kernel/src/sd.rs` connects pins, power and clock. Decisions:
+
+- Read only for now, by polling, without interrupts and DMA. One poll copies at most one block of 512 bytes and never waits for the card, so the main loop can use the driver later. During the boot the kernel polls until the read is over, with the watchdog kicked.
+- Every state has a deadline (0.1 s for the controller, 0.5 s for an answer or the next block, 1.5 s for the card's power-up). A failed read is stopped, the card asked for its state, and the read tried again, three times in all. A card that does not answer any more has to be started again.
+- What was read counts only when the whole transfer has ended without an error, because a bad checksum may be reported after the block's data can already be read.
+- Four data lines at up to 25 MHz, which every SD card can do. The faster modes need more commands and are not needed for small files.
+- SDSC, SDHC and SDXC cards; no MMC, no cards with a password.
+- The chip has two controllers for the card slot. We use EMMC, which the datasheet describes, and switch GPIO 48 to 53 to it (ALT3). In QEMU the card is reached that way too, and not when the pins are set to the other controller (ALT0).
+- After each register write the driver waits for two clocks of the card, at most 6 µs, because this controller can lose writes that follow each other faster (known from FreeBSD).
+- The card's start-up is written from FreeBSD's sources (BSD-2-Clause) and the datasheet, not from the SD Association's specification, whose download asks for a contract.
+
+`vts.run=sd-bench` reads 4 MB in pieces of three sizes, compares them and logs the speed and the longest poll, then goes on to the main loop. In QEMU SDSC and SDHC cards work, the checksum equals the one of the image file, and a card that is taken out while it is read ends in an error and the boot goes on. The board test is still to be done.
+
 ### Reusing FreeBSD’s Pi drivers
 
 FreeBSD is the main donor for low-level code: it supported the Pi 1 from 2012, and its BCM2835 drivers are BSD-2-Clause. FreeBSD 15.0 retired armv6, so the Pi 1 itself is no longer a FreeBSD target; the drivers are still maintained because newer Pi boards share them, but nobody tests them on a Pi 1 any more. FreeBSD code we reuse is credited in `DEPENDENCIES.md` and the README. The code is written against FreeBSD’s kernel frameworks (newbus, bus\_space, busdma, mutexes, callouts), so it is ported, not dropped in: we keep the register sequences and hardware quirks, and replace the framework calls with a thin shim (plain volatile reads and writes, no locks in a single-threaded loop, timers from our own timer queue). [RTEMS libbsd](https://github.com/RTEMS/rtems-libbsd) runs the FreeBSD USB stack on a small RTOS the same way, which shows the shim approach works.
@@ -259,7 +272,7 @@ FreeBSD is the main donor for low-level code: it supported the Pi 1 from 2012, a
 | `bcm2835_rng.c` | Hardware random number generator | Ported (register values and start-up order), 23 Dec 2026 |
 | `bcm2835_wdog.c` | Watchdog and reset | Ported (register values only), 19 Dec 2026 |
 | `bcm2835_dma.c` | DMA engine (later: fast scroll and fill) | Port at milestone 7 |
-| `bcm2835_sdhci.c`, `bcm2835_sdhost.c` + FreeBSD `sdhci` | SD card controller | Port; the generic SDHCI layer is the larger part |
+| `bcm2835_sdhci.c` + FreeBSD `sdhci` and `mmc` | SD card controller | Reference next to the datasheet for our own driver (23 Dec 2026); `bcm2835_sdhost.c`, for the chip's other controller, is not needed |
 | `usb/controller/dwc_otg.c` | DWC2 USB host, including split transactions | Reference for the controller logic in our USB core |
 | `usb/net/if_smsc.c` | LAN9512 Ethernet | Reference next to the datasheet |
 | `usb/input/ukbd.c` | USB keyboard, HID boot protocol | Reference; the HID boot protocol is simple enough to write directly |
