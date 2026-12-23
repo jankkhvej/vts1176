@@ -253,3 +253,27 @@ fn secrets_are_in_use_as_long_as_a_guard_lives() {
     assert!(vts_crypto::secrets_in_use());
     drop(guard);
 }
+
+#[test]
+fn a_generator_for_one_connection() {
+    use vts_crypto::random::Generator;
+    let mut a = Generator::from_seed(&[7; 32]);
+    let mut b = Generator::from_seed(&[7; 32]);
+    let (mut x, mut y, mut z) = ([0; 40], [0; 40], [0; 40]);
+    a.fill(&mut x);
+    b.fill(&mut y);
+    assert_eq!(x, y);
+    a.fill(&mut z);
+    assert_ne!(x, z);
+    // Not ready: no generator either.
+    assert!(vts_crypto::random::Random::new().generator().is_err());
+}
+
+#[test]
+fn scrubbed_returns_the_result_and_ends_the_quiet() {
+    let sum = vts_crypto::scrubbed(|| {
+        assert!(vts_crypto::secrets_in_use());
+        1 + 2
+    });
+    assert_eq!(sum, 3);
+}

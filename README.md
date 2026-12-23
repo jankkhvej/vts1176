@@ -60,6 +60,7 @@ crates/vts-term/     terminal state behind Screen (no_std): the alacritty fork d
 crates/vts-alacritty/ no_std fork of alacritty_terminal 0.26 grid and term (Apache-2.0)
 crates/vts-vte/      fork of the vte 0.15 escape sequence parser (Apache-2.0 OR MIT)
 crates/vts-xarxa/    cut-down fork of the xarxa 0.15 TCP/IP stack (0BSD)
+crates/vts-sunset/   SSH client: cut-down fork of sunset (0BSD)
 crates/vts-desktop/  macOS test harness: minifb window + local shell on a PTY
 crates/vts-kernel/   bare-metal kernel.img for the Pi: startup, MMU and caches, exception
                      report, interrupts, wake-up timer, UART, mailbox, framebuffer, USB,
@@ -142,6 +143,10 @@ says so at its top.
 [xarxa](https://github.com/embassy-rs/xarxa) 0.15.0 and its `xarxa-driver` 0.2.0
 and stays under its own licence, 0BSD (`LICENSE-0BSD.txt`); its `README.md`
 lists the changes.
+
+`crates/vts-sunset` is a cut-down copy of [sunset](https://github.com/mkj/sunset),
+(c) 2022-2024 Matt Johnston and contributors, and stays under its own licence,
+0BSD (`LICENSE-0BSD.txt`); its `README.md` lists the changes.
 
 `crates/vts-board/src/wdog.rs` and `rng.rs` hold register values of the watchdog
 and the random number generator ported from
