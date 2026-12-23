@@ -12,7 +12,9 @@ use sunset::packets::*;
 use sunset::sshwire::BinString;
 use vts_core::strings::Locale;
 use vts_crypto::SigningKey;
+use vts_crypto::bcrypt::Bcrypt;
 use vts_files::{Done, Error, Job, Outcome};
+use vts_session::key_file::{self, Lock};
 use vts_session::known_hosts::{FILE, Found, add, look_up, name};
 use vts_session::{Session, Step, Trouble, fingerprint};
 
@@ -28,6 +30,10 @@ struct User {
     no_read: Option<Error>,
     no_save: Option<Error>,
     jobs: Vec<&'static str>,
+    /// The file of the user's key, what reading it ends with, and how often it was read.
+    key_file: Option<Vec<u8>>,
+    no_key: Option<Error>,
+    key_reads: usize,
     /// The card takes its time.
     late: bool,
 }
@@ -46,6 +52,9 @@ impl User {
             no_read: None,
             no_save: None,
             jobs: vec![],
+            key_file: None,
+            no_key: None,
+            key_reads: 0,
             late: false,
         };
         user.connect();
@@ -60,6 +69,14 @@ impl User {
     /// What the SD card does with a job.
     fn card(&mut self, job: Job) -> Outcome {
         match job {
+            Job::Read { path } if path == key_file::FILE => {
+                self.key_reads += 1;
+                match (self.no_key, &self.key_file) {
+                    (Some(e), _) => Err(e),
+                    (None, Some(file)) => Ok(Done::Read(file.clone().into())),
+                    (None, None) => Err(Error::NO_FILE),
+                }
+            }
             Job::Read { path } => {
                 assert_eq!(path, FILE);
                 self.jobs.push("read");
@@ -676,4 +693,192 @@ fn text_waits_in_a_buffer() {
         }
     }
     assert_eq!(seen, 60_000);
+}
+
+/// A user whose key is on the card, and the host knows it.
+fn with_key_file(passphrase: Option<&str>) -> User {
+    let seed = [5; 32];
+    let salt = [7; 16];
+    let mut work = Box::new(Bcrypt::idle());
+    let lock = passphrase.map(|p| {
+        work.start(p.as_bytes(), &salt, key_file::ROUNDS).unwrap();
+        while work.step().is_none() {}
+        let keys = work.step().unwrap();
+        Lock { keys, salt: &salt }
+    });
+    let mut user = User::new(Locale::EnUs, None);
+    user.key_file = Some(key_file::write(&seed, "me", 1, lock).to_vec());
+    user.server.login_key = Some(*SigningKey::from_seed(&seed).public());
+    user
+}
+
+/// A new connection to the same host, which is known by now.
+fn again(user: &mut User) {
+    let login_key = user.server.login_key;
+    user.session.trouble(Trouble::Lost);
+    user.types("\r");
+    assert!(user.session.take_reconnect());
+    user.server = Server::new();
+    user.server.login_key = login_key;
+    user.connect();
+    user.screen.clear();
+    user.run();
+}
+
+const ASKED: &str = "Passphrase (empty: log in without the key) for id_ed25519: ";
+
+#[test]
+fn a_key_from_the_card_without_a_passphrase() {
+    let mut user = with_key_file(None);
+    user.run();
+    assert_eq!(user.key_reads, 0, "only when the host wants to know");
+    assert_eq!(user.types("y"), "Y\r\n$ ");
+    assert!(user.log.contains("key read"));
+    again(&mut user);
+    assert_eq!(user.screen, "$ ");
+    assert_eq!(user.key_reads, 1);
+}
+
+#[test]
+fn a_key_with_a_passphrase() {
+    let mut user = with_key_file(Some("hasło"));
+    user.run();
+    assert_eq!(user.types("y"), format!("Y\r\n{ASKED}"));
+    // Nothing that is typed is shown.
+    assert_eq!(user.types("hasłó"), "");
+    let slow = user.slow;
+    let text = user.types("\r");
+    assert_eq!(
+        text,
+        format!("\r\nUnlocking the key...\r\nThat is not the passphrase.\r\n{ASKED}")
+    );
+    // Spread over many frames.
+    assert_eq!(user.slow - slow, 8320 / 32);
+    assert_eq!(
+        user.types("x\u{15}hasłą\u{7f}o\r"),
+        "\r\nUnlocking the key...\r\n$ "
+    );
+    assert!(user.log.contains("wrong passphrase") && user.log.contains("key unlocked"));
+    assert!(!user.log.contains("has"));
+    // Asked once until the terminal is switched off.
+    again(&mut user);
+    assert_eq!(user.screen, "$ ");
+    assert_eq!(user.key_reads, 1);
+}
+
+#[test]
+fn without_the_key_if_the_passphrase_is_empty() {
+    let mut user = with_key_file(Some("p"));
+    user.run();
+    user.types("y");
+    assert_eq!(user.types("\r"), "\r\nPassword for user@host: ");
+    assert_eq!(user.types("right\r"), "\r\n$ ");
+    // The next connection asks again.
+    again(&mut user);
+    assert_eq!(user.screen, ASKED);
+}
+
+#[test]
+fn cancelling_while_a_key_is_unlocked() {
+    // At the question, and while it is worked on.
+    let mut user = with_key_file(Some("p"));
+    user.run();
+    user.types("y");
+    user.types("p\u{3}");
+    user.sees("Cancelled.");
+
+    let mut user = with_key_file(Some("p"));
+    user.run();
+    user.types("y");
+    user.session.typed(b"p");
+    user.session.typed(b"\r");
+    for _ in 0..10 {
+        assert_ne!(user.session.step(), Step::Idle);
+    }
+    // More keys change nothing.
+    user.session.typed(b"x");
+    user.session.typed(b"\r");
+    user.session.typed(b"\x03");
+    user.run();
+    user.sees("Cancelled.");
+    assert!(user.session.is_ended());
+    assert!(!user.log.contains("key unlocked"));
+    again(&mut user);
+    assert_eq!(user.screen, ASKED);
+    assert!(user.types("p\r").ends_with("$ "));
+}
+
+#[test]
+fn a_key_the_host_does_not_want() {
+    let mut user = with_key_file(None);
+    user.server.login_key = None;
+    user.run();
+    assert_eq!(user.types("y"), "Y\r\nPassword for user@host: ");
+}
+
+#[test]
+fn a_key_file_that_cannot_be_used() {
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD;
+    // Good files with one name changed.
+    let changed = |passphrase, from: &[u8], to: &[u8]| {
+        let file = with_key_file(passphrase).key_file.unwrap();
+        let text = String::from_utf8(file).unwrap();
+        let code: String = text.lines().filter(|l| !l.starts_with('-')).collect();
+        let mut bytes = STANDARD.decode(code).unwrap();
+        let at = bytes.windows(from.len()).position(|w| w == from).unwrap();
+        bytes[at..at + from.len()].copy_from_slice(to);
+        let begin = "-----BEGIN OPENSSH PRIVATE KEY-----";
+        let end = "-----END OPENSSH PRIVATE KEY-----";
+        format!("{begin}\n{}\n{end}\n", STANDARD.encode(bytes)).into_bytes()
+    };
+    let cipher = changed(Some("p"), b"chacha20", b"chacha12");
+    let kind = changed(None, b"ssh-ed25519", b"ssh-ed25518");
+    for (file, error, says) in [
+        (
+            &b"nonsense"[..],
+            None,
+            "id_ed25519: this is not a key, or the file is damaged.\r\n",
+        ),
+        (
+            &kind,
+            None,
+            "id_ed25519: only Ed25519 keys can be used.\r\n",
+        ),
+        (
+            &cipher,
+            None,
+            "id_ed25519: the key is encrypted in a way that is not supported. On a computer, run: \
+             ssh-keygen -p -Z chacha20-poly1305@openssh.com -f id_ed25519\r\n",
+        ),
+        (
+            b"",
+            Some(Error::TooLarge),
+            "id_ed25519: the file is too large.\r\n",
+        ),
+        (b"", Some(Error::NO_CARD), ""),
+        (b"", Some(Error::NO_FILE), ""),
+    ] {
+        let mut user = with_key_file(None);
+        user.key_file = Some(file.into());
+        user.no_key = error;
+        user.run();
+        assert_eq!(
+            user.types("y"),
+            format!("Y\r\n{says}Password for user@host: ")
+        );
+    }
+}
+
+#[test]
+fn typing_after_enter_does_not_change_the_passphrase() {
+    let mut user = with_key_file(Some("p"));
+    user.run();
+    user.types("y");
+    // All of it in one frame.
+    for key in [&b"p"[..], b"\r", b"x", b"\x7f", b"\x7f"] {
+        user.session.typed(key);
+    }
+    user.run();
+    assert!(user.log.contains("key unlocked"));
 }

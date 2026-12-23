@@ -4,7 +4,8 @@
 //! network (bytes in and out, connected or not), the keyboard (bytes as the
 //! terminal would send them) and the screen (text to feed to the terminal).
 //! What it needs from the SD card it asks for as a job ([`Session::take_job`]).
-//! It asks the user about the host key and for the password, says what goes
+//! It asks the user about the host key, for the passphrase of their own key and for
+//! the password, says what goes
 //! wrong in their language, and passes everything on while the shell runs.
 //!
 //! Nothing waits: each call does a bounded piece of work.
@@ -18,7 +19,7 @@ pub mod key_file;
 pub mod known_hosts;
 pub mod seed_file;
 
-use alloc::{format, string::String, sync::Arc, vec::Vec};
+use alloc::{boxed::Box, format, string::String, sync::Arc, vec::Vec};
 use core::fmt::Write;
 
 use base64::Engine;
@@ -28,14 +29,19 @@ use sunset::sshnames::*;
 use sunset::sshwire::encode;
 use sunset::{Error, Event, Exit, Runner};
 use vts_core::strings::{Locale, Strings};
+use vts_crypto::bcrypt::Bcrypt;
 use vts_crypto::{SigningKey, sha256, wipe};
 use vts_files::{Done, Job, Outcome};
 
+use key_file::{KeyFile, Locked, Problem};
 use known_hosts::Found;
 
 /// Keys that wait for the connection, in bytes. More are dropped and counted.
 const TYPED: usize = 1024;
 const MAX_PASSWORD: usize = 256;
+/// Steps of bcrypt in one frame while a key is unlocked. There are 8,320 in all, so
+/// the user waits for 260 frames, about 4 s.
+const UNLOCK_STEPS: usize = 32;
 /// Bytes of a text from the host that are shown.
 const MAX_HOST_TEXT: usize = 2048;
 /// Text for the screen that is kept ready. Hosts send many small packets, and
@@ -58,6 +64,8 @@ enum Ask {
     Nothing,
     HostKey([u8; 32]),
     Password(Password),
+    /// Of the user's key.
+    Passphrase(Password, Box<Locked>),
 }
 
 /// What has been typed so far. Never grows, so no copies stay behind.
@@ -90,6 +98,12 @@ impl Drop for Password {
         self.0.resize(MAX_PASSWORD, 0);
         wipe(&mut self.0);
     }
+}
+
+/// A key that is being unlocked with what the user has typed.
+struct Unlocking {
+    locked: Box<Locked>,
+    work: Box<Bcrypt<64>>,
 }
 
 /// How far the host's key is with the file of known hosts.
@@ -142,7 +156,12 @@ pub struct Session {
     port: u16,
     cols: u16,
     rows: u16,
+    /// The user's key, once it was read from the card and unlocked. It stays until the
+    /// terminal is switched off.
     key: Option<Arc<SigningKey>>,
+    /// The card is busy with the file of that key.
+    reading_key: bool,
+    unlocking: Option<Unlocking>,
     /// Accepted by the user, but not on the card: asked once per start of the
     /// terminal.
     known_host: Option<[u8; 32]>,
@@ -189,6 +208,8 @@ impl Session {
             cols,
             rows,
             key,
+            reading_key: false,
+            unlocking: None,
             known_host: None,
             check: None,
             job: None,
@@ -367,9 +388,9 @@ impl Session {
                 _ => {}
             },
             // It is on its way.
-            Ask::Password(_) if self.submit => {}
-            Ask::Password(_) if cancel => self.cancel(),
-            Ask::Password(password) => match bytes {
+            Ask::Password(_) | Ask::Passphrase(..) if self.submit => {}
+            Ask::Password(_) | Ask::Passphrase(..) if cancel => self.cancel(),
+            Ask::Password(password) | Ask::Passphrase(password, _) => match bytes {
                 b"\r" => {
                     self.submit = true;
                     self.push_text(b"\r\n");
@@ -402,6 +423,12 @@ impl Session {
         let Some(runner) = &mut self.runner else {
             return Step::Idle;
         };
+        if self.unlocking.is_some() {
+            return self.unlock();
+        }
+        if self.submit && matches!(self.ask, Ask::Passphrase(..)) {
+            return self.use_passphrase();
+        }
         if self.submit
             && let Ask::Password(password) = &self.ask
         {
@@ -456,16 +483,18 @@ impl Session {
                 }
             }
             Next::Key => {
+                if self.key.is_none() && !self.key_offered {
+                    self.reading_key = true;
+                    self.job = Some(Job::Read {
+                        path: key_file::FILE.into(),
+                    });
+                    return Step::Again;
+                }
                 let key = match self.key_offered {
                     true => None,
                     false => self.key.clone(),
                 };
-                self.key_offered = true;
-                if let Some(runner) = &mut self.runner
-                    && let Err(e) = runner.key(key)
-                {
-                    return self.fail(e);
-                }
+                self.offer_key(key);
             }
             Next::Password => {
                 if self.password_sent {
@@ -559,6 +588,7 @@ impl Session {
                 }
                 self.accept_host_key();
             }
+            None if core::mem::take(&mut self.reading_key) => self.key_file(outcome),
             None => {}
         }
     }
@@ -664,6 +694,114 @@ impl Session {
         }
     }
 
+    /// Log in with this key, or without one.
+    fn offer_key(&mut self, key: Option<Arc<SigningKey>>) {
+        self.key_offered = true;
+        if let Some(runner) = &mut self.runner
+            && let Err(e) = runner.key(key)
+        {
+            self.fail(e);
+        }
+    }
+
+    /// What the card says about the user's key. Without one that can be used the password
+    /// is next.
+    fn key_file(&mut self, outcome: Outcome) {
+        let s = self.strings;
+        let file = match outcome {
+            Ok(Done::Read(bytes)) => key_file::read(&bytes),
+            // Nothing to tell: not everybody has a key, and what is wrong with the card
+            // was said when the host's key was looked up.
+            Ok(Done::Saved) | Err(vts_files::Error::NO_FILE | vts_files::Error::NO_CARD) => {
+                return self.offer_key(None);
+            }
+            Err(e) => {
+                self.say(&format!("{}: {}", key_file::FILE, e.text(s)));
+                return self.offer_key(None);
+            }
+        };
+        match file {
+            Ok(KeyFile::Open(key)) => {
+                self.log.push_str("key read\n");
+                self.key = Some(key.clone());
+                self.offer_key(Some(key));
+            }
+            Ok(KeyFile::Locked(locked)) => self.ask_passphrase(Box::new(locked)),
+            Err(problem) => {
+                let _ = writeln!(self.log, "key file: {problem:?}");
+                let text = match problem {
+                    Problem::NotAKey | Problem::WrongPassphrase => s.key_damaged,
+                    Problem::OtherType => s.key_other_type,
+                    Problem::OtherCipher => s.key_other_cipher,
+                };
+                self.say(&format!("{}: {text}", key_file::FILE));
+                self.offer_key(None);
+            }
+        }
+    }
+
+    fn ask_passphrase(&mut self, locked: Box<Locked>) {
+        let text = format!("{} {}: ", self.strings.passphrase, key_file::FILE);
+        self.push_text(text.as_bytes());
+        self.ask = Ask::Passphrase(Password::new(), locked);
+    }
+
+    /// The user has pressed Enter after the passphrase.
+    fn use_passphrase(&mut self) -> Step {
+        self.submit = false;
+        let Ask::Passphrase(passphrase, locked) = core::mem::replace(&mut self.ask, Ask::Nothing)
+        else {
+            return Step::Idle;
+        };
+        let mut work = Box::new(Bcrypt::idle());
+        let (salt, rounds) = locked.salt_and_rounds();
+        match work.start(&passphrase.0, salt, rounds) {
+            Ok(()) => {
+                self.log.push_str("unlocking the key\n");
+                self.say(self.strings.key_unlocking);
+                self.unlocking = Some(Unlocking { locked, work });
+            }
+            // Nothing was typed: without the key. (The file's part was checked.)
+            Err(_) => self.offer_key(None),
+        }
+        Step::Again
+    }
+
+    /// Go on with the key. Each call takes a part of a frame.
+    fn unlock(&mut self) -> Step {
+        let Some(Unlocking { locked, work }) = &mut self.unlocking else {
+            return Step::Idle;
+        };
+        for _ in 1..UNLOCK_STEPS {
+            work.step();
+        }
+        // Once the work is done, further steps only return the keys.
+        let Some(keys) = work.step() else {
+            return Step::Slow;
+        };
+        let key = locked.open(keys);
+        let Some(Unlocking { locked, .. }) = self.unlocking.take() else {
+            return Step::Idle;
+        };
+        match key {
+            Ok(key) => {
+                self.log.push_str("key unlocked\n");
+                self.key = Some(key.clone());
+                self.offer_key(Some(key));
+            }
+            Err(Problem::WrongPassphrase) => {
+                self.log.push_str("wrong passphrase\n");
+                self.say(self.strings.wrong_passphrase);
+                self.ask_passphrase(locked);
+            }
+            Err(_) => {
+                self.say(&format!("{}: {}", key_file::FILE, self.strings.key_damaged));
+                self.offer_key(None);
+            }
+        }
+        Step::Slow
+    }
+
     fn fail(&mut self, e: Error) -> Step {
         let s = self.strings;
         let _ = writeln!(self.log, "error: {e}");
@@ -702,6 +840,8 @@ impl Session {
         }
         self.state = State::Ended;
         self.ask = Ask::Nothing;
+        self.unlocking = None;
+        self.reading_key = false;
         self.job = None;
         self.job_taken = self.job_taken.map(|_| false);
         self.submit = false;
