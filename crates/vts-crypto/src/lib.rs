@@ -138,6 +138,24 @@ fn wipe_stack<const WORDS: usize>() {
     compiler_fence(Ordering::SeqCst);
 }
 
+/// Stack that [`scrubbed`] overwrites, in words.
+const SCRUBBED: usize = 8 * 1024 / 4;
+
+/// Run `f`, which works on secrets, and then overwrite the stack it has
+/// used: moving a [`Secret`] can leave copies there. For code outside of
+/// this crate; `f` must not need more than 8 KB of stack.
+pub fn scrubbed<R>(f: impl FnOnce() -> R) -> R {
+    // Not inlined, so that everything `f` does is below this frame.
+    #[inline(never)]
+    fn call<R>(f: impl FnOnce() -> R) -> R {
+        f()
+    }
+    let _quiet = quiet();
+    let result = call(f);
+    wipe_stack::<SCRUBBED>();
+    result
+}
+
 /// HACL* takes lengths as `u32`. Nothing here is near that long; on the Pi
 /// it cannot be.
 fn len32(bytes: &[u8]) -> u32 {

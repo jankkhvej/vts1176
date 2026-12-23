@@ -176,16 +176,50 @@ impl Random {
         if self.state != State::Ready {
             return Err(NotReady);
         }
-        let _quiet = quiet();
-        // The key is used only here and only once, so the nonce can stay.
-        let nonce = [0; 12];
-        let mut next = Secret::<32>::zero();
-        chacha20(self.key.expose(), &nonce, 0, next.expose_mut());
-        out.fill(0);
-        chacha20(self.key.expose(), &nonce, 1, out);
-        self.key.expose_mut().copy_from_slice(next.expose());
+        draw(&mut self.key, out);
         Ok(())
     }
+
+    /// A generator of its own for one connection. It goes on working while
+    /// this one waits for a new block.
+    pub fn generator(&mut self) -> Result<Generator, NotReady> {
+        let mut generator = Generator {
+            key: Secret::zero(),
+        };
+        self.fill(generator.key.expose_mut())?;
+        Ok(generator)
+    }
+}
+
+/// Random numbers computed from a secret start value. See
+/// [`Random::generator`].
+pub struct Generator {
+    key: Secret<32>,
+}
+
+impl Generator {
+    /// For tests: the same seed gives the same numbers.
+    pub fn from_seed(seed: &[u8; 32]) -> Self {
+        let mut key = Secret::zero();
+        key.expose_mut().copy_from_slice(seed);
+        Generator { key }
+    }
+
+    pub fn fill(&mut self, out: &mut [u8]) {
+        draw(&mut self.key, out);
+    }
+}
+
+/// Fill `out` from the key, and replace the key.
+fn draw(key: &mut Secret<32>, out: &mut [u8]) {
+    let _quiet = quiet();
+    // The key is used only here and only once, so the nonce can stay.
+    let nonce = [0; 12];
+    let mut next = Secret::<32>::zero();
+    chacha20(key.expose(), &nonce, 0, next.expose_mut());
+    out.fill(0);
+    chacha20(key.expose(), &nonce, 1, out);
+    key.expose_mut().copy_from_slice(next.expose());
 }
 
 /// key = SHA-512(name, key, source, length, data), the first half.

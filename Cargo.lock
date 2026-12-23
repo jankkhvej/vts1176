@@ -481,6 +481,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "vts-sunset"
+version = "0.6.0"
+dependencies = [
+ "vts-crypto",
+]
+
+[[package]]
 name = "vts-term"
 version = "0.1.0"
 dependencies = [

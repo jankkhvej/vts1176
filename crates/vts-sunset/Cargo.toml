@@ -1,0 +1,14 @@
+[package]
+name = "vts-sunset"
+description = "Fork of sunset, the SSH library, cut down to the client VTS1176 needs."
+version = "0.6.0"
+edition = "2024"
+# The fork keeps upstream's licence, not the workspace's MIT OR Apache-2.0.
+license = "0BSD"
+publish = false
+
+[lib]
+name = "sunset"
+
+[dependencies]
+vts-crypto.workspace = true
