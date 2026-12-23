@@ -2,6 +2,7 @@
 //! and autorepeat, up to the bytes for the host. The network adapter hangs
 //! on the same USB, so its phase (net.rs) is reached through here too.
 
+use alloc::string::String;
 use alloc::sync::Arc;
 use core::fmt::Write;
 
@@ -10,9 +11,11 @@ use vts_core::keyboard::{Autorepeat, KeyBytes, KeyEncoder, KeyModes, Layout, is_
 use vts_core::layoutbar::{LayoutBar, Overlay};
 use vts_core::screen::Screen;
 use vts_core::settings::Settings;
+use vts_core::strings::Locale;
 use vts_crypto::SigningKey;
 use vts_crypto::random::Random;
 use vts_files::{Done, Error};
+use vts_session::Trouble;
 use vts_session::seed_file::{self, SeedFile};
 use vts_usb::hid;
 use vts_usb::host::{At, Event, Host, Role};
@@ -116,16 +119,27 @@ impl Input {
     }
 
     /// Start the SSH session for a terminal of this size. False: there is no
-    /// host.
-    pub fn start_session(&mut self, size: (u16, u16)) -> bool {
-        let Some(config) = self.ssh.take() else {
+    /// host, and the demo runs instead.
+    pub fn start_session(&mut self, size: (u16, u16), locale: Locale, demo: bool) -> bool {
+        let config = self.ssh.take();
+        if demo && config.is_none() {
             return false;
-        };
-        self.network.set_ssh(Ssh::new(config, size));
+        }
+        self.network.set_ssh(Ssh::new(config, locale, size));
         // Passwords are typed from now on.
         self.keylog = false;
         self.network.wake();
         true
+    }
+
+    /// Why the session has no connection, if that is for the setup menu. Once.
+    pub fn take_trouble(&mut self) -> Option<(Trouble, String)> {
+        self.network.ssh()?.take_trouble()
+    }
+
+    /// The session waits for the network.
+    pub fn is_offline(&mut self) -> bool {
+        self.network.ssh().is_some_and(|ssh| ssh.is_offline())
     }
 
     /// Work with other settings. `host` is for the next connection.
@@ -144,9 +158,8 @@ impl Input {
         self.network.set_settings(settings.network);
         if let Some(ssh) = self.network.ssh() {
             ssh.session.set_locale(settings.locale);
-            if let Some(host) = host {
-                ssh.set_next(host);
-            }
+            ssh.set_next(host);
+            self.network.wake();
         } else {
             self.ssh = host;
         }

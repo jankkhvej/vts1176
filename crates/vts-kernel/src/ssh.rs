@@ -8,7 +8,7 @@
 //! - `vts.testkey=` and 64 hexadecimal digits: the seed of a key for tests. Never
 //!   a real key: the card can be read by anyone who holds it.
 //!
-//! Without a host the kernel runs its demo.
+//! Without a host, or if it cannot be reached, the setup menu opens.
 
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -44,7 +44,6 @@ pub struct Config {
     user: String,
     host: String,
     port: u16,
-    locale: Locale,
     key: Option<Arc<SigningKey>>,
 }
 
@@ -72,7 +71,6 @@ impl Config {
             user: user.into(),
             host: host.into(),
             port,
-            locale: settings.locale,
             key,
         })
     }
@@ -125,9 +123,14 @@ enum State {
 }
 
 pub struct Ssh {
-    config: Config,
+    /// `None`: no host is set.
+    config: Option<Config>,
     /// For the next connection.
-    next: Option<Config>,
+    next: Option<Option<Config>>,
+    /// Why the last connection did not come about, if other settings can help.
+    failed: Option<Trouble>,
+    /// The user has not been told in the setup menu yet.
+    tell: bool,
     pub session: Session,
     state: State,
     /// A slow calculation has been done in this frame.
@@ -144,27 +147,45 @@ pub struct Net<'a> {
 }
 
 impl Ssh {
-    pub fn new(config: Config, size: (u16, u16)) -> Self {
-        let key = config.key.clone();
-        let session = Session::new(
-            config.locale,
-            &config.user,
-            (&config.host, config.port),
-            size,
-            key,
-        );
-        Ssh {
+    pub fn new(config: Option<Config>, locale: Locale, size: (u16, u16)) -> Self {
+        let session = match &config {
+            Some(c) => Session::new(locale, &c.user, (&c.host, c.port), size, c.key.clone()),
+            None => Session::new(locale, "", ("", SSH_PORT), size, None),
+        };
+        let mut ssh = Ssh {
             config,
             next: None,
+            failed: None,
+            tell: false,
             session,
             state: State::Waiting,
             rest: false,
+        };
+        // Said at once, not when there is a network.
+        if ssh.config.is_none() {
+            ssh.trouble(Trouble::NoHost);
         }
+        ssh
     }
 
-    /// Another host from the next connection on. The key stays the one that is in use.
-    pub fn set_next(&mut self, config: Config) {
+    /// Other settings, and this host from the next connection on. That comes at once if the
+    /// last one failed. A key that is in use stays.
+    pub fn set_next(&mut self, config: Option<Config>) {
+        if self.failed.is_some() && config.is_some() {
+            self.session.reconnect();
+        }
         self.next = Some(config);
+    }
+
+    /// Why the user should see the setup menu, once for each failure.
+    pub fn take_trouble(&mut self) -> Option<(Trouble, String)> {
+        let failed = self.failed.filter(|_| core::mem::take(&mut self.tell))?;
+        Some((failed, self.session.describe(failed)))
+    }
+
+    /// There is a host to connect to, but no network.
+    pub fn is_offline(&self) -> bool {
+        matches!(self.state, State::Waiting) && !self.session.is_ended()
     }
 
     /// A new frame of the main loop: the next slow calculation may come.
@@ -194,25 +215,38 @@ impl Ssh {
     fn trouble(&mut self, trouble: Trouble) -> bool {
         self.session.trouble(trouble);
         self.state = State::Ended;
+        self.failed = Some(trouble);
+        self.tell = true;
         false
     }
 
     fn step(&mut self, net: &mut Net) -> bool {
         match self.state {
             State::Waiting => {
+                self.failed = None;
+                if let Some(config) = self.next.take() {
+                    match &config {
+                        Some(c) => {
+                            self.session.set_host(&c.user, (&c.host, c.port));
+                            if let (false, Some(key)) = (self.session.has_key(), &c.key) {
+                                self.session.use_key(key.clone());
+                            }
+                        }
+                        None => self.session.set_host("", ("", SSH_PORT)),
+                    }
+                    self.config = config;
+                }
+                let Some(config) = &self.config else {
+                    return self.trouble(Trouble::NoHost);
+                };
                 if !net.online {
                     return false;
-                }
-                if let Some(config) = self.next.take() {
-                    let host = (&*config.host, config.port);
-                    self.session.set_host(&config.user, host);
-                    self.config = config;
                 }
                 self.session.connecting();
                 // A fresh block from the hardware for each connection; it has
                 // time to come while TCP connects.
                 net.random.refresh();
-                match self.config.host.parse::<IpAddr>() {
+                match config.host.parse::<IpAddr>() {
                     Ok(address) => self.connect(address, net),
                     Err(_) => self.ask(DnsType::A, net),
                 }
@@ -292,10 +326,9 @@ impl Ssh {
     }
 
     fn ask(&mut self, kind: DnsType, net: &mut Net) -> bool {
-        let host = &self.config.host;
-        let query = match &mut net.dns {
-            Some(dns) => dns.start_query(net.stack, host, kind).ok(),
-            None => None,
+        let query = match (&mut net.dns, &self.config) {
+            (Some(dns), Some(c)) => dns.start_query(net.stack, &c.host, kind).ok(),
+            _ => None,
         };
         match query {
             Some(query) => {
@@ -315,7 +348,8 @@ impl Ssh {
         socket.set_keep_alive(Some(KEEP_ALIVE));
         // Keys should not wait for each other.
         socket.set_nagle_enabled(false);
-        if socket.connect((address, self.config.port), 0).is_err() {
+        let port = self.config.as_ref().map_or(SSH_PORT, |c| c.port);
+        if socket.connect((address, port), 0).is_err() {
             net.stack.remove_tcp_socket(handle);
             return self.trouble(Trouble::NoAnswer);
         }

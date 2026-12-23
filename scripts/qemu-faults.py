@@ -51,6 +51,7 @@ import pathlib
 import random
 import re
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -139,7 +140,7 @@ MAIN_LOOP = r"main loop: render avg \d+ max \d+ us \(\d+ runs, 0 overruns\)"
 
 
 def normal_boot(image: pathlib.Path) -> tuple[str | None, str]:
-    text = boot(image, "vts.mode=hello", "timer overflows", timeout_s=30)
+    text = boot(image, "vts.run=demo vts.mode=hello", "timer overflows", timeout_s=30)
     # A 10 ms sleep through the timer interrupt: 10-19 ms, at least one
     # wake-up interrupt.
     sleep = r"timer: 10 ms sleep took 1\d{4} us, [1-9]\d* wake-up interrupt"
@@ -158,7 +159,7 @@ def normal_boot(image: pathlib.Path) -> tuple[str | None, str]:
 
 
 def one_page(image: pathlib.Path) -> tuple[str | None, str]:
-    text = boot(image, "vts.pages=1 vts.mode=hello", "timer overflows", timeout_s=30)
+    text = boot(image, "vts.pages=1 vts.run=demo vts.mode=hello", "timer overflows", timeout_s=30)
     return check(text, [r"main loop: one page, drawn in sight", MAIN_LOOP]), text
 
 
@@ -168,7 +169,7 @@ def usb_keyboard(image: pathlib.Path) -> tuple[str | None, str]:
     comes on again. QEMU's hub is a full-speed one, so
     split transactions are not part of this."""
     text = boot(
-        image, "vts.keylog=on vts.mode=hello", "key: 0x06 up", timeout_s=30,
+        image, "vts.keylog=on vts.run=demo vts.mode=hello", "key: 0x06 up", timeout_s=30,
         options=("-device", "usb-hub,port=1", "-device", "usb-kbd,id=first,port=1.2"),
         then=(
             ("speed: keyboard", "sendkey shift-a"),
@@ -198,7 +199,7 @@ def usb_keyboard_on_root(image: pathlib.Path) -> tuple[str | None, str]:
     They are counted in instructions (-icount): otherwise the first key
     press runs over its budget while QEMU translates the code for it."""
     text = boot(
-        image, "vts.keylog=on vts.layouts=pl,ua vts.mode=hello", "0 log drops", timeout_s=30,
+        image, "vts.keylog=on vts.layouts=pl,ua vts.run=demo vts.mode=hello", "0 log drops", timeout_s=30,
         options=("-device", "usb-kbd,usb_version=2,port=1", "-icount", "shift=0"),
         then=(("speed: keyboard", "sendkey a"), ("key: 0x04 up", "sendkey meta_l-spc")),
     )
@@ -217,7 +218,7 @@ def usb_network(image: pathlib.Path) -> tuple[str | None, str]:
     asks a device that is gone (the unit tests of vts-usb cover that)."""
     with Lan() as lan:
         text = boot(
-            image, f"vts.dns={NAME} vts.keylog=on vts.mode=hello", "key: 0x05 up", timeout_s=40,
+            image, f"vts.dns={NAME} vts.keylog=on vts.run=demo vts.mode=hello", "key: 0x05 up", timeout_s=40,
             options=(
                 *lan.options, "-device", "usb-hub,port=1",
                 "-device", "usb-net,netdev=lan,port=1.1", "-device", "usb-kbd,port=1.2",
@@ -372,8 +373,8 @@ layouts = ["us"]
         r"terminal.toml, line 2: unknown setting: host.nmae\n",
         r"terminal.toml, line 6: .*: terminal.font\n",
         r"terminal.toml: a setting is missing: host.name\n",
-        r"keyboard: layouts pl ua, gui-space switches\n", r"rotation 90, ", MAIN_LOOP,
-    ]), text
+        r"keyboard: layouts pl ua, gui-space switches\n", r"rotation 90, ", r"ssh: NoHost\n", MAIN_LOOP,
+    ]) or ("no menu over the mistakes" if "setup: open" in text else None), text
 
 
 def known_hosts(image: pathlib.Path) -> tuple[str | None, str]:
@@ -578,7 +579,7 @@ user = "{sshd.user}"
 
 
 def setup_menu(image: pathlib.Path) -> tuple[str | None, str]:
-    """Without a host the setup key opens the menu, the host is typed there and saved, and
+    """Without a host the menu opens by itself, the host is typed there and saved, and
     the terminal connects at once. Opened again during the session, the menu keeps its keys
     to itself, and the session goes on in it."""
     old = "# Mine.\n[terminal]\nrotation = 270 # as it stands\n"
@@ -586,8 +587,8 @@ def setup_menu(image: pathlib.Path) -> tuple[str | None, str]:
         card = card_with(tmp, old)
         host = ["dot" if c == "." else c for c in "10.0.2.2"]
         text = ssh_boot(image, sshd, sshd.seed, "ssh: session closed\r\n", (
-            ("timer overflows", keys("print")),
-            ("setup: open", keys("tab", "ret", *host, "ret", "tab", "ret", "ctrl-u", *str(sshd.port), "ret",
+            ("setup: open by itself", ""),
+            ("timer overflows", keys("tab", "ret", *host, "ret", "tab", "ret", "ctrl-u", *str(sshd.port), "ret",
                                  "tab", "ret", *sshd.user, "ret", "home", "ret")),
             ("ssh: host key SHA256", ""), ("timer overflows", keys("y")), ("ssh: session open", ""),
             ("timer overflows", keys("ctrl-shift-f3")),
@@ -595,7 +596,8 @@ def setup_menu(image: pathlib.Path) -> tuple[str | None, str]:
             ("setup: closed", keys("o", "k", "ret")),
         ), card)
         missing = check(text, [
-            r"setup: open\n", r"setup: other settings in use\nsetup: closed\n", r"ssh: host key saved\n",
+            r"setup: open by itself\n",
+            r"setup: other settings in use\nsetup: closed\n", r"ssh: host key saved\n",
             r"ssh: logged in\n", r"ssh: session open\n", r"setup: open\n",
             r"setup: other settings in use\nsetup: closed\n", r"ssh: shell ended, status 7\n",
         ])
@@ -612,6 +614,52 @@ user = "{sshd.user}"
         if missing is None and got != want:
             missing = f"the settings on the card {want}, got {got}"
         return missing, text
+
+
+def setup_by_itself(image: pathlib.Path) -> tuple[str | None, str]:
+    """The menu opens when there is no network for 10 s, and closes when there is one, but
+    not if the user has begun to work in it. It opens again when the host does not answer,
+    and with the right port in it the terminal connects at once."""
+    texts = []
+    with tempfile.TemporaryDirectory() as tmp, Sshd() as sshd, socket.create_server(("127.0.0.1", 0)) as other:
+        # Nobody answers there once it is closed.
+        port = other.getsockname()[1]
+        other.close()
+        card = card_with(tmp, f"""
+[host]
+name = "10.0.2.2"
+port = {port}
+user = "{sshd.user}"
+""")
+        plug_in = "device_add usb-net,netdev=lan,port=1.1"
+        for touch, want in (
+            ((), [r"setup: open by itself\n", r"ssh: NoAnswer\n",
+                  r"setup: closed\nsetup: open by itself\n", r"setup: other settings in use\n", r"ssh: logged in\n"]),
+            (("tab",), [r"setup: open by itself\n", r"ssh: NoAnswer\n"]),
+        ):
+            begin = (("setup: open by itself", keys(*touch)), ("timer overflows", plug_in), ("ssh: NoAnswer", ""))
+            change = (
+                ("setup: open by itself", ""),
+                ("timer overflows", keys("tab", "tab", "ret", "ctrl-u", *str(sshd.port), "ret", "home", "ret")),
+                ("ssh: host key SHA256", ""), ("timer overflows", keys("y")),
+            )
+            until = "ssh: session open" if not touch else "nothing"
+            then = (*begin, *(change if not touch else (("timer overflows", ""), ("timer overflows", "quit"))))
+            texts.append(boot(
+                image, f"vts.testkey={sshd.seed.hex()}", until, timeout_s=60, then=then,
+                options=("-netdev", "user,id=lan", "-device", "usb-hub,port=1", "-device", "usb-kbd,port=1.2",
+                         "-drive", f"if=sd,format=raw,file={card}"),
+            ))
+            missing = check(texts[-1], want)
+            if missing is None and touch and "setup: closed" in texts[-1]:
+                missing = "a menu that stays open"
+            if missing:
+                return missing, "\n".join(texts)
+            # As before for the second start.
+            shutil.rmtree(pathlib.Path(tmp) / "files")
+            card.unlink()
+            card = card_with(tmp, f'[host]\nname = "10.0.2.2"\nport = {port}\nuser = "{sshd.user}"\n')
+    return None, "\n".join(texts)
 
 
 def setup_live(image: pathlib.Path) -> tuple[str | None, str]:
@@ -868,7 +916,7 @@ def whole_board_test(image: pathlib.Path) -> tuple[str | None, str]:
 def hang(image: pathlib.Path) -> tuple[str | None, str]:
     """QEMU resets as soon as the watchdog is armed. After the reset the
     boot log is held for 8 s, the test is skipped and the main loop runs."""
-    text = boot(image, "vts.fault=hang vts.mode=hello", "timer overflows", timeout_s=40)
+    text = boot(image, "vts.fault=hang vts.run=demo vts.mode=hello", "timer overflows", timeout_s=40)
     first = text.find("expect the watchdog")
     if first < 0:
         return "expect the watchdog", text
@@ -902,6 +950,7 @@ def main() -> int:
         ("key made in the setup menu", lambda: new_key(image)),
         ("setup menu, with sshd", lambda: setup_menu(image)),
         ("setup menu, font, rotation and network", lambda: setup_live(image)),
+        ("setup menu that opens by itself", lambda: setup_by_itself(image)),
         ("SSH login refused", lambda: ssh_refused(image)),
         ("USB keyboard on the root port", lambda: usb_keyboard_on_root(image)),
         ("SD card, files saved (vts.run=sd-write-test)", lambda: sd_write(image)),

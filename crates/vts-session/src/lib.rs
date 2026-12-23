@@ -111,6 +111,8 @@ pub enum Step {
 /// Why there is no connection, seen from the network.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trouble {
+    /// Nobody has said which host.
+    NoHost,
     NoSuchName,
     NoAnswer,
     Lost,
@@ -196,7 +198,9 @@ impl Session {
             reconnect: false,
             log: String::new(),
         };
-        session.say(session.strings.waiting_for_network);
+        if !host.is_empty() {
+            session.say(session.strings.waiting_for_network);
+        }
         session
     }
 
@@ -206,7 +210,7 @@ impl Session {
         self.strings = locale.strings();
     }
 
-    /// Another user or host. Not while there is a connection.
+    /// Another user or host; without a name for none. Not while there is a connection.
     pub fn set_host(&mut self, user: &str, (host, port): (&str, u16)) {
         if (&*self.host, self.port) != (host, port) {
             self.known_host = None;
@@ -245,15 +249,28 @@ impl Session {
         if self.state == State::Ended {
             return;
         }
+        let _ = writeln!(self.log, "{trouble:?}");
+        self.end(&self.describe(trouble));
+    }
+
+    pub fn describe(&self, trouble: Trouble) -> String {
         let s = self.strings;
-        let text = match trouble {
+        match trouble {
+            Trouble::NoHost => s.no_host.into(),
             Trouble::NoSuchName => format!("{} {}.", s.name_not_found, clean(&self.host)),
             Trouble::NoAnswer => s.could_not_connect.into(),
             Trouble::Lost => s.connection_lost.into(),
             Trouble::NoRandom => s.no_random.into(),
-        };
-        let _ = writeln!(self.log, "{trouble:?}");
-        self.end(&text);
+        }
+    }
+
+    /// After the end: connect again, as if the user had pressed Enter.
+    pub fn reconnect(&mut self) {
+        self.reconnect |= self.is_ended();
+    }
+
+    pub fn has_key(&self) -> bool {
+        self.key.is_some()
     }
 
     /// The user wants a new connection. True once.

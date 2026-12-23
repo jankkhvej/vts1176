@@ -8,7 +8,7 @@ use core::fmt::Write;
 use vts_core::render::Rotation;
 use vts_core::screen::Screen;
 use vts_core::settings::{Layouts, Settings, parse};
-use vts_core::strings::Locale;
+use vts_core::strings::{Locale, Strings};
 use vts_crypto::SigningKey;
 use vts_crypto::random::Random;
 use vts_files::{Job, Outcome};
@@ -44,6 +44,8 @@ struct Open {
     screen: Alacritty,
     /// The card has a job of this menu. The outcome of an earlier one's does not count.
     waiting: bool,
+    /// The user has pressed a key in it.
+    touched: bool,
 }
 
 pub struct Setup {
@@ -69,16 +71,21 @@ impl Setup {
         self.open.is_some()
     }
 
-    pub fn open(&mut self, (cols, rows): (u16, u16), cell_px: (u16, u16)) {
+    /// `why` is for the user, if the menu opens by itself.
+    pub fn open(&mut self, (cols, rows): (u16, u16), cell_px: (u16, u16), why: &str) {
         let draft = core::mem::take(&mut self.draft);
         self.open = Some(Open {
-            menu: Menu::open(draft, (cols, rows), ""),
+            menu: Menu::open(draft, (cols, rows), why),
             screen: Alacritty::new(cols, rows, cell_px),
             waiting: false,
+            touched: false,
         });
         // Now, or the user would see an empty screen first.
         self.draw();
-        self.say("open");
+        self.say(match why {
+            "" => "open",
+            _ => "open by itself",
+        });
     }
 
     /// The terminal has another size.
@@ -99,7 +106,24 @@ impl Setup {
     pub fn typed(&mut self, bytes: &[u8]) {
         if let Some(open) = &mut self.open {
             open.menu.typed(bytes);
+            open.touched = true;
         }
+    }
+
+    /// The reason for opening is gone: close the menu, unless the user is at work in it.
+    pub fn close_untouched(&mut self) {
+        if let Some(open) = self.open.as_mut().filter(|o| !o.touched) {
+            open.menu.typed(b"\x1b");
+        }
+    }
+
+    /// Texts in the language that is in use.
+    pub fn strings(&self) -> &'static Strings {
+        let draft = &self.draft;
+        self.words
+            .settings(draft.in_use().as_bytes())
+            .locale
+            .strings()
     }
 
     /// Bring the screen up to date.
