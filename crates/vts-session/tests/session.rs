@@ -219,6 +219,7 @@ fn connecting_again() {
     user.screen.clear();
     user.run();
     user.sees("WARNING");
+    user.sees("switch the terminal off and on again");
     user.sees(&print);
     assert_eq!(user.server.kexes, 0);
 }

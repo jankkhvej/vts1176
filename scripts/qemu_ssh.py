@@ -1,11 +1,11 @@
-"""An SSH server for a kernel in QEMU: OpenSSH's sshd, started by hand for each
+"""An SSH server for tests of the kernel: OpenSSH's sshd, started by hand for each
 connection, with keys made for the run and removed after it.
 
-It listens on the loopback interface only and lets in one key, whose seed goes
-to the kernel on its command line. Whoever logs in gets a small script, not a
-shell.
+It listens on the loopback interface, or on the address it is given, and lets
+in one key, whose seed goes to the kernel on its command line. Whoever logs in
+gets a small script, not a shell.
 
-Imported by qemu-faults.py. Python 3, standard library only.
+Imported by qemu-faults.py and board-ssh.py. Python 3, standard library only.
 """
 
 import base64
@@ -72,11 +72,13 @@ exit 7
 
 
 class Sshd:
-    def __init__(self) -> None:
+    def __init__(self, script: str = SCRIPT, seed: bytes | None = None,
+                 address: tuple[str, int] = ("127.0.0.1", 0), config: str = "") -> None:
+        """`script` is a shell script; `{out}` in it is the file for `result`."""
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = pathlib.Path(self.tmp.name)
         self.user = getpass.getuser()
-        self.seed = secrets.token_bytes(32)
+        self.seed = seed or secrets.token_bytes(32)
         host_key = self.dir / "host_key"
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "test", "-f", host_key],
                        check=True)
@@ -84,9 +86,9 @@ class Sshd:
         self.fingerprint = shown.stdout.split()[1]
         blob = string(b"ssh-ed25519") + string(public_key(self.seed))
         (self.dir / "keys").write_text(f"ssh-ed25519 {base64.b64encode(blob).decode()} test\n")
-        script = self.dir / "session.sh"
-        script.write_text(SCRIPT.format(out=self.dir / "out"))
-        script.chmod(0o700)
+        command = self.dir / "session.sh"
+        command.write_text(script.format(out=self.dir / "out"))
+        command.chmod(0o700)
         (self.dir / "config").write_text(f"""
 HostKey "{host_key}"
 AuthorizedKeysFile "{self.dir / 'keys'}"
@@ -97,9 +99,10 @@ KbdInteractiveAuthentication no
 PidFile none
 AcceptEnv LANG
 AllowTcpForwarding no
-ForceCommand "{script}"
+ForceCommand "{command}"
+{config}
 """)
-        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.listener = socket.create_server(address)
         self.listener.settimeout(0.1)
         self.port = self.listener.getsockname()[1]
         self.children: list[subprocess.Popen] = []
@@ -126,11 +129,14 @@ ForceCommand "{script}"
             except OSError:
                 continue
             connection.setblocking(True)
-            with connection:
-                self.children.append(subprocess.Popen(
-                    ["/usr/sbin/sshd", "-i", "-f", self.dir / "config", "-E", self.dir / "log"],
-                    stdin=connection, stdout=connection, stderr=subprocess.DEVNULL,
-                ))
+            self.connected(connection)
+
+    def connected(self, connection: socket.socket) -> None:
+        with connection:
+            self.children.append(subprocess.Popen(
+                ["/usr/sbin/sshd", "-i", "-f", self.dir / "config", "-E", self.dir / "log"],
+                stdin=connection, stdout=connection, stderr=subprocess.DEVNULL,
+            ))
 
     def result(self) -> str | None:
         """What the session wrote down, once it has read its line."""

@@ -70,6 +70,8 @@ pub struct Strings {
     pub accept_host_key: &'static str,
     /// Followed by the fingerprint.
     pub host_key_changed: &'static str,
+    /// After it: connecting again does not help.
+    pub host_key_forget: &'static str,
     /// Followed by `user@host: `.
     pub password: &'static str,
     pub wrong_password: &'static str,
@@ -95,6 +97,7 @@ const EN: Strings = Strings {
     new_host_key: "This host is not known yet. The fingerprint of its key:",
     accept_host_key: "Is it the right one? Y: yes, N: no",
     host_key_changed: "WARNING: the key of this host has changed! Someone may be pretending to be the host. The connection is blocked. The new fingerprint:",
+    host_key_forget: "If you know why it changed: switch the terminal off and on again, and it will ask about the new key.",
     password: "Password for",
     wrong_password: "The host did not accept that.",
     login_refused: "The host does not accept any way to log in that is available here.",
@@ -118,6 +121,7 @@ const UK: Strings = Strings {
     new_host_key: "Цей хост ще не відомий. Відбиток його ключа:",
     accept_host_key: "Він правильний? Y: так, N: ні",
     host_key_changed: "УВАГА: ключ цього хоста змінився! Хтось може видавати себе за нього. З'єднання заблоковано. Новий відбиток:",
+    host_key_forget: "Якщо ви знаєте, чому він змінився: вимкніть і знову ввімкніть термінал, і він запитає про новий ключ.",
     password: "Пароль для",
     wrong_password: "Хост цього не прийняв.",
     login_refused: "Хост не приймає жодного з доступних тут способів входу.",
@@ -141,6 +145,7 @@ const PL: Strings = Strings {
     new_host_key: "Ten host nie jest jeszcze znany. Odcisk jego klucza:",
     accept_host_key: "Czy jest właściwy? Y: tak, N: nie",
     host_key_changed: "UWAGA: klucz tego hosta się zmienił! Ktoś może się pod niego podszywać. Połączenie zostało zablokowane. Nowy odcisk:",
+    host_key_forget: "Jeśli wiesz, dlaczego się zmienił: wyłącz i włącz terminal, a zapyta o nowy klucz.",
     password: "Hasło dla",
     wrong_password: "Host tego nie przyjął.",
     login_refused: "Host nie przyjmuje żadnego z dostępnych tu sposobów logowania.",
