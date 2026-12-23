@@ -379,7 +379,7 @@ layouts = ["us"]
 def known_hosts(image: pathlib.Path) -> tuple[str | None, str]:
     """The key of the host is asked about once and kept on the card, where
     ssh-keygen finds it. At the next boot nobody asks, and a host with another key is
-    refused."""
+    refused, until the user makes the menu forget the old one."""
     texts = []
     with tempfile.TemporaryDirectory() as tmp:
         first = Sshd()
@@ -400,16 +400,23 @@ user = "{first.user}"
                 if missing := check(texts[-1], want):
                     return missing, "\n".join(texts)
         with Sshd(address=("127.0.0.1", first.port)) as second:
-            texts.append(ssh_boot(
-                image, second, second.seed, "ssh: the host key is not the right one\r\n", (), card))
-            if missing := check(texts[-1], [r"ssh: host key SHA256", r"the host key is not the right one\n"]):
+            texts.append(ssh_boot(image, second, second.seed, "ssh: session open", (
+                ("ssh: the host key is not the right one\r\n", ""), ("timer overflows", keys("print")),
+                ("setup: open", keys(*["tab"] * 4, "ret", "y")), ("host's key is forgotten", ""),
+                ("timer overflows", keys("esc")), ("setup: closed", keys("ret")),
+                ("ssh: host key SHA256", ""), ("timer overflows", keys("y")),
+            ), card))
+            if missing := check(texts[-1], [
+                    r"ssh: host key SHA256", r"the host key is not the right one\n",
+                    r"setup: the host's key is forgotten\n", r"setup: closed\n",
+                    r"ssh: host key saved\n", r"ssh: logged in\n"]):
                 return missing, "\n".join(texts)
         host = f"[10.0.2.2]:{first.port}"
         lines = (read_card(card, "known_hosts")[0] or b"").splitlines()
         found = pathlib.Path(tmp) / "known_hosts"
         found.write_bytes(b"\n".join(lines) + b"\n")
         said = subprocess.run(["ssh-keygen", "-l", "-F", host, "-f", found], capture_output=True, text=True)
-    if len(lines) != 1 or first.fingerprint not in said.stdout:
+    if len(lines) != 1 or second.fingerprint not in said.stdout:
         return f"one line for the host, got {lines} and {said}", "\n".join(texts)
     return None, "\n".join(texts)
 
@@ -581,7 +588,7 @@ def setup_menu(image: pathlib.Path) -> tuple[str | None, str]:
                                  "tab", "ret", *sshd.user, "ret", "home", "ret")),
             ("ssh: host key SHA256", ""), ("timer overflows", keys("y")), ("ssh: session open", ""),
             ("timer overflows", keys("ctrl-shift-f3")),
-            ("setup: open", keys("x", "tab", "tab", "tab", "tab", "left", "esc", "y")),
+            ("setup: open", keys("x", *["tab"] * 5, "left", "esc", "y")),
             ("setup: closed", keys("o", "k", "ret")),
         ), card)
         missing = check(text, [
@@ -631,7 +638,7 @@ user = "{sshd.user}"
             ("ssh: host key SHA256", ""), ("timer overflows", keys("y")), ("ssh: session open", ""),
             ("timer overflows", keys("print")),
             # 8x16 comes after "automatic", and rotation 0 after 270.
-            ("setup: open", keys(*["tab"] * 5, "spc", "tab", "spc", "esc", "y")),
+            ("setup: open", keys(*["tab"] * 6, "spc", "tab", "spc", "esc", "y")),
             ("setup: closed", keys("a", "ret")),
             ("timer overflows", keys("print")),
             ("setup: open", keys("end", "up", "up", "up", "ret", *address, "ret", "esc", "y")),

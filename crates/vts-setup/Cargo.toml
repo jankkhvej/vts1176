@@ -10,6 +10,8 @@ publish.workspace = true
 vts-core.workspace = true
 # The jobs for the SD card: the menu only says what it needs.
 vts-files.workspace = true
+# The files with the keys.
+vts-session = { path = "../vts-session" }
 
 [dev-dependencies]
 vts-term = { path = "../vts-term" }

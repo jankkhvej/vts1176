@@ -17,7 +17,7 @@ use vts_crypto::bcrypt::Bcrypt;
 use vts_crypto::random::Random;
 use vts_files::{Done, Error, Job, Outcome};
 use vts_session::key_file::{self, KeyFile, Lock};
-use vts_session::known_hosts::{FILE, Found, add, look_up, name};
+use vts_session::known_hosts::{FILE, Found, add, forget, look_up, name};
 use vts_session::{Session, Step, Trouble, fingerprint};
 use watch::left_by;
 
@@ -423,7 +423,7 @@ fn a_changed_key_in_the_file() {
     user.run();
     user.sees("WARNING: the key of this host has changed!");
     user.sees(&fingerprint(user.server.host.public()));
-    user.sees("connect again: known_hosts, line 2.\r\n");
+    user.sees("\r\nknown_hosts, line 2.\r\nIf you know why it changed: press Print Screen");
     assert!(user.session.is_ended() && user.server.kexes == 0);
     // Yes is no answer here.
     user.types("y");
@@ -436,6 +436,38 @@ fn a_changed_key_in_the_file() {
     user.connect();
     user.run();
     user.sees("Is it the right one?");
+}
+
+#[test]
+fn forgetting_a_host() {
+    let key = [1; 32];
+    // `add` takes no patterns.
+    let of = |names: &str, key| line("NAMES", key).replace("NAMES", names);
+    let stay = [
+        "# host ssh-ed25519 AAAA\n".to_string(),
+        line("other", &key),
+        "host ssh-rsa AAAA\n".to_string(),
+        of("@revoked host", &key),
+        "\n nonsense\n".to_string(),
+        line("[host]:2222", &key),
+    ];
+    let go = [
+        line("host", &key),
+        of("HOST,more", &[2; 32]),
+        of("h*", &[3; 32]),
+    ];
+    let mut file = String::new();
+    for (i, line) in stay.iter().enumerate() {
+        file += line;
+        file += go.get(i).map_or("", |l| l);
+    }
+    // The last line has no end.
+    let mut bytes = (file + line("host", &key).trim_end()).into_bytes();
+    assert!(forget(&mut bytes, "host"));
+    assert_eq!(String::from_utf8(bytes.clone()).unwrap(), stay.concat());
+    assert!(!forget(&mut bytes, "host"));
+    assert_eq!(bytes, stay.concat().as_bytes());
+    assert!(!forget(&mut vec![], "host"));
 }
 
 #[test]
@@ -479,8 +511,23 @@ fn without_a_card() {
     user.server.host = SigningKey::from_seed(&[9; 32]);
     user.connect();
     user.run();
-    user.sees("switch the terminal off and on again");
+    user.sees("choose \"Forget the key of the host\", then connect again.");
     assert_eq!(user.server.kexes, 0);
+    // The user makes the terminal forget the first one.
+    user.session.forget_host_key();
+    let mut other = user;
+    other.types("\r");
+    assert!(other.session.take_reconnect());
+    other.server = Server::new();
+    other.server.host = SigningKey::from_seed(&[9; 32]);
+    other.connect();
+    other.run();
+    other.sees("Is it the right one?");
+    other.types("n");
+    let mut user = with_card(None);
+    user.no_read = Some(Error::NO_CARD);
+    user.run();
+    user.types("y");
     // A card at last: the key gets there without a question.
     user.no_read = None;
     again(&mut user);

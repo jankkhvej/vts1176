@@ -150,6 +150,13 @@ impl Input {
         }
     }
 
+    /// Ask about the host's key again.
+    pub fn forget_host_key(&mut self) {
+        if let Some(ssh) = self.network.ssh() {
+            ssh.session.forget_host_key();
+        }
+    }
+
     /// The terminal has another size: the host must know.
     pub fn resize(&mut self, (cols, rows): (u16, u16)) {
         if let Some(ssh) = self.network.ssh() {

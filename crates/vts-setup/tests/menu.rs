@@ -4,6 +4,7 @@ use vts_core::screen::Screen;
 use vts_core::settings::{self, parse};
 use vts_core::strings::{Locale, Setup};
 use vts_files::{Done, Error, Job, Outcome};
+use vts_session::known_hosts;
 use vts_setup::{Draft, Menu};
 use vts_term::Alacritty;
 
@@ -138,6 +139,7 @@ fn the_first_look() {
     Name or address                box.example
     Port                           22
     User                           me
+    Forget the key of the host
 
   Terminal
     Language                       English (US)
@@ -146,8 +148,7 @@ fn the_first_look() {
     Cursor                         block
     Cursor blinks                  yes
     Colours
-
-  Keyboard                                                                    ↓
+                                                                              ↓
 
 
 
@@ -191,6 +192,7 @@ fn all_texts_have_room_on_80_columns() {
         let hints = [
             s.hint_host,
             s.hint_port,
+            s.hint_forget_host,
             s.hint_language,
             s.hint_font,
             s.hint_cursor,
@@ -662,6 +664,125 @@ fn a_reason_for_opening_stays_until_a_key() {
     assert!(!t.sees("No answer."));
 }
 
+/// The menu wants the keys of known hosts; this is what the card has.
+fn known(t: &mut Test, outcome: Outcome) {
+    let path = known_hosts::FILE.into();
+    assert_eq!(t.menu.take_job(), Some(Job::Read { path }));
+    t.done(outcome);
+}
+
+fn text(text: &str) -> Outcome {
+    Ok(Done::Read(text.as_bytes().to_vec().into()))
+}
+
+#[test]
+fn forgetting_the_key_of_the_host() {
+    let host = "box.example ssh-ed25519 AAAA\n";
+    let port = "[box.example]:2222 ssh-ed25519 AAAA\n";
+    let mut t = Test::open(FILE);
+    t.go_to(s().forget_host);
+    // Only a clear answer counts.
+    for no in ["n", ESC] {
+        t.keys(&["\r", "x", "\r", " "]);
+        assert!(t.sees("box.example: Forget the key of this host? Y: yes, N: no."));
+        t.keys(&[no]);
+        assert!(!t.sees("Forget the key of this host?"));
+        assert!(!t.menu.take_forgotten() && t.menu.take_job().is_none());
+    }
+    t.keys(&["\r", "y"]);
+    assert!(t.menu.take_forgotten() && !t.menu.take_forgotten());
+    known(&mut t, text(&(host.to_owned() + port)));
+    let Some(Job::Save {
+        path,
+        bytes,
+        keep_old: true,
+    }) = t.menu.take_job()
+    else {
+        panic!("nothing is saved");
+    };
+    assert_eq!((&*path, &*bytes), (known_hosts::FILE, port.as_bytes()));
+    // Keys do not count until it is done.
+    t.keys(&[HOME, "\r"]);
+    assert!(!t.sees(s().host_forgotten));
+    t.done(Ok(Done::Saved));
+    assert!(t.sees(s().host_forgotten));
+    assert_eq!(t.chosen().trim(), s().forget_host);
+    // It is no change of the settings.
+    t.keys(&[ESC]);
+    assert!(t.menu.is_closed() && t.menu.take_settings().is_none());
+}
+
+#[test]
+fn forgetting_a_host_that_the_card_does_not_know() {
+    let forget = |file: &str| {
+        let mut t = Test::open(file);
+        t.go_to(s().forget_host);
+        t.keys(&["\r", "y"]);
+        t
+    };
+    for outcome in [text("other ssh-ed25519 AAAA\n"), Err(Error::NO_FILE)] {
+        let mut t = forget(FILE);
+        known(&mut t, outcome);
+        // It may have been in the memory only.
+        assert!(t.menu.take_forgotten() && t.sees(s().host_forgotten));
+        assert_eq!(t.menu.take_job(), None);
+    }
+    // The menu says what is wrong with the card, also when saving.
+    let mut t = forget(FILE);
+    known(&mut t, Err(Error::NO_CARD));
+    assert!(t.menu.take_forgotten() && t.sees("known_hosts: there is no SD card."));
+    // The port as it is shown counts, also before it is saved.
+    let mut t = Test::open(FILE);
+    t.go_to(s().port);
+    t.keys(&["\r", CLEAR, "7", "\r", DOWN, DOWN, "\r", "y"]);
+    known(&mut t, text("[box.example]:7 ssh-ed25519 AAAA\n"));
+    assert!(matches!(t.menu.take_job(), Some(Job::Save { .. })));
+    t.done(Err(Error::TooLarge));
+    assert!(t.sees("known_hosts: the file is too large."));
+    // Without a host there is nothing to forget.
+    let mut t = forget("");
+    assert!(!t.menu.take_forgotten() && t.menu.take_job().is_none());
+}
+
+#[test]
+fn forgetting_waits_for_the_first_look() {
+    let mut t = Test::waiting(Draft::new(FILE), (80, 24));
+    t.go_to(s().forget_host);
+    t.keys(&["\r", "y"]);
+    assert!(!t.menu.take_forgotten());
+    t.read(FILE);
+    t.keys(&["y"]);
+    known(&mut t, Err(Error::NO_FILE));
+    assert!(t.menu.take_forgotten());
+}
+
+#[test]
+fn texts_about_a_forgotten_host_have_room() {
+    let name = "a-rather-long-name.of-a-host.example";
+    for locale in Locale::ALL {
+        let code = locale.code();
+        let mut t = Test::open(&format!(
+            "[host]\nname = \"{name}\"\n[terminal]\nlanguage = \"{code}\"\n"
+        ));
+        let s = &locale.strings().setup;
+        t.go_to(s.forget_host);
+        let message = |t: &mut Test| {
+            let rows = t.look();
+            format!("{} {}", rows[21].trim(), rows[22].trim())
+        };
+        t.keys(&["\r"]);
+        assert_eq!(
+            message(&mut t).trim(),
+            format!("{name}: {}", s.ask_forget_host)
+        );
+        t.keys(&["y"]);
+        known(&mut t, Err(Error::NO_FILE));
+        assert_eq!(message(&mut t).trim(), s.host_forgotten);
+        // The message about a changed key names the line of the menu.
+        assert!(locale.strings().host_key_replace.contains(s.forget_host));
+    }
+}
+
 /// Any keys, on any screen, with any luck with the card: no panic, and what is in use or on
 /// the card is always understood.
 #[test]
@@ -680,16 +801,28 @@ fn any_keys() {
     ];
     let mut card = FILE.to_owned();
     let mut draft = Draft::new(FILE);
-    let (mut saved, mut closed) = (0, 0);
+    let (mut saved, mut closed, mut forgotten) = (0, 0, 0);
     for _ in 0..600 {
         let size = (random(140) as u16 + 1, random(60) as u16 + 1);
         let mut t = Test::waiting(draft, size);
+        if random(4) == 0 {
+            // Random keys seldom come this far.
+            t.keys(&[HOME, DOWN, DOWN, DOWN, DOWN]);
+        }
         for _ in 0..400 {
             t.keys(&[keys[random(keys.len())]]);
             if random(4) == 0 {
                 match t.menu.take_job() {
                     None => {}
                     Some(_) if random(4) == 0 => t.done(Err(Error::NO_CARD)),
+                    Some(Job::Read { path }) if path == known_hosts::FILE => {
+                        t.done(text("* ssh-ed25519 AAAA\n"));
+                    }
+                    Some(Job::Save { path, bytes, .. }) if path == known_hosts::FILE => {
+                        assert!(bytes.is_empty());
+                        forgotten += 1;
+                        t.done(Ok(Done::Saved));
+                    }
                     Some(Job::Read { .. }) => {
                         t.done(Ok(Done::Read(card.clone().into_bytes().into())));
                     }
@@ -715,6 +848,9 @@ fn any_keys() {
         }
         draft = t.menu.into_draft();
     }
-    assert!(saved > 20 && closed > 100, "{saved} saved, {closed} closed");
+    assert!(
+        saved > 20 && closed > 100 && forgotten > 5,
+        "{saved} saved, {closed} closed, {forgotten} forgotten"
+    );
     assert!(card.starts_with("# My terminal.\n[host]\n"));
 }

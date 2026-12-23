@@ -217,11 +217,11 @@ On the board (23 Dec 2026) both ways to log in work against OpenSSH on the Mac: 
 
 - The format is OpenSSH's (sshd(8), "SSH_KNOWN_HOSTS FILE FORMAT"), so the file can be read, prepared and corrected on a computer. Names with a port, lists, patterns and `@revoked` work. Lines with hashed names are passed over, because they need SHA-1, which we do not have, and so are certification authorities and all keys but Ed25519; the user is then asked. What we do not understand stays in the file.
 - The file is read for every connection, when the host has proven that it owns its key, and once more after the user has accepted a new key, just before it is saved: the card may have been changed in between. The login waits for the card, which takes about 0.1 s.
-- A changed or revoked key ends the connection. The message names the file and the line. Until the setup menu can replace a key, the line is deleted on a computer; then Enter connects again, without switching off.
+- A changed or revoked key ends the connection. The message names the file and the line. If the user knows why the key changed, the setup menu forgets the old one ("Forget the key of the host", Y to confirm), and the next connection asks about the new one. The menu takes out all lines that match the host, also those with other hosts in them, because one that stayed would block it again; those hosts are then asked about once more. Revoked keys stay. The old file is kept as `known_hosts.bak`.
 - Without a card, or if saving fails, the terminal says so, goes on, and remembers the key until it is switched off. If the card is there later, the key is saved with the next connection.
 - The session only says what it wants from the card; the main loop carries the jobs. A job's outcome comes back to whoever asked for it, and one that comes after the connection has ended does not count for the next connection.
 
-In QEMU the key of `sshd` is accepted at the first boot, `ssh-keygen -F` finds it on the card, the second boot asks nothing, and another host at the same address is refused.
+In QEMU the key of `sshd` is accepted at the first boot, `ssh-keygen -F` finds it on the card, the second boot asks nothing, and another host at the same address is refused until the menu has forgotten the first one's key.
 
 OpenSSH has used the hybrid post-quantum key exchange mlkem768x25519-sha256 by default since 10.0. Since 10.1 the `ssh` client warns when a non-post-quantum exchange is used, and since 10.6 `sshd` logs it (option `WarnWeakCrypto`). curve25519-sha256 still works and nothing has been deprecated, so the MVP uses it and the server logs one line per connection. Hybrid ML-KEM follows once a vetted ML-KEM implementation exists (HACL\* has none).
 

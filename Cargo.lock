@@ -525,6 +525,7 @@ dependencies = [
  "vts-core",
  "vts-fat",
  "vts-files",
+ "vts-session",
  "vts-term",
 ]
 
