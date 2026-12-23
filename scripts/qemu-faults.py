@@ -457,6 +457,23 @@ user = "{sshd.user}"
     return None, "\n".join(texts)
 
 
+def secret_of(key: pathlib.Path) -> tuple[bytes, bytes]:
+    """The 32 secret bytes in a key file without a passphrase, and the longest piece of
+    the file's text that is made of nothing but them."""
+    lines = key.read_bytes().splitlines()[1:-1]
+    plain = base64.b64decode(b"".join(lines))
+    said = subprocess.run(["ssh-keygen", "-y", "-P", "", "-f", key], check=True, capture_output=True, text=True)
+    at = plain.rindex(base64.b64decode(said.stdout.split()[1])[-32:]) - 32
+    # Four characters are three bytes.
+    first, last = -(-at // 3) * 4, (at + 32) // 3 * 4
+    pieces = [line[max(first - n * 70, 0):max(last - n * 70, 0)] for n, line in enumerate(lines)]
+    return plain[at:at + 32], max(pieces, key=len)
+
+
+def type_keys(text: str) -> str:
+    return "\n".join(f"sendkey {k}" for k in (*text, "ret"))
+
+
 def key_login(image: pathlib.Path) -> tuple[str | None, str]:
     """Log in with a key that ssh-keygen made, from the card: once without a passphrase
     and once with one, which is typed. Afterwards neither the secret key as it is in the
@@ -468,11 +485,7 @@ def key_login(image: pathlib.Path) -> tuple[str | None, str]:
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "test", "-f", key], check=True)
         shutil.copyfile(f"{key}.pub", sshd.dir / "keys")
         opened = key.read_bytes()
-        plain = base64.b64decode(b"".join(opened.splitlines()[1:-1]))
-        public = base64.b64decode(pathlib.Path(f"{key}.pub").read_text().split()[1])[-32:]
-        seed = plain[plain.rindex(public) - 32:plain.rindex(public)]
-        # The line of the file with the most of the seed in it.
-        line = opened.splitlines()[1 + (plain.index(seed) + 16) * 4 // 3 // 70]
+        seed, line = secret_of(key)
         subprocess.run(["ssh-keygen", "-q", "-p", "-P", "", "-N", phrase, "-f", key,
                         "-Z", "chacha20-poly1305@openssh.com"], check=True)
         host = f"""
@@ -483,10 +496,9 @@ user = "{sshd.user}"
 """
         yes = (("ssh: host key SHA256", ""), ("timer overflows", "sendkey y"))
         # The question for the passphrase comes when the host key was saved.
-        typed = "\n".join(f"sendkey {k}" for k in (*phrase, "ret"))
         for name, file, then, want in (
             ("open", opened, yes, [r"ssh: key read\n", r"ssh: logged in\n"]),
-            ("locked", key.read_bytes(), (*yes, ("random: seed file saved", ""), ("timer overflows", typed)),
+            ("locked", key.read_bytes(), (*yes, ("random: seed file saved", ""), ("timer overflows", type_keys(phrase))),
              [r"ssh: unlocking the key\n", r"ssh: key unlocked\n", r"ssh: logged in\n"]),
         ):
             folder = pathlib.Path(tmp) / name
@@ -500,6 +512,51 @@ user = "{sshd.user}"
             if missing:
                 return f"{name}: {missing}", "\n".join(texts)
     return None, "\n".join(texts)
+
+
+def new_key(image: pathlib.Path) -> tuple[str | None, str]:
+    """Make a key on the terminal, with a passphrase. ssh-keygen can open it, the next boot
+    logs in with it, and neither the secret key nor the passphrase is left in the memory."""
+    texts = []
+    phrase = "kwz7hdqv"
+    with tempfile.TemporaryDirectory() as tmp, Sshd() as sshd:
+        card = card_with(tmp, f"""
+[host]
+name = "10.0.2.2"
+port = {sshd.port}
+user = "{sshd.user}"
+""")
+        dump = pathlib.Path(tmp) / "memory"
+        # The host takes no passwords and knows no key of ours yet, so the login ends.
+        texts.append(ssh_boot(image, sshd, None, "nothing", (
+            ("ssh: host key SHA256", ""), ("timer overflows", "sendkey y"), ("ssh: error", ""),
+            ("timer overflows", "sendkey k"),
+            ("timer overflows", type_keys(phrase) + "\n" + type_keys(phrase)),
+            ("ssh: key saved", ""), ("timer overflows", f'pmemsave 0 0x20000000 "{dump}"\nquit'),
+        ), card))
+        if missing := check(texts[-1], [r"ssh: host key saved\n", r"ssh: key saved\n"]):
+            return missing, "\n".join(texts)
+        locked, public = read_card(card, "id_ed25519", "id_ed25519.pub")
+        key = pathlib.Path(tmp) / "key"
+        key.write_bytes(locked or b"")
+        key.chmod(0o600)
+        said = subprocess.run(["ssh-keygen", "-q", "-p", "-P", phrase, "-N", "", "-f", key],
+                              capture_output=True, text=True)
+        if said.returncode:
+            return f"a key that ssh-keygen can open: {said.stderr}", "\n".join(texts)
+        shown = subprocess.run(["ssh-keygen", "-y", "-f", key], capture_output=True, text=True).stdout
+        if (public or b"").decode() != shown:
+            return f"the public key {shown!r} on the card, got {public!r}", "\n".join(texts)
+        seed, line = secret_of(key)
+        missing = left_in_memory(
+            dump, b'name = "10.0.2.2"', {"key": seed, "open key file": line, "passphrase": phrase.encode()})
+        if missing:
+            return missing, "\n".join(texts)
+        (sshd.dir / "keys").write_text(shown)
+        texts.append(ssh_boot(image, sshd, None, "ssh: session open", (
+            ("ssh: host key known", ""), ("timer overflows", type_keys(phrase)),
+        ), card))
+        return check(texts[-1], [r"ssh: key unlocked\n", r"ssh: logged in\n"]), "\n".join(texts)
 
 
 def ssh_refused(image: pathlib.Path) -> tuple[str | None, str]:
@@ -732,6 +789,7 @@ def main() -> int:
         ("host key kept on the SD card, with sshd", lambda: known_hosts(image)),
         ("seed file on the SD card, and none of it in memory", lambda: seed_file(image)),
         ("key on the SD card, with and without a passphrase", lambda: key_login(image)),
+        ("key made on the terminal (K)", lambda: new_key(image)),
         ("SSH login refused", lambda: ssh_refused(image)),
         ("USB keyboard on the root port", lambda: usb_keyboard_on_root(image)),
         ("SD card, files saved (vts.run=sd-write-test)", lambda: sd_write(image)),

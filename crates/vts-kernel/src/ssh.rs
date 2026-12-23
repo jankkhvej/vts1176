@@ -244,6 +244,9 @@ impl Ssh {
             },
             State::Open(handle) => self.carry(handle, net),
             State::Closing(handle) => {
+                if self.work(net) {
+                    return true;
+                }
                 let mut socket = net.stack.tcp_socket(handle);
                 if socket.can_send()
                     && let Ok(n) = socket.send_slice(self.session.output())
@@ -271,6 +274,9 @@ impl Ssh {
                 false
             }
             State::Ended => {
+                if self.work(net) {
+                    return true;
+                }
                 if self.session.take_reconnect() {
                     self.state = State::Waiting;
                     return true;
@@ -278,6 +284,16 @@ impl Ssh {
                 false
             }
         }
+    }
+
+    /// What the session does without a connection. True: there is more to do.
+    fn work(&mut self, net: &mut Net) -> bool {
+        if self.rest {
+            return false;
+        }
+        let step = self.session.work(net.random);
+        self.rest |= step == Step::Slow;
+        step != Step::Idle
     }
 
     fn ask(&mut self, kind: DnsType, net: &mut Net) -> bool {

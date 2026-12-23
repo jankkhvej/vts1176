@@ -127,7 +127,8 @@ Until there is a setup menu, write the settings by hand: copy
 layouts, font, rotation, colours and a fixed network address. Mistakes in it are
 reported on the screen. The terminal shows the fingerprint of the host's key, keeps the key in
 `known_hosts` (OpenSSH's format) once you accept it, and logs in with the key in `id_ed25519` (OpenSSH's format, encrypted with
-`chacha20-poly1305@openssh.com` or not at all) or asks for the password. Without a host it runs a demo.
+`chacha20-poly1305@openssh.com` or not at all) or asks for the password. When a session
+has ended, the key K makes such an SSH key and shows the line for the host. Without a host it runs a demo.
 
 ## Contributing
 
