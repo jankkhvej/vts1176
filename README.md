@@ -12,7 +12,8 @@ for the ARM1176JZF-S core inside the BCM2835.
 > built-in Terminus font, including software screen rotation. The terminal
 > engine is linked in and checked at boot (memory and speed), but nothing draws
 > it yet. USB keyboards and the Ethernet port work on the board, with IPv4
-> (DHCP), IPv6 (SLAAC), DNS and answers to pings; there is no SSH yet. A macOS
+> (DHCP), IPv6 (SLAAC), DNS and answers to pings. A first SSH session works in
+> QEMU and has not been tried on the board yet. A macOS
 > desktop harness runs a local shell in a window with the same keyboard code and
 > the chosen terminal engine (a no_std fork of `alacritty_terminal`,
 > `TERM=xterm-256color`). See the [project brief](docs/brief.md).
@@ -60,6 +61,7 @@ crates/vts-term/     terminal state behind Screen (no_std): the alacritty fork d
 crates/vts-alacritty/ no_std fork of alacritty_terminal 0.26 grid and term (Apache-2.0)
 crates/vts-vte/      fork of the vte 0.15 escape sequence parser (Apache-2.0 OR MIT)
 crates/vts-xarxa/    cut-down fork of the xarxa 0.15 TCP/IP stack (0BSD)
+crates/vts-session/  an SSH session as the user sees it (no_std): questions, messages, typing
 crates/vts-sunset/   SSH client: cut-down fork of sunset (0BSD)
 crates/vts-desktop/  macOS test harness: minifb window + local shell on a PTY
 crates/vts-kernel/   bare-metal kernel.img for the Pi: startup, MMU and caches, exception
@@ -96,16 +98,23 @@ cargo run -p vts-desktop -- --script crates/vts-desktop/scripts/vttest-1-2.vts -
 cargo run -p vts-desktop -- --script crates/vts-desktop/scripts/layouts.vts --out /tmp/layouts --cols 40 --rows 8
 scripts/build-kernel.sh        # -> target/kernel.img
 scripts/vendor.py              # after a dependency change: re-vendor (needs network)
-scripts/vendor.py --check      # audits complete, third_party/ unchanged (offline)
+scripts/vendor.py --tree       # write cargo-tree.txt after a change between our own crates (offline)
+scripts/vendor.py --check      # audits complete, third_party/ and cargo-tree.txt as they should be (offline)
 scripts/run-qemu.sh            # boot it in QEMU raspi1ap (--cmdline "..."); quit with Ctrl-A X
 scripts/qemu-faults.py         # boot checks (MMU, timer interrupt), then one boot per
-                               # deliberate fault, checking each report, and the
-                               # watchdog reset note
+                               # deliberate fault, checking each report, the
+                               # watchdog reset note, USB, network, and SSH with
+                               # this computer's /usr/sbin/sshd
 ```
 
 On a real Pi 1, copy `target/kernel.img` and `boot/config.txt` to the FAT boot
 partition next to the Raspberry Pi firmware (`bootcode.bin`, `start.elf`,
 `fixup.dat`). The serial console is on GPIO 14/15 at 115200 8N1.
+
+Until there is a setup menu, the host is a word in `cmdline.txt` on the same
+partition: `vts.ssh=user@host` (or `user@host:port`), and `vts.lang=en_US`, `en_GB`,
+`uk_UA` or `pl_PL` for the language. The terminal shows the fingerprint of the host's key
+and asks for the password. Without `vts.ssh` it runs a demo.
 
 ## Contributing
 

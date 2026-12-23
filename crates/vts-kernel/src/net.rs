@@ -1,6 +1,6 @@
 //! The network phase of the main loop: frames between the USB network
 //! adapter and the TCP/IP stack (`vts-xarxa`), and what the stack does with
-//! time.
+//! time. The SSH session runs in this phase as well (ssh.rs).
 //!
 //! The IPv4 address, the router and the DNS servers come from DHCP, the IPv6
 //! ones from router advertisements. The stack answers pings by itself. With
@@ -28,6 +28,7 @@ use xarxa::wire::{DnsType, IpAddr, IpCidr};
 use xarxa::{Stack, StaticPool};
 
 use crate::console;
+use crate::ssh::{self, Ssh};
 use crate::text::Line;
 use crate::timer;
 use crate::usb::Usb;
@@ -151,6 +152,7 @@ pub struct Network {
     /// Without an Ethernet address or random numbers the network stays off.
     off: bool,
     lookup: Option<&'static str>,
+    ssh: Option<Ssh>,
     /// When to ask the stack again, if nothing else happens.
     next_poll: u64,
 }
@@ -175,8 +177,27 @@ impl Network {
             running: None,
             off: mac.is_none(),
             lookup,
+            ssh: None,
             next_poll: 0,
         }
+    }
+
+    pub fn set_ssh(&mut self, ssh: Ssh) {
+        self.ssh = Some(ssh);
+        if self.off {
+            self.turn_off();
+        }
+    }
+
+    /// The SSH session, if there is a host. After typing into it or reading
+    /// from it call [`wake`](Self::wake).
+    pub fn ssh(&mut self) -> Option<&mut Ssh> {
+        self.ssh.as_mut()
+    }
+
+    /// The session has something to do.
+    pub fn wake(&mut self) {
+        self.next_poll = 0;
     }
 
     /// Start the stack once there is a random seed for its ports and sequence
@@ -219,6 +240,9 @@ impl Network {
 
     pub fn turn_off(&mut self) {
         self.off = true;
+        if let Some(ssh) = &mut self.ssh {
+            ssh.session.trouble(vts_session::Trouble::NoRandom);
+        }
     }
 
     /// Take the frames that came in, until `end` at most, let the stack work
@@ -270,6 +294,12 @@ impl Network {
             if taken > 0 || due || now >= self.next_poll {
                 self.next_poll = net.poll(now, self.lookup, log);
                 due = false;
+                if let Some(ssh) = &mut self.ssh
+                    && net.ssh(ssh, random, end, log)
+                {
+                    // Sent at once, and the session goes on.
+                    self.next_poll = net.poll(now, self.lookup, log).min(now);
+                }
             }
             host.set_groups(self.queues.borrow().groups);
             // The adapter takes one frame at a time. Room in the queue lets
@@ -312,8 +342,12 @@ impl Network {
             s.errors
         )?;
         match self.running.as_ref().and_then(|r| r.lease.as_ref()) {
-            Some(lease) => write!(log, "; address {}\r\n", lease.address),
-            None => write!(log, "; no address\r\n"),
+            Some(lease) => write!(log, "; address {}", lease.address)?,
+            None => write!(log, "; no address")?,
+        }
+        match self.ssh.as_ref().map(|s| s.session.dropped()) {
+            Some(n) if n > 0 => write!(log, "; {n} keys dropped\r\n"),
+            _ => write!(log, "\r\n"),
         }
     }
 }
@@ -362,6 +396,23 @@ impl Running {
         }
         let wait = u64::from(next.saturating_duration_since(at).as_millis()) * 1000;
         now + wait.clamp(1000, POLL_US)
+    }
+
+    /// Let the SSH session work. True: it has more to do.
+    fn ssh(&mut self, ssh: &mut Ssh, random: &mut Random, end: u64, log: &mut impl Write) -> bool {
+        let mut addresses = self.addresses.iter();
+        let online = self.lease.is_some()
+            || addresses.any(|(a, used)| match a {
+                IpCidr::V6(a) => *used && !a.address().is_unicast_link_local(),
+                IpCidr::V4(_) => false,
+            });
+        let mut net = ssh::Net {
+            stack: &mut self.stack,
+            dns: self.dns.as_mut(),
+            random,
+            online,
+        };
+        ssh.run(&mut net, end, log)
     }
 
     /// Addresses, routes or DNS servers may have changed.

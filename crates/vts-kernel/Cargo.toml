@@ -23,6 +23,10 @@ vts-crypto.workspace = true
 # The terminal engine: our alacritty_terminal fork driven by our vte copy.
 vts-term = { path = "../vts-term" }
 
+# The SSH client: our sunset fork, and the session around it.
+sunset = { package = "vts-sunset", path = "../vts-sunset" }
+vts-session = { path = "../vts-session" }
+
 # USB host core; the controller is driven in usb.rs.
 vts-usb.workspace = true
 # The TCP/IP stack: our xarxa fork.

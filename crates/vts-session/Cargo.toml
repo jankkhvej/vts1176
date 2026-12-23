@@ -1,0 +1,14 @@
+[package]
+name = "vts-session"
+description = "An SSH session as the user sees it: questions, messages, typing and the host's output, between the SSH client and the terminal."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Already in the tree for OSC 52; here for the fingerprint of host keys.
+base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
+sunset = { package = "vts-sunset", path = "../vts-sunset" }
+vts-core.workspace = true
+vts-crypto.workspace = true

@@ -475,9 +475,21 @@ dependencies = [
  "vts-board",
  "vts-core",
  "vts-crypto",
+ "vts-session",
+ "vts-sunset",
  "vts-term",
  "vts-usb",
  "vts-xarxa",
+]
+
+[[package]]
+name = "vts-session"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "vts-core",
+ "vts-crypto",
+ "vts-sunset",
 ]
 
 [[package]]

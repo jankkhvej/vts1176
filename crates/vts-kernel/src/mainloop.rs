@@ -4,8 +4,10 @@
 //! next frame or timer.
 //!
 //! USB and the network are also served while the loop would sleep, so a
-//! transfer that ends is followed by the next one at once. There is no
-//! TCP/IP yet, so the host is a demo source: a page that
+//! transfer that ends is followed by the next one at once.
+//!
+//! With `vts.ssh=user@host` in `cmdline.txt` the screen belongs to the SSH
+//! session (ssh.rs), all rows of it. Without it the host is a demo source: a page that
 //! shows what the renderer draws (`vts_core::sample::demo_page`), then
 //! sample lines scrolling through the region above the status line, first
 //! one line at a time, then as fast as the parser budget allows. Typing on
@@ -112,6 +114,8 @@ enum Part {
     Lines,
     Scroll,
     Typing,
+    /// No demo: a real host.
+    Session,
 }
 
 impl Part {
@@ -121,6 +125,7 @@ impl Part {
             Part::Lines => "lines",
             Part::Scroll => "scroll",
             Part::Typing => "typing",
+            Part::Session => "session",
         }
     }
 }
@@ -311,13 +316,16 @@ pub fn run(
     let start = timer::now();
     let _ = timers.schedule(TimerId::Status, start + STATUS_US);
     let _ = timers.schedule(TimerId::Log, start + LOG_US);
-    let _ = timers.schedule(TimerId::DemoPart, start + DEMO_PART_US);
+    let session = input.start_session((cols, rows));
+    if !session {
+        let _ = timers.schedule(TimerId::DemoPart, start + DEMO_PART_US);
+    }
     let _ = timers.schedule(TimerId::Heartbeat, start + HEARTBEAT_US);
     let mut timer_overflows = 0u32;
     let mut serial = SerialLine::new();
 
-    let mut part = Part::Page;
-    let mut page_pending = true;
+    let mut part = if session { Part::Session } else { Part::Page };
+    let mut page_pending = !session;
     // Bytes from the keyboard on their way to the "host".
     let mut typed = Typed::new();
     let mut line_no = 0u32;
@@ -341,11 +349,14 @@ pub fn run(
 
         // 1. Keyboard, with the USB transfers behind it.
         note::set(Reason::Running(Phase::Usb));
+        input.new_frame();
         input.poll_usb();
         let pressed = input.keys(screen.key_modes(), &mut serial, &mut |b| {
             typed.push(b.as_bytes())
         });
-        if pressed {
+        if session {
+            typed.to_host(&mut input);
+        } else if pressed {
             if part != Part::Typing {
                 part = Part::Typing;
                 page_pending = true;
@@ -427,8 +438,17 @@ pub fn run(
                 });
             }
         }
-        if parse {
+        if parse && !session {
             typed.show(&mut screen);
+        }
+        while parse && session && timer::now() < parse_end {
+            let len = input.from_host(SLICE, |text| {
+                dropped_lines += memory::feed(&mut screen, text, limit, in_use);
+            });
+            win.bytes += len;
+            if len == 0 {
+                break;
+            }
         }
         while parse && part == Part::Scroll && timer::now() < parse_end {
             let mut len = 0;
@@ -446,8 +466,14 @@ pub fn run(
             dropped_lines += memory::feed(&mut screen, &slice[..len], limit, in_use);
             win.bytes += len;
         }
-        // Answers to host queries have nowhere to go yet.
-        while screen.take_reply(&mut slice) > 0 {}
+        // Answers to the host's questions; the demo asks none.
+        loop {
+            let len = screen.take_reply(&mut slice);
+            if len == 0 {
+                break;
+            }
+            input.to_host(&slice[..len]);
+        }
         if parse {
             win.parser
                 .record((timer::now() - parse_start) as u32, PARSER_BUDGET_US);
@@ -472,15 +498,17 @@ pub fn run(
                     } else {
                         1
                     };
-                    status_line(
-                        &mut screen,
-                        (cols, rows),
-                        &last,
-                        full_redraw_us,
-                        part,
-                        pages,
-                        &input,
-                    );
+                    if !session {
+                        status_line(
+                            &mut screen,
+                            (cols, rows),
+                            &last,
+                            full_redraw_us,
+                            part,
+                            pages,
+                            &input,
+                        );
+                    }
                     now + STATUS_US
                 }
                 TimerId::Log => {
@@ -503,7 +531,7 @@ pub fn run(
                     part = match part {
                         Part::Page => Part::Lines,
                         Part::Lines => Part::Scroll,
-                        Part::Scroll | Part::Typing => {
+                        Part::Scroll | Part::Typing | Part::Session => {
                             page_pending = true;
                             Part::Page
                         }
@@ -554,12 +582,15 @@ pub fn run(
     }
 }
 
-/// What the keyboard sends, shown on the screen as there is no host yet:
-/// text as it is, Enter, Tab and Backspace as they work in a shell, other
+/// What the keyboard sends in one frame. Without a host it is shown on the
+/// screen: text as it is, Enter, Tab and Backspace as they work in a shell, other
 /// control characters as `^X`.
 struct Typed {
     buf: [u8; 256],
     len: usize,
+    /// Where each key ends: the session looks at one key at a time.
+    ends: [u16; 32],
+    keys: usize,
 }
 
 impl Typed {
@@ -567,15 +598,32 @@ impl Typed {
         Typed {
             buf: [0; 256],
             len: 0,
+            ends: [0; 32],
+            keys: 0,
         }
     }
 
     /// Bytes that do not fit are dropped, a whole key at a time.
     fn push(&mut self, bytes: &[u8]) {
-        if let Some(room) = self.buf[self.len..].get_mut(..bytes.len()) {
+        if let Some(room) = self.buf[self.len..].get_mut(..bytes.len())
+            && let Some(end) = self.ends.get_mut(self.keys)
+        {
             room.copy_from_slice(bytes);
             self.len += bytes.len();
+            *end = self.len as u16;
+            self.keys += 1;
         }
+    }
+
+    fn to_host(&mut self, input: &mut Input) {
+        let mut start = 0;
+        for &end in &self.ends[..self.keys] {
+            input.to_host(&self.buf[start..usize::from(end)]);
+            start = usize::from(end);
+        }
+        // It may have been a password.
+        vts_crypto::wipe(&mut self.buf[..self.len]);
+        (self.len, self.keys) = (0, 0);
     }
 
     fn show(&mut self, screen: &mut Alacritty) {
@@ -588,7 +636,7 @@ impl Typed {
                 _ => screen.feed(&[b]),
             }
         }
-        self.len = 0;
+        (self.len, self.keys) = (0, 0);
     }
 }
 

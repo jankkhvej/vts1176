@@ -21,6 +21,7 @@ pub mod memory;
 pub mod render;
 pub mod sample;
 pub mod screen;
+pub mod strings;
 
 /// Product name, shown on the boot screen and in logs. Not translated.
 pub const NAME: &str = "VTS1176";

@@ -19,6 +19,8 @@ pub const KEXREPLY: u8 = 31;
 /// Sees every payload the server sends and says what is sent instead.
 pub type Tamper = Box<dyn FnMut(Vec<u8>) -> Vec<Vec<u8>>>;
 
+type Once = Box<dyn FnOnce(&mut Server)>;
+
 pub struct Server {
     pub version: &'static str,
     client_version: Option<Vec<u8>>,
@@ -38,6 +40,7 @@ pub struct Server {
     sending_kex: bool,
     waiting: Vec<Vec<u8>>,
     sent_close: bool,
+    before: Option<(u8, Once)>,
     sess_id: Option<[u8; 32]>,
     pub kexes: usize,
     pub tamper: Tamper,
@@ -89,6 +92,7 @@ impl Server {
             sending_kex: false,
             waiting: vec![],
             sent_close: false,
+            before: None,
             sess_id: None,
             kexes: 0,
             tamper: Box::new(|p| vec![p]),
@@ -102,6 +106,11 @@ impl Server {
             lengths: vec![],
             typed: vec![],
         }
+    }
+
+    /// Call `f` once, just before the first packet of this kind is sent.
+    pub fn sent_before(&mut self, kind: u8, f: impl FnOnce(&mut Server) + 'static) {
+        self.before = Some((kind, Box::new(f)));
     }
 
     pub fn start(&mut self) {
@@ -140,6 +149,9 @@ impl Server {
         if self.sending_kex && payload[0] >= 50 {
             self.waiting.push(payload);
             return;
+        }
+        if let Some((_, f)) = self.before.take_if(|(kind, _)| *kind == payload[0]) {
+            f(self);
         }
         self.sent_close |= payload[0] == 97;
         for payload in (self.tamper)(payload) {
@@ -222,8 +234,10 @@ impl Server {
             .expect("unknown packet from the client");
         // While keys are exchanged the client may send nothing else.
         let kex = p.category() == Category::Kex;
-        assert!(kex || (self.dec.is_some() && self.next_dec.is_none()));
-        assert!(kex || self.client_init.is_empty());
+        // But to give up.
+        let fine = kex || matches!(p, Packet::Disconnect(_));
+        assert!(fine || (self.dec.is_some() && self.next_dec.is_none()));
+        assert!(fine || self.client_init.is_empty());
         if !kex {
             self.got.push(payload.clone());
         }

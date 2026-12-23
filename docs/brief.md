@@ -163,7 +163,7 @@ The seed file and the stored SSH key need the SD card driver; until then the gen
 
 Secrets after a crash (23 Dec 2026): RAM survives a reset, so each boot clears the stacks first and then all the RAM where a heap can have been, before the heap is used. A fault report leaves out the registers while the cryptography is at work (`vts_crypto::quiet`; other code that handles secrets has to use it as well). Both are checked in QEMU: the hang test leaves a value in the heap's RAM and on the stack that must be gone after the reset, and one test faults inside the Poly1305 code. Board result (23 Dec 2026): clearing 175 MB takes 171 ms per boot. The hardware generator passes the check at its normal speed, and its numbers are there before the network adapter is found, so the network does not wait for them. Address, DNS and typing work as before, with no overruns. After the hang test the values were gone, but that proves less than in QEMU, because the firmware also writes to RAM during a restart: of the two copies of the reset note only the one at 16 MB was still there.
 
-**SSH client (23 Dec 2026).** `crates/vts-sunset` is a fork of sunset's main branch at `5f433a7a`, cut down to the client: curve25519-sha256, ssh-ed25519 and chacha20-poly1305@openssh.com. The server, all other algorithms, compression and forwarding are removed, `vts-crypto` replaces all of the crypto crates, and there are no new crates. It is not in the kernel yet. Decisions:
+**SSH client (23 Dec 2026).** `crates/vts-sunset` is a fork of sunset's main branch at `5f433a7a`, cut down to the client: curve25519-sha256, ssh-ed25519 and chacha20-poly1305@openssh.com. The server, all other algorithms, compression and forwarding are removed, `vts-crypto` replaces all of the crypto crates, and there are no new crates. Decisions:
 
 - Much of the code is new, because the client that is left is small and upstream's structure served both sides, several channels and async callers. The price is that upstream changes are ported by hand instead of merged.
 - Strict key exchange (the Terrapin fix) is required; a server without it is refused, and nothing but the key exchange is accepted before the first keys are in use.
@@ -176,6 +176,19 @@ Secrets after a crash (23 Dec 2026): RAM survives a reset, so each boot clears t
 - `LANG` is sent with `env`, and the terminal modes turn on UTF-8 line editing (RFC 8160).
 
 Tested on the Mac: whole connections with a small server of the tests' own, 150,000 random scenarios with broken packets and hostile servers without a panic, and a session with OpenSSH 10.5's `sshd` that renews its keys several times while 6 MB arrive. 23 checks were broken on purpose, one at a time, and the tests noticed each.
+
+**SSH session (23 Dec 2026).** `crates/vts-session` is the session as the user sees it, without hardware and network, tested on the Mac; `crates/vts-kernel/src/ssh.rs` finds the host's address, connects and carries the bytes, in the network phase. Decisions:
+
+- Until there is `terminal.toml`, `cmdline.txt` names the host: `vts.ssh=user@host[:port]` and `vts.lang` (`en_US`, `en_GB`, `uk_UA`, `pl_PL`). Without `vts.ssh` the demo runs. With it all rows of the screen belong to the session.
+- The password is typed on the terminal, never stored, and wiped after use; the screen does not show that anything is typed. `vts.testkey` takes the seed of a throwaway key for tests; it is not shown in the boot log.
+- The fingerprint of an unknown host key is shown as OpenSSH shows it, and only Y goes on (or the key at its place on the Ukrainian layout). Until there is an SD card driver the key is remembered until the terminal is switched off. A changed key blocks the connection, without a way round it.
+- Texts from the host outside the session (banner, reason for the end) are shown without control characters, so they cannot draw a question of ours.
+- After a session the screen keeps its contents, the terminal's modes are reset and Enter connects again. A host that does not answer for 20 s is given up; it is asked after 10 s of silence.
+- 32 KB of text wait between SSH and the parser. Without them only one packet per frame got through, which was 4 KB/s with the small packets a shell sends.
+- After a slow calculation the session waits for the next frame of the main loop.
+- The texts for the user are in one table for all languages (`vts_core::strings`); a missing one does not compile. The serial log stays English.
+
+In QEMU (`qemu-faults.py` with `qemu_ssh.py`) the kernel logs in to OpenSSH's `sshd` on the Mac with a key made for the run. A script there checks `TERM`, `LANG`, the window size, 105 KB of output and typed text, and the exit status comes back. A refused key ends with a message, and Enter tries again. Logging in with a password is tested only against the tests' own server, because `sshd` cannot check passwords without root. Not tried on the board yet.
 
 OpenSSH has used the hybrid post-quantum key exchange mlkem768x25519-sha256 by default since 10.0. Since 10.1 the `ssh` client warns when a non-post-quantum exchange is used, and since 10.6 `sshd` logs it (option `WarnWeakCrypto`). curve25519-sha256 still works and nothing has been deprecated, so the MVP uses it and the server logs one line per connection. Hybrid ML-KEM follows once a vetted ML-KEM implementation exists (HACL\* has none).
 
@@ -192,7 +205,7 @@ OpenSSH has used the hybrid post-quantum key exchange mlkem768x25519-sha256 by d
 - The Caps Lock light is set with SET_REPORT on the control channel (HID 1.11, 7.2.2 and appendix B.1), when the state changes and once for every keyboard that is plugged in. A keyboard that refuses it still types and is not asked again until it is replugged.
 - When an endpoint is given up in the middle of a split transaction, the hub is asked to clear the translator's buffer (CLEAR\_TT\_BUFFER, USB 2.0, 11.17.5 and 11.24.2.3) before a new device gets the same address. Not earlier, because a retry on the same endpoint uses the same buffer. Hubs run with a single translator (their first interface setting), so its number is always 1.
 - Until there is a setup menu, `vts.layouts=pl,ua` in `cmdline.txt` picks the keyboard layouts, the first one active at start; without it all four are there, US first.
-- `vts.keylog=on` writes key events to the serial log, for tests only.
+- `vts.keylog=on` writes key events to the serial log, for tests only. It has no effect together with `vts.ssh`, because passwords are typed there.
 
 In QEMU a keyboard works behind a hub and on the root port, at full and high speed, also after being unplugged and plugged in again (`qemu-faults.py`). On the board (23 Dec 2026) a full-speed keyboard works behind the LAN9512's high-speed hub, also after being moved to the other port. USB and keys take 2 to 6 µs per frame on average and 44 µs at most, with about 245 USB interrupts per second, no lost keys and no overruns in any phase. The Caps Lock light works there too, also after a replug to either port. Clearing the translator's buffer is tested on the simulated bus only: no split transaction had to be given up on the board. A low-speed keyboard has not been tried on the board yet.
 

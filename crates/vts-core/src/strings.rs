@@ -1,0 +1,167 @@
+//! The string table: every text for the user, in English, Ukrainian and
+//! Polish. A text that is missing in one language does not compile.
+//!
+//! The logs on the serial console are for developers and stay English.
+
+/// The language of the texts and the locale the host is told.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Locale {
+    #[default]
+    EnUs,
+    EnGb,
+    UkUa,
+    PlPl,
+}
+
+impl Locale {
+    pub const ALL: [Locale; 4] = [Locale::EnUs, Locale::EnGb, Locale::UkUa, Locale::PlPl];
+
+    /// As in `terminal.toml` and on the kernel's command line.
+    pub fn code(self) -> &'static str {
+        match self {
+            Locale::EnUs => "en_US",
+            Locale::EnGb => "en_GB",
+            Locale::UkUa => "uk_UA",
+            Locale::PlPl => "pl_PL",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Locale> {
+        Self::ALL.into_iter().find(|l| l.code() == code)
+    }
+
+    /// The value of `LANG` for the host.
+    pub fn lang(self) -> &'static str {
+        match self {
+            Locale::EnUs => "en_US.UTF-8",
+            Locale::EnGb => "en_GB.UTF-8",
+            Locale::UkUa => "uk_UA.UTF-8",
+            Locale::PlPl => "pl_PL.UTF-8",
+        }
+    }
+
+    pub fn strings(self) -> &'static Strings {
+        match self {
+            Locale::EnUs | Locale::EnGb => &EN,
+            Locale::UkUa => &UK,
+            Locale::PlPl => &PL,
+        }
+    }
+}
+
+pub struct Strings {
+    pub waiting_for_network: &'static str,
+    /// Followed by the host.
+    pub connecting: &'static str,
+    /// Followed by the host.
+    pub name_not_found: &'static str,
+    pub could_not_connect: &'static str,
+    pub connection_lost: &'static str,
+    /// The network stays off.
+    pub no_random: &'static str,
+    /// The host is not one we can or may talk to.
+    pub not_compatible: &'static str,
+    /// The connection is ended because of what the host sent.
+    pub protocol_error: &'static str,
+    /// Followed by the fingerprint.
+    pub new_host_key: &'static str,
+    /// The keys are Y and N in every language; on the Ukrainian layout the
+    /// key at the place of Y is accepted as well.
+    pub accept_host_key: &'static str,
+    /// Followed by the fingerprint.
+    pub host_key_changed: &'static str,
+    /// Followed by `user@host: `.
+    pub password: &'static str,
+    pub wrong_password: &'static str,
+    pub login_refused: &'static str,
+    pub password_expired: &'static str,
+    pub no_session: &'static str,
+    /// Followed by what the host says.
+    pub host_says: &'static str,
+    pub cancelled: &'static str,
+    pub session_closed: &'static str,
+    pub reconnect: &'static str,
+}
+
+const EN: Strings = Strings {
+    waiting_for_network: "Waiting for the network...",
+    connecting: "Connecting to",
+    name_not_found: "No address found for",
+    could_not_connect: "The host does not answer.",
+    connection_lost: "The connection was lost.",
+    no_random: "The random number generator has failed. No secure connection is possible.",
+    not_compatible: "The host does not offer a connection that is secure enough.",
+    protocol_error: "The connection was ended because of an error:",
+    new_host_key: "This host is not known yet. The fingerprint of its key:",
+    accept_host_key: "Is it the right one? Y: yes, N: no",
+    host_key_changed: "WARNING: the key of this host has changed! Someone may be pretending to be the host. The connection is blocked. The new fingerprint:",
+    password: "Password for",
+    wrong_password: "The host did not accept that.",
+    login_refused: "The host does not accept any way to log in that is available here.",
+    password_expired: "The password has expired. Change it on the host first.",
+    no_session: "The host refused to open a session.",
+    host_says: "The host says:",
+    cancelled: "Cancelled.",
+    session_closed: "The session has ended.",
+    reconnect: "Enter: connect again",
+};
+
+const UK: Strings = Strings {
+    waiting_for_network: "Очікування мережі...",
+    connecting: "З'єднання з",
+    name_not_found: "Не знайдено адреси для",
+    could_not_connect: "Хост не відповідає.",
+    connection_lost: "З'єднання втрачено.",
+    no_random: "Генератор випадкових чисел несправний. Безпечне з'єднання неможливе.",
+    not_compatible: "Хост не пропонує достатньо безпечного з'єднання.",
+    protocol_error: "З'єднання завершено через помилку:",
+    new_host_key: "Цей хост ще не відомий. Відбиток його ключа:",
+    accept_host_key: "Він правильний? Y: так, N: ні",
+    host_key_changed: "УВАГА: ключ цього хоста змінився! Хтось може видавати себе за нього. З'єднання заблоковано. Новий відбиток:",
+    password: "Пароль для",
+    wrong_password: "Хост цього не прийняв.",
+    login_refused: "Хост не приймає жодного з доступних тут способів входу.",
+    password_expired: "Термін дії пароля минув. Спершу змініть його на хості.",
+    no_session: "Хост відмовився відкрити сеанс.",
+    host_says: "Повідомлення хоста:",
+    cancelled: "Скасовано.",
+    session_closed: "Сеанс завершено.",
+    reconnect: "Enter: з'єднатися знову",
+};
+
+const PL: Strings = Strings {
+    waiting_for_network: "Czekam na sieć...",
+    connecting: "Łączenie z",
+    name_not_found: "Nie znaleziono adresu dla",
+    could_not_connect: "Host nie odpowiada.",
+    connection_lost: "Połączenie zostało utracone.",
+    no_random: "Generator liczb losowych nie działa. Bezpieczne połączenie jest niemożliwe.",
+    not_compatible: "Host nie oferuje wystarczająco bezpiecznego połączenia.",
+    protocol_error: "Połączenie zakończono z powodu błędu:",
+    new_host_key: "Ten host nie jest jeszcze znany. Odcisk jego klucza:",
+    accept_host_key: "Czy jest właściwy? Y: tak, N: nie",
+    host_key_changed: "UWAGA: klucz tego hosta się zmienił! Ktoś może się pod niego podszywać. Połączenie zostało zablokowane. Nowy odcisk:",
+    password: "Hasło dla",
+    wrong_password: "Host tego nie przyjął.",
+    login_refused: "Host nie przyjmuje żadnego z dostępnych tu sposobów logowania.",
+    password_expired: "Hasło wygasło. Najpierw zmień je na hoście.",
+    no_session: "Host odmówił otwarcia sesji.",
+    host_says: "Komunikat hosta:",
+    cancelled: "Anulowano.",
+    session_closed: "Sesja zakończona.",
+    reconnect: "Enter: połącz ponownie",
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codes_lead_back_to_their_locale() {
+        for l in Locale::ALL {
+            assert_eq!(Locale::from_code(l.code()), Some(l));
+            assert_eq!(l.lang().strip_suffix(".UTF-8"), Some(l.code()));
+        }
+        assert_eq!(Locale::from_code("de_DE"), None);
+    }
+}

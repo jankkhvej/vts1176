@@ -25,6 +25,7 @@ each directory, with no file missing or extra.
 Run from anywhere inside the repository, with network access:
 
     scripts/vendor.py           # re-vendor, write cargo-tree.txt, check audits
+    scripts/vendor.py --tree    # only write cargo-tree.txt (offline)
     scripts/vendor.py --check   # only check audits and third_party/ (offline)
 
 Needs Python 3.11 or newer (tomllib) and nothing outside the standard
@@ -260,13 +261,36 @@ def stub(path: pathlib.Path) -> None:
     )
 
 
+def dependency_tree() -> str:
+    """The text of cargo-tree.txt."""
+    trees = []
+    for target in TARGETS:
+        skip = [] if target == TARGETS[0] else ["--exclude", KERNEL]
+        tree = cargo(
+            "tree", "--workspace", *skip, "--locked", "--offline",
+            "--target", target, "--edges", "normal,build",
+        )
+        # Local paths stay out of the repository.
+        tree = tree.replace(f"({ROOT}/", "(./")
+        trees.append(
+            f"# cargo tree --workspace {' '.join(skip)}{' ' if skip else ''}"
+            f"--target {target} --edges normal,build\n\n{tree}"
+        )
+    return "\n".join(trees)
+
+
 def main() -> None:
+    if sys.argv[1:] == ["--tree"]:
+        TREE.write_text(dependency_tree())
+        return
     if sys.argv[1:] == ["--check"]:
+        if TREE.read_text() != dependency_tree():
+            raise SystemExit(f"{TREE.name} is out of date: run vendor.py --tree")
         check_third_party()
         report_audits(used_packages())
         return
     if sys.argv[1:]:
-        raise SystemExit("usage: vendor.py [--check]")
+        raise SystemExit("usage: vendor.py [--check | --tree]")
     if VENDOR.exists():
         shutil.rmtree(VENDOR)
     # cargo vendor ignores our [source] replacement by default, so this
@@ -292,20 +316,7 @@ def main() -> None:
             stub(path)
             stubbed.append(path.name)
 
-    trees = []
-    for target in TARGETS:
-        skip = [] if target == TARGETS[0] else ["--exclude", KERNEL]
-        tree = cargo(
-            "tree", "--workspace", *skip, "--locked", "--offline",
-            "--target", target, "--edges", "normal,build",
-        )
-        # Local paths stay out of the repository.
-        tree = tree.replace(f"({ROOT}/", "(./")
-        trees.append(
-            f"# cargo tree --workspace {' '.join(skip)}{' ' if skip else ''}"
-            f"--target {target} --edges normal,build\n\n{tree}"
-        )
-    TREE.write_text("\n".join(trees))
+    TREE.write_text(dependency_tree())
 
     print(f"vendor/: {len(kept)} packages kept, {len(stubbed)} stubbed")
     for name in stubbed:
