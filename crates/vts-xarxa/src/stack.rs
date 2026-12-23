@@ -12,6 +12,7 @@ use crate::error::Malformed;
 use crate::icmp_error::parse_quoted_packet;
 use crate::iface::link_local_addr;
 use crate::iface::{AddIfaceError, Iface, IfaceHandle, IfaceIter, IfaceState, Medium};
+use crate::limit::{Answer, Limits};
 use crate::neighbor::NeighborState;
 use crate::neighbor::{Answer as NeighborAnswer, Key as NeighborKey, NeighborCache, ProbeEvent};
 use crate::rand::Rand;
@@ -53,6 +54,8 @@ pub(crate) struct StackInner {
     /// over loopback, or a local resolution failure error. Its addresses are
     /// ours, which the admission checks for packets from a link refuse.
     pub(crate) local_ingress: bool,
+    /// Modified for VTS1176: how many more answers may go out.
+    pub(crate) limits: Limits,
 }
 
 impl StackInner {
@@ -573,6 +576,7 @@ impl<'d> Stack<'d> {
                 neighbor_cache: NeighborCache::new(),
                 routes: Routes::new(),
                 local_ingress: false,
+                limits: Limits::new(),
             },
             ifaces: Slab::new(),
             sockets: Sockets {
@@ -928,6 +932,7 @@ impl<'d> Stack<'d> {
     ///   this often is what keeps the ones the stack holds comparable with the current time.
     pub fn poll(&mut self, timestamp: Instant) -> Instant {
         let now = timestamp;
+        self.inner.limits.advance(now);
 
         // Everything below that has timers checks them against this clock. The ones
         // that haven't fired count toward when to poll next.
@@ -1347,6 +1352,9 @@ impl<'d> Stack<'d> {
         let Some((route, checksum_caps)) = self.route_reply(arrival, &dst_addr) else {
             return;
         };
+        if !self.inner.limits.take(Answer::Reset) {
+            return;
+        }
         if !crate::tcp::build_tcp_packet_in(&mut buf, route.ip_headroom, repr, &src_addr, &dst_addr, &checksum_caps) {
             trace!("tcp: not enough room for RST");
             return;
@@ -1393,6 +1401,9 @@ impl<'d> Stack<'d> {
                 // allocating one and copying the payload over.
                 if !buf.ensure_headroom(route.ip_headroom + IPV4_HEADER_LEN) {
                     trace!("icmpv4: not enough headroom for echo reply");
+                    return;
+                }
+                if !self.inner.limits.take(Answer::Echo) {
                     return;
                 }
                 buf.set_meta(crate::driver::PacketMeta::default());
@@ -1632,6 +1643,9 @@ impl<'d> Stack<'d> {
                     trace!("icmpv6: not enough headroom for echo reply");
                     return;
                 }
+                if !self.inner.limits.take(Answer::Echo) {
+                    return;
+                }
                 buf.set_meta(crate::driver::PacketMeta::default());
                 {
                     let mut reply_icmp = Icmpv6Packet::new_unchecked(&mut buf);
@@ -1844,6 +1858,9 @@ impl<'d> Stack<'d> {
         let Some((route, checksum_caps)) = self.route_reply(info.iface, &IpAddr::V4(src_addr)) else {
             return;
         };
+        if !self.inner.limits.take(Answer::Error) {
+            return;
+        }
         if !make_icmpv4_error(&mut orig, route.ip_headroom, msg_type, msg_code, &checksum_caps) {
             return;
         }
@@ -1893,6 +1910,9 @@ impl<'d> Stack<'d> {
         let Some((route, checksum_caps)) = self.route_reply(info.iface, &IpAddr::V6(src_addr)) else {
             return;
         };
+        if !self.inner.limits.take(Answer::Error) {
+            return;
+        }
         if !make_icmpv6_error(
             &mut orig,
             route.ip_headroom,
@@ -2012,7 +2032,7 @@ impl StackInner {
             now,
         );
 
-        if for_us && operation == ArpOperation::Request {
+        if for_us && operation == ArpOperation::Request && self.limits.take(Answer::Neighbor) {
             // The reply is built in the request's own buffer, so it needs no
             // other. Nothing of the request is kept: the buffer is laid out
             // anew, with no copy, and every byte of the reply is written below.
@@ -2091,6 +2111,7 @@ impl StackInner {
         // unicast NUD probe). Answer both.
         if (iface.has_solicited_node(dst_addr) || iface.has_ip_addr(dst_addr.into()))
             && iface.has_ip_addr(target_addr.into())
+            && self.limits.take(Answer::Neighbor)
         {
             // Neighbor advert: NA header (24 bytes) plus the target link-layer
             // address option. Nothing of the solicitation is kept: the buffer is

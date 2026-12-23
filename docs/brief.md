@@ -98,7 +98,7 @@ Done 20 Dec 2026 (`crates/vts-kernel/src/mainloop.rs`): after the boot checks th
 
 **How each threat is handled**
 
-- **Ping floods and junk traffic.** The LAN9512’s hardware MAC filter drops frames not addressed to us. Receive work is capped per frame, and ICMP echo and ARP replies are to be rate-limited (10 per second; not done yet, 23 Dec 2026). A flood fills the receive memory of the LAN9512 and is dropped there: the next read from the chip starts only when the frames of the last one were taken; keyboard and screen run anyway because they come first.
+- **Ping floods and junk traffic.** The LAN9512’s hardware MAC filter drops frames not addressed to us. Receive work is capped per frame, and answers that anybody can ask for are limited to 10 per second of each kind: echo replies, ICMP errors, ARP replies with IPv6 neighbour advertisements, and TCP resets (done 23 Dec 2026). As many can go out in one burst. The kinds are counted apart, so a ping flood does not keep the router from finding our hardware address. A flood fills the receive memory of the LAN9512 and is dropped there: the next read from the chip starts only when the frames of the last one were taken; keyboard and screen run anyway because they come first.
 - **Fast host output (`cat` of a huge file).** The parser takes at most its slice, the renderer draws only the latest screen, and TCP flow control pushes back on the host. Ctrl+C still gets through because keyboard input is phase 1.
 - **Holding the space bar.** USB keyboards do not repeat keys; we generate repeats from our own timer, capped at 30 per second. If the SSH send buffer is backed up, pending repeats collapse to one instead of piling up.
 - **USB hotplug, errors and broken devices.** Port changes are flags, handled one step at a time by a small state machine with timeouts. A device that keeps failing gets a port reset with growing back-off (100 ms, 1 s, 10 s), and after five failures its port stays disabled until it is replugged (see USB host). The keyboard keeps working if the Ethernet side misbehaves, and the screen keeps working if both do.
@@ -195,7 +195,7 @@ On the board (23 Dec 2026), with a computer that shares its internet connection 
 
 IPv6 on the board (23 Dec 2026, same setup): both addresses, the DNS server from the advertisements and the IPv6 addresses of a name are there after the start, and again by themselves after the cable was out. So the multicast filter of the LAN9512 lets the right groups through. Pings of 56 bytes to both addresses for six minutes: none was lost except around the time the cable was out, and the first answer after it took up to 0.4 s. Unfragmented pings of up to 1452 bytes came back with the right data. No USB errors, no bad frames, no phase over its time, 8 µs at most for the network phase. With key logging on, fast typing overfilled the serial log once and it dropped 81 pieces.
 
-Still missing in the stack: a limit on ICMP answers, path MTU discovery and putting fragments together. The last one shows with macOS: its `ping6` splits everything above 1280 bytes unless told otherwise (`-m`, as root), so `ping6 -s 1233` and larger gets no answer.
+Still missing in the stack: path MTU discovery and putting fragments together. The latter shows with macOS: its `ping6` splits everything above 1280 bytes unless told otherwise (`-m`, as root), so `ping6 -s 1233` and larger gets no answer.
 
 ### Reusing FreeBSD’s Pi drivers
 

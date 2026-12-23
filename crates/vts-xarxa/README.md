@@ -29,6 +29,9 @@ errors passed on to the sockets.
   `Iface::slaac_dns_servers`.
 - One router advertisement can not cut the lifetime of an address below two hours
   (RFC 4862, 5.5.3).
+- At most 10 answers per second of each kind to packets that anybody can send:
+  echo replies, ICMP errors, ARP replies with neighbor advertisements, and TCP
+  resets (`src/limit.rs`, `tests/limits.rs`).
 - No build script: the limits in `src/config.rs` are constants.
 - The tests of the parts that stay are kept, except seven tests of the whole
   stack that need raw sockets. They use the stack's own generator instead of
