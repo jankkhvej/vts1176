@@ -159,7 +159,7 @@ OpenSSH has used the hybrid post-quantum key exchange mlkem768x25519-sha256 by d
 - Until there is a setup menu, `vts.layouts=pl,ua` in `cmdline.txt` picks the keyboard layouts, the first one active at start; without it all four are there, US first.
 - `vts.keylog=on` writes key events to the serial log, for tests only.
 
-In QEMU a keyboard works behind a hub and on the root port, at full and high speed, also after being unplugged and plugged in again (`qemu-faults.py`). On the board (23 Dec 2026) a full-speed keyboard works behind the LAN9512's high-speed hub, also after being moved to the other port. USB and keys take 2 to 6 µs per frame on average and 44 µs at most, with about 245 USB interrupts per second, no lost keys and no overruns in any phase. The Caps Lock light works in QEMU and is still to be tested on the board; clearing the translator's buffer is tested on the simulated bus only.
+In QEMU a keyboard works behind a hub and on the root port, at full and high speed, also after being unplugged and plugged in again (`qemu-faults.py`). On the board (23 Dec 2026) a full-speed keyboard works behind the LAN9512's high-speed hub, also after being moved to the other port. USB and keys take 2 to 6 µs per frame on average and 44 µs at most, with about 245 USB interrupts per second, no lost keys and no overruns in any phase. The Caps Lock light works there too, also after a replug to either port. Clearing the translator's buffer is tested on the simulated bus only: no split transaction had to be given up on the board. A low-speed keyboard has not been tried on the board yet.
 
 ### Reusing FreeBSD’s Pi drivers
 
