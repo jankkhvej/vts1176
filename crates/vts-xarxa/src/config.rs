@@ -78,6 +78,15 @@ pub const SLAAC_DNS_SERVER_COUNT: usize = 3;
 /// A limit. Default: 8.
 pub const NEIGHBOR_CACHE_COUNT: usize = 8;
 
+// ======== Answers
+
+/// Max answers per second to packets that anybody on the network can send: echo
+/// replies, ICMP errors, ARP replies with neighbor advertisements, and TCP resets
+/// each have this limit of their own. As many can go out in one burst.
+///
+/// A limit. Upstream has none.
+pub const ANSWERS_PER_SECOND: u32 = 10;
+
 // ======== Sockets
 
 /// Max UDP sockets a [`Stack`](crate::Stack) can hold.

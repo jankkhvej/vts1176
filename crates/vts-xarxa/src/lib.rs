@@ -26,6 +26,7 @@ pub mod dns;
 pub mod error;
 mod icmp_error;
 pub mod iface;
+mod limit;
 mod multicast;
 mod neighbor;
 mod pool;

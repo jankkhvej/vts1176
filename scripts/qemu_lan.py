@@ -132,7 +132,7 @@ class Lan:
         count = 0
         while not self.stop.is_set():
             if self.leased and time.monotonic() >= next_ping:
-                next_ping = time.monotonic() + 0.1
+                next_ping = time.monotonic() + 0.25  # The kernel answers 10 a second.
                 self.ping(PING_SIZES[count % len(PING_SIZES)], count)
                 self.ping6(PING6_SIZES[count % len(PING6_SIZES)], count)
                 count += 1
