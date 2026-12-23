@@ -14,7 +14,8 @@
 //! card (sd.rs), `vts.run=sd-write-test` saves a file on it for 20 s, both then
 //! the main loop, `vts.run=key-test` shows whether the work on an SSH key disturbs the
 //! screen (keytest.rs), `vts.run=all` the memory bench, one pass of the pan test and
-//! then the main loop; `vts.fbcopy=bursts|memcpy` picks how the terminal
+//! then the main loop, `vts.run=demo` the main loop with a demo in place of a host;
+//! `vts.fbcopy=bursts|memcpy` picks how the terminal
 //! copies pixels to the framebuffer (display.rs), `vts.keylog=on` writes key
 //! events to the serial log (input.rs), and `vts.dns=NAME` looks up a name once
 //! the network is up (net.rs).
@@ -330,6 +331,8 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
         true => None,
         false => ssh::Config::new(&words, &settings),
     };
+    // All tests show it, too, if there is no host.
+    let demo = arg("vts.run").is_some();
     // With a host, passwords are typed.
     let mut keylog = arg("vts.keylog") == Some("on");
     if keylog && host.is_some() {
@@ -344,7 +347,7 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     let files = card.map(|c| files::Files::new(c, arg("vts.run") == Some("sd-write-test")));
     let setup = setup::Setup::new(core::str::from_utf8(file).unwrap_or(""), words);
     mainloop::run(
-        fb, copy, two_pages, input, files, &settings, &problems, setup, key_test,
+        fb, copy, two_pages, input, files, &settings, &problems, setup, key_test, demo,
     )
 }
 

@@ -786,6 +786,22 @@ fn texts_about_a_forgotten_host_have_room() {
     }
 }
 
+#[test]
+fn reasons_for_opening_have_room() {
+    for locale in Locale::ALL {
+        let s = locale.strings();
+        for why in [s.no_network, s.no_host, s.could_not_connect] {
+            let mut t = Test {
+                menu: Menu::open(Draft::new(FILE), (80, 24), why),
+                screen: Alacritty::new(80, 24, (8, 16)),
+            };
+            let rows = t.look();
+            let message = format!("{} {}", rows[21].trim(), rows[22].trim());
+            assert_eq!(message.trim(), why);
+        }
+    }
+}
+
 /// Any keys, on any screen, with any luck with the card: no panic, and what is in use or on
 /// the card is always understood.
 #[test]

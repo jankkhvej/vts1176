@@ -881,6 +881,25 @@ fn after_the_end_only_enter_counts() {
 }
 
 #[test]
+fn without_a_host() {
+    let mut session = Session::new(Locale::EnUs, "", ("", 22), (80, 24), None);
+    // Nothing is said about a network that nobody needs.
+    assert!(session.text().is_empty() && !session.has_key());
+    session.reconnect();
+    assert!(!session.take_reconnect(), "it has not ended");
+    session.trouble(Trouble::NoHost);
+    let text = String::from_utf8(session.text().to_vec()).unwrap();
+    assert!(text.starts_with("\r\nNo host is set.\r\nEnter: connect again\r\n"));
+    // A host at last: the terminal connects without the user.
+    session.set_host("me", ("box", 22));
+    session.reconnect();
+    assert!(session.take_reconnect() && !session.take_reconnect());
+    session.consume_text(text.len());
+    session.connecting();
+    assert_eq!(session.text(), b"Connecting to box...\r\n");
+}
+
+#[test]
 fn without_the_key_if_the_passphrase_is_empty() {
     let mut user = with_key_file(Some("p"));
     user.run();

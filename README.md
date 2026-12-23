@@ -130,7 +130,8 @@ in it are reported on the screen. The terminal shows the fingerprint of the host
 `known_hosts` (OpenSSH's format) once you accept it (the setup menu can forget it again), and logs in with the key in `id_ed25519` (OpenSSH's format, encrypted with
 `chacha20-poly1305@openssh.com` or not at all) or asks for the password. When a session
 has ended, Enter connects again. The setup menu also makes such an SSH key and shows the line
-for the host. Without a host it runs a demo.
+for the host. The menu opens by itself when there is no host, no network,
+or no answer. `vts.run=demo` in `cmdline.txt` runs a demo in place of a host.
 
 ## Contributing
 

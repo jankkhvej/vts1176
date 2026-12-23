@@ -6,8 +6,9 @@
 //! USB and the network are also served while the loop would sleep, so a
 //! transfer that ends is followed by the next one at once.
 //!
-//! With a host in the settings the screen belongs to the SSH
-//! session (ssh.rs), all rows of it. Without it the host is a demo source: a page that
+//! The screen belongs to the SSH session (ssh.rs), all rows of it. When there is no host,
+//! no network, or no answer, the setup menu opens over it. With `vts.run` on the command
+//! line and no host, the host is a demo source: a page that
 //! shows what the renderer draws (`vts_core::sample::demo_page`), then
 //! sample lines scrolling through the region above the status line, first
 //! one line at a time, then as fast as the parser budget allows. Typing on
@@ -35,6 +36,7 @@ use vts_core::screen::Screen;
 use vts_core::settings::{FontSize, Problems, Settings};
 use vts_core::strings::Strings;
 use vts_core::{Attrs, Cell, Display, Rgb, memory, sample};
+use vts_session::Trouble;
 use vts_term::Alacritty;
 
 use crate::display::{self, FbCopy, FbDisplay};
@@ -63,6 +65,8 @@ const FILES_SLICE_US: u64 = 100;
 /// drawn at most that often; a drawing that ran out of time goes on in
 /// the next loop frame.
 const RENDER_PERIOD_US: u64 = 33_333;
+/// The setup menu opens when there has been no network for so long (brief, Network wait).
+const OFFLINE_US: u64 = 10_000_000;
 /// Host output is fed in slices of up to this many bytes.
 const SLICE: usize = 4096;
 /// How long each part of the demo runs.
@@ -387,6 +391,7 @@ pub fn run(
     problems: &Problems,
     mut setup: Setup,
     key_test: bool,
+    demo: bool,
 ) -> ! {
     let buffers = take_buffers().expect("main loop runs once");
     let mut picture = Picture::new(
@@ -409,8 +414,8 @@ pub fn run(
     let start = timer::now();
     let _ = timers.schedule(TimerId::Status, start + STATUS_US);
     let _ = timers.schedule(TimerId::Log, start + LOG_US);
-    let mut session = input.start_session((cols, rows));
-    let told = tell_problems(&mut screen, problems, settings.locale.strings());
+    let mut session = input.start_session((cols, rows), settings.locale, demo);
+    let mut told = tell_problems(&mut screen, problems, settings.locale.strings());
     // The demo comes later if there is something to read first.
     let (mut part, mut page_pending) = match (session, told) {
         (true, _) => (Part::Session, false),
@@ -442,6 +447,9 @@ pub fn run(
     let mut next_render = start;
     let mut render_done = true;
     let mut next_frame = start;
+    // When the session began to wait for the network, and whether the menu is open for that.
+    let mut offline: Option<u64> = None;
+    let mut open_offline = false;
 
     loop {
         let frame_start = timer::now();
@@ -476,7 +484,7 @@ pub fn run(
             let _ = timers.schedule(TimerId::DemoPart, frame_start + TYPING_US);
         }
         if pressed.setup && !setup.is_open() && key_test.is_none() {
-            setup.open((cols, rows), picture.cell_px);
+            setup.open((cols, rows), picture.cell_px, "");
             picture.renderer.invalidate();
         }
         win.input
@@ -652,7 +660,7 @@ pub fn run(
                 let took = (timer::now() - start) / 1000;
                 let _ = write!(serial, "main loop: another picture after {took} ms\r\n");
             }
-            if !session && input.start_session((cols, rows)) {
+            if !session && input.start_session((cols, rows), settings.locale, demo) {
                 // In place of the demo.
                 session = true;
                 part = Part::Session;
@@ -667,7 +675,40 @@ pub fn run(
         if setup.take_forgotten() {
             input.forget_host_key();
         }
+        // The menu opens by itself when its settings may help.
+        let mut why = None;
+        if let Some((trouble, text)) = input.take_trouble() {
+            // What is wrong in the file is on the screen, and can be the reason: let the
+            // user read it first.
+            let read_first = core::mem::take(&mut told) && trouble == Trouble::NoHost;
+            if !read_first {
+                why = Some(text);
+            }
+        }
+        if input.is_offline() {
+            let now = timer::now();
+            let since = *offline.get_or_insert(now);
+            if since != u64::MAX && now - since >= OFFLINE_US {
+                // Once.
+                offline = Some(u64::MAX);
+                open_offline = !setup.is_open();
+                why = Some(setup.strings().no_network.into());
+            }
+        } else {
+            offline = None;
+            if core::mem::take(&mut open_offline) {
+                setup.close_untouched();
+            }
+        }
         if setup.take_closed() {
+            open_offline = false;
+            picture.renderer.invalidate();
+        }
+        // Now, because the menu may have been open for another reason.
+        if let Some(why) = why
+            && !setup.is_open()
+        {
+            setup.open((cols, rows), picture.cell_px, &why);
             picture.renderer.invalidate();
         }
 

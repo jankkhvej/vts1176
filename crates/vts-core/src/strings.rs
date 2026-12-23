@@ -51,6 +51,9 @@ impl Locale {
 
 pub struct Strings {
     pub waiting_for_network: &'static str,
+    /// These two are a reason to open the setup menu.
+    pub no_network: &'static str,
+    pub no_host: &'static str,
     /// Followed by the host.
     pub connecting: &'static str,
     /// Followed by the host.
@@ -209,6 +212,8 @@ pub struct Setup {
 
 const EN: Strings = Strings {
     waiting_for_network: "Waiting for the network...",
+    no_network: "There is no network. Check the cable, or set a fixed address here.",
+    no_host: "No host is set.",
     connecting: "Connecting to",
     name_not_found: "No address found for",
     could_not_connect: "The host does not answer.",
@@ -327,6 +332,8 @@ const EN: Strings = Strings {
 
 const UK: Strings = Strings {
     waiting_for_network: "Очікування мережі...",
+    no_network: "Немає мережі. Перевірте кабель або задайте тут фіксовану адресу.",
+    no_host: "Хост не задано.",
     connecting: "З'єднання з",
     name_not_found: "Не знайдено адреси для",
     could_not_connect: "Хост не відповідає.",
@@ -445,6 +452,8 @@ const UK: Strings = Strings {
 
 const PL: Strings = Strings {
     waiting_for_network: "Czekam na sieć...",
+    no_network: "Nie ma sieci. Sprawdź kabel albo ustaw tutaj stały adres.",
+    no_host: "Nie ustawiono hosta.",
     connecting: "Łączenie z",
     name_not_found: "Nie znaleziono adresu dla",
     could_not_connect: "Host nie odpowiada.",
