@@ -1042,8 +1042,10 @@ fn receive(w: &mut World, ms: u64) -> Vec<Vec<u8>> {
     frames
 }
 
+/// A frame for us.
 fn frame(len: usize) -> Vec<u8> {
-    (0..len).map(|i| (i % 251) as u8).collect()
+    let rest = (6..=255).cycle();
+    MAC.into_iter().chain(rest).take(len).collect()
 }
 
 /// A bulk transfer of a LAN9512 with these frames.
@@ -1175,6 +1177,21 @@ fn frames_go_out_one_at_a_time() {
 }
 
 #[test]
+fn an_empty_packet_that_got_lost_is_sent_again() {
+    let (mut w, net) = ecm();
+    let n = &mut w.bus.devs[net].net;
+    // The frame gets through, the empty packet that ends it at the third try.
+    n.breaks[1].extend([99, 0, 0]);
+    assert!(w.host.send(w.now, &frame(512), &mut w.bus));
+    w.run_ms(20);
+    assert_eq!(w.bus.devs[net].net.sent, [frame(512)]);
+    assert!(w.bus.devs[net].net.sending.is_empty());
+    let stats = w.host.net_stats();
+    assert_eq!((stats.sent, stats.errors), (1, 2));
+    assert!(w.host.can_send());
+}
+
+#[test]
 fn a_broken_send_goes_on_where_it_stopped() {
     for (mut w, net) in adapters() {
         let lan = w.bus.devs[net].what == What::Lan9512;
@@ -1233,12 +1250,20 @@ fn pulling_the_cable_ends_the_link() {
 fn ecm_adapter_with_the_right_configuration() {
     let (mut w, net) = ecm();
     assert_eq!(w.attached(), [(At::Root, Role::Network)]);
-    assert_eq!(w.bus.devs[net].net.filter, 0xc);
+    assert_eq!(w.bus.devs[net].net.filter, 0xd);
     assert_eq!(links(&w), [Some((100, true))]);
     let n = &mut w.bus.devs[net].net;
     n.bursts.extend([frame(60), frame(64), vec![], frame(1514)]);
     n.bursts.extend([frame(5), frame(1600)]);
-    assert_eq!(receive(&mut w, 100), [frame(60), frame(64), frame(1514)]);
+    // The adapter lets through what is for others; we do not.
+    let (mut other, mut all) = (frame(60), frame(60));
+    other[5] ^= 1;
+    all[..6].fill(0xff);
+    n.bursts.extend([other, all.clone()]);
+    assert_eq!(
+        receive(&mut w, 100),
+        [frame(60), frame(64), frame(1514), all]
+    );
     assert_eq!(w.host.net_stats().bad, 2, "too short and too long");
     // Pulled out while a read waits.
     w.bus.set_plugged(net, false);

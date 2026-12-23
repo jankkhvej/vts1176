@@ -45,9 +45,11 @@ const READ_TIMEOUT_US: u64 = 100 * MS;
 const SEND_TIMEOUT_US: u64 = 1000 * MS;
 const RETRY_US: u64 = MS;
 
-/// SET_ETHERNET_PACKET_FILTER: our own address and broadcasts (ECM 1.2,
-/// 6.2.4).
-const ECM_FILTER: u16 = 1 << 2 | 1 << 3;
+/// SET_ETHERNET_PACKET_FILTER (ECM 1.2, 6.2.4): everything, because the
+/// adapter's idea of its own address is not ours. [`Host::receive`] keeps
+/// what is for us.
+const ECM_FILTER: u16 = 1 << 0 | 1 << 2 | 1 << 3;
+const BROADCAST: [u8; 6] = [0xff; 6];
 
 /// Counted since boot.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -203,15 +205,22 @@ impl Net {
             };
             let max = usize::from(self.tx.ep.max_packet);
             let before = self.out;
-            self.out = match ended? {
-                Ended::Done(_) => self.len,
-                Ended::Broken(packets) => (self.out + packets * max).min(self.len),
+            let packets = match ended? {
+                Ended::Done(_) => {
+                    self.out = self.len;
+                    1
+                }
+                Ended::Broken(packets) => {
+                    self.out = (self.out + packets * max).min(self.len);
+                    packets
+                }
             };
             if self.out == self.len {
                 // ECM: a short packet ends the frame, an empty one if need
-                // be. The LAN9512 knows the length.
+                // be. The LAN9512 goes by the length (5.3.1.2).
                 let ecm = matches!(self.adapter, Adapter::Ecm(_));
-                self.sending = ecm && before < self.len && self.len.is_multiple_of(max);
+                let empty_is_out = before == self.len && packets > 0;
+                self.sending = ecm && self.len.is_multiple_of(max) && !empty_is_out;
             }
             if !self.sending {
                 stats.sent = stats.sent.wrapping_add(1);
@@ -365,6 +374,10 @@ impl Host {
                 },
                 Adapter::Ecm(_) => {
                     n.held = 0;
+                    let to = burst.get(..6);
+                    if to.is_some_and(|to| to != BROADCAST && self.mac.is_none_or(|m| to != m)) {
+                        break;
+                    }
                     Some(burst)
                 }
             };

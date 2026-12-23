@@ -4,8 +4,9 @@
 
 use core::net::Ipv4Addr;
 
-/// A frame of the shortest length Ethernet allows, without its checksum.
-pub const FRAME: usize = 60;
+/// The shortest frame Ethernet allows, without its checksum. What follows
+/// the question in a longer one is padding, which nobody reads.
+pub const MIN_FRAME: usize = 60;
 
 const BROADCAST: [u8; 6] = [0xff; 6];
 /// EtherType ARP; hardware type Ethernet, protocol IPv4, 6- and 4-byte
@@ -17,8 +18,11 @@ const REPLY: [u8; 2] = [0, 2];
 /// Ask everyone who has `address`. We have none ourselves yet, so the
 /// sender's is 0.0.0.0, which also keeps the question out of other hosts'
 /// ARP tables (an ARP probe, RFC 5227, 2.1.1).
-pub fn probe(mac: [u8; 6], address: Ipv4Addr) -> [u8; FRAME] {
-    let mut f = [0; FRAME];
+///
+/// `N` is the length of the frame, [`MIN_FRAME`] at least.
+pub fn probe<const N: usize>(mac: [u8; 6], address: Ipv4Addr) -> [u8; N] {
+    const { assert!(N >= MIN_FRAME) };
+    let mut f = [0; N];
     let mut at = 0;
     for part in [
         &BROADCAST[..],
@@ -52,8 +56,8 @@ mod tests {
     const MAC: [u8; 6] = [2, 0, 0, 0, 0, 1];
     const HOST: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 7);
 
-    fn reply() -> [u8; FRAME] {
-        let mut f = [0; FRAME];
+    fn reply() -> [u8; MIN_FRAME] {
+        let mut f = [0; MIN_FRAME];
         f[..6].copy_from_slice(&MAC);
         f[12..20].copy_from_slice(&[8, 6, 0, 1, 8, 0, 6, 4]);
         f[21] = 2;
@@ -64,7 +68,7 @@ mod tests {
 
     #[test]
     fn question() {
-        let f = probe(MAC, HOST);
+        let f: [u8; MIN_FRAME] = probe(MAC, HOST);
         assert_eq!(f[..6], [0xff; 6]);
         assert_eq!(f[6..12], MAC);
         assert_eq!(f[12..22], [8, 6, 0, 1, 8, 0, 6, 4, 0, 1]);
@@ -73,6 +77,9 @@ mod tests {
         assert_eq!(f[38..42], [192, 0, 2, 7]);
         assert_eq!(f[42..], [0; 18]);
         assert_eq!(answer(&f, HOST), None, "a question is no answer");
+        let long: [u8; 504] = probe(MAC, HOST);
+        assert_eq!(long[..60], f);
+        assert_eq!(long[60..], [0; 444]);
     }
 
     #[test]

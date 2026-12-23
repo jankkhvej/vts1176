@@ -249,6 +249,14 @@ fn part(n: u32) -> Part {
     }
 }
 
+/// Whether a transfer has ended that [`Controller::poll`] was not asked
+/// about yet.
+pub fn finished() -> bool {
+    STATE
+        .iter()
+        .any(|s| s.load(Ordering::Relaxed) == state::FINISHED)
+}
+
 /// Called by the IRQ handler: channels have halted.
 pub fn on_interrupt() {
     INTERRUPTS.store(

@@ -196,12 +196,13 @@ def usb_network(image: pathlib.Path) -> tuple[str | None, str]:
     )
     missing = check(text, [
         r"usb: hub 1 port 1 device 2, .*: network adapter",
-        r"network: 10\.0\.2\.2 is at 52:55:0a:00:02:02",
         r"network: link .* 0 bad; .* 0 usb errors; [1-9]\d* of \d+ arp probes answered",
         r"key: 0x04 down", r"key: 0x04 up",
         r"network: link .* 0 bad; .* 0 usb errors; ",
         r"key: 0x05 down", r"key: 0x05 up",
     ])
+    # Events are logged once per frame, so the answer may come before them.
+    missing = missing or check(text, [r"network: 10\.0\.2\.2 is at 52:55:0a:00:02:02"])
     # Answers since boot, in each line of counters: they keep coming.
     counts = [int(n) for n in re.findall(r"(\d+) of \d+ arp probes answered", text)]
     if missing is None and counts[-1] <= counts[0]:

@@ -548,7 +548,8 @@ pub fn run(
             note::set(Reason::Running(Phase::Network));
             input.network(wake, &mut serial);
             note::set(Reason::Running(Phase::Timers));
-            timer::sleep_until(input.next_deadline().map_or(wake, |t| t.min(wake)));
+            let until = input.next_deadline().map_or(wake, |t| t.min(wake));
+            timer::sleep_unless(until, usb::finished);
         }
     }
 }

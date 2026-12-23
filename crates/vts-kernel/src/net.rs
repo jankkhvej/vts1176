@@ -2,7 +2,8 @@
 //!
 //! There is no TCP/IP stack yet, so received frames are only counted. With
 //! `vts.arp=ADDRESS` the kernel asks once a second who has that IPv4
-//! address and logs the first answer, which tests the way out and back.
+//! address and logs the first answer, which tests the way out and back. An
+//! answer counts if it comes before the next question.
 
 use core::fmt::Write;
 use core::net::Ipv4Addr;
@@ -18,6 +19,10 @@ use crate::usb::Usb;
 /// Frames handled per call at most (brief, table of phases).
 const FRAMES: usize = 32;
 const PROBE_US: u64 = 1_000_000;
+/// Every other question is this long: with the LAN9512's 8 bytes in front it
+/// fills a USB packet, so no short packet follows. If the chip waited for
+/// one, only half of the questions would be answered in time.
+const LONG_PROBE: usize = 504;
 
 pub struct Network {
     mac: Option<[u8; 6]>,
@@ -25,6 +30,8 @@ pub struct Network {
     next_probe: u64,
     probes: u32,
     answers: u32,
+    /// The last question has no answer yet.
+    waiting: bool,
 }
 
 impl Network {
@@ -35,6 +42,7 @@ impl Network {
             next_probe: 0,
             probes: 0,
             answers: 0,
+            waiting: false,
         }
     }
 
@@ -50,6 +58,7 @@ impl Network {
             };
             if let Some(address) = self.probe
                 && let Some([a, b, c, d, e, f]) = arp::answer(frame, address)
+                && core::mem::take(&mut self.waiting)
             {
                 self.answers = self.answers.wrapping_add(1);
                 if self.answers == 1 {
@@ -65,8 +74,12 @@ impl Network {
         let now = timer::now();
         if let (Some(mac), Some(address)) = (self.mac, self.probe)
             && now >= self.next_probe
-            && host.send(now, &arp::probe(mac, address), usb)
+            && match self.probes % 2 {
+                0 => host.send(now, &arp::probe::<{ arp::MIN_FRAME }>(mac, address), usb),
+                _ => host.send(now, &arp::probe::<LONG_PROBE>(mac, address), usb),
+            }
         {
+            self.waiting = true;
             self.probes = self.probes.wrapping_add(1);
             self.next_probe = now + PROBE_US;
         }
