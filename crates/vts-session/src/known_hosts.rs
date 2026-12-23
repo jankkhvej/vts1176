@@ -37,24 +37,36 @@ pub fn name(host: &str, port: u16) -> String {
     }
 }
 
-pub fn look_up(file: &[u8], name: &str, key: &[u8; 32]) -> Found {
-    let key = encoded(key);
-    let mut found = Found::Nothing;
-    for (number, line) in (1..).zip(file.split(|b| *b == b'\n')) {
+/// A line about a host.
+struct Line<'a> {
+    /// Like `@revoked`.
+    marker: Option<&'a [u8]>,
+    key: &'a [u8],
+}
+
+impl<'a> Line<'a> {
+    /// `None` if the line is not about this host, or not one that counts.
+    fn of(line: &'a [u8], name: &str) -> Option<Self> {
         let mut fields = line
             .split(|b| b.is_ascii_whitespace())
             .filter(|f| !f.is_empty())
             .peekable();
         let marker = fields.next_if(|f| f[0] == b'@');
-        let (Some(names), Some(kind), Some(this)) = (fields.next(), fields.next(), fields.next())
-        else {
+        let (names, kind, key) = (fields.next()?, fields.next()?, fields.next()?);
+        let counts = names[0] != b'#' && kind == TYPE.as_bytes();
+        (counts && matches_list(names, name.as_bytes())).then_some(Line { marker, key })
+    }
+}
+
+pub fn look_up(file: &[u8], name: &str, key: &[u8; 32]) -> Found {
+    let key = encoded(key);
+    let mut found = Found::Nothing;
+    for (number, line) in (1..).zip(file.split(|b| *b == b'\n')) {
+        let Some(line) = Line::of(line, name) else {
             continue;
         };
-        if names[0] == b'#' || kind != TYPE.as_bytes() || !matches_list(names, name.as_bytes()) {
-            continue;
-        }
-        let same = this == key.as_bytes();
-        match marker {
+        let same = line.key == key.as_bytes();
+        match line.marker {
             // Whatever other lines say.
             Some(b"@revoked") if same => return Found::Revoked(number),
             Some(_) => {}
@@ -78,6 +90,19 @@ pub fn add(file: &mut Vec<u8>, name: &str, key: &[u8; 32]) -> bool {
     }
     file.extend_from_slice(format!("{name} {TYPE} {}\n", encoded(key)).as_bytes());
     true
+}
+
+/// Take out the lines with keys of this host, but not what is revoked. A line that is also
+/// about other hosts goes as well: the user is asked about them again. False if there is
+/// no such line.
+pub fn forget(file: &mut Vec<u8>, name: &str) -> bool {
+    let old = file.len();
+    *file = file
+        .split_inclusive(|b| *b == b'\n')
+        .filter(|line| Line::of(line, name).is_none_or(|l| l.marker.is_some()))
+        .collect::<Vec<_>>()
+        .concat();
+    file.len() != old
 }
 
 /// As in the file. A key has 51 bytes with its type, so there is only one way to

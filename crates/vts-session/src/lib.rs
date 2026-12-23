@@ -268,6 +268,11 @@ impl Session {
         self.port = port;
     }
 
+    /// The user has made the terminal forget the host's key: ask about it again.
+    pub fn forget_host_key(&mut self) {
+        self.known_host = None;
+    }
+
     /// The network is there and the host is being called.
     pub fn connecting(&mut self) {
         let text = format!("{} {}...", self.strings.connecting, clean(&self.host));
@@ -711,8 +716,8 @@ impl Session {
             }
             Found::Other(line) => {
                 return self.block(&format!(
-                    "{} {print}\r\n{} {file_name}, {} {line}.",
-                    s.host_key_changed, s.host_key_replace, s.settings_line
+                    "{} {print}\r\n{file_name}, {} {line}.\r\n{}",
+                    s.host_key_changed, s.settings_line, s.host_key_replace
                 ));
             }
             Found::Revoked(line) => {
@@ -726,7 +731,7 @@ impl Session {
         match self.known_host {
             Some(known) if known != key => self.block(&format!(
                 "{} {print}\r\n{}",
-                s.host_key_changed, s.host_key_forget
+                s.host_key_changed, s.host_key_replace
             )),
             None if !accepted => {
                 if let Some(why) = trouble {

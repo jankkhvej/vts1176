@@ -70,9 +70,7 @@ pub struct Strings {
     pub accept_host_key: &'static str,
     /// Followed by the fingerprint.
     pub host_key_changed: &'static str,
-    /// After it, for a key that only the terminal's memory has.
-    pub host_key_forget: &'static str,
-    /// After it, for a key on the SD card. Followed by the file and the line.
+    /// After it: what the user can do. The menu's line is [`Setup::forget_host`].
     pub host_key_replace: &'static str,
     /// Followed by the fingerprint, the file and the line.
     pub host_key_revoked: &'static str,
@@ -151,6 +149,8 @@ pub struct Setup {
     pub name: &'static str,
     pub port: &'static str,
     pub user: &'static str,
+    /// Not a setting: the key in the file `known_hosts`.
+    pub forget_host: &'static str,
     pub language: &'static str,
     pub font: &'static str,
     pub rotation: &'static str,
@@ -180,6 +180,7 @@ pub struct Setup {
     /// About the chosen line. Up to two rows of 76 characters.
     pub hint_host: &'static str,
     pub hint_port: &'static str,
+    pub hint_forget_host: &'static str,
     pub hint_language: &'static str,
     pub hint_font: &'static str,
     pub hint_cursor: &'static str,
@@ -194,9 +195,12 @@ pub struct Setup {
     pub wrong_value: &'static str,
     /// Y and N are the keys in every language.
     pub ask_save: &'static str,
+    /// After the name of the host.
+    pub ask_forget_host: &'static str,
     pub saving: &'static str,
     /// Followed by the reason.
     pub not_saved: &'static str,
+    pub host_forgotten: &'static str,
 }
 
 const EN: Strings = Strings {
@@ -211,8 +215,7 @@ const EN: Strings = Strings {
     new_host_key: "This host is not known yet. The fingerprint of its key:",
     accept_host_key: "Is it the right one? Y: yes, N: no",
     host_key_changed: "WARNING: the key of this host has changed! Someone may be pretending to be the host. The connection is blocked. The new fingerprint:",
-    host_key_forget: "If you know why it changed: switch the terminal off and on again, and it will ask about the new key.",
-    host_key_replace: "If you know why it changed, remove the old key: on a computer, delete this line from the file on the SD card, then connect again:",
+    host_key_replace: "If you know why it changed: press Print Screen, choose \"Forget the key of the host\", then connect again.",
     host_key_revoked: "WARNING: this key of the host is marked as revoked. The connection is blocked. The fingerprint:",
     host_key_not_saved: "The key was not saved, so the terminal will ask about it again after it was switched off:",
     password: "Password for",
@@ -267,6 +270,7 @@ const EN: Strings = Strings {
         name: "Name or address",
         port: "Port",
         user: "User",
+        forget_host: "Forget the key of the host",
         language: "Language",
         font: "Font",
         rotation: "Rotation",
@@ -293,6 +297,7 @@ const EN: Strings = Strings {
         bar: "bar",
         hint_host: "From the next connection on.",
         hint_port: "1 to 65535. Empty: 22.",
+        hint_forget_host: "Only if you know why the key has changed. The terminal asks about the new one.",
         hint_language: "Texts of the terminal, and LANG for the host.",
         hint_font: "Automatic: 16x32 on screens at least 1600 pixels wide, otherwise 8x16.",
         hint_cursor: "Until a program on the host asks for another one.",
@@ -306,8 +311,10 @@ const EN: Strings = Strings {
         keys_edit: "Enter: take over   Esc: cancel   Ctrl+U: clear",
         wrong_value: "This value is not possible.",
         ask_save: "Save the changes? Y: yes, N: no, Esc: go on here",
+        ask_forget_host: "Forget the key of this host? Y: yes, N: no.",
         saving: "Saving...",
         not_saved: "The changes were not saved and count only until the terminal is switched off:",
+        host_forgotten: "The key is forgotten. The terminal asks about it at the next connection.",
     },
 };
 
@@ -323,8 +330,7 @@ const UK: Strings = Strings {
     new_host_key: "Цей хост ще не відомий. Відбиток його ключа:",
     accept_host_key: "Він правильний? Y: так, N: ні",
     host_key_changed: "УВАГА: ключ цього хоста змінився! Хтось може видавати себе за нього. З'єднання заблоковано. Новий відбиток:",
-    host_key_forget: "Якщо ви знаєте, чому він змінився: вимкніть і знову ввімкніть термінал, і він запитає про новий ключ.",
-    host_key_replace: "Якщо ви знаєте, чому він змінився, видаліть старий ключ: на комп'ютері зітріть цей рядок із файлу на SD-карті й з'єднайтеся знову:",
+    host_key_replace: "Якщо ви знаєте, чому він змінився: натисніть Print Screen, виберіть «Забути ключ хоста» й з'єднайтеся знову.",
     host_key_revoked: "УВАГА: цей ключ хоста позначено як відкликаний. З'єднання заблоковано. Відбиток:",
     host_key_not_saved: "Ключ не збережено, тож після вимкнення термінал запитає про нього знову:",
     password: "Пароль для",
@@ -379,6 +385,7 @@ const UK: Strings = Strings {
         name: "Ім'я або адреса",
         port: "Порт",
         user: "Користувач",
+        forget_host: "Забути ключ хоста",
         language: "Мова",
         font: "Шрифт",
         rotation: "Поворот",
@@ -405,6 +412,7 @@ const UK: Strings = Strings {
         bar: "риска",
         hint_host: "Діє з наступного з'єднання.",
         hint_port: "Від 1 до 65535. Порожньо: 22.",
+        hint_forget_host: "Лише якщо ви знаєте, чому ключ змінився. Термінал запитає про новий.",
         hint_language: "Тексти термінала та LANG для хоста.",
         hint_font: "Автоматично: 16x32 на екранах завширшки від 1600 пікселів, інакше 8x16.",
         hint_cursor: "Доки програма на хості не попросить інший.",
@@ -418,8 +426,10 @@ const UK: Strings = Strings {
         keys_edit: "Enter: прийняти   Esc: скасувати   Ctrl+U: стерти",
         wrong_value: "Таке значення неможливе.",
         ask_save: "Зберегти зміни? Y: так, N: ні, Esc: продовжити тут",
+        ask_forget_host: "Забути ключ цього хоста? Y: так, N: ні.",
         saving: "Збереження...",
         not_saved: "Зміни не збережено, вони діють лише до вимкнення термінала:",
+        host_forgotten: "Ключ забуто. Термінал запитає про нього під час наступного з'єднання.",
     },
 };
 
@@ -435,8 +445,7 @@ const PL: Strings = Strings {
     new_host_key: "Ten host nie jest jeszcze znany. Odcisk jego klucza:",
     accept_host_key: "Czy jest właściwy? Y: tak, N: nie",
     host_key_changed: "UWAGA: klucz tego hosta się zmienił! Ktoś może się pod niego podszywać. Połączenie zostało zablokowane. Nowy odcisk:",
-    host_key_forget: "Jeśli wiesz, dlaczego się zmienił: wyłącz i włącz terminal, a zapyta o nowy klucz.",
-    host_key_replace: "Jeśli wiesz, dlaczego się zmienił, usuń stary klucz: na komputerze skasuj ten wiersz z pliku na karcie SD i połącz się ponownie:",
+    host_key_replace: "Jeśli wiesz, dlaczego się zmienił: naciśnij Print Screen, wybierz „Zapomnij klucz hosta” i połącz się ponownie.",
     host_key_revoked: "UWAGA: ten klucz hosta jest oznaczony jako unieważniony. Połączenie zostało zablokowane. Odcisk:",
     host_key_not_saved: "Klucz nie został zapisany, więc po wyłączeniu terminal zapyta o niego ponownie:",
     password: "Hasło dla",
@@ -491,6 +500,7 @@ const PL: Strings = Strings {
         name: "Nazwa lub adres",
         port: "Port",
         user: "Użytkownik",
+        forget_host: "Zapomnij klucz hosta",
         language: "Język",
         font: "Czcionka",
         rotation: "Obrót",
@@ -517,6 +527,7 @@ const PL: Strings = Strings {
         bar: "kreska",
         hint_host: "Od następnego połączenia.",
         hint_port: "Od 1 do 65535. Puste: 22.",
+        hint_forget_host: "Tylko jeśli wiesz, dlaczego klucz się zmienił. Terminal zapyta o nowy.",
         hint_language: "Teksty terminala i LANG dla hosta.",
         hint_font: "Automatycznie: 16x32 na ekranach o szerokości od 1600 pikseli, w innym razie 8x16.",
         hint_cursor: "Dopóki program na hoście nie poprosi o inny.",
@@ -530,8 +541,10 @@ const PL: Strings = Strings {
         keys_edit: "Enter: przyjmij   Esc: anuluj   Ctrl+U: wyczyść",
         wrong_value: "Taka wartość jest niemożliwa.",
         ask_save: "Zapisać zmiany? Y: tak, N: nie, Esc: zostań tutaj",
+        ask_forget_host: "Zapomnieć klucz tego hosta? Y: tak, N: nie.",
         saving: "Zapisywanie...",
         not_saved: "Zmiany nie zostały zapisane i działają tylko do wyłączenia terminala:",
+        host_forgotten: "Klucz został zapomniany. Terminal zapyta o niego przy następnym połączeniu.",
     },
 };
 

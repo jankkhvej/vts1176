@@ -8,6 +8,7 @@ use core::fmt::Write;
 use vts_core::settings::{self, Kind, MAX_BYTES, parse};
 use vts_core::strings::{Setup, Strings};
 use vts_files::{Done, Error, Job, Outcome};
+use vts_session::known_hosts;
 
 use crate::edit;
 use crate::field::Field;
@@ -123,6 +124,8 @@ enum Card {
     Fetch,
     /// This text is being saved.
     Save(String),
+    /// The keys of known hosts are read, or saved without this one's.
+    Forget(String),
 }
 
 enum Mode {
@@ -130,6 +133,8 @@ enum Mode {
     Type(Field),
     /// There are changes: save them?
     Ask,
+    /// Forget the key of this host? As it is named in the file.
+    AskForget(String),
     Closed,
 }
 
@@ -145,6 +150,8 @@ pub struct Menu {
     message: String,
     /// The settings in use are other ones since the last look.
     applied: bool,
+    /// The host's key is to be forgotten.
+    forgotten: bool,
     dirty: bool,
 }
 
@@ -158,9 +165,10 @@ impl Menu {
             at: Item::Save,
             mode: Mode::Choose,
             card: Card::Look,
-            job: Some(read()),
+            job: Some(read(settings::FILE)),
             message: message.into(),
             applied: false,
+            forgotten: false,
             dirty: true,
         }
     }
@@ -185,6 +193,12 @@ impl Menu {
         core::mem::take(&mut self.applied).then_some(&self.draft.in_use)
     }
 
+    /// True once if the host's key is to be forgotten. The file is the menu's part; this is
+    /// for what the terminal has in its memory.
+    pub fn take_forgotten(&mut self) -> bool {
+        core::mem::take(&mut self.forgotten)
+    }
+
     /// Something to do for the SD card. One at a time: the next one comes only after
     /// [`job_done`](Self::job_done).
     pub fn take_job(&mut self) -> Option<Job> {
@@ -202,7 +216,7 @@ impl Menu {
             return;
         };
         // What is being saved must not change.
-        if self.is_closed() || matches!(self.card, Card::Fetch | Card::Save(_)) {
+        if self.is_closed() || !matches!(self.card, Card::Idle | Card::Look) {
             return;
         }
         self.message.clear();
@@ -224,6 +238,18 @@ impl Menu {
                 Key::Escape => self.mode = Mode::Choose,
                 _ => {}
             },
+            Mode::AskForget(host) => match key {
+                // The first look may still be under way.
+                Key::Text("y" | "Y" | "н" | "Н") if matches!(self.card, Card::Idle) => {
+                    let host = core::mem::take(host);
+                    self.mode = Mode::Choose;
+                    self.forgotten = true;
+                    self.job = Some(read(known_hosts::FILE));
+                    self.card = Card::Forget(host);
+                }
+                Key::Text("n" | "N" | "т" | "Т") | Key::Escape => self.mode = Mode::Choose,
+                _ => {}
+            },
             Mode::Closed => {}
         }
     }
@@ -243,6 +269,13 @@ impl Menu {
             Key::Enter => match self.at {
                 Item::Save => self.save(),
                 Item::Back => self.back(),
+                Item::ForgetHost => {
+                    let text = self.draft.text();
+                    let host = parse(text.as_bytes()).0.host;
+                    if let Some(name) = host.name {
+                        self.mode = Mode::AskForget(known_hosts::name(name, host.port));
+                    }
+                }
                 Item::Colors => {
                     self.page = Page::Colors;
                     self.at = Item::Back;
@@ -324,7 +357,7 @@ impl Menu {
         self.message = self.strings().saving.into();
         // The first look may still be under way; it is as good.
         if matches!(self.card, Card::Idle) {
-            self.job = Some(read());
+            self.job = Some(read(settings::FILE));
         }
         self.card = Card::Fetch;
     }
@@ -333,6 +366,9 @@ impl Menu {
     pub fn job_done(&mut self, outcome: Outcome) {
         self.dirty = true;
         let card = core::mem::replace(&mut self.card, Card::Idle);
+        if let Card::Forget(host) = card {
+            return self.forget(host, outcome);
+        }
         // Whether the card has the file as it is in the draft now.
         let mut there = true;
         match (&card, outcome) {
@@ -385,8 +421,29 @@ impl Menu {
                 self.apply(text);
                 self.mode = Mode::Closed;
             }
-            Card::Idle | Card::Look => {}
+            Card::Idle | Card::Look | Card::Forget(_) => {}
         }
+    }
+
+    /// What the card says while the key of `host` is taken out of its file.
+    fn forget(&mut self, host: String, outcome: Outcome) {
+        self.message = match outcome {
+            Ok(Done::Read(bytes)) => {
+                let mut file = bytes.to_vec();
+                if known_hosts::forget(&mut file, &host) {
+                    self.job = Some(Job::Save {
+                        path: known_hosts::FILE.into(),
+                        bytes: file.into(),
+                        keep_old: true,
+                    });
+                    self.card = Card::Forget(host);
+                    return;
+                }
+                self.strings().host_forgotten.into()
+            }
+            Ok(Done::Saved) | Err(Error::NO_FILE) => self.strings().host_forgotten.into(),
+            Err(e) => format!("{}: {}", known_hosts::FILE, e.text(self.texts())),
+        };
     }
 
     /// The changes count all the same.
@@ -496,8 +553,13 @@ impl Menu {
             page.at(footer + i);
             let _ = write!(page.out, "  {line}");
         }
-        let message = match self.mode {
+        let question;
+        let message = match &self.mode {
             Mode::Ask => s.ask_save,
+            Mode::AskForget(host) => {
+                question = format!("{host}: {}", s.ask_forget_host);
+                &question
+            }
             _ => &self.message,
         };
         for (i, line) in wrap(message, cols.saturating_sub(4)).take(2).enumerate() {
@@ -507,7 +569,7 @@ impl Menu {
         page.at(rows.saturating_sub(1));
         let keys = match self.mode {
             Mode::Type(_) => s.keys_edit,
-            Mode::Ask => "",
+            Mode::Ask | Mode::AskForget(_) => "",
             _ => s.keys_list,
         };
         let _ = write!(page.out, "\x1b[7m{:cols$}", cut(&format!("  {keys}"), cols));
@@ -538,10 +600,8 @@ impl Lines {
     }
 }
 
-fn read() -> Job {
-    Job::Read {
-        path: settings::FILE.into(),
-    }
+fn read(path: &str) -> Job {
+    Job::Read { path: path.into() }
 }
 
 /// Whether the parser takes this value.

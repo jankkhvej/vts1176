@@ -20,6 +20,8 @@ pub enum Item {
     Name,
     Port,
     User,
+    /// Forgets the host's key.
+    ForgetHost,
     Language,
     Font,
     Rotation,
@@ -65,7 +67,7 @@ impl Page {
         match self {
             Page::Main => {
                 rows.push(Row::Item(Save));
-                rows.extend(part(s.host, &[Name, Port, User]));
+                rows.extend(part(s.host, &[Name, Port, User, ForgetHost]));
                 let terminal = [Language, Font, Rotation, Cursor, CursorBlink, Colors];
                 rows.extend(part(s.terminal, &terminal));
                 rows.extend(part(s.keyboard, &[Layouts, Switch, SetupF3]));
@@ -123,7 +125,7 @@ impl Item {
     /// Section and key in the file. `None` for what is not a setting.
     pub fn place(self) -> Option<(&'static str, &'static str)> {
         Some(match self {
-            Item::Save | Item::Back | Item::Colors => return None,
+            Item::Save | Item::Back | Item::Colors | Item::ForgetHost => return None,
             Item::Name => ("host", "name"),
             Item::Port => ("host", "port"),
             Item::User => ("host", "user"),
@@ -152,6 +154,7 @@ impl Item {
             Item::Name => s.name,
             Item::Port => s.port,
             Item::User => s.user,
+            Item::ForgetHost => s.forget_host,
             Item::Language => s.language,
             Item::Font => s.font,
             Item::Rotation => s.rotation,
@@ -176,6 +179,7 @@ impl Item {
         match self {
             Item::Name | Item::User => s.hint_host,
             Item::Port => s.hint_port,
+            Item::ForgetHost => s.hint_forget_host,
             Item::Language => s.hint_language,
             Item::Font => s.hint_font,
             Item::Cursor | Item::CursorBlink => s.hint_cursor,

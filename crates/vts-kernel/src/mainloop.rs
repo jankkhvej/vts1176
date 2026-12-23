@@ -660,6 +660,9 @@ pub fn run(
                 screen.feed(b"\x1bc");
             }
         }
+        if setup.take_forgotten() {
+            input.forget_host_key();
+        }
         if setup.take_closed() {
             picture.renderer.invalidate();
         }

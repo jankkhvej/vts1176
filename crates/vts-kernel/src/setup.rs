@@ -137,6 +137,15 @@ impl Setup {
         settings
     }
 
+    /// True once if the host's key is to be forgotten.
+    pub fn take_forgotten(&mut self) -> bool {
+        let forgotten = self.open.as_mut().is_some_and(|o| o.menu.take_forgotten());
+        if forgotten {
+            self.say("the host's key is forgotten");
+        }
+        forgotten
+    }
+
     /// True once when the user has closed the menu.
     pub fn take_closed(&mut self) -> bool {
         match self.open.take_if(|o| o.menu.is_closed()) {
