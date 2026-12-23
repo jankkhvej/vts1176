@@ -18,8 +18,8 @@ loop. Two runs type on a USB keyboard (input.rs, usb.rs) through QEMU's
 monitor, one of them behind a hub and with a keyboard unplugged and plugged
 in again. One run has a USB network adapter (net.rs) next to a keyboard and
 gets an address, a name and pings from a network of ours (qemu_lan.py), and
-two log in to an sshd on this computer (ssh.rs, qemu_ssh.py). Three have an
-SD card (sd.rs), the others none. QEMU
+two log in to an sshd on this computer (ssh.rs, qemu_ssh.py). Four have an
+SD card (sd.rs), one of them with a FAT32 volume made by macOS, the others none. QEMU
 has no LAN9512, so that chip's driver is not part of this.
 
 The hang test arms the watchdog and stops; QEMU resets at once (it does
@@ -33,19 +33,23 @@ on to the main loop.
 
 The tests run a few at a time and print as they finish.
 
-Needs qemu-system-arm and Python 3 (standard library only); booting is in
+Needs macOS (for fat_image.py), qemu-system-arm and Python 3 (standard library
+only); booting is in
 qemu_boot.py.
 """
 
+import hashlib
 import ipaddress
 import pathlib
 import random
 import re
+import shutil
 import struct
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+from fat_image import make as make_card
 from qemu_boot import DEFAULT_IMAGE, boot
 from qemu_lan import NAME, PREFIX, Lan
 from qemu_ssh import Sshd
@@ -324,6 +328,36 @@ def sd_card(image: pathlib.Path, megabytes: int, kind: str, pull: bool = False) 
     ]), text
 
 
+def sd_files(image: pathlib.Path) -> tuple[str | None, str]:
+    """A card made by macOS, with files as on a boot card: the kernel lists
+    them and reads its own file, whose checksum must be right."""
+    config = DEFAULT_IMAGE.parents[1] / "boot" / "config.txt"
+    long_name = "a file with a long name, żółw 🔑.toml"
+    with tempfile.TemporaryDirectory() as tmp:
+        files, card = pathlib.Path(tmp) / "files", pathlib.Path(tmp) / "card.img"
+        (files / "keys").mkdir(parents=True)
+        shutil.copyfile(config, files / "config.txt")
+        shutil.copyfile(image, files / "kernel.img")
+        (files / long_name).write_text("x")
+        make_card(card, files, 512)
+        text = boot(
+            image, "vts.run=sd-bench vts.mode=hello", "timer overflows", timeout_s=40,
+            options=("-drive", f"if=sd,format=raw,file={card}"),
+        )
+    first = config.read_text().splitlines()[0][:60]
+    digest = hashlib.sha256(image.read_bytes()).hexdigest()
+    listed = (f"config.txt, {config.stat().st_size} bytes",
+              f"kernel.img, {image.stat().st_size} bytes", "keys/", f"{long_name}, 1 bytes")
+    missing = check(text, [
+        r"fat: FAT32, \d+ MB in clusters of \d+ bytes",
+        rf"fat: config.txt, {config.stat().st_size} bytes, read in \d+ ms: \"{re.escape(first)}\"",
+        rf"sd-bench: kernel.img, \d+ KB/s, SHA-256 {digest}", r"sd-bench: done", MAIN_LOOP,
+    ])
+    # The directory's order is up to macOS.
+    absent = [name for name in listed if f"sd-bench: {name}\n" not in text.replace("\r", "")]
+    return missing or (f"{absent} in the list" if absent else None), text
+
+
 def display_test(image: pathlib.Path) -> tuple[str | None, str]:
     text = boot(image, "vts.run=display-test vts.mode=hello", "step 1:", timeout_s=30)
     return check(text, [r"Last reset: power-on", r"step 1:"]), text
@@ -403,6 +437,7 @@ def main() -> int:
         ("USB keyboard on the root port", lambda: usb_keyboard_on_root(image)),
         ("SD card, SDHC", lambda: sd_card(image, 4096, "SDHC/SDXC")),
         ("SD card, SDSC", lambda: sd_card(image, 1024, "SDSC")),
+        ("SD card with FAT32", lambda: sd_files(image)),
         ("SD card pulled out", lambda: sd_card(image, 4096, "SDHC/SDXC", pull=True)),
         ("display test (vts.run=display-test)", lambda: display_test(image)),
     ] + [(name, lambda name=name: fault_test(image, name)) for name in TESTS]

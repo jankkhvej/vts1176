@@ -1,0 +1,455 @@
+//! A small FAT32, read only.
+//!
+//! [`Volume::mount`] finds the first FAT32 partition of a disk (or a disk
+//! that is one volume without a partition table), [`Volume::find`] a file by its
+//! path, [`Volume::next`] goes through a directory and [`Volume::read`]
+//! reads a file from start to end. The disk is behind [`Blocks`].
+//!
+//! The disk is not trusted: whatever is on it, no call panics or runs
+//! without end. Numbers are checked against the size of the volume, a
+//! directory has at most [`MAX_ENTRIES`] entries, and a file is no larger than
+//! the volume, so a cluster chain that runs in a circle ends as well.
+//!
+//! Nothing is allocated, and an error changes nothing: the same call can
+//! be made again.
+//!
+//! Written from Microsoft's "FAT32 File System Specification", version 1.03.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+mod name;
+
+use core::ops::Range;
+
+pub use name::Name;
+
+/// Bytes in a block of the disk, and in a sector of the volumes we read.
+pub const BLOCK: usize = 512;
+/// The most entries that a directory can have (2 MB of them).
+pub const MAX_ENTRIES: u32 = 65_536;
+
+/// A disk.
+pub trait Blocks {
+    type Error;
+    /// Its size.
+    fn count(&self) -> u32;
+    /// Fill `buf`, whole blocks, from block `first` on. All of them are on the disk.
+    fn read(&mut self, first: u32, buf: &mut [u8]) -> core::result::Result<(), Self::Error>;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Error<E> {
+    /// The disk could not be read.
+    Disk(E),
+    /// There is no FAT32 volume.
+    NoVolume,
+    /// There is one of a kind that we cannot read.
+    Unsupported,
+    /// The volume contradicts itself.
+    Damaged,
+    NotFound,
+    /// A file where a directory should be, or the other way round.
+    WrongKind,
+}
+
+impl<E> From<E> for Error<E> {
+    fn from(e: E) -> Self {
+        Error::Disk(e)
+    }
+}
+
+type Result<T, E> = core::result::Result<T, Error<E>>;
+
+/// Where everything is, in blocks of the disk and clusters of the volume.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Layout {
+    /// The FAT that is in use.
+    fat: u32,
+    /// Cluster 2.
+    data: u32,
+    blocks_per_cluster: u32,
+    /// Clusters are numbered from 2 to this one.
+    last_cluster: u32,
+    root: u32,
+}
+
+pub struct Volume<B> {
+    disk: B,
+    layout: Layout,
+    /// One block of the FAT, of a directory, or an end of a file.
+    block: [u8; BLOCK],
+    /// Which one it is.
+    cached: Option<u32>,
+}
+
+/// A place in a directory.
+#[derive(Clone, Copy, Debug)]
+pub struct Dir {
+    cluster: u32,
+    /// The next entry, counted within the cluster.
+    entry: u32,
+    /// Entries seen so far.
+    seen: u32,
+    done: bool,
+}
+
+/// An open file and the place in it.
+#[derive(Clone, Copy, Debug)]
+pub struct File {
+    size: u32,
+    pos: u32,
+    /// The cluster of the last byte read (of the first one at the start).
+    cluster: u32,
+}
+
+impl File {
+    pub fn size(&self) -> u32 {
+        self.size
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Kind {
+    File(File),
+    Dir(Dir),
+}
+
+/// What a directory says about a file or a directory in it.
+#[derive(Clone, Copy, Debug)]
+pub struct Entry {
+    pub name: Name,
+    pub kind: Kind,
+}
+
+impl<B: Blocks> Volume<B> {
+    /// Find the volume: in the first partition with a type of FAT32 that holds
+    /// one, else on the disk as a whole.
+    pub fn mount(mut disk: B) -> Result<Self, B::Error> {
+        let mut block = [0; BLOCK];
+        let count = disk.count();
+        if count == 0 {
+            return Err(Error::NoVolume);
+        }
+        disk.read(0, &mut block)?;
+        if !has_signature(&block) {
+            return Err(Error::NoVolume);
+        }
+        let whole = layout(&block, 0..count);
+        // Four entries of 16 bytes: the type at 4, first block at 8, size at 12.
+        let mut problem = None;
+        for at in (446..510).step_by(16) {
+            let (first, size) = (long(&block, at + 8), long(&block, at + 12));
+            if !matches!(block[at + 4], 0x0b | 0x0c) {
+                continue;
+            }
+            let found = match first.checked_add(size) {
+                Some(end) if (1..count).contains(&first) && end <= count => {
+                    let mut boot = [0; BLOCK];
+                    disk.read(first, &mut boot)?;
+                    layout(&boot, first..end)
+                }
+                _ => Err(Problem::Damaged),
+            };
+            match found {
+                Ok(layout) => return Ok(Self::with(disk, layout)),
+                Err(p) => problem = problem.or(Some(p)),
+            }
+        }
+        match (whole, problem) {
+            (Ok(layout), _) => Ok(Self::with(disk, layout)),
+            (_, Some(Problem::Unsupported)) => Err(Error::Unsupported),
+            (_, Some(Problem::Damaged)) => Err(Error::Damaged),
+            _ => Err(Error::NoVolume),
+        }
+    }
+
+    fn with(disk: B, layout: Layout) -> Self {
+        Volume {
+            disk,
+            layout,
+            block: [0; BLOCK],
+            cached: None,
+        }
+    }
+
+    /// The disk, also to use it for something else in between.
+    pub fn disk(&mut self) -> &mut B {
+        &mut self.disk
+    }
+
+    /// Size of the space for files, in blocks.
+    pub fn size(&self) -> u32 {
+        (self.layout.last_cluster - 1) * self.layout.blocks_per_cluster
+    }
+
+    pub fn cluster_bytes(&self) -> u32 {
+        self.layout.blocks_per_cluster * BLOCK as u32
+    }
+
+    pub fn root(&self) -> Dir {
+        Dir::at(self.layout.root)
+    }
+
+    /// The file or directory at a path like `keys/id_ed25519`, from the root
+    /// on. Upper and lower case are the same.
+    pub fn find(&mut self, path: &str) -> Result<Entry, B::Error> {
+        let mut dir = Some(self.root());
+        let mut found = None;
+        for part in path.split('/').filter(|p| !p.is_empty()) {
+            let mut here = dir.ok_or(Error::WrongKind)?;
+            let entry = loop {
+                let entry = self.next(&mut here)?.ok_or(Error::NotFound)?;
+                if entry.name.is(part) {
+                    break entry;
+                }
+            };
+            dir = match entry.kind {
+                Kind::Dir(d) => Some(d),
+                Kind::File(_) => None,
+            };
+            found = Some(entry);
+        }
+        found.ok_or(Error::NotFound)
+    }
+
+    /// Open the file at a path.
+    pub fn open(&mut self, path: &str) -> Result<File, B::Error> {
+        match self.find(path)?.kind {
+            Kind::File(f) => Ok(f),
+            Kind::Dir(_) => Err(Error::WrongKind),
+        }
+    }
+
+    /// The next entry of a directory, `None` at its end. Volume labels, `.` and
+    /// `..` are left out.
+    pub fn next(&mut self, dir: &mut Dir) -> Result<Option<Entry>, B::Error> {
+        // Only a success moves the caller's place.
+        let mut at = *dir;
+        let mut long_name = name::Long::new();
+        let entry = loop {
+            let Some(raw) = self.raw_entry(&mut at)? else {
+                break None;
+            };
+            let attributes = raw[11];
+            match raw[0] {
+                // Free, this one and all after it.
+                0 => {
+                    at.done = true;
+                    break None;
+                }
+                0xe5 => long_name.clear(),
+                _ if attributes & 0x3f == 0x0f => long_name.add(&raw),
+                // The label of the volume; `.` and `..`.
+                _ if attributes & 0x08 != 0 => long_name.clear(),
+                b'.' => long_name.clear(),
+                _ => {
+                    let name = long_name.finish(&raw);
+                    let cluster = u32::from(short(&raw, 20)) << 16 | u32::from(short(&raw, 26));
+                    let kind = if attributes & 0x10 != 0 {
+                        Kind::Dir(Dir::at(cluster))
+                    } else {
+                        Kind::File(File {
+                            size: long(&raw, 28),
+                            pos: 0,
+                            cluster,
+                        })
+                    };
+                    break Some(Entry { name, kind });
+                }
+            }
+        };
+        *dir = at;
+        Ok(entry)
+    }
+
+    /// Read on in a file until `buf` is full or the file ends; returns how much it
+    /// was, 0 at the end.
+    pub fn read(&mut self, file: &mut File, buf: &mut [u8]) -> Result<usize, B::Error> {
+        // Larger than the volume: not a file that can be there.
+        if u64::from(file.size) > u64::from(self.size()) * BLOCK as u64 {
+            return Err(Error::Damaged);
+        }
+        let mut at = *file;
+        let left = usize::try_from(at.size - at.pos).unwrap_or(usize::MAX);
+        let total = buf.len().min(left);
+        let mut rest = &mut buf[..total];
+        while !rest.is_empty() {
+            let in_cluster = at.pos % self.cluster_bytes();
+            if in_cluster == 0 && at.pos != 0 {
+                at.cluster = self.after(at.cluster)?.ok_or(Error::Damaged)?;
+            }
+            let first = self.first_block(at.cluster)? + in_cluster / BLOCK as u32;
+            let skip = in_cluster as usize % BLOCK;
+            let part = if skip == 0 && rest.len() >= BLOCK {
+                // Whole blocks go straight to the caller, up to a cluster.
+                let to_end = (self.cluster_bytes() - in_cluster) as usize;
+                let (part, more) = rest.split_at_mut(to_end.min(rest.len() / BLOCK * BLOCK));
+                self.disk.read(first, part)?;
+                rest = more;
+                part.len()
+            } else {
+                let (part, more) = rest.split_at_mut(rest.len().min(BLOCK - skip));
+                let block = self.load(first)?;
+                part.copy_from_slice(&block[skip..skip + part.len()]);
+                rest = more;
+                part.len()
+            };
+            at.pos += part as u32;
+        }
+        *file = at;
+        Ok(total)
+    }
+
+    /// The next 32 bytes of a directory, used or not. `None` at its end.
+    fn raw_entry(&mut self, at: &mut Dir) -> Result<Option<[u8; 32]>, B::Error> {
+        const PER_BLOCK: u32 = BLOCK as u32 / 32;
+        if at.done {
+            return Ok(None);
+        }
+        if at.entry == self.layout.blocks_per_cluster * PER_BLOCK {
+            match self.after(at.cluster)? {
+                Some(next) => (at.cluster, at.entry) = (next, 0),
+                None => {
+                    at.done = true;
+                    return Ok(None);
+                }
+            }
+        }
+        if at.seen == MAX_ENTRIES {
+            return Err(Error::Damaged);
+        }
+        let block = self.first_block(at.cluster)? + at.entry / PER_BLOCK;
+        let raw = self.load(block)?.as_chunks::<32>().0[(at.entry % PER_BLOCK) as usize];
+        at.entry += 1;
+        at.seen += 1;
+        Ok(Some(raw))
+    }
+
+    /// The cluster after this one in its chain, `None` after the last one.
+    fn after(&mut self, cluster: u32) -> Result<Option<u32>, B::Error> {
+        self.first_block(cluster)?;
+        let block = self.load(self.layout.fat + cluster / 128)?;
+        // The highest four bits mean nothing.
+        match long(block, (cluster % 128) as usize * 4) & 0x0fff_ffff {
+            0x0fff_fff8.. => Ok(None),
+            next => {
+                // Free (0), reserved (1), bad or beyond the volume.
+                self.first_block(next)?;
+                Ok(Some(next))
+            }
+        }
+    }
+
+    /// Where a cluster is on the disk, if there is such a cluster.
+    fn first_block(&self, cluster: u32) -> Result<u32, B::Error> {
+        let l = &self.layout;
+        if !(2..=l.last_cluster).contains(&cluster) {
+            return Err(Error::Damaged);
+        }
+        Ok(l.data + (cluster - 2) * l.blocks_per_cluster)
+    }
+
+    fn load(&mut self, block: u32) -> Result<&[u8; BLOCK], B::Error> {
+        if self.cached != Some(block) {
+            // Whatever a failed read leaves behind does not count.
+            self.cached = None;
+            self.disk.read(block, &mut self.block)?;
+            self.cached = Some(block);
+        }
+        Ok(&self.block)
+    }
+}
+
+impl Dir {
+    fn at(cluster: u32) -> Self {
+        Dir {
+            cluster,
+            entry: 0,
+            seen: 0,
+            done: false,
+        }
+    }
+}
+
+enum Problem {
+    NotFat32,
+    Unsupported,
+    Damaged,
+}
+
+/// Read a boot sector. The volume may use the blocks in `place`.
+fn layout(boot: &[u8; BLOCK], place: Range<u32>) -> core::result::Result<Layout, Problem> {
+    let block_bytes = short(boot, 11);
+    let blocks_per_cluster = u32::from(boot[13]);
+    let reserved = u32::from(short(boot, 14));
+    let fats = u32::from(boot[16]);
+    // A jump instruction and sizes that make sense, or it is something else.
+    let jump = boot[0] == 0xeb && boot[2] == 0x90 || boot[0] == 0xe9;
+    if !has_signature(boot)
+        || !jump
+        || !matches!(block_bytes, 512 | 1024 | 2048 | 4096)
+        || !blocks_per_cluster.is_power_of_two()
+        || reserved == 0
+        || fats == 0
+    {
+        return Err(Problem::NotFat32);
+    }
+    // The specification tells FAT32 by the number of clusters. Small volumes
+    // that break that rule exist, and these two fields are zero on FAT32 only:
+    // entries in a fixed root directory, and the old size of a FAT.
+    if short(boot, 17) != 0 || short(boot, 22) != 0 {
+        return Err(Problem::NotFat32);
+    }
+    // Version 0.0 is the only one there is.
+    if block_bytes as usize != BLOCK || short(boot, 42) != 0 {
+        return Err(Problem::Unsupported);
+    }
+    let total = long(boot, 32);
+    let fat_blocks = long(boot, 36);
+    let flags = short(boot, 40);
+    let root = long(boot, 44);
+    // Bit 7: only one FAT is kept up to date, the one in bits 3:0.
+    let active = match flags & 0x80 {
+        0 => 0,
+        _ => u32::from(flags & 0x0f),
+    };
+    let before_data = fat_blocks
+        .checked_mul(fats)
+        .and_then(|n| n.checked_add(reserved))
+        .filter(|n| *n < total)
+        .ok_or(Problem::Damaged)?;
+    let clusters = (total - before_data) / blocks_per_cluster;
+    // Every cluster has an entry of four bytes in the FAT; two more come first.
+    let entries = u64::from(fat_blocks) * (BLOCK as u64 / 4);
+    let last_cluster = clusters + 1;
+    if total > place.end - place.start
+        || clusters == 0
+        || last_cluster >= 0x0fff_fff7
+        || u64::from(last_cluster) >= entries
+        || active >= fats
+        || !(2..=last_cluster).contains(&root)
+    {
+        return Err(Problem::Damaged);
+    }
+    Ok(Layout {
+        fat: place.start + reserved + active * fat_blocks,
+        data: place.start + before_data,
+        blocks_per_cluster,
+        last_cluster,
+        root,
+    })
+}
+
+fn has_signature(block: &[u8; BLOCK]) -> bool {
+    block[510..] == [0x55, 0xaa]
+}
+
+/// Numbers are little-endian. The callers' offsets are inside the block.
+fn short(b: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([b[at], b[at + 1]])
+}
+
+fn long(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
+}
