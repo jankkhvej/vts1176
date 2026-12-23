@@ -14,6 +14,8 @@ struct Path {
     /// What the router takes, and what it says it takes.
     mtu: usize,
     says: usize,
+    /// How much too long it says a packet was.
+    adds: usize,
     /// The next octet the server expects, and what it got.
     next: u32,
     got: Vec<u8>,
@@ -40,6 +42,7 @@ impl Path {
             port: 0,
             mtu: 1500,
             says: 1500,
+            adds: 0,
             next: 0,
             got: vec![],
             sizes: vec![],
@@ -131,7 +134,12 @@ impl Path {
         self.last = packet.to_vec();
         if packet.len() > self.mtu {
             self.dropped += 1;
-            self.too_big(self.says, packet);
+            let mut packet = packet.to_vec();
+            if !self.v6 {
+                let len = (packet.len() + self.adds) as u16;
+                packet[2..4].copy_from_slice(&len.to_be_bytes());
+            }
+            self.too_big(self.says, &packet);
             return;
         }
         // What comes out of order is thrown away.
@@ -185,11 +193,17 @@ fn a_smaller_link_and_then_a_smaller_one() {
 
 #[test]
 fn an_old_router_does_not_say_what_it_takes() {
-    let mut p = Path::new(false);
-    (p.mtu, p.says) = (1200, 0);
-    p.transfer(20000, 300);
-    p.transfer(20000, 200);
-    assert_eq!((p.largest(), p.dropped), (1006, 0));
+    // Some count the header twice.
+    for adds in [0, 20] {
+        // A full packet, or one that is only a little smaller.
+        for first in [20000, 1450] {
+            let mut p = Path::new(false);
+            (p.mtu, p.says, p.adds) = (1200, 0, adds);
+            p.transfer(first, 300);
+            p.transfer(20000, 200);
+            assert_eq!((p.largest(), p.dropped), (1006, 0), "{adds} {first}");
+        }
+    }
 }
 
 #[test]

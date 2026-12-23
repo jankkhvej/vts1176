@@ -6,7 +6,7 @@ use super::{State, TcpSocketState};
 use crate::config::TCP_SOCKET_COUNT;
 use crate::storage::Slab;
 use crate::time::{Clock, Duration, Instant};
-use crate::wire::{IPV4_MIN_MTU, IPV6_MIN_MTU, IpAddr, SocketAddr, TcpSeqNumber};
+use crate::wire::{IPV4_HEADER_LEN, IPV4_MIN_MTU, IPV6_MIN_MTU, IpAddr, SocketAddr, TcpSeqNumber};
 
 /// After this time a larger size is tried again (RFC 1191 §6.3, RFC 8201 §5.3).
 const LIFETIME: Duration = Duration::from_secs(600);
@@ -25,7 +25,7 @@ pub(super) struct PathMtu {
 impl TcpSocketState<'_> {
     /// A router dropped a packet of ours of `ip_len` bytes, `seq` being its sequence
     /// number, because it takes `mtu` bytes at most.
-    fn process_too_big(&mut self, mtu: usize, ip_len: usize, seq: TcpSeqNumber) {
+    fn process_too_big(&mut self, mtu: usize, mut ip_len: usize, seq: TcpSeqNumber) {
         // Only data can be too big. It must be in flight, so that a forged message has
         // to guess the sequence number (RFC 5927 §4).
         if seq < self.send_unack || seq >= self.send_max {
@@ -37,6 +37,16 @@ impl TcpSocketState<'_> {
             _ => IPV4_MIN_MTU,
         };
         let v4 = min == IPV4_MIN_MTU;
+        let now = self.path_mtu.map_or(self.ip_mtu, |p| p.mtu.min(self.ip_mtu));
+        // Some of the old routers add the length of the header to that of the packet
+        // (RFC 1191 §5). Once a smaller size is known, a length above it can also be
+        // that of an older packet, so then only a full packet counts.
+        if v4 && mtu == 0 && ip_len > now {
+            let real = ip_len - IPV4_HEADER_LEN;
+            if real == now || (real < now && self.path_mtu.is_none()) {
+                ip_len = real;
+            }
+        }
         let mtu = match mtu {
             0 if v4 => PLATEAUS.into_iter().find(|&p| p < ip_len).unwrap_or(min),
             // Smaller networks than this are not in use for IPv4, and a forged message
@@ -46,7 +56,6 @@ impl TcpSocketState<'_> {
             _ if mtu < min => return,
             _ => mtu,
         };
-        let now = self.path_mtu.map_or(self.ip_mtu, |p| p.mtu.min(self.ip_mtu));
         // Nothing new if the packet was sent before the last change, and nonsense if it
         // would have fitted.
         if ip_len > now || mtu >= ip_len {
