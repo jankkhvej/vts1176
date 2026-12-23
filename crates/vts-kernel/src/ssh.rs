@@ -146,7 +146,13 @@ pub struct Net<'a> {
 impl Ssh {
     pub fn new(config: Config, size: (u16, u16)) -> Self {
         let key = config.key.clone();
-        let session = Session::new(config.locale, config.user, config.host, size, key);
+        let session = Session::new(
+            config.locale,
+            config.user,
+            (config.host, config.port),
+            size,
+            key,
+        );
         Ssh {
             config,
             session,

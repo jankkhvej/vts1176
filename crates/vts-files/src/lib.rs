@@ -7,7 +7,8 @@
 //! which is what keeps files whole when the power goes.
 //!
 //! The job is a future that is polled by hand; nothing wakes it, and there is
-//! no runtime. There is one job at a time.
+//! no runtime. There is one job at a time, and its outcome comes back with the
+//! mark of whoever asked for it.
 //!
 //! Each job looks for the volume anew and starts the card if it has to. So a
 //! card may be taken out, changed on a computer and put back between two jobs.
@@ -70,6 +71,9 @@ impl From<vts_fat::Error<vts_sd::Error>> for Error {
 }
 
 impl Error {
+    pub const NO_CARD: Error = Error::Fat(vts_fat::Error::Disk(vts_sd::Error::NoCard));
+    pub const NO_FILE: Error = Error::Fat(vts_fat::Error::NotFound);
+
     /// For the user.
     pub fn text(self, strings: &Strings) -> &'static str {
         use vts_fat::Error::*;
@@ -87,14 +91,17 @@ impl Error {
     }
 }
 
-type Outcome = Result<Done, Error>;
+pub type Outcome = Result<Done, Error>;
 
-pub struct Files<R> {
+type Running = Pin<Box<dyn Future<Output = Outcome>>>;
+
+/// `T` says who asked for a job.
+pub struct Files<R, T> {
     disk: Disk<R>,
-    job: Option<Pin<Box<dyn Future<Output = Outcome>>>>,
+    job: Option<(T, Running)>,
 }
 
-impl<R: Regs + 'static> Files<R> {
+impl<R: Regs + 'static, T> Files<R, T> {
     /// The card may be ready, missing or not started yet.
     pub fn new(card: Sd<R>) -> Self {
         Files {
@@ -109,24 +116,21 @@ impl<R: Regs + 'static> Files<R> {
     }
 
     /// Begin with a job. If there is one already, this one comes back.
-    pub fn start(&mut self, job: Job) -> Result<(), Job> {
+    pub fn start(&mut self, who: T, job: Job) -> Result<(), Job> {
         if self.busy() {
             return Err(job);
         }
-        self.job = Some(Box::pin(run(self.disk.clone(), job)));
+        self.job = Some((who, Box::pin(run(self.disk.clone(), job))));
         Ok(())
     }
 
     /// Go on with the job. The outcome is said once. `now` is in microseconds.
-    pub fn poll(&mut self, now: u64) -> Option<Outcome> {
-        let job = self.job.as_mut()?;
+    pub fn poll(&mut self, now: u64) -> Option<(T, Outcome)> {
+        let (_, job) = self.job.as_mut()?;
         self.disk.0.borrow_mut().now = now;
         match job.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
             Poll::Pending => None,
-            Poll::Ready(outcome) => {
-                self.job = None;
-                Some(outcome)
-            }
+            Poll::Ready(outcome) => self.job.take().map(|(who, _)| (who, outcome)),
         }
     }
 

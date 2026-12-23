@@ -12,3 +12,5 @@ base64 = { version = "=0.22.1", default-features = false, features = ["alloc"] }
 sunset = { package = "vts-sunset", path = "../vts-sunset" }
 vts-core.workspace = true
 vts-crypto.workspace = true
+# The jobs for the SD card: the session only says what it needs.
+vts-files.workspace = true

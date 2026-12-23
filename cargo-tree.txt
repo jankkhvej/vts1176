@@ -58,6 +58,7 @@ vts-kernel v0.1.0 (./crates/vts-kernel)
 │   ├── base64 v0.22.1
 │   ├── vts-core v0.1.0 (./crates/vts-core)
 │   ├── vts-crypto v0.1.0 (./crates/vts-crypto)
+│   ├── vts-files v0.1.0 (./crates/vts-files) (*)
 │   └── vts-sunset v0.6.0 (./crates/vts-sunset)
 │       └── vts-crypto v0.1.0 (./crates/vts-crypto)
 ├── vts-sunset v0.6.0 (./crates/vts-sunset) (*)
@@ -132,6 +133,7 @@ vts-session v0.1.0 (./crates/vts-session)
 ├── base64 v0.22.1
 ├── vts-core v0.1.0 (./crates/vts-core)
 ├── vts-crypto v0.1.0 (./crates/vts-crypto)
+├── vts-files v0.1.0 (./crates/vts-files) (*)
 └── vts-sunset v0.6.0 (./crates/vts-sunset)
     └── vts-crypto v0.1.0 (./crates/vts-crypto)
 

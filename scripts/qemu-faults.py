@@ -22,7 +22,8 @@ two log in to an sshd on this computer (ssh.rs, qemu_ssh.py). Four have an
 SD card (sd.rs), one of them with a FAT32 volume made by macOS. Two more save files on
 such a card from the main loop (files.rs) while keys are typed; one is stopped
 while it does and the other loses its card. Two read their settings from one: a
-good file, with which the terminal logs in to sshd, and one with mistakes. The others
+good file, with which the terminal logs in to sshd, and one with mistakes. One keeps
+the host key of an sshd there from one boot to the next. The others
 have none. QEMU
 has no LAN9512, so that chip's driver is not part of this.
 
@@ -367,6 +368,44 @@ layouts = ["us"]
     ]), text
 
 
+def known_hosts(image: pathlib.Path) -> tuple[str | None, str]:
+    """The key of the host is asked about once and kept on the card, where
+    ssh-keygen finds it. At the next boot nobody asks, and a host with another key is
+    refused."""
+    texts = []
+    with tempfile.TemporaryDirectory() as tmp:
+        first = Sshd()
+        card = card_with(tmp, f"""
+[host]
+name = "10.0.2.2"
+port = {first.port}
+user = "{first.user}"
+""")
+        ask = (("ssh: host key SHA256", ""), ("timer overflows", "sendkey y"))
+        with first:
+            for until, then, want in (
+                ("ssh: session open", ask, [r"ssh: host key saved\n", r"ssh: logged in\n"]),
+                ("ssh: session open", (), [r"ssh: host key known\n", r"ssh: logged in\n"]),
+            ):
+                texts.append(ssh_boot(image, first, first.seed, until, then, card))
+                want = [rf"ssh: host key {re.escape(first.fingerprint)}\n", *want]
+                if missing := check(texts[-1], want):
+                    return missing, "\n".join(texts)
+        with Sshd(address=("127.0.0.1", first.port)) as second:
+            texts.append(ssh_boot(
+                image, second, second.seed, "ssh: the host key is not the right one\r\n", (), card))
+            if missing := check(texts[-1], [r"ssh: host key SHA256", r"the host key is not the right one\n"]):
+                return missing, "\n".join(texts)
+        host = f"[10.0.2.2]:{first.port}"
+        lines = re.findall(re.escape(host.encode()) + rb" ssh-ed25519 [^\n]+\n", card.read_bytes())
+        found = pathlib.Path(tmp) / "known_hosts"
+        found.write_bytes(b"".join(lines))
+        said = subprocess.run(["ssh-keygen", "-l", "-F", host, "-f", found], capture_output=True, text=True)
+    if len(lines) != 1 or first.fingerprint not in said.stdout:
+        return f"one line for the host, got {lines} and {said}", "\n".join(texts)
+    return None, "\n".join(texts)
+
+
 def ssh_refused(image: pathlib.Path) -> tuple[str | None, str]:
     """A key that the host does not know, and no password asked for: the session
     ends with a message, and Enter tries again without asking about the host."""
@@ -593,6 +632,7 @@ def main() -> int:
         ("SSH session with sshd", lambda: ssh_session(image)),
         ("settings from terminal.toml, with sshd", lambda: settings_file(image)),
         ("mistakes in terminal.toml", lambda: settings_wrong(image)),
+        ("host key kept on the SD card, with sshd", lambda: known_hosts(image)),
         ("SSH login refused", lambda: ssh_refused(image)),
         ("USB keyboard on the root port", lambda: usb_keyboard_on_root(image)),
         ("SD card, files saved (vts.run=sd-write-test)", lambda: sd_write(image)),

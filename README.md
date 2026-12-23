@@ -11,7 +11,8 @@ for the ARM1176JZF-S core inside the BCM2835.
 > framebuffer and draws the terminal with the built-in Terminus font, turned
 > in software to fit the panel. USB keyboards and the Ethernet port work on the board, with IPv4
 > (DHCP), IPv6 (SLAAC), DNS and answers to pings. An SSH session to one host
-> works on the board, with a password or a test key. Files on a FAT32 SD
+> works on the board, with a password or a test key; the keys of known hosts are kept on the
+> SD card. Files on a FAT32 SD
 > card can be read, and small ones saved, also on the board and while the terminal is in
 > use. The settings come from a file on the card. A macOS
 > desktop harness runs a local shell in a window with the same keyboard code and
@@ -122,8 +123,8 @@ Until there is a setup menu, write the settings by hand: copy
 [boot/terminal.example.toml](boot/terminal.example.toml) to the same partition as
 `terminal.toml` and put your host and user in. It also sets the language, keyboard
 layouts, font, rotation, colours and a fixed network address. Mistakes in it are
-reported on the screen. The terminal shows the fingerprint of the host's key and asks
-for the password. Without a host it runs a demo.
+reported on the screen. The terminal shows the fingerprint of the host's key, keeps the key in
+`known_hosts` (OpenSSH's format) once you accept it, and asks for the password. Without a host it runs a demo.
 
 ## Contributing
 
