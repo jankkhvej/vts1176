@@ -12,9 +12,10 @@ for the ARM1176JZF-S core inside the BCM2835.
 > built-in Terminus font, including software screen rotation. The terminal
 > engine is linked in and checked at boot (memory and speed), but nothing
 > draws it yet. USB keyboards and the Ethernet port work on the board,
-> with DHCP, DNS and answers to pings over IPv4; there is no SSH yet. A macOS desktop harness runs a local shell in a window with the same
-> keyboard code and the chosen terminal engine (a no_std fork of `alacritty_terminal`, `TERM=xterm-256color`). See the
-> [project brief](docs/brief.md).
+> with DHCP, DNS and answers to pings over IPv4; there is no SSH yet. A macOS
+> desktop harness runs a local shell in a window with the same keyboard code
+> and the chosen terminal engine (a no_std fork of `alacritty_terminal`,
+> `TERM=xterm-256color`). See the [project brief](docs/brief.md).
 
 ## What it is
 

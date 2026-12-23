@@ -188,7 +188,7 @@ On the board (23 Dec 2026, before the TCP/IP stack), with a cable straight to a 
 
 In QEMU (`qemu-faults.py` with the small network in `qemu_lan.py`) the kernel gets an address and a name and answers pings of 0 to 1472 bytes while a key is typed; every IPv4 frame from the kernel is checked, checksums included.
 
-On the board (23 Dec 2026), with a computer that shares its internet connection over the cable: address and DNS servers come from DHCP, a name is looked up, and the random number generator works. Pings of 56 and 1472 bytes, 7 a second together, are answered in 1.5 and 1.9 ms (median), 7 ms at most; none was lost except while the cable was out. After the cable is back the kernel gets its address again by itself. A keyboard was typed on meanwhile: no USB errors, no bad frames, no overruns, and the network phase takes 8 µs at most.
+On the board (23 Dec 2026), with a computer that shares its internet connection over the cable: address and DNS servers come from DHCP, a name is looked up, and the random number generator works. Pings of 56 and 1472 bytes, 7 a second together, are answered in 1.5 and 1.9 ms (median of the first two and a half minutes), 13 ms at most; none was lost except while the cable was out. After the cable is back the kernel gets its address again by itself. A keyboard was typed on meanwhile: no USB errors and no bad frames. The network phase takes 41 µs at most, far below its 3 ms. The parser went over its 4 ms three times in the demo of full pages, as it did two or three times in recordings from before the stack.
 
 IPv6 has only its link-local address so far: the multicast filter, address detection and router advertisements come next.
 
