@@ -71,6 +71,7 @@ use vts_board::resetnote::{Phase, Reason, Record};
 use vts_core::render::Rotation;
 use vts_core::settings::{self, Layouts, Problem, Problems, Settings};
 use vts_core::strings::Locale;
+use vts_crypto::Secret;
 
 use crate::display::FbCopy;
 use crate::text::Line;
@@ -316,6 +317,9 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
         keylog = false;
     }
     let mut input = input::Input::new(keylog, &settings, arg("vts.dns"));
+    if let Some(card) = card.as_mut().filter(|c| c.info().is_some()) {
+        load_seed(card, &mut input);
+    }
     input.set_ssh(host);
     let files = card.map(|c| files::Files::new(c, arg("vts.run") == Some("sd-write-test")));
     mainloop::run(fb, copy, two_pages, input, files, &settings, &problems)
@@ -355,6 +359,23 @@ fn load_settings(card: Option<&mut sd::Card>) -> (Settings<'static>, Problems<'s
         let _ = write!(console::Log, "settings: {}\r\n", line.as_str());
     }
     (settings, problems)
+}
+
+/// Give the random generator the seed file. In a function of its own, because `main`
+/// never returns: here the seed is wiped where it was, and it is not moved.
+#[inline(never)]
+fn load_seed(card: &mut sd::Card, input: &mut input::Input) {
+    let mut seed = Secret::zero();
+    match sd::read_seed(card, &mut seed) {
+        Ok(true) => {
+            input.set_seed(seed.expose());
+            let _ = write!(console::Log, "random: seed file in use\r\n");
+        }
+        Ok(false) => {}
+        Err(e) => {
+            let _ = write!(console::Log, "random: seed file: {e:?}\r\n");
+        }
+    }
 }
 
 /// How long `vts.run=all` keeps the bench's results on the screen

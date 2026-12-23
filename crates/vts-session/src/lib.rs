@@ -15,6 +15,7 @@
 extern crate alloc;
 
 pub mod known_hosts;
+pub mod seed_file;
 
 use alloc::{format, string::String, sync::Arc, vec::Vec};
 use core::fmt::Write;
@@ -575,7 +576,7 @@ impl Session {
         let name = known_hosts::name(&self.host, self.port);
         let mut trouble = None;
         let file = match outcome {
-            Ok(Done::Read(bytes)) => Some(bytes),
+            Ok(Done::Read(bytes)) => Some(bytes.to_vec()),
             Ok(Done::Saved) | Err(vts_files::Error::NO_FILE) => Some(Vec::new()),
             Err(e) => {
                 trouble = Some(e.text(s));
@@ -626,7 +627,7 @@ impl Session {
                     self.check = Some((key, Check::Save));
                     self.job = Some(Job::Save {
                         path: file_name.into(),
-                        bytes,
+                        bytes: bytes.into(),
                         keep_old: true,
                     });
                     return;

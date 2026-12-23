@@ -6,7 +6,8 @@ mod common;
 #[path = "../../vts-sd/tests/sim/mod.rs"]
 mod sim;
 
-use std::cell::RefCell;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -14,12 +15,52 @@ use common::{CLUSTER, CLUSTERS, Disk, END, Volume, content, disk};
 use sim::{Card, Fault, Kind};
 use vts_core::strings::Locale;
 use vts_fat::{BLOCK, Blocks, BlocksMut};
-use vts_files::{Done, Error, Files, Job, MAX_BYTES};
+use vts_files::{Contents, Done, Error, Files, Job, MAX_BYTES};
 use vts_sd::{Regs, Sd};
 
 const NAME: &str = "terminal.toml";
 const BAK: &str = "terminal.toml.bak";
 const NO_CARD: Error = Error::Fat(vts_fat::Error::Disk(vts_sd::Error::NoCard));
+
+/// Looks at memory that is given back: is there still something of a secret file in it?
+struct Watch;
+
+const SECRET: [u8; 8] = *b"SeCrEt!?";
+
+thread_local! {
+    static WATCHING: Cell<bool> = const { Cell::new(false) };
+    static LEFT: Cell<usize> = const { Cell::new(0) };
+}
+
+// SAFETY: all of it is the system's allocator, which is only asked and looked at.
+unsafe impl GlobalAlloc for Watch {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        // Zeros, so that nothing old is found later.
+        unsafe { System.alloc_zeroed(layout) }
+    }
+
+    unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+        if WATCHING.get() {
+            // SAFETY: the block is still ours, and was all zeros at first.
+            let block = unsafe { std::slice::from_raw_parts(at, layout.size()) };
+            if block.windows(8).any(|w| w == SECRET) {
+                LEFT.set(LEFT.get() + 1);
+            }
+        }
+        unsafe { System.dealloc(at, layout) }
+    }
+}
+
+#[global_allocator]
+static WATCH: Watch = Watch;
+
+/// The simulated card keeps what it likes.
+fn unwatched<T>(f: impl FnOnce() -> T) -> T {
+    let before = WATCHING.replace(false);
+    let result = f();
+    WATCHING.set(before);
+    result
+}
 
 /// The slot, which the test can reach while the driver has it.
 #[derive(Clone)]
@@ -27,15 +68,15 @@ struct Slot(Rc<RefCell<Card>>);
 
 impl Regs for Slot {
     fn read(&mut self, at: usize) -> u32 {
-        (&mut *self.0.borrow_mut()).read(at)
+        unwatched(|| (&mut *self.0.borrow_mut()).read(at))
     }
 
     fn write(&mut self, at: usize, value: u32) {
-        (&mut *self.0.borrow_mut()).write(at, value);
+        unwatched(|| (&mut *self.0.borrow_mut()).write(at, value));
     }
 
     fn wait_us(&mut self, us: u32) {
-        (&mut *self.0.borrow_mut()).wait_us(us);
+        unwatched(|| (&mut *self.0.borrow_mut()).wait_us(us));
     }
 }
 
@@ -131,7 +172,7 @@ impl Test {
 fn save(bytes: &[u8]) -> Job {
     Job::Save {
         path: NAME.into(),
-        bytes: bytes.into(),
+        bytes: Contents::copy(bytes),
         keep_old: true,
     }
 }
@@ -179,13 +220,16 @@ fn saves_and_reads() {
     let mut t = Test::new(&disk());
     assert_eq!(
         t.run(read("config.txt")),
-        Ok(Done::Read(b"# config.txt\r\nkernel=on\r\n".into()))
+        Ok(Done::Read(Contents::copy(b"# config.txt\r\nkernel=on\r\n")))
     );
     for len in [3000, 0, 1, 5 * CLUSTER, MAX_BYTES] {
         assert_eq!(t.run(save(&content(len))), Ok(Done::Saved));
-        assert_eq!(t.run(read(NAME)), Ok(Done::Read(content(len))));
+        assert_eq!(t.run(read(NAME)), Ok(Done::Read(content(len).into())));
     }
-    assert_eq!(t.run(read(BAK)), Ok(Done::Read(content(5 * CLUSTER))));
+    assert_eq!(
+        t.run(read(BAK)),
+        Ok(Done::Read(content(5 * CLUSTER).into()))
+    );
     assert_eq!(on_disk(&t.disk(), NAME), Some(content(MAX_BYTES)));
     assert_eq!(t.files.repeated(), 0);
 }
@@ -282,7 +326,7 @@ fn a_card_changed_between_two_jobs() {
     t.put_in(&other);
     assert_eq!(
         t.run(read("config.txt")),
-        Ok(Done::Read(b"another config.txt, 25 by".into()))
+        Ok(Done::Read(Contents::copy(b"another config.txt, 25 by")))
     );
     assert_eq!(t.run(read(NAME)), Err(Error::Fat(vts_fat::Error::NotFound)));
     // Taken out and put back while nobody looks, then saved to.
@@ -353,7 +397,7 @@ fn errors_of_the_card() {
     let bad = Error::Fat(vts_fat::Error::Disk(vts_sd::Error::Checksum));
     assert_eq!(t.run(save(b"y")), Err(bad));
     t.slot.0.borrow_mut().fault = Fault::Nothing;
-    assert_eq!(t.run(read(NAME)), Ok(Done::Read(b"x".into())));
+    assert_eq!(t.run(read(NAME)), Ok(Done::Read(Contents::copy(b"x"))));
 }
 
 #[test]
@@ -384,6 +428,59 @@ fn too_large() {
     assert_eq!(t.run(read("large.bin")), Err(Error::TooLarge));
     assert_eq!(t.run(save(&content(MAX_BYTES + 1))), Err(Error::TooLarge));
     assert!(t.written().is_empty());
+}
+
+#[test]
+fn nothing_of_a_file_is_left_in_memory() {
+    // Two whole blocks and a part of one.
+    let text = SECRET.repeat(150);
+    let mut other = text.clone();
+    other.extend_from_slice(&SECRET);
+    let new = |text: &[u8]| Job::Save {
+        path: "key".into(),
+        bytes: Contents::copy(text),
+        keep_old: false,
+    };
+    let mut t = Test::new(&disk());
+    WATCHING.set(true);
+    // The watch works.
+    drop(text.clone());
+    assert_eq!(LEFT.take(), 1);
+    t.run(new(&text)).unwrap();
+    assert_eq!(LEFT.take(), 0, "after saving");
+    let written = unwatched(|| t.written().len());
+    t.run(new(&text)).unwrap();
+    assert_eq!(LEFT.take(), 0, "after comparing");
+    t.run(new(&other)).unwrap();
+    assert_eq!(LEFT.take(), 0, "after saving over it");
+    let read = t.run(Job::Read { path: "key".into() }).unwrap();
+    assert!(read == Done::Read(Contents::copy(&other)));
+    drop(read);
+    assert_eq!(LEFT.take(), 0, "after reading");
+    // Given up at any moment, by the card or by the caller.
+    let mut u = Test::new(&disk());
+    let mut errors = 0;
+    for moment in 0.. {
+        for card_fails in [false, true] {
+            unwatched(|| u = Test::new(&disk()));
+            u.start(new(&text)).unwrap();
+            for _ in 0..moment {
+                u.step();
+            }
+            if u.files.busy() && card_fails {
+                unwatched(|| u.pull_out());
+                while u.step().is_none() {}
+                errors += usize::from(unwatched(|| !u.written().is_empty()));
+            }
+            u.files = unwatched(|| Test::new(&disk())).files;
+            assert_eq!(LEFT.take(), 0, "at {moment}, {card_fails}");
+        }
+        if unwatched(|| u.written().len()) == written {
+            break;
+        }
+    }
+    assert!(errors > 10, "{errors}");
+    WATCHING.set(false);
 }
 
 #[test]

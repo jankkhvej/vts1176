@@ -14,9 +14,10 @@ use core::task::{Context, Poll, Waker};
 
 use vts_board::resetnote::{Phase, Reason};
 use vts_core::settings;
-use vts_crypto::Sha256;
+use vts_crypto::{Secret, Sha256, quiet};
 use vts_fat::{Blocks, Kind, Volume};
 use vts_sd::{BLOCK, Error, Regs, Sd, Status, regs};
+use vts_session::seed_file;
 
 use crate::mailbox::{self, Clock, Device};
 use crate::mmio::{PERIPHERAL_BASE, read, write};
@@ -232,6 +233,24 @@ async fn settings_file(card: &mut Card) -> Result<Option<Vec<u8>>, FatError> {
     }
     bytes.truncate(len);
     Ok(Some(bytes))
+}
+
+/// The seed file for the random generator, into `seed`. False: there is none, or not
+/// one of ours.
+pub fn read_seed(
+    card: &mut Card,
+    seed: &mut Secret<{ seed_file::BYTES }>,
+) -> Result<bool, FatError> {
+    let _quiet = quiet();
+    wait(async {
+        let mut volume = Volume::mount(BootDisk(card)).await?;
+        let mut file = match volume.open(seed_file::FILE).await {
+            Err(FatError::NotFound) => return Ok(false),
+            opened => opened?,
+        };
+        Ok(file.size() as usize == seed_file::BYTES
+            && volume.read(&mut file, seed.expose_mut()).await? == seed_file::BYTES)
+    })
 }
 
 /// List the root directory and read the kernel's own file: how fast files

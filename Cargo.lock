@@ -470,12 +470,16 @@ dependencies = [
 [[package]]
 name = "vts-fat"
 version = "0.1.0"
+dependencies = [
+ "vts-crypto",
+]
 
 [[package]]
 name = "vts-files"
 version = "0.1.0"
 dependencies = [
  "vts-core",
+ "vts-crypto",
  "vts-fat",
  "vts-sd",
 ]

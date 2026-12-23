@@ -512,7 +512,7 @@ pub fn run(
             .record((timer::now() - start) as u32, NETWORK_BUDGET_US);
 
         // 5. The SD card, if there is a job for it.
-        input.serve_files(files.as_mut());
+        input.serve_files(files.as_mut(), &mut serial);
         if let Some(files) = &mut files
             && files.busy()
         {

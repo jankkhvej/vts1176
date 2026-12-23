@@ -67,7 +67,8 @@ crates/vts-sd/        SD card driver (no_std): start-up, reads and writes, teste
 crates/vts-fat/      FAT32 with long names (no_std): reads files, saves small ones safely; tested
                      with power cuts, damaged volumes and cards made by macOS
 crates/vts-files/    reads and saves files in small steps while the main loop runs (no_std)
-crates/vts-session/  an SSH session as the user sees it (no_std): questions, messages, typing
+crates/vts-session/  an SSH session as the user sees it (no_std): questions, messages, typing,
+                     known hosts, the seed file for random numbers
 crates/vts-sunset/   SSH client: cut-down fork of sunset (0BSD)
 crates/vts-desktop/  macOS test harness: minifb window + local shell on a PTY
 crates/vts-kernel/   bare-metal kernel.img for the Pi: startup, MMU and caches, exception

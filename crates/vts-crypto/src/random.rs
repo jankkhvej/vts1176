@@ -2,8 +2,8 @@
 //!
 //! Nobody outside Broadcom can check the Pi's hardware generator, so its
 //! numbers are never used as they are, and it is not the only source:
-//! [`Random`] mixes them with the times of key presses and, once there is an
-//! SD card driver, with a secret file on the card. As long as one source is
+//! [`Random`] mixes them with the times of key presses and with a secret file
+//! on the SD card. As long as one source is
 //! unknown to an attacker, so is the result.
 //!
 //! The key is replaced by SHA-512 of itself and the new input (`mix`).
