@@ -1,8 +1,8 @@
 //! Hardware logic for the Raspberry Pi 1 (BCM2835, ARM1176JZF-S) that can
 //! be computed without the hardware: page-table contents, fault-status
 //! decoding, interrupt decoding, timer arithmetic, the timer queue, the
-//! heap region, the reset note and the watchdog register values (ported from FreeBSD, see
-//! `wdog.rs`). The kernel applies the results with a few privileged
+//! heap region, the reset note, and the register values of the watchdog and the
+//! random number generator (ported from FreeBSD, see `wdog.rs` and `rng.rs`). The kernel applies the results with a few privileged
 //! instructions; everything here runs and is tested on the host too.
 
 #![no_std]
@@ -13,6 +13,7 @@ pub mod intc;
 pub mod mmu;
 pub mod phases;
 pub mod resetnote;
+pub mod rng;
 pub mod systimer;
 pub mod timerq;
 pub mod wdog;

@@ -15,7 +15,7 @@
 //! picks how it copies pixels to the framebuffer (display.rs).
 //! `vts.layouts=pl,ua` picks the keyboard layouts, the first one active;
 //! `vts.keylog=on` writes key events to the serial log (input.rs), and
-//! `vts.arp=ADDRESS` asks the network for an IPv4 address (net.rs).
+//! `vts.dns=NAME` looks up a name once the network is up (net.rs).
 
 #![no_std]
 #![no_main]
@@ -45,6 +45,7 @@ mod mmu;
 mod net;
 mod note;
 mod pan;
+mod rng;
 mod surface;
 mod text;
 mod timer;
@@ -77,6 +78,8 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     // English-only and does not go through the string table.
     let _ = write!(console::Log, "{}\r\n", vts_core::NAME);
     exceptions::init();
+    // It warms up while the rest starts.
+    rng::start();
     let arm_ram_end = memory_map();
     // What the last run left in the reset note; from now on the note says
     // this run is starting up.
@@ -249,15 +252,8 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     };
     // vts.pages=1 draws on the visible screen, to compare.
     let two_pages = arg("vts.pages") != Some("1");
-    let probe = arg("vts.arp").and_then(|s| {
-        let address = s.parse().ok();
-        if address.is_none() {
-            let _ = write!(console::Log, "vts.arp={s}: not an IPv4 address\r\n");
-        }
-        address
-    });
     let keylog = arg("vts.keylog") == Some("on");
-    let input = input::Input::new(keylog, arg("vts.layouts"), probe);
+    let input = input::Input::new(keylog, arg("vts.layouts"), arg("vts.dns"));
     mainloop::run(fb, rotation, copy, two_pages, input)
 }
 

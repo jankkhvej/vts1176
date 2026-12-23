@@ -19,6 +19,16 @@ fn check_dma_shaped(pool: &'static dyn Pool, size: usize, align: usize) {
 }
 
 #[test]
+fn static_storage_is_dma_shaped() {
+    static PLAIN: StaticPool<1536, 2> = StaticPool::new();
+    static ODD: StaticPool<1501, 2, 8> = StaticPool::new();
+    static WIDE: StaticPool<1514, 2, 64> = StaticPool::new();
+    check_dma_shaped(&PLAIN, 1536, 1);
+    check_dma_shaped(&ODD, 1501, 8);
+    check_dma_shaped(&WIDE, 1514, 64);
+}
+
+#[test]
 fn alloc_storage_is_dma_shaped() {
     static PLAIN: AllocPool<1536> = AllocPool::new(2);
     static ODD: AllocPool<1501, 8> = AllocPool::new(2);
@@ -64,6 +74,33 @@ fn check_limit(a: &'static dyn Pool, b: &'static dyn Pool, count: usize) {
     drop(held.pop());
     held.push(a.alloc().unwrap());
     assert!(a.alloc().is_none());
+}
+
+#[test]
+fn static_limit() {
+    static A: StaticPool<1514, 4> = StaticPool::new();
+    static B: StaticPool<1514, 4> = StaticPool::new();
+    check_limit(&A, &B, 4);
+}
+
+/// `StaticPool` looks for a free slot from the last one freed on, and wraps
+/// around to find the ones before it.
+#[test]
+fn static_claim_wraps() {
+    static POOL: StaticPool<1514, 4> = StaticPool::new();
+    let mut held: Vec<DriverBuf> = core::iter::from_fn(|| POOL.alloc()).collect();
+    assert_eq!(held.len(), 4);
+    let mut ptrs: Vec<*const u8> = held.iter_mut().map(|b| b.storage_mut().as_ptr()).collect();
+
+    // Free the first slot, then the last: the search starts at the last one.
+    drop(held.remove(0));
+    drop(held.pop());
+    let mut last = POOL.alloc().unwrap();
+    assert_eq!(last.storage_mut().as_ptr(), ptrs.pop().unwrap());
+    // The first slot is only found by wrapping around.
+    let mut first = POOL.alloc().unwrap();
+    assert_eq!(first.storage_mut().as_ptr(), ptrs.remove(0));
+    assert!(POOL.alloc().is_none());
 }
 
 #[test]
@@ -155,6 +192,12 @@ fn check_rx_refill(pool: &'static impl Pool) {
         }
     }
     assert!(pool.has_free(1) && !pool.has_free(2));
+}
+
+#[test]
+fn static_rx_refill() {
+    static POOL: StaticPool = StaticPool::new();
+    check_rx_refill(&POOL);
 }
 
 #[test]

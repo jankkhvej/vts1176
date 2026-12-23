@@ -15,8 +15,8 @@ goes from the bench through one pass of the pan test (pan.rs) to the main
 loop. Two runs type on a USB keyboard (input.rs, usb.rs) through QEMU's
 monitor, one of them behind a hub and with a keyboard unplugged and plugged
 in again. One run has a USB network adapter (net.rs) next to a keyboard and
-gets ARP answers from QEMU's own network; QEMU has no LAN9512, so that chip's
-driver is not part of this.
+gets an address, a name and pings from a network of ours (qemu_lan.py); QEMU
+has no LAN9512, so that chip's driver is not part of this.
 
 The hang test arms the watchdog and stops; QEMU resets at once (it does
 not model the timeout), and the next boot must say that the last run was
@@ -38,6 +38,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from qemu_boot import DEFAULT_IMAGE, boot
+from qemu_lan import NAME, Lan
 
 # QEMUs at a time: few enough that none of them runs late.
 PARALLEL = 4
@@ -178,36 +179,37 @@ def usb_keyboard_on_root(image: pathlib.Path) -> tuple[str | None, str]:
 
 
 def usb_network(image: pathlib.Path) -> tuple[str | None, str]:
-    """A network adapter (CDC-ECM) behind a hub, with a keyboard next to it:
-    frames go out, answers come back, and typing works meanwhile. The adapter
+    """A network adapter (CDC-ECM) behind a hub, with a keyboard next to it,
+    on a network of our own (qemu_lan.py): an address from DHCP, a name from
+    DNS, answers to pings of all sizes, and typing meanwhile. The adapter
     is not pulled out here: QEMU 11.2 stops with an assertion when the kernel
     asks a device that is gone (the unit tests of vts-usb cover that)."""
-    text = boot(
-        image, "vts.arp=10.0.2.2 vts.keylog=on vts.mode=hello", "key: 0x05 up", timeout_s=40,
-        options=(
-            "-netdev", "user,id=lan,restrict=on", "-device", "usb-hub,port=1",
-            "-device", "usb-net,netdev=lan,port=1.1", "-device", "usb-kbd,port=1.2",
-        ),
-        then=(
-            ("arp probes answered", "sendkey a"),
-            ("key: 0x04 up", ""),
-            ("arp probes answered", "sendkey b"),
-        ),
-    )
+    with Lan() as lan:
+        text = boot(
+            image, f"vts.dns={NAME} vts.keylog=on vts.mode=hello", "key: 0x05 up", timeout_s=40,
+            options=(
+                *lan.options, "-device", "usb-hub,port=1",
+                "-device", "usb-net,netdev=lan,port=1.1", "-device", "usb-kbd,port=1.2",
+            ),
+            then=(
+                (f"{NAME} is at", ""),
+                # The keyboard is there too by the time of the counters.
+                ("; address 192.0.2.15/24", "sendkey a"),
+                ("key: 0x04 up", ""),
+                ("; address 192.0.2.15/24", "sendkey b"),
+            ),
+        )
     missing = check(text, [
         r"usb: hub 1 port 1 device 2, .*: network adapter",
-        r"network: link .* 0 bad; .* 0 usb errors; [1-9]\d* of \d+ arp probes answered",
+        r"network: address 192\.0\.2\.15/24 from DHCP, router 192\.0\.2\.1, DNS 192\.0\.2\.1\n",
+        rf"network: {re.escape(NAME)} is at 192\.0\.2\.77\n",
         r"key: 0x04 down", r"key: 0x04 up",
-        r"network: link .* 0 bad; .* 0 usb errors; ",
+        r"network: link .* 0 bad; .* 0 usb errors; address 192\.0\.2\.15/24",
         r"key: 0x05 down", r"key: 0x05 up",
     ])
-    # Events are logged once per frame, so the answer may come before them.
-    missing = missing or check(text, [r"network: 10\.0\.2\.2 is at 52:55:0a:00:02:02"])
-    # Answers since boot, in each line of counters: they keep coming.
-    counts = [int(n) for n in re.findall(r"(\d+) of \d+ arp probes answered", text)]
-    if missing is None and counts[-1] <= counts[0]:
-        missing = f"more answers while typing, got {counts}"
-    return missing, text
+    if missing is None and "no random numbers" in text:
+        missing = "random numbers"
+    return missing or lan.problem(), text
 
 
 def display_test(image: pathlib.Path) -> tuple[str | None, str]:

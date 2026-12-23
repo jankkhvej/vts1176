@@ -465,6 +465,7 @@ dependencies = [
  "vts-core",
  "vts-term",
  "vts-usb",
+ "vts-xarxa",
 ]
 
 [[package]]

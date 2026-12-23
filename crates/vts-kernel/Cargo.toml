@@ -23,6 +23,8 @@ vts-term = { path = "../vts-term" }
 
 # USB host core; the controller is driven in usb.rs.
 vts-usb.workspace = true
+# The TCP/IP stack: our xarxa fork.
+xarxa = { package = "vts-xarxa", path = "../vts-xarxa" }
 
 [build-dependencies]
 vts-core = { workspace = true, features = ["pack"] }
