@@ -23,10 +23,10 @@ use core::ptr::NonNull;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use rlsf::Tlsf;
-use vts_board::heaprange::heap_region;
+use vts_board::heaprange::{around, heap_region};
 use vts_board::mmu::PAGE;
 
-use crate::note;
+use crate::{cpu, note};
 
 /// First level: 24 classes of powers of two from 16 bytes, so one free
 /// block (and one pool) can be up to 256 MB, more than the Pi's RAM.
@@ -167,6 +167,25 @@ unsafe impl GlobalAlloc for KernelHeap {
 /// Where the heap starts: the first page above the note's high copy.
 const START: usize =
     (note::HIGH_NOTE + size_of::<vts_board::resetnote::Note>()).next_multiple_of(PAGE as usize);
+
+/// Overwrite all RAM that the heap of an earlier run can have used: RAM
+/// survives a reset, and the heap may have held keys. Arguments as in
+/// [`init`], which must come later. Returns the number of bytes.
+pub fn clear(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> usize {
+    let Some(end) = arm_ram_end else { return 0 };
+    let end = (end as usize).min(crate::fdt::RAM_END);
+    let mut cleared = 0;
+    for (from, to) in around(START, end, PAGE as usize, reserved) {
+        // SAFETY: whole pages of mapped RAM (see `init`), of which nothing is
+        // in use yet: they are above the kernel, its stacks and the note,
+        // and clear of the device tree.
+        unsafe { cpu::clear_bursts(from as *mut u8, to - from) };
+        cleared += to - from;
+    }
+    // Out of the cache, so that it is gone from the RAM too.
+    cpu::clean_whole_dcache();
+    cleared
+}
 
 /// Give the heap its memory: from [`START`] to `arm_ram_end`, clear of
 /// `reserved` (a device tree the firmware left in RAM, see

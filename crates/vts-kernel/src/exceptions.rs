@@ -5,6 +5,9 @@
 //! serial console and onto the screen (red), held there for a while
 //! (console.rs), and the CPU stops; the watchdog restarts the board and
 //! the next boot shows the reason (brief, Robustness rule 11).
+//!
+//! The report has no registers if the cryptography was at work: they may
+//! hold parts of a key, and the report is on the screen and the serial line.
 
 use core::arch::asm;
 use core::fmt::Write;
@@ -114,9 +117,13 @@ extern "C" fn exception_fault(vector: u32, frame: &Frame) -> ! {
         }
         _ => {}
     }
-    for (i, r) in frame.r.iter().enumerate() {
-        let sep = if i % 4 == 3 { "\r\n" } else { "  " };
-        let _ = write!(out, "    r{i:<2} {r:#010x}{sep}");
+    if vts_crypto::secrets_in_use() {
+        let _ = write!(out, "    r0-r12 not shown, they may hold secrets\r\n");
+    } else {
+        for (i, r) in frame.r.iter().enumerate() {
+            let sep = if i % 4 == 3 { "\r\n" } else { "  " };
+            let _ = write!(out, "    r{i:<2} {r:#010x}{sep}");
+        }
     }
     let _ = write!(
         out,

@@ -16,6 +16,7 @@ use core::hint::black_box;
 use core::ptr::{addr_of, read_volatile, write_volatile};
 
 use vts_board::resetnote::{Phase, Reason};
+use vts_crypto::random::Random;
 use vts_crypto::selftest::{self, Hacl};
 use vts_crypto::ssh::PacketCipher;
 use vts_crypto::{self as crypto, Secret, SigningKey};
@@ -163,6 +164,25 @@ pub fn run() -> ! {
             black_box(cipher.seal(7, black_box(&mut *packet)));
         });
     }
+
+    // A block from the hardware (stand-in: a simple sequence), checked and
+    // mixed in, and a key. Polled in 8 calls; the last does the work.
+    let mut random = Random::new();
+    let mut word = 1u32;
+    measure("random: new block and a key", 8, 0, || {
+        random.refresh();
+        while random
+            .poll(0, || {
+                // Numerical Recipes' generator, bits mixed a little.
+                word = word.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                Some(word ^ word >> 16)
+            })
+            .is_none()
+        {}
+        let mut key = Secret::<32>::zero();
+        assert!(random.fill(key.expose_mut()).is_ok());
+        black_box(key.expose());
+    });
 
     let _ = write!(console::Log, "crypto-bench: done\r\n");
     led::init();

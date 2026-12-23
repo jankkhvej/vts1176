@@ -23,6 +23,7 @@ has no LAN9512, so that chip's driver is not part of this.
 The hang test arms the watchdog and stops; QEMU resets at once (it does
 not model the timeout), and the next boot must say that the last run was
 restarted while running a fault test (the reset note survived the reset),
+that a value which the test left in the heap's RAM and on the stack is gone,
 hold the boot log on the screen, skip the test (one per power-on) and go
 on to the main loop.
 
@@ -55,6 +56,10 @@ TESTS = {
     "stack-overflow": [r"\*\*\* data abort", r"translation fault \(page\)"],
     "unmapped-read": [r"\*\*\* data abort", r"read of 0x30000000: translation fault \(section\)"],
     "undefined": [r"\*\*\* undefined instruction", r"instruction 0xe7f000f0"],
+    "crypto-abort": [
+        r"\*\*\* data abort", r"read of 0x30000000: translation fault \(section\)",
+        r"r0-r12 not shown, they may hold secrets",
+    ],
     "svc": [r"\*\*\* supervisor call"],
     "out-of-memory": [
         r"\*\*\* panic", r"memory allocation of 1048576 bytes \(aligned to 1 byte\) failed",
@@ -105,6 +110,9 @@ def fault_test(image: pathlib.Path, name: str) -> tuple[str | None, str]:
             missing = f"fault at the announced address {want}, got {got}"
     if "NO FAULT" in text:
         missing = "a fault (the access succeeded)"
+    # Registers are shown except in the cryptography.
+    if missing is None and name != "out-of-memory" and ("r12 0x" in text) == (name == "crypto-abort"):
+        missing = "registers (none in crypto-abort)"
     return missing, text
 
 
@@ -117,7 +125,7 @@ def normal_boot(image: pathlib.Path) -> tuple[str | None, str]:
     # wake-up interrupt.
     sleep = r"timer: 10 ms sleep took 1\d{4} us, [1-9]\d* wake-up interrupt"
     return check(text, [
-        r"mmu: on", r"heap: \d+ MB at 0x1001000\.\.0x[0-9a-f]+, self-test ok",
+        r"mmu: on", r"memory: \d+ MB cleared in \d+ ms", r"heap: \d+ MB at 0x1001000\.\.0x[0-9a-f]+, self-test ok",
         r"Last reset: power-on", sleep, r"watchdog: off",
         # The terminal engine check: scrollback full, nothing dropped
         # below the heap limit, a trim halves it, and all memory comes back.
@@ -219,8 +227,7 @@ def usb_network(image: pathlib.Path) -> tuple[str | None, str]:
         missing = missing or check(text, [rf"network: address {address}/64\n"])
     missing = missing or check(text, [r"network: DNS 192\.0\.2\.1 2001:db8::1\n"])
     missing = missing or check(text, [rf"network: {re.escape(NAME)} is at 2001:db8::77\n"])
-    if missing is None and "no random numbers" in text:
-        missing = "random numbers"
+    missing = missing or check(text, [r"random: hardware checked at \d+ ms\n"])
     return missing or lan.problem(), text
 
 
@@ -253,6 +260,7 @@ def crypto_bench(image: pathlib.Path) -> tuple[str | None, str]:
         r"X25519 shared secret: \d+ us",
         r"Ed25519 sign: \d+ us",
         r"packet of 32 KB: \d+ us",
+        r"random: new block and a key: \d+ us",
         r"crypto-bench: done",
     ])
     left = re.search(r"crypto-bench: (?!Ed25519 verify).*, [1-9]\d* words left", text)
@@ -280,7 +288,8 @@ def hang(image: pathlib.Path) -> tuple[str | None, str]:
     return check(text[first:], [
         r"VTS1176", r"Last reset: restarted while running a fault test",
         r"holding this screen for 8 s",
-        r"fault test hang: skipped, one already ran since power-on", MAIN_LOOP,
+        r"fault test hang: skipped, one already ran since power-on",
+        r"what the last run left in RAM is gone", MAIN_LOOP,
     ]), text
 
 
