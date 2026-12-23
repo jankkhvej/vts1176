@@ -34,6 +34,8 @@ Licence policy and review rules: [CLAUDE.md](CLAUDE.md) and
 | `log` | 0.4.35 | MIT OR Apache-2.0 | crate (via the `vte` fork, `vts-alacritty`) | `vts-term` (in `vts-kernel` and `vts-desktop`) | <https://github.com/rust-lang/log> | |
 | `unicode-width` | 0.2.3 | MIT OR Apache-2.0 | crate (via `vts-alacritty`) | `vts-term` (in `vts-kernel` and `vts-desktop`) | <https://github.com/unicode-rs/unicode-width> | |
 | `base64` | 0.22.1 | MIT OR Apache-2.0 | crate (via `vts-alacritty`) | `vts-term` (in `vts-kernel` and `vts-desktop`) | <https://github.com/marshallpierce/rust-base64> | OSC 52 clipboard payloads; `default-features = false`, feature `alloc` |
+| `xarxa` (fork: `crates/vts-xarxa`) | 0.15.0 (crates.io sha256 `96c832cb…626a`, git `aded8b73`) | 0BSD | port | nothing yet | <https://github.com/embassy-rs/xarxa> | TCP/IP stack, cut down to what is used; library still named `xarxa`; no dependencies but `bitflags`, and `log` for debugging; changes in its `README.md` |
+| `xarxa-driver` (fork: `crates/vts-xarxa/src/driver`) | 0.2.0 (crates.io sha256 `62f8d764…9a15`, git `76da8852`) | 0BSD | port | nothing yet | <https://github.com/embassy-rs/xarxa> | the driver interface of `xarxa`, as a module of the fork |
 
 Kind: `crate` (Rust, vendored), `c` (C code in `third_party/`), `port`
 (code ported into our source, original header kept), `font`, `toolchain`.

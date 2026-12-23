@@ -1,0 +1,43 @@
+# vts-xarxa
+
+A cut-down copy of [xarxa](https://github.com/embassy-rs/xarxa) 0.15.0, a
+TCP/IP stack for embedded systems, and of its driver interface `xarxa-driver`
+0.2.0. Both are under the 0BSD licence (`LICENSE-0BSD.txt`). xarxa grew out of
+[smoltcp](https://github.com/smoltcp-rs/smoltcp).
+
+What it does here: Ethernet and bare IP interfaces, ARP and neighbor discovery,
+IPv4 and IPv6, SLAAC, IGMP and MLD, a DHCPv4 client, UDP, TCP clients with
+CUBIC and selective acknowledgements, a DNS client, answers to pings, and ICMP
+errors passed on to the sockets.
+
+## Changes from upstream
+
+- Code behind features that VTS1176 does not use is removed, and what is left no
+  longer depends on features: 6LoWPAN and IEEE 802.15.4, raw sockets, TCP
+  listeners, TCP timestamps, Reno, the DHCP server, raw DHCP options, host
+  names, multicast DNS, IP fragmentation and reassembly, loopback, sockets bound
+  to an interface, packet metadata, `async`, `defmt`, `serde`, the packet log
+  and the drivers for PC systems.
+- `xarxa-driver` is the module `driver`.
+- `alloc` is always on. `StaticPool` is gone, `AllocPool` stays.
+- No `heapless`: bounded lists are `alloc` collections with a limit.
+- No `byteorder`: `src/byteorder.rs` has the eight functions that were used.
+- No `document-features`, which only made documentation.
+- No build script: the limits in `src/config.rs` are constants.
+- The tests of the parts that stay are kept, except seven tests of the whole
+  stack that need raw sockets. They use the stack's own generator instead of
+  `rand`.
+
+Bugs fixed in the code that stays:
+
+- A connection in LAST-ACK with data still to send ignored window updates, so it
+  hung when the peer had shut its window.
+- With `alloc`, router advertisements could fill the memory: the tables of
+  prefixes, routers, addresses and routes had no limit. They have one now. Full
+  tables give up expired and deprecated entries first.
+- The DNS client took answers from any host that sends from port 5353.
+- A DNS answer with a malformed alias spoiled the query that is sent again.
+
+`tests/broken_packets.rs` sends broken and hostile packets to the whole stack.
+
+Changes to lines that stay are marked "Modified for VTS1176".

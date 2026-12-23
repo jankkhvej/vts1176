@@ -56,6 +56,7 @@ crates/vts-usb/      USB host core (no_std): DWC2 register values, control trans
 crates/vts-term/     terminal state behind Screen (no_std): the alacritty fork driven by vte
 crates/vts-alacritty/ no_std fork of alacritty_terminal 0.26 grid and term (Apache-2.0)
 crates/vts-vte/      fork of the vte 0.15 escape sequence parser (Apache-2.0 OR MIT)
+crates/vts-xarxa/    cut-down fork of the xarxa 0.15 TCP/IP stack (0BSD), not in the kernel yet
 crates/vts-desktop/  macOS test harness: minifb window + local shell on a PTY
 crates/vts-kernel/   bare-metal kernel.img for the Pi: startup, MMU and caches, exception
                      report, interrupts, wake-up timer, UART, mailbox, framebuffer, USB,
@@ -131,6 +132,11 @@ says so at its top.
 `crates/vts-vte` is a modified copy of [vte](https://github.com/alacritty/vte)
 0.15.0 and stays under its own licence, Apache License 2.0 or MIT
 (`LICENSE-APACHE`, `LICENSE-MIT`); each modified file says so at its top.
+
+`crates/vts-xarxa` is a cut-down copy of
+[xarxa](https://github.com/embassy-rs/xarxa) 0.15.0 and its `xarxa-driver` 0.2.0
+and stays under its own licence, 0BSD (`LICENSE-0BSD.txt`); its `README.md`
+lists the changes.
 
 `crates/vts-board/src/wdog.rs` holds watchdog register values ported from
 [FreeBSD](https://www.freebsd.org/)'s `bcm2835_wdog.c` and keeps its BSD
