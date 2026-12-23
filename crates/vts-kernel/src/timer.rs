@@ -122,6 +122,13 @@ pub fn on_alarm() {
 /// callers check the time. Leaves the IRQ mask as it found it. Returns at
 /// once if the boot check failed.
 pub fn sleep_until(deadline: u64) {
+    sleep_unless(deadline, || false);
+}
+
+/// The same, but do not sleep if `ready`. It is asked with IRQs masked, so
+/// what an interrupt handler did since the caller last looked is not slept
+/// over.
+pub fn sleep_unless(deadline: u64, ready: impl FnOnce() -> bool) {
     if !WAKEUP_WORKS.load(Ordering::Relaxed) {
         return;
     }
@@ -130,7 +137,9 @@ pub fn sleep_until(deadline: u64) {
     // which is then taken when IRQs are unmasked again.
     let was_masked = cpu::irq_masked();
     cpu::disable_irq();
-    if let Arm::Compare(value) = systimer::compare(deadline, now()) {
+    if !ready()
+        && let Arm::Compare(value) = systimer::compare(deadline, now())
+    {
         write(C3, value);
         cpu::dmb();
         if !systimer::missed(value, read(CLO)) {

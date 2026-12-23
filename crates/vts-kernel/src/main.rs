@@ -14,7 +14,8 @@
 //! default, the panel's landscape mounting) and `vts.fbcopy=bursts|memcpy`
 //! picks how it copies pixels to the framebuffer (display.rs).
 //! `vts.layouts=pl,ua` picks the keyboard layouts, the first one active;
-//! `vts.keylog=on` writes key events to the serial log (input.rs).
+//! `vts.keylog=on` writes key events to the serial log (input.rs), and
+//! `vts.arp=ADDRESS` asks the network for an IPv4 address (net.rs).
 
 #![no_std]
 #![no_main]
@@ -41,6 +42,7 @@ mod mailbox;
 mod mainloop;
 mod mmio;
 mod mmu;
+mod net;
 mod note;
 mod pan;
 mod surface;
@@ -247,7 +249,15 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     };
     // vts.pages=1 draws on the visible screen, to compare.
     let two_pages = arg("vts.pages") != Some("1");
-    let input = input::Input::new(arg("vts.keylog") == Some("on"), arg("vts.layouts"));
+    let probe = arg("vts.arp").and_then(|s| {
+        let address = s.parse().ok();
+        if address.is_none() {
+            let _ = write!(console::Log, "vts.arp={s}: not an IPv4 address\r\n");
+        }
+        address
+    });
+    let keylog = arg("vts.keylog") == Some("on");
+    let input = input::Input::new(keylog, arg("vts.layouts"), probe);
     mainloop::run(fb, rotation, copy, two_pages, input)
 }
 

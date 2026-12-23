@@ -9,7 +9,9 @@
 //! (brief, Event loop and robustness).
 //!
 //! References: Universal Serial Bus Specification 2.0 (chapters 8, 9 and
-//! 11) and Device Class Definition for HID 1.11.
+//! 11), Device Class Definition for HID 1.11, CDC Subclass Specification
+//! for Ethernet Control Model Devices 1.2, and for the LAN9512 see
+//! [`lan95xx`].
 
 #![no_std]
 
@@ -19,6 +21,7 @@ extern crate std;
 pub mod dwc2;
 pub mod hid;
 pub mod host;
+pub mod lan95xx;
 
 /// Bus speed of a device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,7 +112,8 @@ pub struct RootPort {
     pub changed: bool,
 }
 
-/// Bytes a transfer can move at most.
+/// Bytes a control or interrupt transfer can move at most.
+/// `host::net::capacity` says it for each channel.
 pub const MAX_TRANSFER: usize = 512;
 
 /// The host controller. No call waits.
@@ -136,6 +140,10 @@ pub trait Controller {
 
     /// How the transfer on `channel` ended, once; `None` while it runs.
     fn poll(&mut self, channel: usize) -> Option<Outcome>;
+
+    /// Packets that got through in the last finished transfer on `channel`,
+    /// also if it ended in [`Outcome::Nak`] or [`Outcome::Error`].
+    fn packets_moved(&self, channel: usize) -> u32;
 
     /// The data of the last finished [`Dir::In`] transfer on `channel`.
     fn data(&self, channel: usize) -> &[u8];

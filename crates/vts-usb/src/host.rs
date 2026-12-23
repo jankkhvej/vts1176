@@ -2,9 +2,9 @@
 //!
 //! One job runs at a time (reset a port, enumerate a device, look at a hub
 //! port), as a chain of control transfers and timed waits on channel 0;
-//! each keyboard is polled on a channel of its own next to it. Only one
-//! split transaction is on its way at a time, so a hub's transaction
-//! translator never has to juggle them.
+//! each keyboard is polled on a channel of its own next to it, and a network
+//! adapter has two (see [`net`]). Only one split transaction is on its way
+//! at a time, so a hub's transaction translator never has to juggle them.
 //!
 //! Hub ports are looked at in turn with GET_STATUS instead of through the
 //! hub's status-change endpoint: one port event is pending at most, and a
@@ -23,7 +23,10 @@
 use vts_core::KeyEvent;
 
 use crate::hid::BootKeyboard;
+use crate::lan95xx::Link;
 use crate::{Controller, Dir, Endpoint, Kind, MAX_TRANSFER, Outcome, Pid, RootPort, Speed, Tt};
+
+pub mod net;
 
 /// Devices on the bus, hubs included. Addresses are 1 to this.
 pub const MAX_DEVICES: usize = 8;
@@ -31,8 +34,9 @@ pub const MAX_DEVICES: usize = 8;
 const MAX_PORTS: usize = 7;
 /// Keyboards read at the same time.
 pub const MAX_KEYBOARDS: usize = 4;
-/// Channels used: one for control transfers, one per keyboard.
-pub const CHANNELS: usize = 1 + MAX_KEYBOARDS;
+/// Channels used: one for control transfers, one per keyboard, two for a
+/// network adapter ([`net::TX_CHANNEL`], [`net::RX_CHANNEL`]).
+pub const CHANNELS: usize = 1 + MAX_KEYBOARDS + 2;
 /// Hubs behind hubs (USB 2.0, 4.1.1).
 const MAX_DEPTH: usize = 5;
 
@@ -93,6 +97,7 @@ pub enum Role {
         ports: u8,
     },
     Keyboard,
+    Network,
     /// Nothing we have a driver for.
     Unused,
 }
@@ -149,6 +154,12 @@ pub enum Event {
         endpoint: u8,
         accepted: bool,
     },
+    /// A LAN9512's ID_REV register, just before it is attached.
+    Chip {
+        id: u32,
+    },
+    /// The network cable's link came, went or changed.
+    Link(Option<Link>),
 }
 
 /// A fixed queue. When it is full, new entries are dropped and counted.
@@ -218,7 +229,8 @@ struct Device {
     /// Enumeration is complete.
     ready: bool,
     since: u64,
-    /// Set by a keyboard poll or a hub request that kept failing.
+    /// Set by a keyboard poll, a network transfer or a hub request that
+    /// kept failing.
     failed: Option<Failure>,
     ports: [Port; MAX_PORTS],
 }
@@ -301,14 +313,26 @@ enum Step {
     AddressSet,
     AskDevice,
     DeviceDescriptor,
-    ConfigHead,
-    ConfigDescriptor,
+    /// The configuration descriptors, one after the other until one is of
+    /// use.
+    ConfigHead {
+        index: u8,
+    },
+    ConfigDescriptor {
+        index: u8,
+    },
     ConfigSet,
     ProtocolSet,
     IdleSet,
     HubDescriptor,
     PortPowered(u8),
     HubReady,
+    EcmInterface,
+    EcmFilter,
+    /// A step of a LAN9512's bring-up or link check.
+    ChipRead,
+    ChipWritten,
+    ChipWaited,
     /// The keyboard in this slot was told to show these lights.
     LightsSet {
         slot: usize,
@@ -347,7 +371,8 @@ struct Control {
     errors: u8,
 }
 
-/// Standard, hub and HID requests (USB 2.0, 9.4 and 11.24; HID 1.11, 7.2).
+/// Standard, hub, HID and ECM requests (USB 2.0, 9.4 and 11.24; HID 1.11,
+/// 7.2; ECM 1.2, 6.2).
 mod request {
     pub const GET_STATUS: u8 = 0;
     pub const CLEAR_FEATURE: u8 = 1;
@@ -355,15 +380,19 @@ mod request {
     pub const SET_ADDRESS: u8 = 5;
     pub const GET_DESCRIPTOR: u8 = 6;
     pub const SET_CONFIGURATION: u8 = 9;
+    pub const SET_INTERFACE: u8 = 11;
     pub const CLEAR_TT_BUFFER: u8 = 8;
     pub const HID_SET_REPORT: u8 = 9;
     pub const HID_SET_IDLE: u8 = 0x0a;
     pub const HID_SET_PROTOCOL: u8 = 0x0b;
+    pub const ECM_SET_FILTER: u8 = 0x43;
 
     /// bmRequestType.
     pub const TO_DEVICE: u8 = 0x00;
+    pub const TO_INTERFACE: u8 = 0x01;
     pub const FROM_DEVICE: u8 = 0x80;
-    pub const TO_HID: u8 = 0x21;
+    /// A class request to an interface.
+    pub const TO_CLASS: u8 = 0x21;
     pub const FROM_HUB: u8 = 0xa0;
     pub const TO_PORT: u8 = 0x23;
     pub const FROM_PORT: u8 = 0xa3;
@@ -421,6 +450,11 @@ pub struct Host {
     stuck: [Option<Stuck>; CHANNELS],
     /// The lights keyboards should show.
     lights: u8,
+    /// Configurations of the device being enumerated.
+    configurations: u8,
+    mac: Option<[u8; 6]>,
+    net: Option<net::Net>,
+    net_stats: net::NetStats,
     keys: Queue<KeyEvent, KEY_QUEUE>,
     events: Queue<Event, EVENT_QUEUE>,
 }
@@ -453,6 +487,17 @@ impl Host {
             split: None,
             stuck: [None; CHANNELS],
             lights: 0,
+            configurations: 1,
+            mac: None,
+            net: None,
+            net_stats: net::NetStats {
+                received: 0,
+                received_bytes: 0,
+                bad: 0,
+                sent: 0,
+                sent_bytes: 0,
+                errors: 0,
+            },
             keys: Queue::new(),
             events: Queue::new(),
         }
@@ -497,6 +542,7 @@ impl Host {
             self.root = Port::default();
         }
         self.poll_keyboards(now, ctl);
+        self.poll_net(now, ctl);
         for _ in 0..4 {
             match self.job {
                 Job::Idle => {
@@ -541,7 +587,8 @@ impl Host {
                 (ready && self.may_start(&k.ep)).then_some(k.next)
             }
         });
-        keyboards.chain(job).min()
+        let net = self.net.as_ref().and_then(net::Net::deadline);
+        keyboards.chain(job).chain(net).min()
     }
 
     /// Whether no other split transaction is in the way. (When it ends, an
@@ -621,6 +668,7 @@ impl Host {
                 state.release_all(&mut |e| self.keys.push(e));
             }
         }
+        self.drop_net(&gone, ctl);
         // A hub that is gone has nothing to clear.
         for s in &mut self.stuck {
             s.take_if(|s| gone[usize::from(s.tt.hub) - 1]);
@@ -711,6 +759,11 @@ impl Host {
             self.job = Job::Wait(now + DEBOUNCE_US, Step::RootDebounced);
             return true;
         }
+        // Looked at while ports are scanned, so `next_deadline` need not
+        // know about it: an adapter on the root port has no link to check.
+        if self.check_link(now) {
+            return true;
+        }
         if now < self.scan_at {
             return false;
         }
@@ -775,7 +828,11 @@ impl Host {
         }
         // Some keyboards refuse the first two; they work anyway. A hub that
         // refuses to clear a buffer is no worse off than before.
-        let optional = matches!(step, Step::ProtocolSet | Step::IdleSet | Step::TtCleared(_));
+        // The ECM filter only spares us frames.
+        let optional = matches!(
+            step,
+            Step::ProtocolSet | Step::IdleSet | Step::TtCleared(_) | Step::EcmFilter
+        );
         let len = match result {
             Err(Failure::Stall) if optional => 0,
             r => r?,
@@ -888,7 +945,7 @@ impl Host {
                     return Err(Failure::BadDescriptor);
                 }
                 let value = u16::from(address(self.current));
-                self.send(
+                self.send_request(
                     now,
                     [request::TO_DEVICE, request::SET_ADDRESS],
                     value,
@@ -914,27 +971,28 @@ impl Host {
                 let (vendor, product) = (self.word(8), self.word(10));
                 let d = self.device()?;
                 (d.vendor, d.product) = (vendor, product);
-                self.get_descriptor(now, descriptor::CONFIGURATION, 9, Step::ConfigHead);
+                self.configurations = self.buffer[17];
+                self.get_configuration(now, 0, 9, Step::ConfigHead { index: 0 });
             }
-            Step::ConfigHead => {
+            Step::ConfigHead { index } => {
                 if len < 9 || self.buffer[1] != descriptor::CONFIGURATION {
                     return Err(Failure::BadDescriptor);
                 }
                 let total = usize::from(self.word(2)).clamp(9, BUFFER);
-                self.get_descriptor(
-                    now,
-                    descriptor::CONFIGURATION,
-                    total as u16,
-                    Step::ConfigDescriptor,
-                );
+                self.get_configuration(now, index, total as u16, Step::ConfigDescriptor { index });
             }
-            Step::ConfigDescriptor => {
+            Step::ConfigDescriptor { index } => {
                 if len < 9 || self.buffer[1] != descriptor::CONFIGURATION {
                     return Err(Failure::BadDescriptor);
                 }
                 self.read_configuration(now, len)?;
+                let next = index + 1;
+                if self.device()?.role == Role::Unused && next < self.configurations {
+                    self.get_configuration(now, next, 9, Step::ConfigHead { index: next });
+                    return Ok(());
+                }
                 let value = u16::from(self.buffer[5]);
-                self.send(
+                self.send_request(
                     now,
                     [request::TO_DEVICE, request::SET_CONFIGURATION],
                     value,
@@ -954,6 +1012,7 @@ impl Host {
                 Role::Keyboard => {
                     self.keyboard_request(now, request::HID_SET_PROTOCOL, Step::ProtocolSet)?
                 }
+                Role::Network => self.start_net(now)?,
                 Role::Unused => self.ready(now)?,
             },
 
@@ -962,6 +1021,13 @@ impl Host {
                 self.keyboard_request(now, request::HID_SET_IDLE, Step::IdleSet)?
             }
             Step::IdleSet => self.ready(now)?,
+
+            // A network adapter.
+            Step::EcmInterface => self.set_ecm_filter(now)?,
+            Step::EcmFilter => self.ecm_ready(now)?,
+            Step::ChipRead | Step::ChipWritten | Step::ChipWaited => {
+                self.chip_step(now, step, len)?
+            }
 
             // A hub: switch its ports on.
             Step::HubDescriptor => {
@@ -1107,14 +1173,8 @@ impl Host {
         let mut role = Role::Unused;
         let mut interface = None;
         let mut endpoint = None;
-        let mut rest = &self.buffer[..len];
-        while let [size, kind, ..] = *rest {
-            let size = usize::from(size);
-            if size < 2 || size > rest.len() {
-                break;
-            }
-            let d = &rest[..size];
-            match (kind, size) {
+        for d in descriptors(&self.buffer[..len]) {
+            match (d[1], d.len()) {
                 (descriptor::INTERFACE, 9..) => {
                     interface = None;
                     // Alternate setting 0 is the one in use.
@@ -1137,7 +1197,6 @@ impl Host {
                 }
                 _ => {}
             }
-            rest = &rest[size..];
         }
         if let (Role::Unused, Some((interface, number, max, interval))) = (role, endpoint) {
             if !(1..=64).contains(&max) {
@@ -1172,6 +1231,9 @@ impl Host {
             });
             role = Role::Keyboard;
         }
+        if role == Role::Unused {
+            role = self.net_role(now, len).unwrap_or(role);
+        }
         self.device()?.role = role;
         Ok(())
     }
@@ -1182,7 +1244,7 @@ impl Host {
             self.job = Job::Wait(now + wait, Step::HubReady);
             return;
         }
-        self.send(
+        self.send_request(
             now,
             [request::TO_PORT, request::SET_FEATURE],
             port::FEATURE_POWER,
@@ -1221,8 +1283,19 @@ impl Host {
         );
     }
 
+    fn get_configuration(&mut self, now: u64, index: u8, len: u16, then: Step) {
+        self.request(
+            now,
+            [request::FROM_DEVICE, request::GET_DESCRIPTOR],
+            u16::from(descriptor::CONFIGURATION) << 8 | u16::from(index),
+            0,
+            len,
+            then,
+        );
+    }
+
     /// A request without data to the device being enumerated.
-    fn send(&mut self, now: u64, what: [u8; 2], value: u16, index: u16, then: Step) {
+    fn send_request(&mut self, now: u64, what: [u8; 2], value: u16, index: u16, then: Step) {
         self.request(now, what, value, index, 0, then);
     }
 
@@ -1236,7 +1309,13 @@ impl Host {
             .find(|k| k.device == current)
             .ok_or(Failure::NoRoom)?
             .interface;
-        self.send(now, [request::TO_HID, what], 0, u16::from(interface), then);
+        self.send_request(
+            now,
+            [request::TO_CLASS, what],
+            0,
+            u16::from(interface),
+            then,
+        );
         Ok(())
     }
 
@@ -1259,7 +1338,7 @@ impl Host {
         self.current = device;
         self.request(
             now,
-            [request::TO_HID, request::HID_SET_REPORT],
+            [request::TO_CLASS, request::HID_SET_REPORT],
             OUTPUT_REPORT,
             u16::from(interface),
             1,
@@ -1290,7 +1369,7 @@ impl Host {
     fn clear_tt(&mut self, now: u64, stuck: Stuck) {
         self.at = At::Hub(stuck.tt.hub, stuck.tt.port);
         self.current = usize::from(stuck.tt.hub) - 1;
-        self.send(
+        self.send_request(
             now,
             [request::TO_PORT, request::CLEAR_TT_BUFFER],
             stuck.value(),
@@ -1568,6 +1647,20 @@ impl Control {
 
 fn address(index: usize) -> u8 {
     index as u8 + 1
+}
+
+/// The descriptors in a configuration, each at least 2 bytes long; ends at
+/// one that makes no sense.
+fn descriptors(mut rest: &[u8]) -> impl Iterator<Item = &[u8]> {
+    core::iter::from_fn(move || {
+        let size = usize::from(*rest.first()?);
+        if size < 2 {
+            return None;
+        }
+        let (d, after) = rest.split_at_checked(size)?;
+        rest = after;
+        Some(d)
+    })
 }
 
 fn is_hub(d: &Option<Device>) -> bool {

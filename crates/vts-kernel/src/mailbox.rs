@@ -148,6 +148,21 @@ pub fn power_on(device: Device) -> bool {
     call(&mut msg) && msg.0[6] & 0b11 == 0b01
 }
 
+const TAG_GET_MAC_ADDRESS: u32 = 0x0001_0003;
+
+/// The board's Ethernet address (the LAN9512 has no memory of its own for
+/// it). `None` if the firmware does not say.
+pub fn mac_address() -> Option<[u8; 6]> {
+    let mut msg = Message([0, 0, TAG_GET_MAC_ADDRESS, 8, 0, 0, 0, 0]);
+    if !call(&mut msg) || msg.0[4] & 1 << 31 == 0 {
+        return None;
+    }
+    let ([a, b, c, d], [e, f, ..]) = (msg.0[5].to_le_bytes(), msg.0[6].to_le_bytes());
+    let mac = [a, b, c, d, e, f];
+    // One for a single host, and not all zeros.
+    (a & 1 == 0 && mac != [0; 6]).then_some(mac)
+}
+
 const TAG_GET_CLOCK_RATE: u32 = 0x0003_0002;
 const TAG_GET_CLOCK_RATE_MEASURED: u32 = 0x0003_0047;
 

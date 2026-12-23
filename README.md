@@ -51,7 +51,8 @@ crates/vts-board/    Pi hardware logic tested on the Mac: page tables, fault and
 crates/vts-core/     terminal core (no_std): Display, Keyboard, Transport, Screen traits,
                      font packing, key encoding and autorepeat, xterm palette
 crates/vts-usb/      USB host core (no_std): DWC2 register values, control transfers, hubs,
-                     enumeration, HID boot keyboard; tested against a simulated bus
+                     enumeration, HID boot keyboard, LAN9512 and CDC-ECM Ethernet;
+                     tested against a simulated bus
 crates/vts-term/     terminal state behind Screen (no_std): the alacritty fork driven by vte
 crates/vts-alacritty/ no_std fork of alacritty_terminal 0.26 grid and term (Apache-2.0)
 crates/vts-vte/      fork of the vte 0.15 escape sequence parser (Apache-2.0 OR MIT)

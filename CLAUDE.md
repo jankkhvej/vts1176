@@ -121,7 +121,8 @@ abstractions; keep `unsafe` small, local and commented with its invariant.
 - Terminal core, renderer and setup menu sit behind small traits (`Display`,
   `Keyboard`, `Transport`) and are tested first in the macOS desktop harness
   (`minifb` + local PTY) with snapshot tests and `vttest`.
-- QEMU `raspi1ap` for boot, MMU/caches, framebuffer and USB keyboard. QEMU has
-  no LAN9512, so Ethernet is tested on the real board.
+- QEMU `raspi1ap` for boot, MMU/caches, framebuffer, USB keyboard and
+  network frames (CDC-ECM). QEMU has no LAN9512, so that driver is tested on
+  the real board.
 - Real board: HDMI capture card for the screen, Ethernet to the Mac (DHCP + SSH
   server, Wireshark), 3.3 V serial console on GPIO 14/15.

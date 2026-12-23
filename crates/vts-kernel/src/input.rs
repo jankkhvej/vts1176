@@ -1,7 +1,9 @@
 //! The keyboard phase of the main loop: USB devices, key events, layouts
-//! and autorepeat, up to the bytes for the host.
+//! and autorepeat, up to the bytes for the host. The network adapter hangs
+//! on the same USB, so its phase (net.rs) is reached through here too.
 
 use core::fmt::Write;
+use core::net::Ipv4Addr;
 
 use vts_core::KeyEvent;
 use vts_core::keyboard::{
@@ -12,9 +14,10 @@ use vts_core::screen::Screen;
 use vts_usb::hid;
 use vts_usb::host::{At, Event, Host, Role};
 
+use crate::net::{LinkState, Network};
 use crate::text::Line;
 use crate::usb::{self, Usb};
-use crate::{console, timer};
+use crate::{console, mailbox, timer};
 
 /// Key events handled per frame at most; the rest waits in the queue.
 const KEYS_PER_FRAME: usize = 16;
@@ -29,13 +32,15 @@ pub struct Input {
     /// shows everything that is typed.
     keylog: bool,
     pub presses: u32,
+    /// Behind the same USB controller.
+    network: Network,
 }
 
 impl Input {
     /// Set the USB controller up and say how it went. Without one the
     /// terminal runs on, just without a keyboard. `layouts` lists the
     /// layouts to switch between, such as `pl,ua`; the first is active.
-    pub fn new(keylog: bool, layouts: Option<&str>) -> Self {
+    pub fn new(keylog: bool, layouts: Option<&str>, probe: Option<Ipv4Addr>) -> Self {
         let mut list = Layout::ALL;
         let mut count = list.len();
         if let Some(codes) = layouts {
@@ -68,6 +73,14 @@ impl Input {
                 None
             }
         };
+        let mut host = Host::new();
+        let mac = mailbox::mac_address();
+        match mac {
+            Some(mac) => host.set_mac(mac),
+            None => {
+                let _ = write!(console::Log, "network: off, no Ethernet address\r\n");
+            }
+        }
         let _ = write!(console::Log, "keyboard: layouts");
         for layout in &list[..count] {
             let _ = write!(console::Log, " {}", layout.code());
@@ -75,13 +88,25 @@ impl Input {
         let _ = write!(console::Log, "\r\n");
         Input {
             usb,
-            host: Host::new(),
+            host,
             encoder: KeyEncoder::new(&list[..count], SwitchKey::GuiSpace),
             bar: LayoutBar::default(),
             repeat: Autorepeat::default(),
             keylog,
             presses: 0,
+            network: Network::new(mac, probe),
         }
+    }
+
+    /// Handle network frames until `end` at most.
+    pub fn network(&mut self, end: u64, log: &mut impl Write) {
+        if let Some(usb) = &mut self.usb {
+            self.network.run(end, &mut self.host, usb, log);
+        }
+    }
+
+    pub fn log_network(&self, log: &mut impl Write) {
+        let _ = self.network.log(&self.host, log);
     }
 
     /// Let USB do what is due.
@@ -185,6 +210,7 @@ impl Input {
                 match role {
                     Role::Hub { ports } => write!(l, "hub with {ports} ports\r\n"),
                     Role::Keyboard => write!(l, "keyboard\r\n"),
+                    Role::Network => write!(l, "network adapter\r\n"),
                     Role::Unused => write!(l, "no driver\r\n"),
                 }
             }
@@ -228,6 +254,8 @@ impl Input {
                 "usb: hub {hub}: clear translator buffer of device {address} endpoint {endpoint}{}\r\n",
                 refused(accepted)
             ),
+            Event::Chip { id } => write!(l, "network: LAN9512, id {id:#010x}\r\n"),
+            Event::Link(link) => write!(l, "network: {}\r\n", LinkState(link)),
         };
         Some(l)
     }

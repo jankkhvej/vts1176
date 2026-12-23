@@ -3,10 +3,9 @@
 //! system timer, the watchdog kicked once per frame, and `wfi` until the
 //! next frame or timer.
 //!
-//! There is no network yet, so of the six phases keyboard (with USB),
-//! render, parser and timers run. USB is also served while the loop would
-//! sleep, so a transfer that ends is followed by the next one at once. The
-//! host is a demo source: a page that
+//! USB and the network are also served while the loop would sleep, so a
+//! transfer that ends is followed by the next one at once. There is no
+//! TCP/IP yet, so the host is a demo source: a page that
 //! shows what the renderer draws (`vts_core::sample::demo_page`), then
 //! sample lines scrolling through the region above the status line, first
 //! one line at a time, then as fast as the parser budget allows. Typing on
@@ -46,6 +45,7 @@ const RENDER_BUDGET_US: u32 = 8_000;
 const PARSER_BUDGET_US: u32 = 4_000;
 /// Keyboard (0.5 ms) and USB (1 ms) together.
 const INPUT_BUDGET_US: u32 = 1_500;
+const NETWORK_BUDGET_US: u32 = 3_000;
 /// The panel shows at most 30 frames per second, so a new screen state is
 /// drawn at most that often; a drawing that ran out of time goes on in
 /// the next loop frame.
@@ -134,6 +134,7 @@ struct Window {
     /// Drawing time of each finished screen state, over all its frames.
     state: PhaseStats,
     parser: PhaseStats,
+    network: PhaseStats,
     /// Loop work per frame, without the sleep.
     frame: PhaseStats,
     bytes: usize,
@@ -152,6 +153,7 @@ impl Window {
             render: self.render.take_window(),
             state: self.state.take_window(),
             parser: self.parser.take_window(),
+            network: self.network.take_window(),
             frame: self.frame.take_window(),
             bytes: core::mem::take(&mut self.bytes),
             complete: core::mem::take(&mut self.complete),
@@ -451,6 +453,13 @@ pub fn run(
                 .record((timer::now() - parse_start) as u32, PARSER_BUDGET_US);
         }
 
+        // 4. Network: what the adapter has brought.
+        note::set(Reason::Running(Phase::Network));
+        let start = timer::now();
+        input.network(start + u64::from(NETWORK_BUDGET_US), &mut serial);
+        win.network
+            .record((timer::now() - start) as u32, NETWORK_BUDGET_US);
+
         // 6. Timers, then sleep until the next frame or timer.
         note::set(Reason::Running(Phase::Timers));
         let now = timer::now();
@@ -486,6 +495,7 @@ pub fn run(
                             timer_overflows,
                             input.keyboards(),
                         );
+                        input.log_network(&mut serial);
                     }
                     now + LOG_US
                 }
@@ -535,8 +545,11 @@ pub fn run(
         while timer::now() < wake {
             note::set(Reason::Running(Phase::Usb));
             input.poll_usb();
+            note::set(Reason::Running(Phase::Network));
+            input.network(wake, &mut serial);
             note::set(Reason::Running(Phase::Timers));
-            timer::sleep_until(input.next_deadline().map_or(wake, |t| t.min(wake)));
+            let until = input.next_deadline().map_or(wake, |t| t.min(wake));
+            timer::sleep_unless(until, usb::finished);
         }
     }
 }
@@ -719,7 +732,7 @@ fn log(
     let log_drops = out.dropped;
     let _ = write!(
         out,
-        "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames); frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {keyboards} keyboard(s), {} usb interrupts; heap {} KB, {} lines trimmed, {} timer overflows, {log_drops} log drops\r\n",
+        "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames); frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {keyboards} keyboard(s), {} usb interrupts; network avg {} max {} us ({} overruns); heap {} KB, {} lines trimmed, {} timer overflows, {log_drops} log drops\r\n",
         r.average_us(),
         r.max_us,
         r.runs,
@@ -740,6 +753,9 @@ fn log(
         w.input.max_us,
         w.input.overruns,
         usb::INTERRUPTS.load(Ordering::Relaxed),
+        w.network.average_us(),
+        w.network.max_us,
+        w.network.overruns,
         in_use() >> 10,
         dropped_lines,
         timer_overflows,
