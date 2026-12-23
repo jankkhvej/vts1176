@@ -6,6 +6,7 @@
 //! Interfaces can be configured manually, or automatically with [`dhcpv4`] or [`slaac`].
 //!
 
+pub(crate) mod dad;
 pub mod dhcpv4;
 pub mod slaac;
 
@@ -179,7 +180,29 @@ pub enum AddrOrigin {
     Slaac,
 }
 
-/// An IP address assigned to an interface.
+/// Whether an address is in use yet (RFC 4862 section 5.4).
+///
+/// Only an [`Assigned`](Self::Assigned) address is one of the interface's own:
+/// nothing is sent from or received at the others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AddrState {
+    /// In use.
+    Assigned,
+    /// Tentative: duplicate address detection has yet to start.
+    New,
+    /// Tentative: the random delay before the first message.
+    Waiting(Instant),
+    /// Tentative: the probe is due, after the report for the solicited-node group.
+    Due,
+    /// Tentative: the probe is out, and the address is ours if nobody has objected
+    /// by then.
+    Probed(Instant),
+    /// Another host has this address. It stays unused.
+    Duplicate,
+}
+
+/// An IP address of an interface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct IfaceAddr {
@@ -194,6 +217,8 @@ pub struct IfaceAddr {
     /// signal that a prefix is on its way out while addresses formed from it
     /// still work.
     pub preferred: Preferred,
+    /// Whether the address is in use yet.
+    pub state: AddrState,
 }
 
 /// Whether an address is preferred, or deprecated.
@@ -217,6 +242,7 @@ impl IfaceAddr {
             cidr,
             origin: AddrOrigin::Manual,
             preferred: Preferred::Always,
+            state: AddrState::Assigned,
         }
     }
 
@@ -226,6 +252,16 @@ impl IfaceAddr {
     /// [`Preferred::Never`] once the instant has passed.
     pub fn is_preferred(&self) -> bool {
         !matches!(self.preferred, Preferred::Never)
+    }
+
+    /// Whether the address is in use: neither tentative nor a duplicate.
+    pub fn is_assigned(&self) -> bool {
+        self.state == AddrState::Assigned
+    }
+
+    /// Whether duplicate address detection still runs.
+    pub fn is_tentative(&self) -> bool {
+        !matches!(self.state, AddrState::Assigned | AddrState::Duplicate)
     }
 }
 
@@ -256,6 +292,7 @@ pub(crate) fn link_local_addr(hardware_addr: HardwareAddress) -> Option<IfaceAdd
         cidr: IpCidr::new(Ipv6Addr::from(bytes).into(), 64),
         origin: AddrOrigin::LinkLocal,
         preferred: Preferred::Always,
+        state: AddrState::Assigned,
     })
 }
 
@@ -316,6 +353,8 @@ pub(crate) struct IfaceState<'d> {
     pub(crate) config_generation: u32,
     pub(crate) dhcpv4: Option<self::dhcpv4::Client>,
     pub(crate) slaac: Option<self::slaac::Slaac>,
+    /// Duplicate address detection.
+    pub(crate) dad: self::dad::Dad,
     /// Link state at the previous poll, for spotting a change.
     pub(crate) last_link_state: crate::driver::LinkState,
     /// Whether the driver is starved, as it last said. Counted in the stack's
@@ -394,7 +433,10 @@ impl<'d> Iface<'_, 'd> {
         self.state_mut().hardware_addr = addr;
         {
             let had = self.state_mut().remove_ip_addrs(AddrOrigin::LinkLocal);
-            if let Some(ll) = link_local_addr(addr) {
+            if let Some(mut ll) = link_local_addr(addr) {
+                if self.state().dad.on {
+                    ll.state = AddrState::New;
+                }
                 if self.state_mut().ip_addrs.push(ll).is_err() {
                     warn!("iface: address table full, link-local address not assigned");
                 }
@@ -406,7 +448,8 @@ impl<'d> Iface<'_, 'd> {
         Ok(())
     }
 
-    /// The IP addresses assigned to the interface, with their origin.
+    /// The IP addresses of the interface, with their origin. With duplicate address
+    /// detection some may not be in use, see [`IfaceAddr::state`].
     pub fn ip_addrs(&self) -> &[IfaceAddr] {
         &self.state().ip_addrs
     }
@@ -566,6 +609,25 @@ impl<'d> Iface<'_, 'd> {
         self.state().slaac.as_ref().map(|s| s.state())
     }
 
+    /// The DNS servers the routers on the link advertise (RFC 8106).
+    pub fn slaac_dns_servers(&self) -> impl Iterator<Item = Ipv6Addr> + '_ {
+        self.state().slaac.iter().flat_map(|s| s.dns_servers())
+    }
+
+    /// Turn duplicate address detection (RFC 4862 section 5.4) on or off.
+    ///
+    /// While on, the link-local address and those from SLAAC are used only after
+    /// nobody on the link has claimed them for a second, and are checked again when
+    /// the link comes back up. If the link-local address is taken, so is the hardware
+    /// address in all likelihood, and none of them is used.
+    ///
+    /// Addresses assigned by the application are not checked.
+    pub fn set_dad(&mut self, on: bool) {
+        self.state_mut().dad.on = on;
+        self.state_mut().dad_restart();
+        self.invalidate();
+    }
+
     /// The lease the DHCPv4 client currently holds, if any.
     pub fn dhcpv4_lease(&self) -> Option<&self::dhcpv4::DhcpLease> {
         self.state().dhcpv4.as_ref().and_then(|client| client.lease())
@@ -682,7 +744,16 @@ impl IfaceState<'_> {
 
     /// The assigned addresses, without their origin.
     pub(crate) fn cidrs(&self) -> impl Iterator<Item = &IpCidr> + '_ {
-        self.ip_addrs.iter().map(|a| &a.cidr)
+        self.ip_addrs.iter().filter(|a| a.is_assigned()).map(|a| &a.cidr)
+    }
+
+    /// The IPv6 addresses whose solicited-node group the interface listens to: the
+    /// tentative ones too, to hear from others that have them.
+    pub(crate) fn solicited_addrs(&self) -> impl Iterator<Item = Ipv6Addr> + '_ {
+        self.ip_addrs.iter().filter_map(|a| match a.cidr {
+            IpCidr::V6(cidr) if a.state != AddrState::Duplicate => Some(cidr.address()),
+            _ => None,
+        })
     }
 
     /// Remove every address of the given origin, returning whether there was one.
@@ -740,7 +811,7 @@ impl IfaceState<'_> {
     pub(crate) fn get_source_address(&self, dst_addr: &IpAddr) -> Option<IpAddr> {
         match dst_addr {
             IpAddr::V4(addr) => self.get_source_address_ipv4(addr).map(IpAddr::V4),
-            IpAddr::V6(addr) => Some(IpAddr::V6(self.get_source_address_ipv6(addr))),
+            IpAddr::V6(addr) => self.source_address_ipv6(addr).map(IpAddr::V6),
         }
     }
 
@@ -805,17 +876,12 @@ impl IfaceState<'_> {
     ///
     /// [RFC 4291 § 2.7.1]: https://tools.ietf.org/html/rfc4291#section-2.7.1
     pub(crate) fn has_solicited_node(&self, addr: Ipv6Addr) -> bool {
-        self.cidrs().any(|cidr| {
-            match *cidr {
-                IpCidr::V6(cidr) => {
-                    // Take the lower order 24 bits of the IPv6 address and
-                    // append those bits to FF02:0:0:0:0:1:FF00::/104.
-                    addr.is_solicited_node_multicast() && addr.octets()[13..] == cidr.address().octets()[13..]
-                }
-                #[allow(unreachable_patterns)]
-                _ => false,
-            }
-        })
+        // Take the lower order 24 bits of the IPv6 address and
+        // append those bits to FF02:0:0:0:0:1:FF00::/104.
+        addr.is_solicited_node_multicast()
+            && self
+                .solicited_addrs()
+                .any(|own| addr.octets()[13..] == own.octets()[13..])
     }
 
     /// Check whether the interface listens to given destination multicast IP address.
@@ -858,11 +924,8 @@ impl IfaceState<'_> {
         // they are also joined as regular groups, but ingress accepts them even if
         // the group table had no room for one, so derive them from the addresses
         // directly rather than trusting the group table.
-        for cidr in self.cidrs() {
-            #[allow(irrefutable_let_patterns)]
-            if let IpCidr::V6(cidr) = cidr {
-                push(cidr.address().solicited_node().multicast_ethernet_addr());
-            }
+        for addr in self.solicited_addrs() {
+            push(addr.solicited_node().multicast_ethernet_addr());
         }
 
         for group in self.multicast.active_groups() {
@@ -878,6 +941,13 @@ impl IfaceState<'_> {
             IpCidr::V6(cidr) if cidr.address().is_link_local() => Some(cidr.address()),
             _ => None,
         })
+    }
+
+    /// [`get_source_address_ipv6`](Self::get_source_address_ipv6), or `None` if there
+    /// is no address to send from: they may all be tentative.
+    pub(crate) fn source_address_ipv6(&self, dst_addr: &Ipv6Addr) -> Option<Ipv6Addr> {
+        let addr = self.get_source_address_ipv6(dst_addr);
+        (!addr.is_loopback() || dst_addr.is_loopback()).then_some(addr)
     }
 
     /// Return the IPv6 address that is a candidate source address for the given destination
@@ -923,7 +993,7 @@ impl IfaceState<'_> {
         fn ipv6_candidate(addr: &IfaceAddr) -> Option<(&IfaceAddr, &Ipv6Cidr)> {
             match &addr.cidr {
                 IpCidr::V4(_) => None,
-                IpCidr::V6(cidr) => Some((addr, cidr)),
+                IpCidr::V6(cidr) => addr.is_assigned().then_some((addr, cidr)),
             }
         }
 

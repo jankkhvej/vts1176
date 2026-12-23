@@ -690,6 +690,7 @@ fn scenario(seed: u64, seen: &mut Seen) {
     );
     c.seed = seed;
     let mut n = Host::new(c);
+    n.s.iface(n.i).set_dad(r.chance(50));
     let mut p = Peer::new(r.chance(40));
     p.snd = r.next() as u32;
     let (mut was, mut leased, mut shut) = (false, false, false);
@@ -727,7 +728,8 @@ fn scenario(seed: u64, seen: &mut Seen) {
                     MAC,
                     US4,
                 )),
-                Out::Ns(x) if x != US6 && r.chance(95) => q.push(na(x, 1)),
+                // A probe for an address of the host itself is seldom answered.
+                Out::Ns(x) if x != US6 && r.chance(if f[22..38] == [0; 16] { 5 } else { 95 }) => q.push(na(x, 1)),
                 Out::Dhcp(req, k) if r.chance(80) => {
                     let good = r.chance(honest);
                     let src = if good { H4 } else { bad_ip(&mut r) };
@@ -847,6 +849,11 @@ fn scenario(seed: u64, seen: &mut Seen) {
                     let mut x = vec![r.pick(&[1, 2, 3, 5]), r.pick(&[0, 1, 0]), 0, 0, 0, 0, 0, 0];
                     x.extend([1, 1]);
                     x.extend(r.pick(&[[0u8; 6], [255; 6]]));
+                    if r.chance(50) {
+                        x.extend([r.pick(&[25, 25, 14]), r.pick(&[3, 3, 5, 2, 1, 0]), 0, 0, 0, 0]);
+                        x.extend([r.pick(&[0, 1, 255]), r.pick(&[0, 9])]);
+                        x.extend(r.pick(&[H6, LL6, [0; 16], ALL6]));
+                    }
                     let mut f = router_advert(r.pick(&[64, 64, 0, 1, 63, 65, 127, 128, 129, 255]), &x);
                     if r.chance(40) {
                         spoil_frame(&mut r, &mut f);
@@ -860,7 +867,12 @@ fn scenario(seed: u64, seen: &mut Seen) {
                     if r.chance(50) && b.len() >= 24 {
                         b[8..24].copy_from_slice(&US6);
                     }
-                    let to = r.pick(&[US6, ALL6]);
+                    let own = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xfe, 0, 0, 1];
+                    if r.chance(30) && b.len() >= 24 {
+                        b[8..24].copy_from_slice(&own);
+                    }
+                    let solicited = [0xff, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0xff, 0, 0, 1];
+                    let to = r.pick(&[US6, ALL6, solicited]);
                     icmp6(r.pick(&[H6, LL6, [0; 16], ALL6, US6]), to, &b)
                 }
                 15 => {

@@ -671,6 +671,7 @@ impl<'d> Stack<'d> {
             config_generation: 0,
             dhcpv4: None,
             slaac: None,
+            dad: Default::default(),
             last_link_state: crate::driver::LinkState::Down,
             rx_starved: false,
             multicast: crate::multicast::State::new(),
@@ -1000,16 +1001,27 @@ impl<'d> Stack<'d> {
                         if let Some(slaac) = iface.slaac.as_mut() {
                             slaac.restart();
                         }
+                        // Modified for VTS1176: the addresses may be taken on that
+                        // network.
+                        if iface.dad.on {
+                            iface.dad_restart();
+                            iface.multicast.drop_solicited_node_groups();
+                            iface.config_changed();
+                        }
                         iface.multicast.rejoin();
                     }
                 }
             }
+
+            self.ifaces.get_mut(index).dad_expire(&mut clock);
 
             self.ifaces.get_mut(index).dhcpv4_poll(&mut self.inner, &mut clock);
 
             self.ifaces.get_mut(index).slaac_poll(&mut self.inner, &mut clock);
 
             self.ifaces.get_mut(index).multicast_egress(&mut self.inner, &mut clock);
+
+            self.ifaces.get_mut(index).dad_egress(&mut self.inner, &mut clock);
         }
 
         // Receive what the stack sent itself, as if it had arrived on the interface
@@ -1470,7 +1482,12 @@ impl<'d> Stack<'d> {
             DstKind::Unicast
         } else {
             // Discard packets whose source can't be a remote host.
-            if !src_addr.x_is_unicast() || is_own_or_broadcast(&self.ifaces, &IpAddr::V6(src_addr)) {
+            // Modified for VTS1176: but let the probes of duplicate address detection
+            // through (RFC 4862 §5.4.2).
+            let probe = src_addr.is_unspecified()
+                && dst_addr.is_solicited_node_multicast()
+                && next_header == IpProtocol::Icmpv6;
+            if !(src_addr.x_is_unicast() || probe) || is_own_or_broadcast(&self.ifaces, &IpAddr::V6(src_addr)) {
                 debug!("ipv6: invalid source address");
                 return;
             }
@@ -1582,6 +1599,11 @@ impl<'d> Stack<'d> {
             return;
         }
 
+        // Only a probe of duplicate address detection may come from nowhere.
+        if src_addr.is_unspecified() && icmp_packet.msg_type() != Icmpv6Message::NeighborSolicit {
+            return;
+        }
+
         match icmp_packet.msg_type() {
             // Respond to echo requests.
             Icmpv6Message::EchoRequest => {
@@ -1590,7 +1612,11 @@ impl<'d> Stack<'d> {
                 let reply_src = if info.dst == DstKind::Unicast {
                     dst_addr
                 } else {
-                    self.ifaces.get(iface.index()).get_source_address_ipv6(&src_addr)
+                    let iface = self.ifaces.get(iface.index());
+                    let Some(addr) = iface.source_address_ipv6(&src_addr) else {
+                        return;
+                    };
+                    addr
                 };
 
                 // Route first: the reply's checksum is the egress interface's to
@@ -1859,7 +1885,10 @@ impl<'d> Stack<'d> {
         let reply_src = if info.dst == DstKind::Unicast {
             dst_addr
         } else {
-            self.ifaces.get(info.iface.index()).get_source_address_ipv6(&src_addr)
+            let Some(addr) = self.ifaces.get(info.iface.index()).source_address_ipv6(&src_addr) else {
+                return;
+            };
+            addr
         };
         let Some((route, checksum_caps)) = self.route_reply(info.iface, &IpAddr::V6(src_addr)) else {
             return;
@@ -2035,6 +2064,21 @@ impl StackInner {
             iface.medium()
         ));
 
+        // Modified for VTS1176: duplicate address detection, ours and that of others.
+        let probe = src_addr.is_unspecified();
+        if probe && (lladdr.is_some() || !dst_addr.is_solicited_node_multicast()) {
+            return; // RFC 4861 §7.1.1
+        }
+        if iface.is_tentative(target_addr) {
+            // RFC 4862 §5.4.3: never answer. Another host that checks the same address
+            // makes it a duplicate for both. Our own probe may come back if the link
+            // has a loop (RFC 7527).
+            if probe && ndisc_nonce(icmp_packet) != Some(iface.dad.nonce) {
+                iface.dad_failed(target_addr);
+            }
+            return;
+        }
+
         if let Some(lladdr) = lladdr {
             if !lladdr.is_unicast() || !target_addr.x_is_unicast() {
                 return;
@@ -2052,6 +2096,7 @@ impl StackInner {
             // address option. Nothing of the solicitation is kept: the buffer is
             // laid out anew, with no copy, and every byte of the advert is
             // written below.
+            let to = if probe { IPV6_LINK_LOCAL_ALL_NODES } else { src_addr };
             let mut reply = buf;
             let opt_len = lladdr_option_len(iface.hardware_addr);
             let headroom = iface.ip_headroom + IPV6_HEADER_LEN;
@@ -2067,7 +2112,13 @@ impl StackInner {
                 na.set_msg_type(Icmpv6Message::NeighborAdvert);
                 na.set_msg_code(0);
                 na.clear_reserved();
-                na.set_neighbor_flags(NdiscNeighborFlags::SOLICITED | NdiscNeighborFlags::OVERRIDE);
+                // RFC 4861 §7.2.4: a probe has no address to answer to, so everyone hears
+                // that this one is taken.
+                na.set_neighbor_flags(if probe {
+                    NdiscNeighborFlags::OVERRIDE
+                } else {
+                    NdiscNeighborFlags::SOLICITED | NdiscNeighborFlags::OVERRIDE
+                });
                 na.set_target_addr(target_addr);
                 write_lladdr_option(
                     na.payload_mut(),
@@ -2075,12 +2126,12 @@ impl StackInner {
                     iface.hardware_addr,
                 );
                 if !iface.checksum_caps().icmpv6.tx {
-                    na.fill_checksum(&target_addr, &src_addr);
+                    na.fill_checksum(&target_addr, &to);
                 } else {
                     na.set_checksum(0);
                 }
             }
-            self.transmit_ndisc(iface, reply, target_addr, src_addr);
+            self.transmit_ndisc(iface, reply, target_addr, to);
         }
     }
 
@@ -2119,6 +2170,12 @@ impl StackInner {
         if let Some(lladdr) = lladdr
             && !lladdr.is_unicast()
         {
+            return;
+        }
+
+        // RFC 4862 §5.4.4: the address we were about to use belongs to somebody.
+        if iface.is_tentative(target_addr) {
+            iface.dad_failed(target_addr);
             return;
         }
 
@@ -2306,7 +2363,11 @@ impl StackInner {
     }
 
     fn transmit_ndisc_solicit(&mut self, iface: &mut IfaceState<'_>, target_addr: Ipv6Addr) -> Result<(), Blocked> {
-        let src_addr = iface.get_source_address_ipv6(&target_addr);
+        // Modified for VTS1176: without an address of our own it counts as sent, and the
+        // next try may find one.
+        let Some(src_addr) = iface.source_address_ipv6(&target_addr) else {
+            return Ok(());
+        };
         let dst_addr = target_addr.solicited_node();
 
         // Neighbor solicit: NS header (24 bytes) plus the source link-layer
@@ -2335,6 +2396,36 @@ impl StackInner {
         // The solicited-node destination is multicast, so this never recurses back
         // into neighbor resolution.
         self.transmit_ndisc(iface, buf, src_addr, dst_addr);
+        Ok(())
+    }
+
+    /// Ask whether anyone has `target_addr` (RFC 4862 §5.4.2): from the unspecified
+    /// address, without our link-layer address, with a nonce (RFC 7527). Written for
+    /// VTS1176.
+    pub(crate) fn transmit_dad_probe(
+        &mut self,
+        iface: &mut IfaceState<'_>,
+        target_addr: Ipv6Addr,
+    ) -> Result<(), Blocked> {
+        let dst_addr = target_addr.solicited_node();
+        let mut buf = self.alloc_obligation(&mut *iface.driver)?;
+        buf.reserve(iface.ip_headroom + IPV6_HEADER_LEN);
+        buf.set_len(24 + 8);
+        let mut ns = Icmpv6Packet::new_unchecked(&mut buf);
+        ns.set_msg_type(Icmpv6Message::NeighborSolicit);
+        ns.set_msg_code(0);
+        ns.clear_reserved();
+        ns.set_target_addr(target_addr);
+        let mut opt = NdiscOption::new_unchecked(ns.payload_mut());
+        opt.set_option_type(NdiscOptionType::Nonce);
+        opt.set_data_len(1);
+        ns.payload_mut()[2..8].copy_from_slice(&iface.dad.nonce);
+        if !iface.checksum_caps().icmpv6.tx {
+            ns.fill_checksum(&Ipv6Addr::UNSPECIFIED, &dst_addr);
+        } else {
+            ns.set_checksum(0);
+        }
+        self.transmit_ndisc(iface, buf, Ipv6Addr::UNSPECIFIED, dst_addr);
         Ok(())
     }
 
@@ -2743,6 +2834,14 @@ pub(crate) fn write_lladdr_option(opt: &mut [u8], option_type: NdiscOptionType, 
     opt.set_link_layer_addr(RawHardwareAddress::from(addr));
 }
 
+/// The nonce of a neighbor solicitation (RFC 7527), if it has one of the length we
+/// send. The framing of the options has been checked.
+fn ndisc_nonce(icmp_packet: &mut Icmpv6Packet<'_>) -> Option<[u8; 6]> {
+    let opt =
+        NdiscOptions::new_unchecked(icmp_packet.payload_mut()).find(|o| o.option_type() == NdiscOptionType::Nonce)?;
+    opt.data().try_into().ok()
+}
+
 /// Find the link-layer address option of `option_type` in a neighbor
 /// solicitation or advertisement.
 ///
@@ -2769,7 +2868,7 @@ pub(crate) mod test {
     use super::*;
     use crate::driver::ChecksumOffload;
     use crate::iface::slaac::{SlaacConfig, SlaacState};
-    use crate::iface::{AddrOrigin, IfaceAddr, Preferred};
+    use crate::iface::{AddrOrigin, AddrState, IfaceAddr, Preferred};
     use crate::neighbor::MAX_MULTICAST_SOLICIT;
     use crate::route::RouteOrigin;
     use crate::tcp::State as TcpState;
@@ -2876,6 +2975,7 @@ pub(crate) mod test {
             cidr: IpCidr::new(OUR_LINK_LOCAL.into(), 64),
             origin: AddrOrigin::LinkLocal,
             preferred: Preferred::Always,
+            state: AddrState::Assigned,
         };
         let (mut stack, _rx, _tx) = test_stack(Medium::Ethernet);
         let handle = IfaceHandle::new(0);
@@ -3043,6 +3143,7 @@ pub(crate) mod test {
             cidr: our_addr,
             origin: AddrOrigin::Slaac,
             preferred: Preferred::Until(now + Duration::from_secs(3600)),
+            state: AddrState::Assigned,
         }));
         let route = stack.routes().default_ipv6_route().unwrap();
         assert_eq!(route.via_router, IpAddr::V6(router_ll));
@@ -3134,9 +3235,20 @@ pub(crate) mod test {
             Duration::ZERO,
             Duration::ZERO,
         ));
+        // The route goes at once. The address is only deprecated: its time is not cut
+        // below two hours (RFC 4862 §5.5.3 e).
         stack.poll(now + Duration::from_secs(1));
-        assert!(!stack.iface(iface).has_ip_addr(our_addr.address()));
+        assert!(
+            stack
+                .iface(iface)
+                .ip_addrs()
+                .iter()
+                .any(|a| a.cidr == our_addr && !a.is_preferred())
+        );
         assert!(stack.routes().default_ipv6_route().is_none());
+        stack.poll(now + Duration::from_secs(7201));
+        assert!(!stack.iface(iface).has_ip_addr(our_addr.address()));
+        let now = now + Duration::from_secs(7201);
 
         // Turning SLAAC off removes what it installed, and nothing else.
         rx.borrow_mut().push_back(router_advert(

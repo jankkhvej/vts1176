@@ -116,7 +116,7 @@ Every building block has a permissively licensed candidate or is small enough to
 | Escape parser | [`vte`](https://github.com/alacritty/vte) 0.15.0 (no\_std; latest release Feb 2025) | Apache-2.0 OR MIT | Use: our copy with two fixes in `crates/vts-vte` (decided 20 Dec 2026) |
 | Terminal state | [`alacritty_terminal`](https://docs.rs/alacritty_terminal) 0.26 grid and term modules | Apache-2.0 | Use: no\_std fork in `crates/vts-alacritty` (decided 19 Dec 2026) |
 | Terminal state, alt | [`avt`](https://github.com/asciinema/avt) 0.21 (no\_std + alloc, one dependency) | Apache-2.0 | Not selected after the spike: the fork passed more of vttest and already has mouse reporting, the kitty keyboard protocol, OSC 52 and OSC 8 |
-| TCP/IP | [`xarxa`](https://github.com/embassy-rs/xarxa) 0.15.0: DHCPv4, DNS, IPv6 with SLAAC | 0BSD | Use: cut-down fork in `crates/vts-xarxa` (decided 23 Dec 2026). In our comparison with smoltcp 0.14 on the Mac it passed every known crash case we tried, had no panic in about 1.26 million scenarios of broken packets, and sent faster at 3 to 5 % packet loss (90 to 194 KB/s against 22 to 70 KB/s). Missing and to be written: IPv6 duplicate address detection and DNS servers from router advertisements |
+| TCP/IP | [`xarxa`](https://github.com/embassy-rs/xarxa) 0.15.0: DHCPv4, DNS, IPv6 with SLAAC | 0BSD | Use: cut-down fork in `crates/vts-xarxa` (decided 23 Dec 2026). In our comparison with smoltcp 0.14 on the Mac it passed every known crash case we tried, had no panic in about 1.26 million scenarios of broken packets, and sent faster at 3 to 5 % packet loss (90 to 194 KB/s against 22 to 70 KB/s). IPv6 duplicate address detection and DNS servers from router advertisements were missing and are our own (23 Dec 2026) |
 | TCP/IP | [`smoltcp`](https://github.com/smoltcp-rs/smoltcp) 0.14 | 0BSD | Not selected: panics on known broken packets in the same tests |
 | SSH | [`sunset`](https://github.com/mkj/sunset) 0.6: no\_std, no alloc, client and server, strict kex | 0BSD | Use as a fork: protocol code kept, all crypto replaced (see below) |
 | SSH, alt | `russh` | Apache-2.0 | Not selected: needs std and Tokio |
@@ -166,7 +166,7 @@ In QEMU a keyboard works behind a hub and on the root port, at full and high spe
 
 - The chip's 20 KB receive memory is the queue. A read brings up to 8 KB of frames, and the next one starts only when all of them were taken, so a flood is dropped in the chip. After it there are only the 8 frames on their way into the TCP/IP stack.
 - With nothing to receive the chip answers with an empty packet and is asked again after 2 ms. Frames go out one at a time.
-- The chip lets through our own address and broadcasts only. IPv6 needs multicast and will add the hash filter. No checksum offload and no flow control (pause frames) for now.
+- The chip lets through our own address, broadcasts and the multicast groups that the stack listens to, by its 64-bit hash table. A changed table is written after a look at the link. No checksum offload and no flow control (pause frames) for now.
 - The MAC address comes from the firmware (mailbox tag `0x00010003`), because the board has no memory for it at the chip. Without an answer the network stays off.
 - The link is checked every 500 ms through the PHY's registers. The transmitter and receiver are on only while there is a link, with the duplex mode that was negotiated.
 - Frames whose last USB packet is full are not followed by an empty one: by the data sheet (5.3.1.2) the chip takes the frames apart by their length. On the board frames of 60 and 504 bytes got through (the longer one fills its last USB packet).
@@ -184,13 +184,18 @@ On the board (23 Dec 2026, before the TCP/IP stack), with a cable straight to a 
 - The IPv4 address, router and DNS servers come from DHCP, and the lease is asked for again after the link was down. The stack answers pings.
 - Ports and sequence numbers start from the hardware random number generator, started early in the boot because it has to warm up. If it gives nothing for 2 s, the time since boot is the seed and the serial log says so. The stack's own generator is not a cryptographic one, so SSH must take its random numbers from the hardware directly.
 - Short frames are filled up to 60 bytes with zeros, so that no old data leaves the terminal.
-- `vts.dns=NAME` in `cmdline.txt` looks up a name after each new lease and logs its addresses, for tests only.
+- IPv6 addresses come from router advertisements (SLAAC), made from the hardware address. Each one, the link-local one too, is used only after nobody on the link has claimed it for a second, and is checked again when the link comes back (RFC 4862, 5.4). If the link-local address is taken, IPv6 stays off and the serial log says so. IPv4 goes on.
+- A single advertisement cannot cut the lifetime of an address below two hours (RFC 4862, 5.5.3).
+- DNS servers from advertisements (RFC 8106) come after those from DHCP.
+- `vts.dns=NAME` in `cmdline.txt` looks up a name after each new lease and each new IPv6 address and logs its addresses, for tests only.
 
-In QEMU (`qemu-faults.py` with the small network in `qemu_lan.py`) the kernel gets an address and a name and answers pings of 0 to 1472 bytes while a key is typed; every IPv4 frame from the kernel is checked, checksums included.
+In QEMU (`qemu-faults.py` with the small network in `qemu_lan.py`) the kernel gets its IPv4 and IPv6 addresses, looks up a name for both and answers pings of 0 to 1472 bytes (IPv6: 1452) while a key is typed. Every frame from the kernel is checked, checksums included, and also that no IPv6 address is used before it was checked.
 
-On the board (23 Dec 2026), with a computer that shares its internet connection over the cable: address and DNS servers come from DHCP, a name is looked up, and the random number generator works. Pings of 56 and 1472 bytes, 7 a second together, are answered in 1.5 and 1.9 ms (median), 7 ms at most; none was lost except while the cable was out. After the cable is back the kernel gets its address again by itself. A keyboard was typed on meanwhile: no USB errors, no bad frames, no overruns, and the network phase takes 8 µs at most.
+On the board (23 Dec 2026), with a computer that shares its internet connection over the cable: address and DNS servers come from DHCP, a name is looked up, and the random number generator works. Pings of 56 and 1472 bytes, 7 a second together, are answered in 1.5 and 1.9 ms (median of the first two and a half minutes), 13 ms at most; none was lost except while the cable was out. After the cable is back the kernel gets its address again by itself. A keyboard was typed on meanwhile: no USB errors and no bad frames. The network phase takes 41 µs at most, far below its 3 ms. The parser went over its 4 ms three times in the demo of full pages, as it did two or three times in recordings from before the stack.
 
-IPv6 has only its link-local address so far: the multicast filter, address detection and router advertisements come next.
+IPv6 on the board (23 Dec 2026, same setup): both addresses, the DNS server from the advertisements and the IPv6 addresses of a name are there after the start, and again by themselves after the cable was out. So the multicast filter of the LAN9512 lets the right groups through. Pings of 56 bytes to both addresses for six minutes: none was lost except around the time the cable was out, and the first answer after it took up to 0.4 s. Unfragmented pings of up to 1452 bytes came back with the right data. No USB errors, no bad frames, no phase over its time, 8 µs at most for the network phase. With key logging on, fast typing overfilled the serial log once and it dropped 81 pieces.
+
+Still missing in the stack: a limit on ICMP answers, path MTU discovery and putting fragments together. The last one shows with macOS: its `ping6` splits everything above 1280 bytes unless told otherwise (`-m`, as root), so `ping6 -s 1233` and larger gets no answer.
 
 ### Reusing FreeBSD’s Pi drivers
 

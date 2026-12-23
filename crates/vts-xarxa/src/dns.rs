@@ -568,7 +568,10 @@ impl DnsClient {
 
                 match stack.udp_socket(self.socket).send_slice(payload, dst) {
                     Ok(()) => {}
-                    Err(e @ (SendError::NoBuffer | SendError::DeviceBusy)) => {
+                    // Modified for VTS1176: `Unaddressable` too. There is no address to send
+                    // from while ours are checked for duplicates, and the next server may be
+                    // within reach.
+                    Err(e @ (SendError::NoBuffer | SendError::DeviceBusy | SendError::Unaddressable)) => {
                         // Transient errors: treat it as packet loss, the retransmit timer retries.
                         trace!("send to {} failed: {:?}. Will retry.", dst, e);
                     }

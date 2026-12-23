@@ -32,13 +32,14 @@ Needs qemu-system-arm and Python 3 (standard library only); booting is in
 qemu_boot.py.
 """
 
+import ipaddress
 import pathlib
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from qemu_boot import DEFAULT_IMAGE, boot
-from qemu_lan import NAME, Lan
+from qemu_lan import NAME, PREFIX, Lan
 
 # QEMUs at a time: few enough that none of them runs late.
 PARALLEL = 4
@@ -180,8 +181,8 @@ def usb_keyboard_on_root(image: pathlib.Path) -> tuple[str | None, str]:
 
 def usb_network(image: pathlib.Path) -> tuple[str | None, str]:
     """A network adapter (CDC-ECM) behind a hub, with a keyboard next to it,
-    on a network of our own (qemu_lan.py): an address from DHCP, a name from
-    DNS, answers to pings of all sizes, and typing meanwhile. The adapter
+    on a network of our own (qemu_lan.py): addresses from DHCP and an IPv6
+    router, names from DNS, answers to pings of all sizes, and typing meanwhile. The adapter
     is not pulled out here: QEMU 11.2 stops with an assertion when the kernel
     asks a device that is gone (the unit tests of vts-usb cover that)."""
     with Lan() as lan:
@@ -192,7 +193,8 @@ def usb_network(image: pathlib.Path) -> tuple[str | None, str]:
                 "-device", "usb-net,netdev=lan,port=1.1", "-device", "usb-kbd,port=1.2",
             ),
             then=(
-                (f"{NAME} is at", ""),
+                (f"{NAME} is at 192", ""),
+                (f"{NAME} is at 2001", ""),
                 # The keyboard is there too by the time of the counters.
                 ("; address 192.0.2.15/24", "sendkey a"),
                 ("key: 0x04 up", ""),
@@ -201,12 +203,20 @@ def usb_network(image: pathlib.Path) -> tuple[str | None, str]:
         )
     missing = check(text, [
         r"usb: hub 1 port 1 device 2, .*: network adapter",
-        r"network: address 192\.0\.2\.15/24 from DHCP, router 192\.0\.2\.1, DNS 192\.0\.2\.1\n",
-        rf"network: {re.escape(NAME)} is at 192\.0\.2\.77\n",
         r"key: 0x04 down", r"key: 0x04 up",
         r"network: link .* 0 bad; .* 0 usb errors; address 192\.0\.2\.15/24",
         r"key: 0x05 down", r"key: 0x05 up",
     ])
+    # DHCP and IPv6 run side by side and next to USB, in no fixed order.
+    missing = missing or check(text, [
+        r"network: address 192\.0\.2\.15/24 from DHCP, router 192\.0\.2\.1\n",
+        rf"network: {re.escape(NAME)} is at 192\.0\.2\.77\n",
+    ])
+    for prefix in (bytes.fromhex("fe80") + bytes(6), PREFIX):
+        address = ipaddress.IPv6Address(lan.address6(prefix))
+        missing = missing or check(text, [rf"network: address {address}/64\n"])
+    missing = missing or check(text, [r"network: DNS 192\.0\.2\.1 2001:db8::1\n"])
+    missing = missing or check(text, [rf"network: {re.escape(NAME)} is at 2001:db8::77\n"])
     if missing is None and "no random numbers" in text:
         missing = "random numbers"
     return missing or lan.problem(), text

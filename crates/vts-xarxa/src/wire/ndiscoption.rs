@@ -19,7 +19,11 @@ open_enum! {
         /// Redirected Header
         RedirectedHeader    = 0x4,
         /// MTU
-        Mtu                 = 0x5
+        Mtu                 = 0x5,
+        /// Nonce (RFC 3971), used by duplicate address detection (RFC 7527)
+        Nonce               = 0xe,
+        /// Recursive DNS Server (RFC 8106)
+        RecursiveDnsServer  = 0x19
     }
 }
 
@@ -233,6 +237,23 @@ impl<'a> NdiscOption<'a> {
             preferred_lifetime: Duration::from_secs(NetworkEndian::read_u32(&self.buffer[field::PREF_LT])),
             prefix: Ipv6Addr::from_octets(self.buffer[field::PREFIX].try_into().unwrap()),
         })
+    }
+}
+
+/// Getter methods only relevant for the Recursive DNS Server option.
+impl<'a> NdiscOption<'a> {
+    /// Return the lifetime and the server addresses of a Recursive DNS Server
+    /// option, or `None` if its length is wrong (RFC 8106 §5.3.1).
+    ///
+    /// This does not look at the option type.
+    pub fn dns_servers(&self) -> Option<(Duration, impl Iterator<Item = Ipv6Addr> + '_)> {
+        let len = self.data_len();
+        if len < 3 || len % 2 == 0 {
+            return None;
+        }
+        let lifetime = Duration::from_secs(NetworkEndian::read_u32(&self.buffer[4..8]));
+        let (addrs, _) = self.buffer[8..usize::from(len) * 8].as_chunks::<16>();
+        Some((lifetime, addrs.iter().map(|a| Ipv6Addr::from_octets(*a))))
     }
 }
 
