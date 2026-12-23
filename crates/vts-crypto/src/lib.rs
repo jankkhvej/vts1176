@@ -11,7 +11,10 @@
 //!   that a function with secrets has used;
 //! - byte strings are compared without stopping at the first difference
 //!   ([`equal`]);
-//! - SSH's own way of combining ChaCha20 and Poly1305 ([`ssh`]).
+//! - SSH's own way of combining ChaCha20 and Poly1305 ([`ssh`]);
+//! - random numbers for keys, from more than one source ([`random`]);
+//! - a sign that secrets are in use, so that a crash report leaves out the
+//!   registers ([`quiet`]).
 //!
 //! What is proven, tested and only trusted is in docs/brief.md (SSH and
 //! crypto).
@@ -19,6 +22,7 @@
 #![no_std]
 
 mod ffi;
+pub mod random;
 pub mod selftest;
 mod sha2;
 pub mod ssh;
@@ -28,7 +32,7 @@ pub use sha2::{Sha256, Sha512, sha256, sha512};
 use core::hint::black_box;
 use core::mem::MaybeUninit;
 use core::ptr;
-use core::sync::atomic::{Ordering, compiler_fence};
+use core::sync::atomic::{AtomicU32, Ordering, compiler_fence};
 
 /// Overwrite `bytes` with zeros, also when nothing reads them again.
 pub fn wipe(bytes: &mut [u8]) {
@@ -37,6 +41,33 @@ pub fn wipe(bytes: &mut [u8]) {
         unsafe { ptr::write_volatile(b, 0) };
     }
     compiler_fence(Ordering::SeqCst);
+}
+
+/// How many [`Quiet`] there are.
+static QUIET: AtomicU32 = AtomicU32::new(0);
+
+/// While one of these lives, the CPU's registers may hold secrets and must
+/// not be shown.
+pub struct Quiet(());
+
+/// Every function here that handles secrets does this by itself. Code that
+/// works on a [`Secret`] outside of this crate has to hold one too.
+pub fn quiet() -> Quiet {
+    QUIET.fetch_add(1, Ordering::Relaxed);
+    compiler_fence(Ordering::SeqCst);
+    Quiet(())
+}
+
+impl Drop for Quiet {
+    fn drop(&mut self) {
+        compiler_fence(Ordering::SeqCst);
+        QUIET.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// Whether the registers may hold secrets now. For the crash report.
+pub fn secrets_in_use() -> bool {
+    QUIET.load(Ordering::Relaxed) != 0
 }
 
 /// Bytes that are overwritten when dropped. No `Debug`, `Clone` or `Copy`,
@@ -76,6 +107,7 @@ impl<const N: usize> Drop for Secret<N> {
 /// Compare without giving away by the time taken where the first difference
 /// is. The lengths are not secret.
 pub fn equal(a: &[u8], b: &[u8]) -> bool {
+    let _quiet = quiet();
     if a.len() != b.len() {
         return false;
     }
@@ -115,6 +147,7 @@ fn len32(bytes: &[u8]) -> u32 {
 /// The X25519 public key of a secret key: any 32 random bytes. (Clamping is
 /// part of the function.)
 pub fn x25519_public(secret: &[u8; 32]) -> [u8; 32] {
+    let _quiet = quiet();
     let mut public = [0; 32];
     // SAFETY: both point to 32 bytes and do not overlap.
     unsafe { ffi::Hacl_Curve25519_51_secret_to_public(public.as_mut_ptr(), secret.as_ptr()) };
@@ -126,6 +159,7 @@ pub fn x25519_public(secret: &[u8; 32]) -> [u8; 32] {
 /// which happens only for a public key chosen to force it; RFC 8731 requires
 /// to end the connection then.
 pub fn x25519(secret: &[u8; 32], public: &[u8; 32]) -> Option<Secret<32>> {
+    let _quiet = quiet();
     let mut shared = Secret::zero();
     // SAFETY: all three point to 32 bytes and do not overlap.
     let ok = unsafe {
@@ -146,6 +180,7 @@ pub struct SigningKey {
 impl SigningKey {
     /// `seed`: 32 random bytes, the private key as SSH stores it.
     pub fn from_seed(seed: &[u8; 32]) -> SigningKey {
+        let _quiet = quiet();
         let mut expanded = Secret::zero();
         // SAFETY: 96 and 32 bytes that do not overlap.
         unsafe { ffi::Hacl_Ed25519_expand_keys(expanded.0.as_mut_ptr(), seed.as_ptr()) };
@@ -158,6 +193,7 @@ impl SigningKey {
     }
 
     pub fn sign(&self, message: &[u8]) -> [u8; 64] {
+        let _quiet = quiet();
         let mut signature = [0; 64];
         // SAFETY: 64, 96 and `len` bytes that do not overlap.
         unsafe {
@@ -225,6 +261,7 @@ pub fn ed25519_verify(public: &[u8; 32], message: &[u8], signature: &[u8; 64]) -
 /// Encrypt or decrypt `data` in place with ChaCha20 (RFC 8439), starting at
 /// block `counter`. The same key and nonce must never be used twice.
 pub fn chacha20(key: &[u8; 32], nonce: &[u8; 12], counter: u32, data: &mut [u8]) {
+    let _quiet = quiet();
     let blocks = data.len().div_ceil(64) as u64;
     assert!(
         u64::from(counter) + blocks <= 1 << 32,
@@ -242,6 +279,7 @@ pub fn chacha20(key: &[u8; 32], nonce: &[u8; 12], counter: u32, data: &mut [u8])
 
 /// The Poly1305 tag of `message`. A key must be used for one message only.
 pub fn poly1305(key: &[u8; 32], message: &[u8]) -> [u8; 16] {
+    let _quiet = quiet();
     let mut tag = [0; 16];
     // SAFETY: 16, `len` and 32 bytes that do not overlap.
     unsafe {

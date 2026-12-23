@@ -1,0 +1,225 @@
+//! Random numbers for keys.
+//!
+//! Nobody outside Broadcom can check the Pi's hardware generator, so its
+//! numbers are never used as they are, and it is not the only source:
+//! [`Random`] mixes them with the times of key presses and, once there is an
+//! SD card driver, with a secret file on the card. As long as one source is
+//! unknown to an attacker, so is the result.
+//!
+//! The key is replaced by SHA-512 of itself and the new input (`mix`).
+//! Output is ChaCha20 under that key, whose first bytes become the next key
+//! ("fast key erasure"), so what was given out cannot be computed from the
+//! state left behind.
+//!
+//! Each block from the hardware is checked first. That finds a dead, stuck
+//! or repeating generator, never a malicious one: numbers computed from a
+//! key that its maker knows pass every test. After a failed check there are
+//! no more numbers until the next boot, and nothing takes their place.
+
+use crate::{Secret, Sha512, chacha20, quiet, wipe};
+
+/// Bytes taken from the hardware at a time, all checked and all used.
+const BLOCK: usize = 1024;
+/// Words taken per call of [`Random::poll`] at most.
+const WORDS_PER_POLL: usize = 32;
+/// The hardware is dead if it gives nothing for this long.
+const SILENCE_US: u64 = 2_000_000;
+/// Pairs of equal words in a block. Two or more happen by chance about once
+/// in 3 * 10^10 blocks.
+const MAX_PAIRS: u32 = 1;
+/// Each of the 32 bits should be set in about 128 of the 256 words of a
+/// block. A distance of 64 is 8 standard deviations.
+const MAX_BIAS: u32 = 64;
+
+/// What is wrong with the hardware generator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// No numbers for two seconds.
+    Silent,
+    /// The same words come again.
+    Repeats,
+    /// A bit that is always, or far too often, the same.
+    Stuck,
+}
+
+/// There are no random numbers now: not yet, or not any more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NotReady;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    /// Waiting for a full block since the time of the last word (`None`: the
+    /// first call has not come yet).
+    Collecting(Option<u64>),
+    Ready,
+    Failed(Fault),
+}
+
+/// Where input comes from. Part of what is hashed, so that the same bytes
+/// from two sources differ.
+#[derive(Clone, Copy)]
+enum Source {
+    Hardware = 1,
+    KeyTimes = 2,
+    SeedFile = 3,
+}
+
+pub struct Random {
+    key: Secret<32>,
+    /// All times of key presses so far.
+    times: Sha512,
+    block: Secret<BLOCK>,
+    filled: usize,
+    state: State,
+}
+
+impl Default for Random {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Random {
+    /// Without any numbers yet: call [`poll`](Self::poll) until it says how
+    /// the check of the hardware went.
+    pub fn new() -> Self {
+        Random {
+            key: Secret::zero(),
+            times: Sha512::new(),
+            block: Secret::zero(),
+            filled: 0,
+            state: State::Collecting(None),
+        }
+    }
+
+    /// Take the words that `hardware` has ready, a few at a time. Returns
+    /// the result when a block is complete, or when the hardware has failed;
+    /// `None` while there is nothing new to say. `now` is in microseconds.
+    pub fn poll(
+        &mut self,
+        now: u64,
+        mut hardware: impl FnMut() -> Option<u32>,
+    ) -> Option<Result<(), Fault>> {
+        let State::Collecting(last) = self.state else {
+            return None;
+        };
+        let _quiet = quiet();
+        let mut last = last.unwrap_or(now);
+        for _ in 0..WORDS_PER_POLL {
+            let Some(word) = hardware() else { break };
+            last = now;
+            let at = self.filled;
+            self.block.expose_mut()[at..at + 4].copy_from_slice(&word.to_le_bytes());
+            self.filled += 4;
+            if self.filled == BLOCK {
+                return Some(self.finish_block());
+            }
+        }
+        if now.saturating_sub(last) > SILENCE_US {
+            return Some(Err(self.fail(Fault::Silent)));
+        }
+        self.state = State::Collecting(Some(last));
+        None
+    }
+
+    fn finish_block(&mut self) -> Result<(), Fault> {
+        if let Err(fault) = check(self.block.expose()) {
+            return Err(self.fail(fault));
+        }
+        // The hardware first: a malicious source that knows the others and
+        // comes last could steer the result.
+        mix(&mut self.key, Source::Hardware, self.block.expose());
+        let times = Secret::take(&mut self.times.digest());
+        mix(&mut self.key, Source::KeyTimes, times.expose());
+        self.clear_block();
+        self.state = State::Ready;
+        Ok(())
+    }
+
+    fn fail(&mut self, fault: Fault) -> Fault {
+        self.clear_block();
+        wipe(self.key.expose_mut());
+        self.state = State::Failed(fault);
+        fault
+    }
+
+    fn clear_block(&mut self) {
+        wipe(self.block.expose_mut());
+        self.filled = 0;
+    }
+
+    /// Ask for a new block from the hardware, which is mixed in with the key
+    /// presses since the last one. For each new connection; there are no
+    /// numbers until [`poll`](Self::poll) has it. A failed generator stays
+    /// failed.
+    pub fn refresh(&mut self) {
+        if self.state == State::Ready {
+            self.state = State::Collecting(None);
+        }
+    }
+
+    /// A key was pressed or released at `time`, as exact as the clock is.
+    /// Used from the next block on.
+    pub fn key_event(&mut self, time: u64) {
+        let _quiet = quiet();
+        self.times.update(&time.to_le_bytes());
+    }
+
+    /// Mix in the secret of the seed file on the SD card.
+    pub fn seed_file(&mut self, seed: &[u8; 32]) {
+        mix(&mut self.key, Source::SeedFile, seed);
+    }
+
+    /// Fill `out` with random bytes. On an error `out` is left as it was and
+    /// must not be used.
+    pub fn fill(&mut self, out: &mut [u8]) -> Result<(), NotReady> {
+        if self.state != State::Ready {
+            return Err(NotReady);
+        }
+        let _quiet = quiet();
+        // The key is used only here and only once, so the nonce can stay.
+        let nonce = [0; 12];
+        let mut next = Secret::<32>::zero();
+        chacha20(self.key.expose(), &nonce, 0, next.expose_mut());
+        out.fill(0);
+        chacha20(self.key.expose(), &nonce, 1, out);
+        self.key.expose_mut().copy_from_slice(next.expose());
+        Ok(())
+    }
+}
+
+/// key = SHA-512(name, key, source, length, data), the first half.
+fn mix(key: &mut Secret<32>, source: Source, data: &[u8]) {
+    let _quiet = quiet();
+    let mut hash = Sha512::new();
+    hash.update(b"VTS1176 random 1");
+    hash.update(key.expose());
+    hash.update(&[source as u8]);
+    hash.update(&(data.len() as u64).to_le_bytes());
+    hash.update(data);
+    let digest = Secret::take(&mut hash.digest());
+    key.expose_mut().copy_from_slice(&digest.expose()[..32]);
+}
+
+/// Look for equal words and for bits that do not change.
+fn check(block: &[u8; BLOCK]) -> Result<(), Fault> {
+    let (words, _) = block.as_chunks::<4>();
+    let mut pairs = 0;
+    for (i, a) in words.iter().enumerate() {
+        pairs += words[..i].iter().filter(|b| *b == a).count() as u32;
+    }
+    if pairs > MAX_PAIRS {
+        return Err(Fault::Repeats);
+    }
+    let half = words.len() as u32 / 2;
+    for bit in 0..32 {
+        let ones: u32 = words
+            .iter()
+            .map(|w| u32::from_le_bytes(*w) >> bit & 1)
+            .sum();
+        if ones.abs_diff(half) > MAX_BIAS {
+            return Err(Fault::Stuck);
+        }
+    }
+    Ok(())
+}
