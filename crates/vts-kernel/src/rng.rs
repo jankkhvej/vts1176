@@ -3,6 +3,7 @@
 
 use vts_board::rng;
 
+use crate::cpu;
 use crate::mmio::{PERIPHERAL_BASE, read, write};
 
 fn reg(at: usize, value: Option<u32>) -> u32 {
@@ -18,10 +19,15 @@ fn reg(at: usize, value: Option<u32>) -> u32 {
 
 /// Start it, early in the boot: it takes a while to warm up.
 pub fn start() {
+    cpu::dmb();
     rng::start(reg);
+    cpu::dmb();
 }
 
 /// The next random word, or `None` if there is none yet.
 pub fn next() -> Option<u32> {
-    rng::next(reg)
+    cpu::dmb();
+    let word = rng::next(reg);
+    cpu::dmb();
+    word
 }

@@ -532,7 +532,7 @@ impl<'d> Stack<'d> {
     /// Create a network stack.
     ///
     /// The stack allocates its packet buffers from `pool`, for example a
-    /// [`AllocPool`](crate::AllocPool). The pool belongs to this stack alone.
+    /// [`StaticPool`](crate::StaticPool). The pool belongs to this stack alone.
     ///
     /// `random_seed` seeds the stack's PRNG, which picks TCP initial sequence
     /// numbers and ephemeral ports. This should be random, or at least different

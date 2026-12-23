@@ -46,7 +46,7 @@ pub mod driver;
 pub use buffers::Buf;
 
 pub use neighbor::{Neighbor, NeighborCache, NeighborState};
-pub use pool::AllocPool;
 pub use pool::{Align, Pool, ValidAlign};
+pub use pool::{AllocPool, StaticPool};
 pub use stack::Stack;
 pub use storage::BoundedVec;

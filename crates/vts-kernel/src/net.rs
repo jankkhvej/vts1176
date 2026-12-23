@@ -12,6 +12,8 @@ use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::fmt::Write;
+use core::ptr::addr_of_mut;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use vts_usb::host::Host;
 use vts_usb::lan95xx::Link;
@@ -21,7 +23,7 @@ use xarxa::iface::IfaceHandle;
 use xarxa::iface::dhcpv4::DhcpLease;
 use xarxa::time::Instant;
 use xarxa::wire::{DnsType, IpAddr};
-use xarxa::{AllocPool, Stack};
+use xarxa::{Stack, StaticPool};
 
 use crate::console;
 use crate::rng;
@@ -35,12 +37,27 @@ const FRAMES: usize = 32;
 const QUEUE: usize = 8;
 /// Packet buffers of 1.5 KB: both queues, and packets inside the stack.
 const BUFFERS: usize = 64;
+/// The largest frame.
+const LONGEST: usize = 1514;
 /// The shortest frame of Ethernet, without its checksum.
 const SHORTEST: usize = 60;
 /// How long after the first call to wait for the random number generator.
 const RNG_WAIT_US: u64 = 2_000_000;
 /// The stack is asked at least this often.
 const POLL_US: u64 = 1_000_000;
+
+type Packets = StaticPool<LONGEST, BUFFERS>;
+static mut PACKETS: Packets = StaticPool::new();
+static TAKEN: AtomicBool = AtomicBool::new(false);
+
+/// The packet buffers, once.
+fn take_packets() -> Option<&'static mut Packets> {
+    if TAKEN.swap(true, Ordering::Relaxed) {
+        return None;
+    }
+    // SAFETY: only this call hands them out, and it does so once.
+    Some(unsafe { &mut *addr_of_mut!(PACKETS) })
+}
 
 /// What the adapter's side and the stack's side share.
 struct Queues {
@@ -170,7 +187,10 @@ impl Network {
                 now
             }
         };
-        let pool = Box::leak(Box::new(AllocPool::<1514>::new(BUFFERS)));
+        let Some(pool) = take_packets() else {
+            self.off = true;
+            return;
+        };
         let mut stack = Stack::new(pool, seed);
         let port = Box::new(Port(self.queues.clone()));
         let Ok(iface) = stack.add_iface(port) else {
@@ -241,13 +261,19 @@ impl Network {
                 q.to_send.pop_front();
             }
             if (taken == 0 && !due) || left == 0 || timer::now() >= end {
-                // Room that the stack does not know about yet.
-                if due {
+                // Room that the stack does not know about yet, or frames that
+                // may still wait: go on in the next call.
+                if due || left == 0 {
                     self.next_poll = 0;
                 }
                 return;
             }
         }
+    }
+
+    /// When the stack next wants to work, apart from USB transfers that end.
+    pub fn next_deadline(&self) -> Option<u64> {
+        self.running.as_ref().map(|_| self.next_poll)
     }
 
     /// The counters since boot, for the serial log.

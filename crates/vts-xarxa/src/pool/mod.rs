@@ -4,8 +4,10 @@
 #![allow(unsafe_code)]
 
 mod alloc_pool;
+mod static_pool;
 
 pub use alloc_pool::AllocPool;
+pub use static_pool::StaticPool;
 
 use core::mem::MaybeUninit;
 
@@ -15,6 +17,7 @@ use crate::driver::{DriverBuf, RawDriverBuf};
 ///
 /// You most likely don't want to implement this trait, instead use one of the ready-made
 /// implementations provided by this crate:
+/// - [`StaticPool`]: a fixed number of buffers, in a `static`. Needs no heap.
 /// - [`AllocPool`]: buffers allocated from the heap, up to a limit.
 ///
 /// To implement it yourself, build buffers with [`DriverBuf::from_raw`].
@@ -59,7 +62,7 @@ where
     data: [u8; SIZE],
 }
 
-/// A buffer alignment, for the `ALIGN` parameter of [`AllocPool`].
+/// A buffer alignment, for the `ALIGN` parameter of [`StaticPool`] and [`AllocPool`].
 ///
 /// [`ValidAlign`] is implemented for `Align<1>`, `Align<2>`, `Align<4>`,
 /// `Align<8>`, `Align<16>`, `Align<32>` and `Align<64>`.

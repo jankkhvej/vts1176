@@ -115,9 +115,11 @@ impl Input {
         }
     }
 
-    /// When USB next wants to be polled.
+    /// When USB or the network next has something to do.
     pub fn next_deadline(&self) -> Option<u64> {
-        self.usb.as_ref().and_then(|_| self.host.next_deadline())
+        self.usb.as_ref()?;
+        let network = self.network.next_deadline();
+        self.host.next_deadline().into_iter().chain(network).min()
     }
 
     /// Turn waiting key events and a due repeat into bytes for the host.

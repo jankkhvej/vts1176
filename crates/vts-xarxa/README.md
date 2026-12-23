@@ -19,7 +19,7 @@ errors passed on to the sockets.
   to an interface, packet metadata, `async`, `defmt`, `serde`, the packet log
   and the drivers for PC systems.
 - `xarxa-driver` is the module `driver`.
-- `alloc` is always on. `StaticPool` is gone, `AllocPool` stays.
+- `alloc` is always on. `StaticPool` needs a processor with atomic operations.
 - No `heapless`: bounded lists are `alloc` collections with a limit.
 - No `byteorder`: `src/byteorder.rs` has the eight functions that were used.
 - No `document-features`, which only made documentation.

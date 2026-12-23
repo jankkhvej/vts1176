@@ -179,7 +179,7 @@ On the board (23 Dec 2026, before the TCP/IP stack), with a cable straight to a 
 
 **TCP/IP (started 23 Dec 2026).** The network phase gives the frames to the stack (`crates/vts-xarxa`), lets it work and sends what it has. Decisions:
 
-- The stack and the adapter meet in two queues of 8 frames. When the stack has no buffer for another frame, frames wait in the LAN9512.
+- The stack and the adapter meet in two queues of 8 frames. When the stack has no buffer for another frame, frames wait in the LAN9512. All 64 packet buffers (about 100 KB) are reserved at boot, not taken from the heap.
 - The stack works when a frame came in, the link changed or one of its timers is due, not in every pass of the loop.
 - The IPv4 address, router and DNS servers come from DHCP, and the lease is asked for again after the link was down. The stack answers pings.
 - Ports and sequence numbers start from the hardware random number generator, started early in the boot because it has to warm up. If it gives nothing for 2 s, the time since boot is the seed and the serial log says so. The stack's own generator is not a cryptographic one, so SSH must take its random numbers from the hardware directly.
