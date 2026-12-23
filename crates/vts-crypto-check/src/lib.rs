@@ -39,6 +39,34 @@ unsafe extern "C" {
     fn SHA512Init(ctx: *mut Sha2);
     fn SHA512Update(ctx: *mut Sha2, data: *const u8, len: usize);
     fn SHA512Final(out: *mut u8, ctx: *mut Sha2);
+    fn bcrypt_pbkdf(
+        passphrase: *const u8,
+        passphrase_len: usize,
+        salt: *const u8,
+        salt_len: usize,
+        keys: *mut u8,
+        keys_len: usize,
+        rounds: u32,
+    ) -> i32;
+}
+
+/// OpenBSD's `bcrypt_pbkdf`.
+pub fn bcrypt<const N: usize>(passphrase: &[u8], salt: &[u8], rounds: u32) -> [u8; N] {
+    let mut keys = [0; N];
+    // SAFETY: the sizes are those of the C prototype.
+    let ok = unsafe {
+        bcrypt_pbkdf(
+            passphrase.as_ptr(),
+            passphrase.len(),
+            salt.as_ptr(),
+            salt.len(),
+            keys.as_mut_ptr(),
+            N,
+            rounds,
+        )
+    };
+    assert_eq!(ok, 0);
+    keys
 }
 
 /// Room for `poly1305_state` (14 longs, a size, 17 bytes).

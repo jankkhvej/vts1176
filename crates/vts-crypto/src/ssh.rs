@@ -91,3 +91,22 @@ impl PacketCipher {
         chacha20(self.main.expose(), &nonce(sequence), 1, payload);
     }
 }
+
+/// Encrypt the secret part of an OpenSSH key file in place and return its
+/// tag: like packet 0, but without a length field in front.
+pub fn seal_file(keys: &Secret<64>, data: &mut [u8]) -> [u8; TAG] {
+    let cipher = PacketCipher::new(keys);
+    chacha20(cipher.main.expose(), &nonce(0), 1, data);
+    cipher.tag(0, data)
+}
+
+/// The reverse of [`seal_file`]. With a bad tag `data` stays as it was; most
+/// likely the passphrase was wrong.
+pub fn open_file(keys: &Secret<64>, data: &mut [u8], tag: &[u8; TAG]) -> Result<(), BadTag> {
+    let cipher = PacketCipher::new(keys);
+    if !equal(&cipher.tag(0, data), tag) {
+        return Err(BadTag);
+    }
+    chacha20(cipher.main.expose(), &nonce(0), 1, data);
+    Ok(())
+}

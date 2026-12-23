@@ -10,12 +10,14 @@
 //! Test code: the keys are constants. The results go to the serial log and
 //! the boot log on the screen; the ACT LED blinks when it is done.
 
+use alloc::boxed::Box;
 use alloc::vec;
 use core::fmt::Write;
 use core::hint::black_box;
 use core::ptr::{addr_of, read_volatile, write_volatile};
 
 use vts_board::resetnote::{Phase, Reason};
+use vts_crypto::bcrypt::Bcrypt;
 use vts_crypto::random::Random;
 use vts_crypto::selftest::{self, Hacl};
 use vts_crypto::ssh::PacketCipher;
@@ -94,6 +96,36 @@ fn measure(name: &str, runs: u32, bytes: usize, mut f: impl FnMut()) {
         stack.used,
         stack.left
     );
+}
+
+/// The first example of OpenBSD's own test of bcrypt_pbkdf. A key file needs
+/// 16 times as much: two blocks of 32 rounds instead of one of 4.
+fn passphrase() {
+    const EXPECTED: [u8; 32] = [
+        0x5b, 0xbf, 0x0c, 0xc2, 0x93, 0x58, 0x7f, 0x1c, 0x36, 0x35, 0x55, 0x5c, 0x27, 0x79, 0x65,
+        0x98, 0xd4, 0x7e, 0x57, 0x90, 0x71, 0xbf, 0x42, 0x7e, 0x9d, 0x8f, 0xbe, 0x84, 0x2a, 0xba,
+        0x34, 0xd9,
+    ];
+    let mut work = Box::new(Bcrypt::<32>::idle());
+    assert!(work.start(b"password", b"salt", 4).is_ok());
+    let start = timer::now();
+    let right = loop {
+        if let Some(keys) = work.step() {
+            break keys.expose() == &EXPECTED;
+        }
+        watchdog::kick();
+    };
+    let ms = (timer::now() - start) / 1000;
+    let verdict = if right { "ok" } else { "WRONG RESULT" };
+    let _ = write!(
+        console::Log,
+        "crypto-bench: bcrypt_pbkdf {verdict}, 4 rounds in {ms} ms\r\n"
+    );
+    assert!(work.start(b"password", b"salt", 4).is_ok());
+    // One round, so that every kind of step is among them.
+    measure("bcrypt_pbkdf step", 130, 0, || {
+        black_box(work.step().is_some());
+    });
 }
 
 pub fn run() -> ! {
@@ -183,6 +215,8 @@ pub fn run() -> ! {
         assert!(random.fill(key.expose_mut()).is_ok());
         black_box(key.expose());
     });
+
+    passphrase();
 
     let _ = write!(console::Log, "crypto-bench: done\r\n");
     led::init();

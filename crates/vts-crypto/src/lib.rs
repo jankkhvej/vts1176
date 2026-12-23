@@ -1,7 +1,8 @@
 //! The cryptography of the SSH client.
 //!
-//! All of the mathematics is HACL* (third_party/hacl-star), C code generated
-//! from a machine-checked proof. This crate is the only place that calls it:
+//! All of the mathematics but one function ([`bcrypt`]) is HACL*
+//! (third_party/hacl-star), C code generated from a machine-checked proof.
+//! This crate is the only place that calls it:
 //! it gives each function a safe Rust signature and adds what HACL* leaves
 //! to the caller:
 //!
@@ -21,6 +22,9 @@
 
 #![no_std]
 
+pub mod bcrypt;
+#[doc(hidden)]
+pub mod blowfish_pi;
 mod ffi;
 pub mod random;
 pub mod selftest;

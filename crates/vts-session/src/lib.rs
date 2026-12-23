@@ -14,6 +14,7 @@
 
 extern crate alloc;
 
+pub mod key_file;
 pub mod known_hosts;
 pub mod seed_file;
 

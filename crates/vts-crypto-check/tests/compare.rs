@@ -1,9 +1,10 @@
-//! HACL* against OpenBSD and LibreSSL on many inputs: a fixed set, and
+//! HACL*, and our own bcrypt_pbkdf, against OpenBSD and LibreSSL on many inputs: a fixed set, and
 //! random ones that are new in each run. A failure prints the seed;
 //! `VTS_SEED=<number>` runs it again.
 
 use std::hash::{BuildHasher, RandomState};
 
+use vts_crypto::bcrypt::Bcrypt;
 use vts_crypto::selftest::{EXPECTED, Hacl, ROUNDS, Suite, chain};
 use vts_crypto::{Sha256, Sha512, x25519};
 use vts_crypto_check::Bsd;
@@ -223,4 +224,33 @@ fn hashes_same() {
         }
         assert_eq!((a.digest(), b.digest()), (h256, h512));
     }
+}
+
+fn bcrypt_same<const N: usize>(r: &mut Inputs) {
+    for _ in 0..25 {
+        let mut passphrase = r.message(200);
+        passphrase.push(r.next() as u8);
+        let salt = r.message(15);
+        let salt = [&salt[..], &[r.next() as u8]].concat();
+        let rounds = 1 + r.next() as u32 % 4;
+        let mut ours = Box::new(Bcrypt::<N>::idle());
+        ours.start(&passphrase, &salt, rounds).unwrap();
+        while ours.step().is_none() {}
+        assert_eq!(
+            ours.step().unwrap().expose(),
+            &vts_crypto_check::bcrypt::<N>(&passphrase, &salt, rounds)
+        );
+    }
+}
+
+#[test]
+fn bcrypt_pbkdf_same() {
+    let mut r = Inputs::new();
+    // One, two and more blocks, full and not.
+    bcrypt_same::<1>(&mut r);
+    bcrypt_same::<32>(&mut r);
+    bcrypt_same::<33>(&mut r);
+    bcrypt_same::<48>(&mut r);
+    bcrypt_same::<64>(&mut r);
+    bcrypt_same::<100>(&mut r);
 }
