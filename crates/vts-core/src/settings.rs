@@ -27,6 +27,8 @@ pub const MAX_PROBLEMS: usize = 8;
 pub const MAX_DNS: usize = 3;
 
 pub const SSH_PORT: u16 = 22;
+/// Without a setting: the panel's landscape mounting.
+pub const ROTATION: Rotation = Rotation::R270;
 
 /// The longest name in DNS, and more than any user name.
 const MAX_NAME: usize = 253;
@@ -40,8 +42,7 @@ pub struct Settings<'a> {
     pub host: Host<'a>,
     pub locale: Locale,
     pub font: FontSize,
-    /// `None`: as the display is mounted by default.
-    pub rotation: Option<Rotation>,
+    pub rotation: Rotation,
     /// Until the host asks for another one.
     pub cursor: CursorStyle,
     pub layouts: Layouts,
@@ -136,7 +137,7 @@ impl Default for Settings<'_> {
             },
             locale: Locale::default(),
             font: FontSize::default(),
-            rotation: None,
+            rotation: ROTATION,
             cursor: CursorStyle::default(),
             layouts: Layouts::default(),
             switch: SwitchKey::default(),
@@ -409,7 +410,7 @@ impl<'a> Settings<'a> {
             ("terminal", "font") => put(&mut self.font, value.font()),
             ("terminal", "rotation") => {
                 let degrees = value.number().and_then(Rotation::from_degrees);
-                put_some(&mut self.rotation, degrees)
+                put(&mut self.rotation, degrees)
             }
             ("terminal", "cursor") => put(&mut self.cursor.shape, value.cursor()),
             ("terminal", "cursor_blink") => put(&mut self.cursor.blinking, value.boolean()),
@@ -729,7 +730,7 @@ mod tests {
         assert_eq!(s.host.user, Some("user # \"one\""));
         assert_eq!(s.locale, Locale::UkUa);
         assert_eq!(s.font, FontSize::Small);
-        assert_eq!(s.rotation, Some(Rotation::R0));
+        assert_eq!(s.rotation, Rotation::R0);
         assert_eq!(s.cursor.shape, CursorShape::Underline);
         assert!(!s.cursor.blinking);
         let bar = good("[terminal]\ncursor = \"bar\"");
@@ -777,7 +778,6 @@ mod tests {
         let mut s = good(example);
         assert_eq!(s.host.name.take(), Some("host.example"));
         assert_eq!(s.host.user.take(), Some("user"));
-        assert_eq!(s.rotation.take(), Some(Rotation::R270));
         assert_eq!(s, Settings::default());
         // Settings that are commented out: "#key = value".
         let all: String = example

@@ -1,0 +1,580 @@
+//! The menu as the user sees it.
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt::Write;
+
+use vts_core::settings::{self, Kind, MAX_BYTES, parse};
+use vts_core::strings::{Setup, Strings};
+use vts_files::{Done, Error, Job, Outcome};
+
+use crate::edit;
+use crate::field::Field;
+use crate::item::{Item, Page, Row};
+
+/// A key press, from the bytes that a host would get.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Key<'a> {
+    Up,
+    Down,
+    Left,
+    Right,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Enter,
+    Escape,
+    Backspace,
+    Delete,
+    /// Ctrl+U.
+    Clear,
+    Text(&'a str),
+}
+
+impl<'a> Key<'a> {
+    fn from_bytes(bytes: &'a [u8]) -> Option<Self> {
+        Some(match bytes {
+            b"\x1b[A" | b"\x1b[Z" => Key::Up,
+            b"\x1b[B" | b"\t" => Key::Down,
+            b"\x1b[C" => Key::Right,
+            b"\x1b[D" => Key::Left,
+            b"\x1b[H" => Key::Home,
+            b"\x1b[F" => Key::End,
+            b"\x1b[5~" => Key::PageUp,
+            b"\x1b[6~" => Key::PageDown,
+            b"\x1b[3~" => Key::Delete,
+            b"\r" => Key::Enter,
+            // Ctrl+C as well.
+            b"\x1b" | b"\x03" => Key::Escape,
+            b"\x7f" | b"\x08" => Key::Backspace,
+            b"\x15" => Key::Clear,
+            [0..0x20, ..] => return None,
+            _ => Key::Text(core::str::from_utf8(bytes).ok()?),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Change {
+    item: Item,
+    /// As it is written in the file. `None`: no line for it.
+    value: Option<String>,
+}
+
+/// The settings in use, and changes that are not on the card. The caller keeps it while the
+/// menu is closed.
+#[derive(Clone, Debug, Default)]
+pub struct Draft {
+    /// The file's text, as last read from the card.
+    file: String,
+    /// The text that the terminal works with.
+    in_use: String,
+    changes: Vec<Change>,
+    /// Those that are in use but could not be saved.
+    kept: Vec<Change>,
+}
+
+impl Draft {
+    /// From the file as it was read at the start; empty without one.
+    pub fn new(file: &str) -> Self {
+        Draft {
+            file: file.into(),
+            in_use: file.into(),
+            ..Draft::default()
+        }
+    }
+
+    /// The text of the settings in use, for [`parse`].
+    pub fn in_use(&self) -> &str {
+        &self.in_use
+    }
+
+    /// The file with the changes in it.
+    fn text(&self) -> String {
+        let mut text = self.file.clone();
+        for Change { item, value } in &self.changes {
+            let Some((section, key)) = item.place() else {
+                continue;
+            };
+            match value {
+                Some(value) => edit::set(&mut text, section, key, value),
+                None => edit::unset(&mut text, section, key),
+            }
+        }
+        text
+    }
+
+    fn change(&mut self, item: Item, value: Option<String>) {
+        match self.changes.iter_mut().find(|c| c.item == item) {
+            Some(change) => change.value = value,
+            None => self.changes.push(Change { item, value }),
+        }
+    }
+}
+
+/// What the menu does with the card.
+enum Card {
+    Idle,
+    /// The file is read, to show it.
+    Look,
+    /// The user wants to save: the file is read once more.
+    Fetch,
+    /// This text is being saved.
+    Save(String),
+}
+
+enum Mode {
+    Choose,
+    Type(Field),
+    /// There are changes: save them?
+    Ask,
+    Closed,
+}
+
+pub struct Menu {
+    draft: Draft,
+    size: (u16, u16),
+    page: Page,
+    at: Item,
+    mode: Mode,
+    card: Card,
+    job: Option<Job>,
+    /// Something went wrong, or this is why the menu is open.
+    message: String,
+    /// The settings in use are other ones since the last look.
+    applied: bool,
+    dirty: bool,
+}
+
+impl Menu {
+    /// `size` is that of the screen, in columns and rows.
+    pub fn open(draft: Draft, size: (u16, u16), message: &str) -> Self {
+        Menu {
+            draft,
+            size,
+            page: Page::Main,
+            at: Item::Save,
+            mode: Mode::Choose,
+            card: Card::Look,
+            job: Some(read()),
+            message: message.into(),
+            applied: false,
+            dirty: true,
+        }
+    }
+
+    pub fn is_closed(&self) -> bool {
+        matches!(self.mode, Mode::Closed)
+    }
+
+    /// For the next time.
+    pub fn into_draft(self) -> Draft {
+        self.draft
+    }
+
+    pub fn resize(&mut self, size: (u16, u16)) {
+        self.size = size;
+        self.dirty = true;
+    }
+
+    /// The text of the settings, if the terminal is to work with other ones from now on.
+    /// Said once.
+    pub fn take_settings(&mut self) -> Option<&str> {
+        core::mem::take(&mut self.applied).then_some(&self.draft.in_use)
+    }
+
+    /// Something to do for the SD card. One at a time: the next one comes only after
+    /// [`job_done`](Self::job_done).
+    pub fn take_job(&mut self) -> Option<Job> {
+        self.job.take()
+    }
+
+    /// Text for a screen of its own, if there is something new. It draws all of it.
+    pub fn take_text(&mut self) -> Option<String> {
+        core::mem::take(&mut self.dirty).then(|| self.draw())
+    }
+
+    /// A key press, as the bytes that a host would get.
+    pub fn typed(&mut self, bytes: &[u8]) {
+        let Some(key) = Key::from_bytes(bytes) else {
+            return;
+        };
+        // What is being saved must not change.
+        if self.is_closed() || matches!(self.card, Card::Fetch | Card::Save(_)) {
+            return;
+        }
+        self.message.clear();
+        self.dirty = true;
+        match &mut self.mode {
+            Mode::Choose => self.choose(key),
+            Mode::Type(field) => match key {
+                Key::Enter => {
+                    let text = field.text();
+                    self.take_over(&text);
+                }
+                Key::Escape => self.mode = Mode::Choose,
+                key => field.key(key),
+            },
+            Mode::Ask => match key {
+                // The keys at their places on the Ukrainian layout, too.
+                Key::Text("y" | "Y" | "н" | "Н") => self.save(),
+                Key::Text("n" | "N" | "т" | "Т") => self.close(),
+                Key::Escape => self.mode = Mode::Choose,
+                _ => {}
+            },
+            Mode::Closed => {}
+        }
+    }
+
+    fn choose(&mut self, key: Key) {
+        match key {
+            Key::Up => self.move_by(-1),
+            Key::Down => self.move_by(1),
+            Key::PageUp => self.move_by(-8),
+            Key::PageDown => self.move_by(8),
+            Key::Home => self.move_by(-1000),
+            Key::End => self.move_by(1000),
+            Key::Left => self.next(true),
+            Key::Right | Key::Text(" ") => self.next(false),
+            Key::Escape if self.page == Page::Colors => self.back(),
+            Key::Escape => self.leave(),
+            Key::Enter => match self.at {
+                Item::Save => self.save(),
+                Item::Back => self.back(),
+                Item::Colors => {
+                    self.page = Page::Colors;
+                    self.at = Item::Back;
+                }
+                at if at.is_typed() => {
+                    let text = at.typed(&parse(self.draft.text().as_bytes()).0);
+                    self.mode = Mode::Type(Field::new(&text));
+                }
+                _ => self.next(false),
+            },
+            _ => {}
+        }
+    }
+
+    fn move_by(&mut self, by: isize) {
+        let rows = self.page.rows(self.strings());
+        let items: Vec<Item> = rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::Item(item) => Some(*item),
+                _ => None,
+            })
+            .collect();
+        let at = items.iter().position(|i| *i == self.at).unwrap_or(0);
+        self.at = items[at.saturating_add_signed(by).min(items.len() - 1)];
+    }
+
+    fn back(&mut self) {
+        self.page = Page::Main;
+        self.at = Item::Colors;
+    }
+
+    /// The next value of the chosen line.
+    fn next(&mut self, back: bool) {
+        let text = self.draft.text();
+        if let Some(value) = self.at.next(&parse(text.as_bytes()).0, back) {
+            self.draft.change(self.at, Some(value));
+        }
+    }
+
+    /// The user has typed a value. An empty one means the default.
+    fn take_over(&mut self, typed: &str) {
+        let typed = typed.trim();
+        let text = self.draft.text();
+        if typed != self.at.typed(&parse(text.as_bytes()).0) {
+            let value = match typed {
+                "" => None,
+                _ => match self.at.to_value(typed).filter(|v| possible(self.at, v)) {
+                    Some(value) => Some(value),
+                    None => {
+                        self.message = self.strings().wrong_value.into();
+                        return;
+                    }
+                },
+            };
+            self.draft.change(self.at, value);
+        }
+        self.mode = Mode::Choose;
+    }
+
+    fn leave(&mut self) {
+        let Draft { changes, kept, .. } = &self.draft;
+        let same = changes == kept || kept.is_empty() && self.draft.text() == self.draft.file;
+        if same {
+            self.close();
+        } else {
+            self.mode = Mode::Ask;
+        }
+    }
+
+    /// Without the changes that are new.
+    fn close(&mut self) {
+        self.draft.changes = self.draft.kept.clone();
+        self.mode = Mode::Closed;
+    }
+
+    fn save(&mut self) {
+        self.mode = Mode::Choose;
+        self.message = self.strings().saving.into();
+        // The first look may still be under way; it is as good.
+        if matches!(self.card, Card::Idle) {
+            self.job = Some(read());
+        }
+        self.card = Card::Fetch;
+    }
+
+    /// What has come of the job.
+    pub fn job_done(&mut self, outcome: Outcome) {
+        self.dirty = true;
+        let card = core::mem::replace(&mut self.card, Card::Idle);
+        // Whether the card has the file as it is in the draft now.
+        let mut there = true;
+        match (&card, outcome) {
+            (Card::Idle, _) => return,
+            (Card::Save(_), Ok(_)) => {
+                self.draft.changes.clear();
+                self.draft.kept.clear();
+            }
+            (_, Ok(Done::Read(bytes))) => match core::str::from_utf8(&bytes) {
+                Ok(text) if text.len() <= MAX_BYTES => self.draft.file = text.into(),
+                _ => {
+                    // As without a file. This one stays as a backup.
+                    there = self.draft.file.is_empty();
+                    let why = self.texts().settings_unreadable;
+                    self.message = format!("{}: {why}", settings::FILE);
+                }
+            },
+            // The text in hand is still right: it can be from a card without the file.
+            (_, Err(Error::NO_FILE)) => there = self.draft.file.is_empty(),
+            (Card::Look, Err(e)) => {
+                if self.message.is_empty() {
+                    self.message = format!("{}: {}", settings::FILE, e.text(self.texts()));
+                }
+            }
+            (_, Err(e)) => return self.not_saved(e),
+            (_, Ok(Done::Saved)) => {}
+        }
+        match card {
+            Card::Fetch => {
+                let text = self.draft.text();
+                if text.len() > MAX_BYTES {
+                    self.message = self.texts().file_too_large.into();
+                } else if there && text == self.draft.file {
+                    self.draft.changes.clear();
+                    self.draft.kept.clear();
+                    self.apply(text);
+                    self.mode = Mode::Closed;
+                } else {
+                    self.message = self.strings().saving.into();
+                    self.job = Some(Job::Save {
+                        path: settings::FILE.into(),
+                        bytes: text.clone().into_bytes().into(),
+                        keep_old: true,
+                    });
+                    self.card = Card::Save(text);
+                }
+            }
+            Card::Save(text) => {
+                self.draft.file = text.clone();
+                self.apply(text);
+                self.mode = Mode::Closed;
+            }
+            Card::Idle | Card::Look => {}
+        }
+    }
+
+    /// The changes count all the same.
+    fn not_saved(&mut self, why: Error) {
+        self.draft.kept = self.draft.changes.clone();
+        let text = self.draft.text();
+        self.apply(text);
+        let texts = self.texts();
+        self.message = format!("{} {}", texts.setup.not_saved, why.text(texts));
+    }
+
+    fn apply(&mut self, text: String) {
+        if text != self.draft.in_use {
+            self.draft.in_use = text;
+            self.applied = true;
+        }
+    }
+
+    /// In the language that is chosen in the menu.
+    fn texts(&self) -> &'static Strings {
+        parse(self.draft.text().as_bytes()).0.locale.strings()
+    }
+
+    fn strings(&self) -> &'static Setup {
+        &self.texts().setup
+    }
+
+    fn draw(&self) -> String {
+        let (cols, rows) = (usize::from(self.size.0), usize::from(self.size.1));
+        let text = self.draft.text();
+        let values = parse(text.as_bytes()).0;
+        let s = &values.locale.strings().setup;
+        let mut page = Lines::new();
+
+        let title = match self.page {
+            Page::Main => s.title,
+            Page::Colors => s.colors,
+        };
+        page.at(0);
+        let _ = write!(
+            page.out,
+            "\x1b[7m{:cols$}",
+            format!(" {}  {title}", vts_core::NAME)
+        );
+
+        let list = self.page.rows(s);
+        let labels = list.iter().filter_map(|r| match r {
+            Row::Item(item) => Some(item.label(s).chars().count()),
+            _ => None,
+        });
+        let column = (labels.max().unwrap_or(0) + 6).min(cols / 2);
+        // Two rows for the hint, two for the message, one for the keys.
+        let height = rows.saturating_sub(8).max(1);
+        let chosen = |r: &Row| matches!(r, Row::Item(item) if *item == self.at);
+        let chosen = list.iter().position(chosen).unwrap_or(0);
+        let top = chosen
+            .saturating_sub(height / 2)
+            .min(list.len().saturating_sub(height));
+        // There is more, above or below.
+
+        for (more, row, mark) in [
+            (top > 0, 2, '↑'),
+            (top + height < list.len(), 1 + height, '↓'),
+        ] {
+            if more {
+                page.at(row);
+                let _ = write!(page.out, "\x1b[{}G{mark}", cols.saturating_sub(1));
+            }
+        }
+        let mut cursor = None;
+        for (i, row) in list.iter().skip(top).take(height).enumerate() {
+            page.at(2 + i);
+            let item = match row {
+                Row::Gap => continue,
+                Row::Heading(text) => {
+                    let _ = write!(page.out, "  \x1b[1m{text}");
+                    continue;
+                }
+                Row::Item(item) => *item,
+            };
+            let here = item == self.at;
+            let mark = if here { "\x1b[7m" } else { "" };
+            let label = cut(&item.label(s), column.saturating_sub(5));
+            let _ = write!(
+                page.out,
+                "  {mark}  {label:0$}\x1b[0m ",
+                column.saturating_sub(5)
+            );
+            let room = cols.saturating_sub(column + 2);
+            if let (true, Mode::Type(field)) = (here, &self.mode) {
+                let (part, at) = field.view(room);
+                let _ = write!(page.out, "\x1b[4m{part:room$}");
+                cursor = Some((3 + i, column + at + 1));
+                continue;
+            }
+            if let Some(c) = item.color(&values) {
+                let _ = write!(page.out, "\x1b[48;2;{};{};{}m    \x1b[0m ", c.r, c.g, c.b);
+            }
+            page.out.push_str(&cut(&item.shown(&values, s), room));
+        }
+
+        let footer = rows.saturating_sub(5);
+        for (i, line) in wrap(self.at.hint(s), cols.saturating_sub(4))
+            .take(2)
+            .enumerate()
+        {
+            page.at(footer + i);
+            let _ = write!(page.out, "  {line}");
+        }
+        let message = match self.mode {
+            Mode::Ask => s.ask_save,
+            _ => &self.message,
+        };
+        for (i, line) in wrap(message, cols.saturating_sub(4)).take(2).enumerate() {
+            page.at(footer + 2 + i);
+            let _ = write!(page.out, "  \x1b[1;33m{line}");
+        }
+        page.at(rows.saturating_sub(1));
+        let keys = match self.mode {
+            Mode::Type(_) => s.keys_edit,
+            Mode::Ask => "",
+            _ => s.keys_list,
+        };
+        let _ = write!(page.out, "\x1b[7m{:cols$}", cut(&format!("  {keys}"), cols));
+        if let Some((row, col)) = cursor {
+            let _ = write!(page.out, "\x1b[0m\x1b[{row};{col}H\x1b[?25h");
+        }
+        page.out
+    }
+}
+
+/// The whole screen, row by row.
+struct Lines {
+    out: String,
+}
+
+impl Lines {
+    fn new() -> Self {
+        // No cursor, and what is too long does not go on in the next row. Erased from the
+        // top on, not with `2J`, which would keep the old rows for scrolling back.
+        Lines {
+            out: "\x1b[?25l\x1b[?7l\x1b[0m\x1b[H\x1b[J".into(),
+        }
+    }
+
+    /// The next text goes to this row, from 0 on.
+    fn at(&mut self, row: usize) {
+        let _ = write!(self.out, "\x1b[0m\x1b[{};1H", row + 1);
+    }
+}
+
+fn read() -> Job {
+    Job::Read {
+        path: settings::FILE.into(),
+    }
+}
+
+/// Whether the parser takes this value.
+fn possible(item: Item, value: &str) -> bool {
+    let Some((section, key)) = item.place() else {
+        return false;
+    };
+    let file = format!("[{section}]\n{key} = {value}\n");
+    let (_, problems) = parse(file.as_bytes());
+    // A host alone lacks its user.
+    problems.iter().all(|p| p.kind == Kind::Missing)
+}
+
+fn cut(text: &str, width: usize) -> String {
+    if text.chars().count() <= width {
+        return text.into();
+    }
+    let mut out: String = text.chars().take(width.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+/// The words of the text in lines of up to `width` characters.
+fn wrap(text: &str, width: usize) -> impl Iterator<Item = String> {
+    let mut lines: Vec<String> = Vec::new();
+    for word in text.split_whitespace() {
+        match lines.last_mut() {
+            Some(line) if line.chars().count() + 1 + word.chars().count() <= width => {
+                line.push(' ');
+                line.push_str(word);
+            }
+            _ => lines.push(word.into()),
+        }
+    }
+    lines.into_iter()
+}

@@ -522,6 +522,9 @@ name = "vts-setup"
 version = "0.1.0"
 dependencies = [
  "vts-core",
+ "vts-fat",
+ "vts-files",
+ "vts-term",
 ]
 
 [[package]]

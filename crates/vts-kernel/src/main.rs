@@ -281,7 +281,7 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     // nothing.
     if let Some(s) = arg("vts.rotate") {
         match s.parse().ok().and_then(Rotation::from_degrees) {
-            Some(r) => settings.rotation = Some(r),
+            Some(r) => settings.rotation = r,
             None => {
                 let _ = write!(console::Log, "vts.rotate={s}: not 0, 90, 180 or 270\r\n");
             }
