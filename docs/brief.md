@@ -433,6 +433,8 @@ Board test of the setup menu (23 Dec 2026, filmed at 240 frames per second, with
 
 Second board test of the menu (23 Dec 2026, same load): after the warning about a changed host key the menu forgot the old key, and the next connection asked about the new one. An SSH key with a passphrase was made in the menu while the host sent as fast as it could. In those 5 seconds the parser took 445 KB/s instead of 1008 KB/s, and 7 frames were late, with 16.7 ms of work at most. The next connection offered this key, by its fingerprint the one on the card, without asking for the passphrase. The host did not know it on purpose, so the login with it was only tried in QEMU. Another language and cursor counted at once and were saved. Changed colours were not tried on the board.
 
+Board test of the menu that opens by itself and of the display mode (24 Dec 2026, a slowly moving text, 2,000 packets a second for half of the time): without the cable the menu opened after 10 s. When the cable was plugged in it closed, and opened again at once because the host's port was wrong; with the right port the terminal connected. Another background colour showed at once. The change from 1536x2048 to 768x1024 and back worked both times: the firmware took the new `config.txt`, and 6 s after the restart the session was open again, without a key press. None of the 47 reports of the main loop has a late frame. Not tried on the board: the automatic mode, and going back with `config.txt.bak`.
+
 ## MVP scope and later milestones
 
 The MVP is done when a cold boot lands in an SSH session on a host from `terminal.toml`, typed on a USB keyboard and shown on the iPad panel.
@@ -508,7 +510,7 @@ USB is the risk that decides the project: until the DWC2 host, hub and LAN9512 d
 
 - [x] C compiler for HACL\*: Homebrew's clang 23.1.8, the LLVM version of the pinned Rust toolchain; the build script accepts no other. Two builds in different directories give the same image (23 Dec 2026).
 - [ ] Board revision of the test Pi (0002 or 0003 for rev 1), read with the get-board-revision mailbox tag.
-- [x] Whether a RAM word survives a watchdog reset: yes, both copies of the reset note survived (board, 19 Dec 2026). With the larger kernel of 23 Dec 2026 the copy next to the kernel, now at 1.5 MB, was lost and the one at 16 MB survived; probably the firmware uses that RAM while it starts (not checked). RAM can also survive a short power-off, so a valid note does not prove there was no power-off.
+- [x] Whether a RAM word survives a watchdog reset: yes, both copies of the reset note survived (board, 19 Dec 2026). With the larger kernel of 23 Dec 2026 the copy next to the kernel, now at 1.5 MB, was lost and the one at 16 MB survived; probably the firmware uses that RAM while it starts (not checked). RAM can also survive a short power-off, so a valid note does not prove there was no power-off. On 24 Dec 2026 neither copy was found after one of two restarts for a new display mode (from 768x1024 to 1536x2048), so the boot log called it a power-on; the cause is not known.
 - [ ] Whether `hdmi_blanking=1` puts this panel into standby.
 
 Decided 19 Dec 2026: the terminal state is the `alacritty_terminal` fork (spike in the desktop harness); the USB host stack is our own small core; the test host is the Mac with Remote Login; the first keyboard is a plain one without backlight.
