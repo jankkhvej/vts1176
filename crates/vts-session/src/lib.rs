@@ -44,7 +44,7 @@ const TYPED: usize = 1024;
 const MAX_PASSWORD: usize = 256;
 /// Steps of bcrypt in one frame while a key is unlocked or made. There are 8,320 in all, so
 /// the user waits for 260 frames, about 4 s.
-const BCRYPT_STEPS: usize = 32;
+pub const BCRYPT_STEPS: usize = 32;
 /// Bytes of a text from the host that are shown.
 const MAX_HOST_TEXT: usize = 2048;
 /// Text for the screen that is kept ready. Hosts send many small packets, and

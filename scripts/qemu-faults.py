@@ -745,6 +745,16 @@ def crypto_bench(image: pathlib.Path) -> tuple[str | None, str]:
     return missing or (left and f"a clean stack: {left[0]}"), text
 
 
+def key_test(image: pathlib.Path) -> tuple[str | None, str]:
+    """The test for the eye runs through its first two turns. How smooth it is only the
+    board can show."""
+    text = boot(image, "vts.run=key-test", "slow text, WITH key work", timeout_s=60)
+    return check(text, [
+        r"key-test: slow text, without key work: [1-9]\d* pictures, .* key work max 0 us",
+        r"key-test: slow text, WITH key work",
+    ]), text
+
+
 def whole_board_test(image: pathlib.Path) -> tuple[str | None, str]:
     """One boot for a whole board test: the bench, one pass of the pan test
     (three speeds of 15 s), then the main loop."""
@@ -781,6 +791,7 @@ def main() -> int:
         ("one page (vts.pages=1)", lambda: one_page(image)),
         ("fb bench (vts.run=fb-bench)", lambda: fb_bench(image)),
         ("cryptography (vts.run=crypto-bench)", lambda: crypto_bench(image)),
+        ("scrolling while a key is worked on (vts.run=key-test)", lambda: key_test(image)),
         ("USB keyboard behind a hub", lambda: usb_keyboard(image)),
         ("USB network adapter and keyboard", lambda: usb_network(image)),
         ("SSH session with sshd", lambda: ssh_session(image)),
