@@ -29,6 +29,8 @@ errors passed on to the sockets.
   `Iface::slaac_dns_servers`.
 - One router advertisement can not cut the lifetime of an address below two hours
   (RFC 4862, 5.5.3).
+- Path MTU discovery for TCP (RFC 1191, RFC 8201): `src/tcp/path_mtu.rs`,
+  `tests/path_mtu.rs`. Upstream only reported that a packet was too big.
 - At most 10 answers per second of each kind to packets that anybody can send:
   echo replies, ICMP errors, ARP replies with neighbor advertisements, and TCP
   resets (`src/limit.rs`, `tests/limits.rs`).

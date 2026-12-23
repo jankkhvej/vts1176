@@ -1432,7 +1432,8 @@ impl<'d> Stack<'d> {
             // Deliver error messages to the socket whose packet provoked them.
             (msg_type, msg_code) if msg_type.is_error() => {
                 if let Some(error) = IcmpError::from_icmpv4(msg_type, msg_code) {
-                    self.deliver_icmp_error(error, icmp_packet.data_mut());
+                    let mtu = icmp_packet.next_hop_mtu() as usize;
+                    self.deliver_icmp_error(error, mtu, icmp_packet.data_mut());
                 }
             }
 
@@ -1448,7 +1449,10 @@ impl<'d> Stack<'d> {
     /// match wins). TCP demux is by exact 4-tuple, and the socket additionally
     /// validates the quoted sequence number against its send window, so blindly
     /// spoofed errors cannot reset connections (RFC 5927).
-    fn deliver_icmp_error(&mut self, error: IcmpError, quote: &mut [u8]) {
+    ///
+    /// Modified for VTS1176: `mtu` is what the message says, if it is that the packet
+    /// was too big. It is only of use to TCP.
+    fn deliver_icmp_error(&mut self, error: IcmpError, mtu: usize, quote: &mut [u8]) {
         let Some(quoted) = parse_quoted_packet(quote) else {
             trace!("icmp error: quote too short to identify a flow, ignoring");
             return;
@@ -1458,7 +1462,12 @@ impl<'d> Stack<'d> {
         match quoted.protocol {
             IpProtocol::Udp => crate::udp::process_icmp_error(&mut self.sockets.udp, error, local, remote),
             IpProtocol::Tcp => {
-                crate::tcp::process_icmp_error(&mut self.sockets.tcp, error, local, remote, quoted.tcp_seq)
+                let sockets = &mut self.sockets.tcp;
+                if error == IcmpError::PacketTooBig {
+                    crate::tcp::process_too_big(sockets, mtu, quoted.ip_len, local, remote, quoted.tcp_seq)
+                } else {
+                    crate::tcp::process_icmp_error(sockets, error, local, remote, quoted.tcp_seq)
+                }
             }
             _ => {}
         }
@@ -1672,7 +1681,8 @@ impl<'d> Stack<'d> {
             // Deliver error messages to the socket whose packet provoked them.
             msg_type if msg_type.is_error() => {
                 if let Some(error) = IcmpError::from_icmpv6(msg_type, icmp_packet.msg_code()) {
-                    self.deliver_icmp_error(error, icmp_packet.payload_mut());
+                    let mtu = icmp_packet.pkt_too_big_mtu() as usize;
+                    self.deliver_icmp_error(error, mtu, icmp_packet.payload_mut());
                 }
             }
 

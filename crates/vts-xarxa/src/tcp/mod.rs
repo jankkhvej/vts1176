@@ -33,6 +33,10 @@ pub(crate) use self::repr::TcpRepr;
 use self::ring_buffer::RingBuffer;
 use crate::storage::Assembler;
 
+mod path_mtu;
+use self::path_mtu::PathMtu;
+pub(crate) use self::path_mtu::process_too_big;
+
 /// The IP MTU assumed for TCP segment sizing until the destination has been
 /// routed.
 ///
@@ -518,6 +522,8 @@ pub(crate) struct TcpSocketState<'d> {
     /// last `dispatch` that routed the destination. Feeds the local MSS: cached
     /// here so that a `dispatch` with no route keeps sizing segments the same way.
     ip_mtu: usize,
+    /// Modified for VTS1176: a router on the way takes less than `ip_mtu`.
+    path_mtu: Option<PathMtu>,
     /// The timestamp of the last packet received.
     remote_last_ts: Option<Instant>,
     /// The sequence number of the last packet received, used for sACK
@@ -607,6 +613,7 @@ impl<'d> TcpSocketState<'d> {
             send_sack: false,
             send_mss: DEFAULT_MSS,
             ip_mtu: DEFAULT_IP_MTU,
+            path_mtu: None,
             remote_last_ts: None,
             local_rx_last_seq: None,
             dup_acks: 0,
@@ -746,6 +753,7 @@ impl<'d> TcpSocketState<'d> {
         self.recv_window_shift = rx_cap_log2.saturating_sub(16) as u8;
         self.send_mss = DEFAULT_MSS;
         self.ip_mtu = DEFAULT_IP_MTU;
+        self.path_mtu = None;
         self.remote_last_ts = None;
         self.ack_delay_timer = AckDelayTimer::Idle;
         self.challenge_ack_limit = ChallengeAckLimit::None;
@@ -2128,6 +2136,8 @@ impl<'d> TcpSocketState<'d> {
             self.rtte.on_retransmit();
         }
 
+        self.path_mtu_poll(clock);
+
         // Data queued into a zero window since the last dispatch, or a
         // retransmission a zero window holds back: the first probe goes out one
         // RTO from now (RFC 9293 3.8.6.1).
@@ -2186,6 +2196,10 @@ impl<'d> TcpSocketState<'d> {
             IpAddr::V6(_) => IPV6_HEADER_LEN,
         };
         let local_mss = self.ip_mtu - ip_header_len - TCP_HEADER_LEN;
+        // What a router on the way takes limits what we send, not what we can receive.
+        let path_mss = self
+            .path_mtu
+            .map_or(local_mss, |p| p.mtu - ip_header_len - TCP_HEADER_LEN);
 
         // Every segment starts out as an empty ACK.
         let ack = self.recv_next();
@@ -2271,7 +2285,7 @@ impl<'d> TcpSocketState<'d> {
                 // the remote is willing to accept and by our MTU. Per RFC 6691 §2 the
                 // MSS counts payload only and excludes TCP options.
                 let options_len = repr.header_len() - TCP_HEADER_LEN;
-                let mss = local_mss.min(self.send_mss).saturating_sub(options_len);
+                let mss = local_mss.min(path_mss).min(self.send_mss).saturating_sub(options_len);
 
                 // A fast retransmit resends the earliest unacknowledged segment,
                 // whatever the remote and congestion windows say. With the transmit
