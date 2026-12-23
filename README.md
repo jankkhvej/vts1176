@@ -8,13 +8,12 @@ The name: **VT** for the DEC video terminals, **S** for Solianyk, and **1176**
 for the ARM1176JZF-S core inside the BCM2835.
 
 > **Status:** early. `kernel.img` boots on a real Pi 1 Model B, sets up the HDMI
-> framebuffer, reads the display's EDID and runs a display test with the
-> built-in Terminus font, including software screen rotation. The terminal
-> engine is linked in and checked at boot (memory and speed), but nothing draws
-> it yet. USB keyboards and the Ethernet port work on the board, with IPv4
+> framebuffer and draws the terminal with the built-in Terminus font, turned
+> in software to fit the panel. USB keyboards and the Ethernet port work on the board, with IPv4
 > (DHCP), IPv6 (SLAAC), DNS and answers to pings. An SSH session to one host
 > works on the board, with a password or a test key. Files on a FAT32 SD
-> card can be read, and small ones saved, also on the board. A macOS
+> card can be read, and small ones saved, also on the board. The settings come from
+> a file on the card. A macOS
 > desktop harness runs a local shell in a window with the same keyboard code and
 > the chosen terminal engine (a no_std fork of `alacritty_terminal`,
 > `TERM=xterm-256color`). See the [project brief](docs/brief.md).
@@ -52,7 +51,7 @@ host-key pinning, and a setup menu. Later milestones are in the
 crates/vts-board/    Pi hardware logic tested on the Mac: page tables, fault and interrupt
                      decoding, timer arithmetic, timer queue
 crates/vts-core/     terminal core (no_std): Display, Keyboard, Transport, Screen traits,
-                     font packing, key encoding and autorepeat, xterm palette
+                     font packing, key encoding and autorepeat, xterm palette, terminal.toml
 crates/vts-usb/      USB host core (no_std): DWC2 register values, control transfers, hubs,
                      enumeration, HID boot keyboard, LAN9512 and CDC-ECM Ethernet;
                      tested against a simulated bus
@@ -73,7 +72,7 @@ crates/vts-kernel/   bare-metal kernel.img for the Pi: startup, MMU and caches, 
                      report, interrupts, wake-up timer, UART, mailbox, framebuffer, USB,
                      heap, boot check of the terminal engine
 assets/fonts/        bundled Terminus BDF files with their licence
-boot/config.txt      config.txt for the SD card boot partition
+boot/                config.txt for the SD card boot partition, example of terminal.toml
 scripts/             build and QEMU helpers
 docs/                project brief, ideas and spike results
 third_party/         vendored C code and test vectors with upstream commit, licence and checksums
@@ -118,10 +117,12 @@ On a real Pi 1, copy `target/kernel.img` and `boot/config.txt` to the FAT boot
 partition next to the Raspberry Pi firmware (`bootcode.bin`, `start.elf`,
 `fixup.dat`). The serial console is on GPIO 14/15 at 115200 8N1.
 
-Until there is a setup menu, the host is a word in `cmdline.txt` on the same
-partition: `vts.ssh=user@host` (or `user@host:port`), and `vts.lang=en_US`, `en_GB`,
-`uk_UA` or `pl_PL` for the language. The terminal shows the fingerprint of the host's key
-and asks for the password. Without `vts.ssh` it runs a demo.
+Until there is a setup menu, write the settings by hand: copy
+[boot/terminal.example.toml](boot/terminal.example.toml) to the same partition as
+`terminal.toml` and put your host and user in. It also sets the language, keyboard
+layouts, font, rotation, colours and a fixed network address. Mistakes in it are
+reported on the screen. The terminal shows the fingerprint of the host's key and asks
+for the password. Without a host it runs a demo.
 
 ## Contributing
 

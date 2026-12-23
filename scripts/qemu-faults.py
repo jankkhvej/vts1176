@@ -20,7 +20,9 @@ in again. One run has a USB network adapter (net.rs) next to a keyboard and
 gets an address, a name and pings from a network of ours (qemu_lan.py), and
 two log in to an sshd on this computer (ssh.rs, qemu_ssh.py). Four have an
 SD card (sd.rs), one of them with a FAT32 volume made by macOS. One more saves files on
-such a card and is stopped while it does. The others have none. QEMU
+such a card and is stopped while it does, and two read their settings from one: a
+good file, with which the terminal logs in to sshd, and one with mistakes. The others
+have none. QEMU
 has no LAN9512, so that chip's driver is not part of this.
 
 The hang test arms the watchdog and stops; QEMU resets at once (it does
@@ -144,6 +146,7 @@ def normal_boot(image: pathlib.Path) -> tuple[str | None, str]:
         r"engine: 128x48, .*, 1000 lines of scrollback",
         r"engine: parsed \d+ KB", r"heap limit \d+ MB, 0 lines dropped",
         r"engine: trim dropped 500 lines, \d+ -> \d+ KB in use; all freed", r"sd: no card",
+        r"settings: no terminal.toml, using the defaults",
         r"main loop: \d+x\d+ framebuffer, rotation 270, \d+x\d+ cells",
         r"main loop: two pages in a \d+x\d+ buffer", MAIN_LOOP,
     ]), text
@@ -244,27 +247,29 @@ def usb_network(image: pathlib.Path) -> tuple[str | None, str]:
 
 
 def ssh_boot(image: pathlib.Path, sshd: Sshd, seed: bytes, until: str,
-             then: tuple[tuple[str, str], ...]) -> str:
+             then: tuple[tuple[str, str], ...], card: pathlib.Path | None = None) -> str:
+    """With a `card` the host is in the settings there."""
+    host = "" if card else f"vts.ssh={sshd.user}@10.0.2.2:{sshd.port} vts.lang=pl_PL "
     return boot(
-        image, f"vts.ssh={sshd.user}@10.0.2.2:{sshd.port} vts.lang=pl_PL vts.testkey={seed.hex()} "
-        "vts.keylog=on",
-        until, timeout_s=40,
+        image, f"{host}vts.testkey={seed.hex()} vts.keylog=on", until, timeout_s=40,
         # QEMU's own network: 10.0.2.2 is this computer.
         options=(
             "-netdev", "user,id=lan", "-device", "usb-hub,port=1",
             "-device", "usb-net,netdev=lan,port=1.1", "-device", "usb-kbd,port=1.2",
+            *(("-drive", f"if=sd,format=raw,file={card}") if card else ()),
         ),
         then=then,
     )
 
 
-def ssh_session(image: pathlib.Path) -> tuple[str | None, str]:
+def ssh_session(image: pathlib.Path, card: pathlib.Path | None = None, sshd: Sshd | None = None,
+                shown: str = "rotation 270", lang: str = "pl_PL") -> tuple[str | None, str]:
     """Log in to OpenSSH's sshd with a key made for this run. Its shell is a
     script that writes down the terminal's size, `LANG` and `TERM`, sends more than a
     window of text, waits for a typed line and ends with status 7."""
-    with Sshd() as sshd:
+    with sshd or Sshd() as sshd:
         text = ssh_boot(
-            image, sshd, sshd.seed, "ssh: session closed\r\n",
+            image, sshd, sshd.seed, "ssh: session closed\r\n", card=card,
             # The question about the host key comes before or after the
             # keyboard is found; both are there by the first report.
             then=(
@@ -282,11 +287,83 @@ def ssh_session(image: pathlib.Path) -> tuple[str | None, str]:
             missing = "a log without the key"
         if missing is None and "key: 0x" in text:
             missing = "a log without what is typed"
-        size = re.search(r"rotation 270, (\d+)x(\d+) cells", text)
-        want = f"pl_PL.UTF-8 xterm-256color {size[2]} {size[1]} ok" if size else "a size"
+        size = re.search(rf"{shown}, (\d+)x(\d+) cells", text)
+        want = f"{lang}.UTF-8 xterm-256color {size[2]} {size[1]} ok" if size else "a size"
         if missing is None and sshd.result() != want:
             missing = f"{want!r} from the shell, got {sshd.result()!r}"
         return missing, text
+
+
+def card_with(tmp: str, settings: str) -> pathlib.Path:
+    """A card made by macOS with this `terminal.toml`."""
+    files, card = pathlib.Path(tmp) / "files", pathlib.Path(tmp) / "card.img"
+    files.mkdir()
+    shutil.copyfile(DEFAULT_IMAGE.parents[1] / "boot" / "config.txt", files / "config.txt")
+    (files / "terminal.toml").write_text(settings)
+    make_card(card, files, 128)
+    return card
+
+
+def settings_file(image: pathlib.Path) -> tuple[str | None, str]:
+    """Everything the session needs comes from `terminal.toml`: the host, a fixed
+    address (DHCP would give another one), language, font and rotation."""
+    sshd = Sshd()
+    with tempfile.TemporaryDirectory() as tmp:
+        card = card_with(tmp, f"""
+[host]
+name = "10.0.2.2"
+port = {sshd.port}
+user = '{sshd.user}'
+[terminal]
+language = "uk_UA"
+font = "8x16"
+rotation = 0
+[keyboard]
+layouts = ["us", "pl"]
+[network]
+address = "10.0.2.77/24"
+router = "10.0.2.2"
+dns = ["10.0.2.3"]
+ipv6 = false
+""")
+        missing, text = ssh_session(image, card, sshd, "rotation 0", "uk_UA")
+    missing = missing or check(text, [
+        r"settings: terminal.toml, \d+ bytes, 0 problem\(s\)\n", r"keyboard: layouts us pl\n",
+        r"rotation 0, \d+x\d+ cells of 8x16", MAIN_LOOP,
+        r"network: link .*; address 10\.0\.2\.77/24",
+    ]) or check(text, [
+        r"network: IPv6 is off\n", r"network: fixed address 10\.0\.2\.77/24, router 10\.0\.2\.2\n",
+        r"network: DNS 10\.0\.2\.3\n",
+    ])
+    if missing is None and ("from DHCP" in text or re.search(r"network: address .*:", text)):
+        missing = "no other address"
+    return missing, text
+
+
+def settings_wrong(image: pathlib.Path) -> tuple[str | None, str]:
+    """What is wrong in `terminal.toml` is reported, the rest of it counts, and
+    the command line goes first."""
+    with tempfile.TemporaryDirectory() as tmp:
+        card = card_with(tmp, """[host]
+nmae = "host.example"
+user = "user"
+[terminal]
+rotation = 90
+font = "8x15"
+[keyboard]
+layouts = ["us"]
+""")
+        text = boot(
+            image, "vts.layouts=pl,ua vts.mode=hello", "timer overflows", timeout_s=40,
+            options=("-drive", f"if=sd,format=raw,file={card}"),
+        )
+    return check(text, [
+        r"settings: terminal.toml, \d+ bytes, 3 problem\(s\)\n",
+        r"terminal.toml, line 2: unknown setting: host.nmae\n",
+        r"terminal.toml, line 6: .*: terminal.font\n",
+        r"terminal.toml: a setting is missing: host.name\n",
+        r"keyboard: layouts pl ua\n", r"rotation 90, ", MAIN_LOOP,
+    ]), text
 
 
 def ssh_refused(image: pathlib.Path) -> tuple[str | None, str]:
@@ -480,6 +557,8 @@ def main() -> int:
         ("USB keyboard behind a hub", lambda: usb_keyboard(image)),
         ("USB network adapter and keyboard", lambda: usb_network(image)),
         ("SSH session with sshd", lambda: ssh_session(image)),
+        ("settings from terminal.toml, with sshd", lambda: settings_file(image)),
+        ("mistakes in terminal.toml", lambda: settings_wrong(image)),
         ("SSH login refused", lambda: ssh_refused(image)),
         ("USB keyboard on the root port", lambda: usb_keyboard_on_root(image)),
         ("SD card, files saved (vts.run=sd-write-test)", lambda: sd_write(image)),

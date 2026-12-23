@@ -5,11 +5,10 @@
 use core::fmt::Write;
 
 use vts_core::KeyEvent;
-use vts_core::keyboard::{
-    Autorepeat, KeyBytes, KeyEncoder, KeyModes, Layout, MAX_LAYOUTS, SwitchKey,
-};
+use vts_core::keyboard::{Autorepeat, KeyBytes, KeyEncoder, KeyModes, Layout, SwitchKey};
 use vts_core::layoutbar::{LayoutBar, Overlay};
 use vts_core::screen::Screen;
+use vts_core::settings::Settings;
 use vts_crypto::random::Random;
 use vts_usb::hid;
 use vts_usb::host::{At, Event, Host, Role};
@@ -44,25 +43,9 @@ pub struct Input {
 
 impl Input {
     /// Set the USB controller up and say how it went. Without one the
-    /// terminal runs on, just without a keyboard. `layouts` lists the
-    /// layouts to switch between, such as `pl,ua`; the first is active.
-    pub fn new(keylog: bool, layouts: Option<&str>, lookup: Option<&'static str>) -> Self {
-        let mut list = Layout::ALL;
-        let mut count = list.len();
-        if let Some(codes) = layouts {
-            count = 0;
-            for layout in Layout::list(codes).take(MAX_LAYOUTS) {
-                list[count] = layout;
-                count += 1;
-            }
-            if count == 0 {
-                let _ = write!(
-                    console::Log,
-                    "vts.layouts={codes}: no layout of us, uk, ua, pl; using all\r\n"
-                );
-                (list, count) = (Layout::ALL, Layout::ALL.len());
-            }
-        }
+    /// terminal runs on, just without a keyboard.
+    pub fn new(keylog: bool, settings: &Settings, lookup: Option<&'static str>) -> Self {
+        let layouts = settings.layouts.as_slice();
         let usb = match usb::init() {
             Ok((usb, info)) => {
                 let _ = write!(
@@ -88,19 +71,19 @@ impl Input {
             }
         }
         let _ = write!(console::Log, "keyboard: layouts");
-        for layout in &list[..count] {
+        for layout in layouts {
             let _ = write!(console::Log, " {}", layout.code());
         }
         let _ = write!(console::Log, "\r\n");
         Input {
             usb,
             host,
-            encoder: KeyEncoder::new(&list[..count], SwitchKey::GuiSpace),
+            encoder: KeyEncoder::new(layouts, SwitchKey::GuiSpace),
             bar: LayoutBar::default(),
             repeat: Autorepeat::default(),
             keylog,
             presses: 0,
-            network: Network::new(mac, lookup),
+            network: Network::new(mac, settings.network, lookup),
             random: Random::new(),
             ssh: None,
         }

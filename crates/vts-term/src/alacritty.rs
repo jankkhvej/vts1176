@@ -12,7 +12,7 @@ use vts_alacritty::term::color::Colors;
 use vts_alacritty::term::{self, Config, Term, TermDamage, TermMode};
 use vts_alacritty::vte::ansi::{self, NamedColor, Processor, Timeout};
 use vts_core::keyboard::KeyModes;
-use vts_core::screen::{self, Color, Damage, Screen, Style};
+use vts_core::screen::{self, Color, Damage, Screen, Style, Theme};
 use vts_core::{Cell, CursorShape, CursorStyle, Rgb};
 
 use crate::reply::Replies;
@@ -24,6 +24,7 @@ pub struct Alacritty {
     term: Term<Listener>,
     parser: Processor<NoSync>,
     shared: Rc<RefCell<Shared>>,
+    theme: Theme,
 }
 
 /// State the event listener writes and the adapter reads. The listener only
@@ -34,6 +35,8 @@ struct Shared {
     /// Cell size in pixels, for text-area size reports (CSI 14 t).
     cell_px: (u16, u16),
     size: (u16, u16),
+    /// For hosts that ask for a colour.
+    theme: Theme,
 }
 
 struct Listener(Rc<RefCell<Shared>>);
@@ -54,9 +57,9 @@ impl EventListener for Listener {
             }
             Event::ColorRequest(index, format) => {
                 let c = match index {
-                    0..=255 => screen::palette(index as u8),
-                    256 => screen::DEFAULT_FG,
-                    _ => screen::DEFAULT_BG,
+                    0..=255 => s.theme.palette(index as u8),
+                    256 => s.theme.foreground,
+                    _ => s.theme.background,
                 };
                 let text = format(ansi::Rgb {
                     r: c.r,
@@ -134,7 +137,15 @@ impl Alacritty {
             term,
             parser: Processor::new(),
             shared,
+            theme: Theme::DEFAULT,
         }
+    }
+
+    /// Other colours than the default ones. What has been drawn already does
+    /// not count as changed ([`Screen::take_damage`]).
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.theme = theme;
+        self.shared.borrow_mut().theme = theme;
     }
 
     /// The engine's grid, for tests that look past the `Screen` trait
@@ -212,7 +223,7 @@ impl Alacritty {
         };
         let colors = self.term.colors();
         let (fg, bg) = (color(c.fg, colors), color(c.bg, colors));
-        screen::resolve(shown_char(c), fg, bg, style)
+        screen::resolve(shown_char(c), fg, bg, style, &self.theme)
     }
 }
 
@@ -295,7 +306,7 @@ impl Screen for Alacritty {
             reverse_screen: self.term.mode().contains(TermMode::REVERSE_SCREEN),
             ..Style::default()
         };
-        screen::resolve(' ', Color::Default, bg, style).bg
+        screen::resolve(' ', Color::Default, bg, style, &self.theme).bg
     }
 
     fn cursor(&self) -> Option<(u16, u16)> {

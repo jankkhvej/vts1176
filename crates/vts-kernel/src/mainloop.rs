@@ -6,7 +6,7 @@
 //! USB and the network are also served while the loop would sleep, so a
 //! transfer that ends is followed by the next one at once.
 //!
-//! With `vts.ssh=user@host` in `cmdline.txt` the screen belongs to the SSH
+//! With a host in the settings the screen belongs to the SSH
 //! session (ssh.rs), all rows of it. Without it the host is a demo source: a page that
 //! shows what the renderer draws (`vts_core::sample::demo_page`), then
 //! sample lines scrolling through the region above the status line, first
@@ -31,6 +31,8 @@ use vts_board::resetnote::{Phase, Reason};
 use vts_board::timerq::TimerQueue;
 use vts_core::render::{self, Fonts, GLYPH_SLOTS, Glyph, Renderer, Rotation};
 use vts_core::screen::Screen;
+use vts_core::settings::{FontSize, Problems, Settings};
+use vts_core::strings::Strings;
 use vts_core::{Attrs, Cell, Display, Rgb, memory, sample};
 use vts_term::Alacritty;
 
@@ -63,9 +65,8 @@ const TYPING_US: u64 = 30_000_000;
 const LINE_US: u64 = 50_000;
 
 /// Most cells the renderer's shadow holds: two pages of Terminus 8x16 on
-/// the largest screen that uses it (1,599 pixels wide, 199 columns) with
-/// about 100 rows each, or two of 128x64 at 16x32 on the panel.
-const MAX_CELLS: usize = 2 * 200 * 100;
+/// the panel (256x96) with 16 spare rows each.
+const MAX_CELLS: usize = 2 * 256 * 112;
 
 /// The longest side of a framebuffer asked for: the limit set in
 /// boot/config.txt (`max_framebuffer_width`).
@@ -226,11 +227,14 @@ impl Write for SerialLine {
 /// display test's own framebuffer handling.
 pub fn run(
     fb: Option<Framebuffer>,
-    rotation: Rotation,
     copy: FbCopy,
     two_pages: bool,
     mut input: Input,
+    settings: &Settings,
+    problems: &Problems,
 ) -> ! {
+    // The panel's landscape mounting.
+    let rotation = settings.rotation.unwrap_or(Rotation::R270);
     let size = fb::display_size().unwrap_or(fb::FALLBACK_SIZE);
     let (fb, large_fb) = if two_pages {
         two_page_framebuffer(fb, size, rotation)
@@ -248,7 +252,11 @@ pub fn run(
     let mut display = FbDisplay { fb, copy, window };
     let size = display.size();
     let (lw, _) = rotation.logical(size);
-    let large = lw >= 1600;
+    let large = match settings.font {
+        FontSize::Auto => lw >= 1600,
+        FontSize::Small => false,
+        FontSize::Large => true,
+    };
     let normal = if large {
         text::large_font()
     } else {
@@ -277,6 +285,7 @@ pub fn run(
     let (cols, rows) = renderer.size();
     let cell_px = (normal.width() as u16, normal.height() as u16);
     let mut screen = Alacritty::new(cols, rows, cell_px);
+    screen.set_theme(settings.theme);
     let limit = heap::stats().map_or(usize::MAX, |s| memory::heap_limit(s.size));
 
     let _ = write!(
@@ -317,15 +326,21 @@ pub fn run(
     let _ = timers.schedule(TimerId::Status, start + STATUS_US);
     let _ = timers.schedule(TimerId::Log, start + LOG_US);
     let session = input.start_session((cols, rows));
+    let told = tell_problems(&mut screen, problems, settings.locale.strings());
+    // The demo comes later if there is something to read first.
+    let (mut part, mut page_pending) = match (session, told) {
+        (true, _) => (Part::Session, false),
+        (false, true) => (Part::Typing, false),
+        (false, false) => (Part::Page, true),
+    };
     if !session {
-        let _ = timers.schedule(TimerId::DemoPart, start + DEMO_PART_US);
+        let wait = if told { TYPING_US } else { DEMO_PART_US };
+        let _ = timers.schedule(TimerId::DemoPart, start + wait);
     }
     let _ = timers.schedule(TimerId::Heartbeat, start + HEARTBEAT_US);
     let mut timer_overflows = 0u32;
     let mut serial = SerialLine::new();
 
-    let mut part = if session { Part::Session } else { Part::Page };
-    let mut page_pending = !session;
     // Bytes from the keyboard on their way to the "host".
     let mut typed = Typed::new();
     let mut line_no = 0u32;
@@ -580,6 +595,22 @@ pub fn run(
             timer::sleep_unless(until, usb::finished);
         }
     }
+}
+
+/// Say what is wrong in `terminal.toml`. False: nothing.
+fn tell_problems(screen: &mut Alacritty, problems: &Problems, strings: &Strings) -> bool {
+    for problem in problems.iter() {
+        let mut line = Line::new();
+        let _ = problem.describe(strings, &mut line);
+        screen.feed(line.as_str().as_bytes());
+        screen.feed(b"\r\n");
+    }
+    if problems.more() > 0 {
+        let mut line = Line::new();
+        let _ = write!(line, "{} {}\r\n", strings.settings_more, problems.more());
+        screen.feed(line.as_str().as_bytes());
+    }
+    problems.count > 0
 }
 
 /// What the keyboard sends in one frame. Without a host it is shown on the

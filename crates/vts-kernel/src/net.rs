@@ -3,7 +3,8 @@
 //! time. The SSH session runs in this phase as well (ssh.rs).
 //!
 //! The IPv4 address, the router and the DNS servers come from DHCP, the IPv6
-//! ones from router advertisements. The stack answers pings by itself. With
+//! ones from router advertisements. `terminal.toml` can give a fixed IPv4
+//! address instead, name DNS servers and turn IPv6 off. The stack answers pings by itself. With
 //! `vts.dns=NAME` the kernel looks up that name after each new lease and each
 //! new IPv6 address, and logs its addresses, which tests DNS.
 
@@ -16,6 +17,7 @@ use core::fmt::Write;
 use core::ptr::addr_of_mut;
 use core::sync::atomic::{AtomicBool, Ordering};
 
+use vts_core::settings;
 use vts_crypto::random::Random;
 use vts_usb::host::Host;
 use vts_usb::lan95xx::{self, Groups, Link};
@@ -24,7 +26,7 @@ use xarxa::driver::{Capabilities, Driver, DriverBuf, HardwareAddress, LinkState,
 use xarxa::iface::dhcpv4::DhcpLease;
 use xarxa::iface::{AddrState, IfaceHandle};
 use xarxa::time::Instant;
-use xarxa::wire::{DnsType, IpAddr, IpCidr};
+use xarxa::wire::{DnsType, IpAddr, IpCidr, Ipv4Cidr};
 use xarxa::{Stack, StaticPool};
 
 use crate::console;
@@ -138,6 +140,7 @@ struct Running {
     /// Lookups under way: IPv4 and IPv6 addresses.
     queries: [Option<DnsQueryHandle>; 2],
     lease: Option<DhcpLease>,
+    settings: settings::Network,
     /// The interface's configuration as last looked at.
     generation: u32,
     servers: Vec<IpAddr>,
@@ -151,6 +154,7 @@ pub struct Network {
     running: Option<Running>,
     /// Without an Ethernet address or random numbers the network stays off.
     off: bool,
+    settings: settings::Network,
     lookup: Option<&'static str>,
     ssh: Option<Ssh>,
     /// When to ask the stack again, if nothing else happens.
@@ -164,7 +168,11 @@ fn instant(now: u64) -> Instant {
 }
 
 impl Network {
-    pub fn new(mac: Option<[u8; 6]>, lookup: Option<&'static str>) -> Self {
+    pub fn new(
+        mac: Option<[u8; 6]>,
+        settings: settings::Network,
+        lookup: Option<&'static str>,
+    ) -> Self {
         Network {
             queues: Rc::new(RefCell::new(Queues {
                 mac: mac.unwrap_or_default(),
@@ -176,6 +184,7 @@ impl Network {
             })),
             running: None,
             off: mac.is_none(),
+            settings,
             lookup,
             ssh: None,
             next_poll: 0,
@@ -222,16 +231,14 @@ impl Network {
             self.off = true;
             return;
         };
-        // Neither fails on Ethernet.
-        let _ = stack.iface(iface).set_dhcpv4(Some(Default::default()));
-        let _ = stack.iface(iface).set_slaac(Some(Default::default()));
-        stack.iface(iface).set_dad(true);
+        configure(&mut stack, iface, &self.settings);
         self.running = Some(Running {
             stack,
             iface,
             dns: None,
             queries: [None; 2],
             lease: None,
+            settings: self.settings,
             generation: 0,
             servers: Vec::new(),
             addresses: Vec::new(),
@@ -295,7 +302,7 @@ impl Network {
                 self.next_poll = net.poll(now, self.lookup, log);
                 due = false;
                 if let Some(ssh) = &mut self.ssh
-                    && net.ssh(ssh, random, end, log)
+                    && net.ssh(ssh, random, link, end, log)
                 {
                     // Sent at once, and the session goes on.
                     self.next_poll = net.poll(now, self.lookup, log).min(now);
@@ -343,13 +350,52 @@ impl Network {
         )?;
         match self.running.as_ref().and_then(|r| r.lease.as_ref()) {
             Some(lease) => write!(log, "; address {}", lease.address)?,
-            None => write!(log, "; no address")?,
+            None => match self.settings.address {
+                Some((address, prefix)) => write!(log, "; address {address}/{prefix}")?,
+                None => write!(log, "; no address")?,
+            },
         }
         match self.ssh.as_ref().map(|s| s.session.dropped()) {
             Some(n) if n > 0 => write!(log, "; {n} keys dropped\r\n"),
             _ => write!(log, "\r\n"),
         }
     }
+}
+
+/// Give the interface its addresses, or let it ask for them.
+fn configure(stack: &mut Stack<'static>, iface: IfaceHandle, settings: &settings::Network) {
+    let mut port = stack.iface(iface);
+    // Neither DHCP nor SLAAC fails on Ethernet.
+    if settings.ipv6 {
+        let _ = port.set_slaac(Some(Default::default()));
+        port.set_dad(true);
+    } else {
+        // Without the link-local address there is no IPv6 at all.
+        while let Some(own) = port
+            .ip_addrs()
+            .iter()
+            .find(|a| matches!(a.cidr, IpCidr::V6(_)))
+        {
+            let address = own.cidr.address();
+            port.remove_ip_addr(address);
+        }
+        let _ = write!(console::Log, "network: IPv6 is off\r\n");
+    }
+    let Some((address, prefix)) = settings.address else {
+        let _ = port.set_dhcpv4(Some(Default::default()));
+        return;
+    };
+    let cidr = IpCidr::V4(Ipv4Cidr::new(address, prefix));
+    let mut fine = port.add_ip_addr(cidr).is_ok();
+    let _ = write!(console::Log, "network: fixed address {cidr}");
+    if let Some(router) = settings.router {
+        fine &= stack
+            .routes_mut()
+            .add_default_ipv4_route(router, iface)
+            .is_ok();
+        let _ = write!(console::Log, ", router {router}");
+    }
+    let _ = write!(console::Log, "{}\r\n", if fine { "" } else { ": REFUSED" });
 }
 
 /// What the lookups ask for.
@@ -399,9 +445,18 @@ impl Running {
     }
 
     /// Let the SSH session work. True: it has more to do.
-    fn ssh(&mut self, ssh: &mut Ssh, random: &mut Random, end: u64, log: &mut impl Write) -> bool {
+    fn ssh(
+        &mut self,
+        ssh: &mut Ssh,
+        random: &mut Random,
+        link: bool,
+        end: u64,
+        log: &mut impl Write,
+    ) -> bool {
         let mut addresses = self.addresses.iter();
+        // A fixed address is there before the cable is.
         let online = self.lease.is_some()
+            || (self.settings.address.is_some() && link)
             || addresses.any(|(a, used)| match a {
                 IpCidr::V6(a) => *used && !a.address().is_unicast_link_local(),
                 IpCidr::V4(_) => false,
@@ -447,8 +502,9 @@ impl Running {
         }
         self.addresses = addresses;
 
-        // Those from DHCP come first (RFC 8106, 5.3.1).
+        // The user's, then those from DHCP (RFC 8106, 5.3.1).
         let mut servers: Vec<IpAddr> = Vec::new();
+        servers.extend(self.settings.dns.iter().flatten().map(|&a| IpAddr::from(a)));
         if let Some(lease) = &self.lease {
             servers.extend(lease.dns_servers.iter().map(|&a| IpAddr::from(a)));
         }
