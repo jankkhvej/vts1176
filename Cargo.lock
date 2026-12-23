@@ -475,12 +475,17 @@ dependencies = [
  "vts-board",
  "vts-core",
  "vts-crypto",
+ "vts-sd",
  "vts-session",
  "vts-sunset",
  "vts-term",
  "vts-usb",
  "vts-xarxa",
 ]
+
+[[package]]
+name = "vts-sd"
+version = "0.1.0"
 
 [[package]]
 name = "vts-session"

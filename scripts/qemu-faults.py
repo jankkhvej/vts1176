@@ -18,7 +18,8 @@ loop. Two runs type on a USB keyboard (input.rs, usb.rs) through QEMU's
 monitor, one of them behind a hub and with a keyboard unplugged and plugged
 in again. One run has a USB network adapter (net.rs) next to a keyboard and
 gets an address, a name and pings from a network of ours (qemu_lan.py), and
-two log in to an sshd on this computer (ssh.rs, qemu_ssh.py); QEMU
+two log in to an sshd on this computer (ssh.rs, qemu_ssh.py). Three have an
+SD card (sd.rs), the others none. QEMU
 has no LAN9512, so that chip's driver is not part of this.
 
 The hang test arms the watchdog and stops; QEMU resets at once (it does
@@ -38,8 +39,11 @@ qemu_boot.py.
 
 import ipaddress
 import pathlib
+import random
 import re
+import struct
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from qemu_boot import DEFAULT_IMAGE, boot
@@ -133,7 +137,7 @@ def normal_boot(image: pathlib.Path) -> tuple[str | None, str]:
         # below the heap limit, a trim halves it, and all memory comes back.
         r"engine: 128x48, .*, 1000 lines of scrollback",
         r"engine: parsed \d+ KB", r"heap limit \d+ MB, 0 lines dropped",
-        r"engine: trim dropped 500 lines, \d+ -> \d+ KB in use; all freed",
+        r"engine: trim dropped 500 lines, \d+ -> \d+ KB in use; all freed", r"sd: no card",
         r"main loop: \d+x\d+ framebuffer, rotation 270, \d+x\d+ cells",
         r"main loop: two pages in a \d+x\d+ buffer", MAIN_LOOP,
     ]), text
@@ -293,6 +297,33 @@ def ssh_refused(image: pathlib.Path) -> tuple[str | None, str]:
         return check(text, [r"ssh: host key SHA256:", "ssh: error: no way left"] * 2), text
 
 
+def sd_card(image: pathlib.Path, megabytes: int, kind: str, pull: bool = False) -> tuple[str | None, str]:
+    """A card of random bytes, read in pieces of three sizes (sd.rs): the kernel's
+    checksum must be the one of the file. With `pull` the card is taken out
+    while it is read, and the boot goes on without it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        card = pathlib.Path(tmp) / "card.img"
+        data = random.Random(megabytes).randbytes((4 << 20) - 512)
+        with card.open("wb") as f:
+            f.write(bytes(510) + b"\x55\xaa" + data)
+            f.truncate(megabytes << 20)
+        text = boot(
+            image, "vts.run=sd-bench vts.mode=hello", "timer overflows", timeout_s=40,
+            options=("-drive", f"if=sd,id=card,format=raw,file={card}"),
+            then=(("sd-bench: 512 bytes", "drive_del card"),) if pull else (),
+        )
+    ready = rf"sd: {kind} QEMU!, {megabytes} MB, 25000 kHz, ready in \d+ ms, boot signature found"
+    if pull:
+        return check(text, [ready, r"sd-bench: failed at \d+: ", MAIN_LOOP]), text
+    checksum = 0
+    for (word,) in struct.iter_unpack("<I", bytes(510) + b"\x55\xaa" + data):
+        checksum = (checksum << 1 & 0xffffffff | checksum >> 31) ^ word
+    return check(text, [
+        ready, r"sd-bench: 512 bytes at a time", r"sd-bench: 65536 bytes at a time",
+        rf"sd-bench: same data every time, 0 reads repeated, checksum {checksum:08x}", MAIN_LOOP,
+    ]), text
+
+
 def display_test(image: pathlib.Path) -> tuple[str | None, str]:
     text = boot(image, "vts.run=display-test vts.mode=hello", "step 1:", timeout_s=30)
     return check(text, [r"Last reset: power-on", r"step 1:"]), text
@@ -370,6 +401,9 @@ def main() -> int:
         ("SSH session with sshd", lambda: ssh_session(image)),
         ("SSH login refused", lambda: ssh_refused(image)),
         ("USB keyboard on the root port", lambda: usb_keyboard_on_root(image)),
+        ("SD card, SDHC", lambda: sd_card(image, 4096, "SDHC/SDXC")),
+        ("SD card, SDSC", lambda: sd_card(image, 1024, "SDSC")),
+        ("SD card pulled out", lambda: sd_card(image, 4096, "SDHC/SDXC", pull=True)),
         ("display test (vts.run=display-test)", lambda: display_test(image)),
     ] + [(name, lambda name=name: fault_test(image, name)) for name in TESTS]
     failed = 0

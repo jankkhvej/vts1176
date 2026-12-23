@@ -137,6 +137,7 @@ const TAG_SET_POWER_STATE: u32 = 0x0002_8001;
 /// Device ids (mailbox property interface, "Unique device IDs").
 #[derive(Clone, Copy)]
 pub enum Device {
+    SdCard = 0,
     Usb = 3,
 }
 
@@ -169,6 +170,8 @@ const TAG_GET_CLOCK_RATE_MEASURED: u32 = 0x0003_0047;
 /// Clock ids (mailbox property interface, "Unique clock IDs").
 #[derive(Clone, Copy)]
 pub enum Clock {
+    /// What the SD card controller (EMMC) gets.
+    Emmc = 1,
     Arm = 3,
     Core = 4,
     Sdram = 8,
