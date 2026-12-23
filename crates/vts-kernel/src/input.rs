@@ -5,7 +5,7 @@
 use core::fmt::Write;
 
 use vts_core::KeyEvent;
-use vts_core::keyboard::{Autorepeat, KeyBytes, KeyEncoder, KeyModes, Layout, SwitchKey};
+use vts_core::keyboard::{Autorepeat, KeyBytes, KeyEncoder, KeyModes, Layout};
 use vts_core::layoutbar::{LayoutBar, Overlay};
 use vts_core::screen::Screen;
 use vts_core::settings::Settings;
@@ -78,11 +78,11 @@ impl Input {
         for layout in layouts {
             let _ = write!(console::Log, " {}", layout.code());
         }
-        let _ = write!(console::Log, "\r\n");
+        let _ = write!(console::Log, ", {} switches\r\n", settings.switch.code());
         Input {
             usb,
             host,
-            encoder: KeyEncoder::new(layouts, SwitchKey::GuiSpace),
+            encoder: KeyEncoder::new(layouts, settings.switch),
             bar: LayoutBar::default(),
             repeat: Autorepeat::default(),
             keylog,

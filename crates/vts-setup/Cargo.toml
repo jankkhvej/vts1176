@@ -1,0 +1,10 @@
+[package]
+name = "vts-setup"
+description = "The setup menu: changes terminal.toml and keeps what people wrote in it."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vts-core.workspace = true
