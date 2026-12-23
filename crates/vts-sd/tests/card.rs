@@ -48,6 +48,18 @@ enum Fault {
     EarlyEnd,
     /// Bad checksums, and the card does not stop sending when told to.
     NoStop,
+    /// The first `n` blocks written arrive damaged.
+    BadWrites(u32),
+    /// The end of a write is never reported, for the first `n` of them.
+    SilentWrites(u32),
+    /// The card finds out while it stores the block (its status), always.
+    NotStored(u32),
+    /// The card is busy for this many questions after a write.
+    SlowStore(u32),
+    /// The controller never asks for the data.
+    NoRoom,
+    /// Gone in the middle of the next write.
+    PulledOutWriting,
 }
 
 struct Card {
@@ -64,6 +76,15 @@ struct Card {
     wide: bool,
     power_ups: u32,
     reads: u32,
+    writes: u32,
+    /// Where the block goes that is being written, and what has come of it.
+    target: Option<u32>,
+    arrived: Vec<u32>,
+    /// Questions that a busy card still answers with "programming".
+    busy: u32,
+    /// Errors that the next status has.
+    errors: u32,
+    stored: std::collections::HashMap<u32, Vec<u32>>,
     log: Vec<u32>,
 }
 
@@ -87,6 +108,12 @@ impl Card {
             wide: false,
             power_ups: 0,
             reads: 0,
+            writes: 0,
+            target: None,
+            arrived: vec![],
+            busy: 0,
+            errors: 0,
+            stored: Default::default(),
             log: vec![],
         }
     }
@@ -116,7 +143,10 @@ impl Card {
             }
             return;
         }
-        self.fifo.extend((0..128).map(|w| content(self.next, w)));
+        match self.stored.get(&self.next) {
+            Some(words) => self.fifo.extend(words),
+            None => self.fifo.extend((0..128).map(|w| content(self.next, w))),
+        }
         self.left -= 1;
         self.next += 1;
         self.flag(READ_RDY);
@@ -129,7 +159,7 @@ impl Card {
         self.log.push(index);
         let clock = self.regs[CONTROL1 / 4];
         assert!(clock & CLK_EN != 0 && clock & CLK_STABLE != 0, "no clock");
-        assert_eq!(cmdtm & CMD_IS_DATA != 0, matches!(index, 17 | 18));
+        assert_eq!(cmdtm & CMD_IS_DATA != 0, matches!(index, 17 | 18 | 24));
         let silent = match index {
             _ if self.kind == Kind::None => index != 0,
             8 => self.kind == Kind::Old,
@@ -144,7 +174,19 @@ impl Card {
             return self.flag(CCRC_ERR);
         }
         let high = self.kind == Kind::High;
-        let status = if self.selected { 4 << 9 } else { 3 << 9 };
+        let mut status = if self.selected { 4 << 9 } else { 3 << 9 };
+        if self.busy != 0 {
+            // Any other command is illegal now.
+            if index != 13 {
+                assert_eq!(index, 12, "the card is busy");
+                return self.flag(CTO_ERR);
+            }
+            self.busy -= 1;
+            status = 7 << 9;
+        }
+        if index == 13 {
+            status |= std::mem::take(&mut self.errors);
+        }
         let resp = match (index, app) {
             (0, _) => 0,
             (8, _) => match self.fault {
@@ -199,6 +241,11 @@ impl Card {
                 assert_eq!(cmdtm & 0xffff, want);
                 return self.read_command(index, arg, status);
             }
+            (24, _) => {
+                // From the controller to the card, one block.
+                assert_eq!(cmdtm & 0xffff, 0);
+                return self.write_command(arg, status);
+            }
             (12, _) => {
                 self.left = 0;
                 self.flag(DATA_DONE);
@@ -244,6 +291,52 @@ impl Card {
         }
     }
 
+    fn write_command(&mut self, arg: u32, status: u32) {
+        assert!(self.selected);
+        assert_eq!(self.regs[BLKSIZECNT / 4], 1 << 16 | 512);
+        let block = match self.kind {
+            Kind::High => arg,
+            _ => {
+                assert_eq!(arg % 512, 0);
+                arg / 512
+            }
+        };
+        assert!(block < SIZE);
+        self.writes += 1;
+        self.regs[RESP0 / 4] = status;
+        self.flag(CMD_DONE);
+        self.arrived.clear();
+        self.target = Some(block);
+        if self.fault != Fault::NoRoom {
+            self.flag(WRITE_RDY);
+        }
+    }
+
+    fn data_word(&mut self, word: u32) {
+        let block = self.target.expect("nobody waits for data");
+        self.arrived.push(word);
+        if self.arrived.len() < 128 {
+            return;
+        }
+        self.target = None;
+        match self.fault {
+            Fault::BadWrites(n) if self.writes <= n => return self.flag(DCRC_ERR),
+            Fault::SilentWrites(n) if self.writes <= n => return,
+            Fault::NotStored(status) => self.errors = status,
+            Fault::PulledOutWriting => {
+                self.kind = Kind::None;
+                return self.flag(DTO_ERR);
+            }
+            _ => {
+                self.stored.insert(block, self.arrived.clone());
+            }
+        }
+        if let Fault::SlowStore(n) = self.fault {
+            self.busy = n;
+        }
+        self.flag(DATA_DONE);
+    }
+
     /// Put a 136-bit answer into the registers, as the controller does.
     fn long(&mut self, value: u128) -> u32 {
         let v = value >> 8;
@@ -265,6 +358,7 @@ impl Regs for &mut Card {
                 word
             }
             STATUS if self.fault == Fault::Inhibited => CMD_INHIBIT,
+            STATUS if self.busy != 0 => DAT_INHIBIT,
             _ => self.regs[at / 4],
         }
     }
@@ -289,6 +383,7 @@ impl Regs for &mut Card {
                 self.regs[at / 4] = v;
             }
             CMDTM => self.command(value),
+            DATA => self.data_word(value),
             _ => self.regs[at / 4] = value,
         }
     }
@@ -497,6 +592,129 @@ fn a_buffer_that_is_too_small_is_an_error() {
     let (mut sd, mut now, _) = start(&mut card);
     sd.read(0, 2 * BLOCK, now).unwrap();
     let status = run(&mut sd, &mut now, &mut [0; BLOCK]);
+    assert_eq!(status, Status::Failed(Error::Range));
+}
+
+fn write(sd: &mut Sd<&mut Card>, now: &mut u64, block: u32, value: u8) -> Status {
+    let mut data = [value; BLOCK];
+    data[0] = !value;
+    sd.write(block, *now).unwrap();
+    run(sd, now, &mut data)
+}
+
+/// Whether the block has what `write` wrote there.
+fn has(sd: &mut Sd<&mut Card>, now: &mut u64, block: u32, value: u8) -> bool {
+    let mut data = [0; BLOCK];
+    sd.read(block, BLOCK, *now).unwrap();
+    assert_eq!(run(sd, now, &mut data), Status::Ready);
+    data[0] == !value && data[1..].iter().all(|b| *b == value)
+}
+
+#[test]
+fn writes_and_reads_back() {
+    for kind in [Kind::Old, Kind::Standard, Kind::High] {
+        let mut card = Card::new(kind, Fault::Nothing);
+        let (mut sd, mut now, _) = start(&mut card);
+        for (block, value) in [(0, 1), (7, 2), (SIZE - 1, 3), (7, 4)] {
+            assert_eq!(write(&mut sd, &mut now, block, value), Status::Ready);
+            assert!(has(&mut sd, &mut now, block, value), "{kind:?} {block}");
+        }
+        // The neighbours are as before.
+        let mut buf = [0; 2 * BLOCK];
+        sd.read(5, buf.len(), now).unwrap();
+        run(&mut sd, &mut now, &mut buf);
+        check(&buf, 5);
+        assert_eq!(sd.repeated, 0);
+        // Every write is followed by a question whether the block is stored.
+        assert!(card.log.windows(2).all(|w| w[0] != 24 || w[1] == 13));
+    }
+}
+
+#[test]
+fn refuses_to_write_outside_the_card() {
+    let mut card = Card::new(Kind::High, Fault::Nothing);
+    let (mut sd, now, _) = start(&mut card);
+    for block in [SIZE, u32::MAX] {
+        assert_eq!(sd.write(block, now), Err(Error::Range));
+    }
+    sd.write(0, now).unwrap();
+    assert_eq!(sd.write(0, now), Err(Error::NotReady));
+    let mut card = Card::new(Kind::None, Fault::Nothing);
+    let (mut sd, now, _) = start(&mut card);
+    assert_eq!(sd.write(0, now), Err(Error::NotReady));
+}
+
+#[test]
+fn failed_writes_are_repeated() {
+    for fault in [Fault::BadWrites(2), Fault::SilentWrites(2)] {
+        let mut card = Card::new(Kind::High, fault);
+        let (mut sd, mut now, _) = start(&mut card);
+        assert_eq!(write(&mut sd, &mut now, 9, 5), Status::Ready, "{fault:?}");
+        assert_eq!(sd.repeated, 2);
+        assert!(has(&mut sd, &mut now, 9, 5));
+    }
+}
+
+#[test]
+fn a_write_that_never_works_leaves_the_card_usable() {
+    const WRITE_PROTECTED: u32 = 1 << 26;
+    for (fault, error) in [
+        (Fault::BadWrites(3), Error::Checksum),
+        (Fault::SilentWrites(3), Error::Timeout),
+        (Fault::NoRoom, Error::Timeout),
+        (
+            Fault::NotStored(WRITE_PROTECTED),
+            Error::Card(WRITE_PROTECTED | 4 << 9),
+        ),
+    ] {
+        let mut card = Card::new(Kind::High, fault);
+        let (mut sd, mut now, _) = start(&mut card);
+        let before = now;
+        let status = write(&mut sd, &mut now, 9, 5);
+        assert_eq!(status, Status::Failed(error), "{fault:?}");
+        assert!(now - before < 5_000_000, "{fault:?} took {}", now - before);
+        assert_eq!(sd.poll(now, &mut []), Status::Ready);
+        let mut buf = [0; BLOCK];
+        sd.read(9, BLOCK, now).unwrap();
+        assert_eq!(run(&mut sd, &mut now, &mut buf), Status::Ready);
+        check(&buf, 9);
+    }
+}
+
+#[test]
+fn waits_for_a_slow_card_but_not_forever() {
+    let mut card = Card::new(Kind::High, Fault::SlowStore(1000));
+    let (mut sd, mut now, _) = start(&mut card);
+    assert_eq!(write(&mut sd, &mut now, 9, 5), Status::Ready);
+    assert_eq!(sd.repeated, 0);
+    assert!(has(&mut sd, &mut now, 9, 5));
+
+    let mut card = Card::new(Kind::High, Fault::SlowStore(u32::MAX));
+    let (mut sd, mut now, _) = start(&mut card);
+    let before = now;
+    sd.write(9, now).unwrap();
+    // It does not answer CMD12 meanwhile, and stays busy: given up.
+    let status = run(&mut sd, &mut now, &mut [5; BLOCK]);
+    assert_eq!(status, Status::Failed(Error::Timeout));
+    assert_eq!(sd.poll(now, &mut []), Status::Off);
+    assert!(now - before < 5_000_000);
+}
+
+#[test]
+fn a_card_that_is_pulled_out_while_writing_is_noticed() {
+    let mut card = Card::new(Kind::High, Fault::PulledOutWriting);
+    let (mut sd, mut now, _) = start(&mut card);
+    let status = write(&mut sd, &mut now, 9, 5);
+    assert_eq!(status, Status::Failed(Error::NoCard));
+    assert_eq!(sd.poll(now, &mut []), Status::Off);
+}
+
+#[test]
+fn a_block_to_write_that_is_too_short_is_an_error() {
+    let mut card = Card::new(Kind::High, Fault::Nothing);
+    let (mut sd, mut now, _) = start(&mut card);
+    sd.write(9, now).unwrap();
+    let status = run(&mut sd, &mut now, &mut [0; BLOCK - 1]);
     assert_eq!(status, Status::Failed(Error::Range));
 }
 

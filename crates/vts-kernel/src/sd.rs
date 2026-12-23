@@ -1,5 +1,5 @@
-//! The SD card: pins, power and clock of the EMMC controller, and reads
-//! during the boot. The driver itself is `vts_sd`, which never waits; only
+//! The SD card: pins, power and clock of the EMMC controller, and reads and
+//! writes during the boot. The driver itself is `vts_sd`, which never waits; only
 //! the boot does, here, with the watchdog kicked and a limit on each step in
 //! the driver.
 //!
@@ -7,11 +7,12 @@
 //! SDHOST with function ALT0 and EMMC with ALT3 (the datasheet lists these pins as "internal"
 //! only; in QEMU the card answers EMMC with ALT3 and not with ALT0).
 
+use alloc::vec::Vec;
 use core::fmt::Write;
 
 use vts_board::resetnote::{Phase, Reason};
 use vts_crypto::Sha256;
-use vts_fat::{Blocks, Kind, Volume};
+use vts_fat::{Blocks, BlocksMut, Kind, Volume};
 use vts_sd::{BLOCK, Error, Regs, Sd, Status, regs};
 
 use crate::mailbox::{self, Clock, Device};
@@ -141,17 +142,39 @@ pub fn read_blocks(sd: &mut Card, first: u32, buf: &mut [u8]) -> Result<(), Erro
 }
 
 /// The card as a disk for `vts_fat`, for the boot only.
-struct BootDisk<'a>(&'a mut Card);
+struct BootDisk<'a> {
+    card: &'a mut Card,
+    /// The longest poll of a write, in microseconds.
+    longest_poll: u32,
+}
+
+impl<'a> BootDisk<'a> {
+    fn new(card: &'a mut Card) -> Self {
+        BootDisk {
+            card,
+            longest_poll: 0,
+        }
+    }
+}
 
 impl Blocks for BootDisk<'_> {
     type Error = Error;
 
     fn count(&self) -> u32 {
-        self.0.info().map_or(0, |i| i.blocks)
+        self.card.info().map_or(0, |i| i.blocks)
     }
 
     fn read(&mut self, first: u32, buf: &mut [u8]) -> Result<(), Error> {
-        read_blocks(self.0, first, buf)
+        read_blocks(self.card, first, buf)
+    }
+}
+
+impl BlocksMut for BootDisk<'_> {
+    fn write(&mut self, block: u32, data: &[u8; BLOCK]) -> Result<(), Error> {
+        self.card.write(block, timer::now())?;
+        let poll = finish(self.card, &mut data.clone())?;
+        self.longest_poll = self.longest_poll.max(poll);
+        Ok(())
     }
 }
 
@@ -161,7 +184,7 @@ type FatError = vts_fat::Error<Error>;
 /// log gets its size and its first line.
 fn show_volume(card: &mut Card) -> Result<(), FatError> {
     let start = timer::now();
-    let mut volume = Volume::mount(BootDisk(card))?;
+    let mut volume = Volume::mount(BootDisk::new(card))?;
     let _ = write!(
         console::Log,
         "fat: FAT32, {} MB in clusters of {} bytes\r\n",
@@ -193,7 +216,7 @@ fn show_volume(card: &mut Card) -> Result<(), FatError> {
 /// List the root directory and read the kernel's own file: how fast files
 /// are, and a checksum to compare with `shasum -a 256 kernel.img`.
 fn bench_files(card: &mut Card) -> Result<(), FatError> {
-    let mut volume = Volume::mount(BootDisk(card))?;
+    let mut volume = Volume::mount(BootDisk::new(card))?;
     let mut dir = volume.root();
     while let Some(entry) = volume.next(&mut dir)? {
         let _ = match entry.kind {
@@ -287,4 +310,96 @@ pub fn bench(sd: &mut Card) {
     }
     let _ = write!(console::Log, "sd-bench: done\r\n");
     note::set(Reason::Running(Phase::Boot));
+}
+
+/// The file of the write test. Its old contents are in the same with `.bak`.
+const TEST_FILE: &str = "vts-write-test.txt";
+const TEST_BACKUP: &str = "vts-write-test.txt.bak";
+const TEST_US: u64 = 20_000_000;
+
+/// What the file has after this many saves: lines with the number, of
+/// different lengths in all, from 1 byte to 9 KB.
+fn test_content(number: u32) -> Vec<u8> {
+    let len = number.wrapping_mul(1237) as usize % 9000 + 1;
+    let line = alloc::format!("save {number}\n");
+    line.bytes().cycle().take(len.max(line.len())).collect()
+}
+
+/// Which save a file is from, if it is there. An error if it is not whole.
+fn saved(volume: &mut Volume<BootDisk>, path: &str) -> Result<Option<u32>, FatError> {
+    let mut file = match volume.open(path) {
+        Ok(file) => file,
+        Err(FatError::NotFound) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    // One more than the longest.
+    let mut buf = alloc::vec![0; 9001];
+    let len = volume.read(&mut file, &mut buf)?;
+    let text = &buf[..len];
+    // A backup that was only just made is still empty.
+    if text.is_empty() && path == TEST_BACKUP {
+        return Ok(None);
+    }
+    let line = text.split(|b| *b == b'\n').next().unwrap_or(&[]);
+    let number = core::str::from_utf8(line)
+        .ok()
+        .and_then(|l| l.strip_prefix("save ")?.parse().ok())
+        .ok_or(FatError::Damaged)?;
+    match test_content(number) == text {
+        true => Ok(Some(number)),
+        false => Err(FatError::Damaged),
+    }
+}
+
+/// `vts.run=sd-write-test`: look at what the last run left behind, then save a file
+/// over and over for 20 s, each time with other contents. The power
+/// may be cut at any time: the next run must find the file whole.
+pub fn write_test(card: &mut Card) {
+    note::set(Reason::Running(Phase::SdCard));
+    if let Err(e) = save_often(card) {
+        let _ = write!(console::Log, "sd-write-test: FAILED, {e:?}\r\n");
+    }
+    let _ = write!(
+        console::Log,
+        "sd-write-test: done, {} reads or writes repeated\r\n",
+        card.repeated
+    );
+    note::set(Reason::Running(Phase::Boot));
+}
+
+fn save_often(card: &mut Card) -> Result<(), FatError> {
+    let mut volume = Volume::mount(BootDisk::new(card))?;
+    let file = saved(&mut volume, TEST_FILE)?;
+    let backup = saved(&mut volume, TEST_BACKUP)?;
+    let _ = write!(
+        console::Log,
+        "sd-write-test: found the file of save {file:?}, the backup of save {backup:?}, both whole\r\n",
+    );
+    let first = file.map_or(1, |n| n + 1);
+    let start = timer::now();
+    let (mut next, mut longest, mut told) = (first, 0, start);
+    while timer::now() - start < TEST_US {
+        let before = timer::now();
+        volume.save(TEST_FILE, &test_content(next), true)?;
+        longest = longest.max(timer::now() - before);
+        next += 1;
+        if timer::now() - told >= 1_000_000 {
+            told = timer::now();
+            let _ = write!(console::Log, "sd-write-test: at save {}\r\n", next - 1);
+        }
+    }
+    let busy = timer::now() - start;
+    let file = saved(&mut volume, TEST_FILE)?;
+    let backup = saved(&mut volume, TEST_BACKUP)?;
+    let right = file == Some(next - 1) && (backup == Some(next - 2) || next == first + 1);
+    let _ = write!(
+        console::Log,
+        "sd-write-test: {} saves, {} ms each, longest {} ms, longest poll {} us, file and backup {}\r\n",
+        next - first,
+        busy / 1000 / u64::from(next - first).max(1),
+        longest / 1000,
+        volume.disk().longest_poll,
+        if right { "right" } else { "WRONG" },
+    );
+    Ok(())
 }

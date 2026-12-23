@@ -70,8 +70,8 @@ impl Long {
     }
 
     pub fn add(&mut self, raw: &[u8; 32]) {
-        let (number, first) = (usize::from(raw[0] & 0x3f), raw[0] & 0x40 != 0);
-        if first {
+        let number = usize::from(raw[0] & 0x3f);
+        if starts_long(raw) {
             self.parts = number;
             self.checksum = raw[13];
         } else if number + 1 != self.part || raw[13] != self.checksum {
@@ -85,32 +85,43 @@ impl Long {
             return;
         }
         self.part = number;
-        let places = (1..11).chain(14..26).chain(28..32).step_by(2);
         let part = &mut self.units[(number - 1) * PER_ENTRY..][..PER_ENTRY];
-        for (unit, at) in part.iter_mut().zip(places) {
+        for (unit, at) in part.iter_mut().zip(places()) {
             *unit = u16::from_le_bytes([raw[at], raw[at + 1]]);
         }
     }
 
     /// The name for the short entry that has come: the long one if all of it
-    /// was there and is about this entry.
-    pub fn finish(&self, raw: &[u8; 32]) -> Name {
+    /// was there and is about this entry. Also returns how many parts that one has.
+    pub fn finish(&self, raw: &[u8; 32]) -> (Name, usize) {
         let all = &self.units[..self.parts * PER_ENTRY];
         let len = all.iter().position(|u| *u == 0).unwrap_or(all.len());
         let ours = self.parts != 0 && self.part == 1 && self.checksum == checksum(raw);
         if !ours || !(1..=MAX).contains(&len) {
-            return short_name(raw);
+            return (short_name(raw), 0);
         }
         let mut units = [0; MAX];
         units[..len].copy_from_slice(&all[..len]);
-        Name {
+        let name = Name {
             units,
             len: len as u8,
-        }
+        };
+        (name, self.parts)
     }
 }
 
-fn checksum(raw: &[u8; 32]) -> u8 {
+/// Whether this part of a long name is the first in the directory.
+pub(crate) fn starts_long(raw: &[u8; 32]) -> bool {
+    raw[0] & 0x40 != 0
+}
+
+/// Bytes 1, 3, 5... of a part, where its UTF-16 units are.
+fn places() -> impl Iterator<Item = usize> {
+    (1..11).chain(14..26).chain(28..32).step_by(2)
+}
+
+/// Of the short name, the first 11 bytes.
+fn checksum(raw: &[u8]) -> u8 {
     raw[..11]
         .iter()
         .fold(0u8, |sum, b| sum.rotate_right(1).wrapping_add(*b))
@@ -142,4 +153,94 @@ fn short_name(raw: &[u8; 32]) -> Name {
         }
     }
     name
+}
+
+/// The longest name for a new file: its entries and one free after them fit into a
+/// block.
+pub(crate) const MAX_NEW: usize = 13 * PER_ENTRY;
+
+/// Whether we give a file this name: printable ASCII that is allowed in long
+/// names.
+pub(crate) fn is_good(name: &str) -> bool {
+    let fine = |b: u8| matches!(b, b' '..=b'~') && !b"\"*/:<>?\\|".contains(&b);
+    (1..=MAX_NEW).contains(&name.len())
+        && name.bytes().all(fine)
+        && !name.starts_with(' ')
+        && !name.ends_with([' ', '.'])
+}
+
+fn is_short_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b"$%'-_@~`!(){}^#&".contains(&b)
+}
+
+/// The short name for a new file: number 0 is the name itself, if it
+/// has the form of a short one, the others are like `TERMIN~1.TOM`.
+pub(crate) fn alias(name: &str, number: u32) -> Option<[u8; 11]> {
+    let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
+    let mut raw = [b' '; 11];
+    let mut tail = [0; 8];
+    let mut room = 8;
+    if number == 0 {
+        let fits =
+            |part: &str, max| (1..=max).contains(&part.len()) && part.bytes().all(is_short_char);
+        if !fits(stem, 8) || !(fits(extension, 3) || !name.contains('.')) {
+            return None;
+        }
+    } else {
+        // The digits from the right, with `~` before them.
+        let mut n = number;
+        while n != 0 {
+            room -= 1;
+            *tail.get_mut(room)? = b'0' + (n % 10) as u8;
+            n /= 10;
+        }
+        room = room.checked_sub(1)?;
+        tail[room] = b'~';
+    }
+    let clean = |part: &'_ str, out: &mut [u8]| {
+        let bytes = part.bytes().filter(|b| !matches!(b, b' ' | b'.'));
+        let mut len = 0;
+        for (to, b) in out.iter_mut().zip(bytes) {
+            *to = if is_short_char(b) {
+                b.to_ascii_uppercase()
+            } else {
+                b'_'
+            };
+            len += 1;
+        }
+        len
+    };
+    let len = clean(stem, &mut raw[..room]);
+    raw[len..len + 8 - room].copy_from_slice(&tail[room..]);
+    clean(extension, &mut raw[8..]);
+    Some(raw)
+}
+
+/// How many parts of a long name a new file with this short one needs. None if
+/// the short name says it all.
+pub(crate) fn parts(name: &str, short: &[u8; 11]) -> usize {
+    let same =
+        alias(name, 0).as_ref() == Some(short) && !name.bytes().any(|b| b.is_ascii_lowercase());
+    if same {
+        0
+    } else {
+        name.len().div_ceil(PER_ENTRY)
+    }
+}
+
+/// Fill in the parts of a long name, in the order of the directory.
+pub(crate) fn write_long(name: &str, alias: &[u8; 11], out: &mut [[u8; 32]]) {
+    let count = out.len();
+    for (i, raw) in out.iter_mut().rev().enumerate() {
+        // An end mark if there is room for one, then filling.
+        let units = name.bytes().map(u16::from).chain([0]);
+        let units = units.chain(core::iter::repeat(0xffff));
+        *raw = [0; 32];
+        raw[0] = (i + 1) as u8 | if i + 1 == count { 0x40 } else { 0 };
+        raw[11] = 0x0f;
+        raw[13] = checksum(alias);
+        for (unit, at) in units.skip(i * PER_ENTRY).zip(places()) {
+            raw[at..at + 2].copy_from_slice(&unit.to_le_bytes());
+        }
+    }
 }

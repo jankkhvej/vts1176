@@ -55,6 +55,7 @@ pub const SRST_DATA: u32 = 1 << 26;
 // INTERRUPT; writing a 1 clears the flag.
 pub const CMD_DONE: u32 = 1 << 0;
 pub const DATA_DONE: u32 = 1 << 1;
+pub const WRITE_RDY: u32 = 1 << 4;
 pub const READ_RDY: u32 = 1 << 5;
 pub const CTO_ERR: u32 = 1 << 16;
 pub const CCRC_ERR: u32 = 1 << 17;
@@ -68,7 +69,7 @@ pub const ACMD_ERR: u32 = 1 << 24;
 pub const CMD_ERRORS: u32 = CTO_ERR | CCRC_ERR | CEND_ERR | CBAD_ERR;
 pub const DATA_ERRORS: u32 = DTO_ERR | DCRC_ERR | DEND_ERR | ACMD_ERR;
 /// The flags that the driver looks at.
-pub const ALL_USED: u32 = CMD_DONE | DATA_DONE | READ_RDY | CMD_ERRORS | DATA_ERRORS;
+pub const ALL_USED: u32 = CMD_DONE | DATA_DONE | WRITE_RDY | READ_RDY | CMD_ERRORS | DATA_ERRORS;
 
 /// The clock divider bits of CONTROL1 for a card clock of at most `hz`,
 /// and the clock that comes out. The controller divides by twice the

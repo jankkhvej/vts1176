@@ -19,7 +19,8 @@ monitor, one of them behind a hub and with a keyboard unplugged and plugged
 in again. One run has a USB network adapter (net.rs) next to a keyboard and
 gets an address, a name and pings from a network of ours (qemu_lan.py), and
 two log in to an sshd on this computer (ssh.rs, qemu_ssh.py). Four have an
-SD card (sd.rs), one of them with a FAT32 volume made by macOS, the others none. QEMU
+SD card (sd.rs), one of them with a FAT32 volume made by macOS. One more saves files on
+such a card and is stopped while it does. The others have none. QEMU
 has no LAN9512, so that chip's driver is not part of this.
 
 The hang test arms the watchdog and stops; QEMU resets at once (it does
@@ -45,6 +46,7 @@ import random
 import re
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -358,6 +360,51 @@ def sd_files(image: pathlib.Path) -> tuple[str | None, str]:
     return missing or (f"{absent} in the list" if absent else None), text
 
 
+def fsck(card: pathlib.Path) -> list[str]:
+    """What macOS says about the volume on a card: only what is wrong."""
+    with card.open("rb") as f, tempfile.TemporaryDirectory() as tmp:
+        first, size = struct.unpack_from("<2I", f.read(512), 454)
+        volume = pathlib.Path(tmp) / "volume.img"
+        f.seek(first * 512)
+        volume.write_bytes(f.read(size * 512))
+        said = subprocess.run(["/sbin/fsck_msdos", "-n", volume], capture_output=True, text=True).stdout
+    # The count of free clusters is left open on purpose.
+    fine = r"\*\* |Warning: Free space in FSInfo block is unset|\w+\?|: no$|.* KiB free|$"
+    return [line for line in said.splitlines() if not re.match(fine, line)]
+
+
+def sd_write(image: pathlib.Path) -> tuple[str | None, str]:
+    """Files are saved over and over. QEMU is stopped in the middle, twice: the
+    next boot must find a whole file, and macOS nothing worse than clusters that
+    no file uses."""
+    with tempfile.TemporaryDirectory() as tmp:
+        files, card = pathlib.Path(tmp) / "files", pathlib.Path(tmp) / "card.img"
+        files.mkdir()
+        shutil.copyfile(DEFAULT_IMAGE.parents[1] / "boot" / "config.txt", files / "config.txt")
+        make_card(card, files, 128)
+        texts = []
+        found = r"sd-write-test: found the file of save {}, the backup of save {}, both whole"
+        some = r"Some\(\d+\)"
+        for want, until in (
+            ([found.format("None", "None")], "sd-write-test: at save"),
+            ([found.format(some, some)], "sd-write-test: at save"),
+            ([found.format(some, some),
+              r"sd-write-test: \d+ saves, \d+ ms each, longest \d+ ms, longest poll \d+ us, file and backup right",
+              r"sd-write-test: done, 0 reads or writes repeated", MAIN_LOOP], "timer overflows"),
+        ):
+            text = boot(
+                image, "vts.run=sd-write-test vts.mode=hello", until, timeout_s=50,
+                options=("-drive", f"if=sd,format=raw,file={card}"),
+            )
+            texts.append(text)
+            said = fsck(card)
+            bad = [s for s in said if "orphan" not in s and "after end of directory" not in s]
+            missing = check(text, want) or (f"a good volume, but macOS says {bad}" if bad else None)
+            if missing:
+                return missing, "\n".join(texts)
+    return None, "\n".join(texts)
+
+
 def display_test(image: pathlib.Path) -> tuple[str | None, str]:
     text = boot(image, "vts.run=display-test vts.mode=hello", "step 1:", timeout_s=30)
     return check(text, [r"Last reset: power-on", r"step 1:"]), text
@@ -435,6 +482,7 @@ def main() -> int:
         ("SSH session with sshd", lambda: ssh_session(image)),
         ("SSH login refused", lambda: ssh_refused(image)),
         ("USB keyboard on the root port", lambda: usb_keyboard_on_root(image)),
+        ("SD card, files saved (vts.run=sd-write-test)", lambda: sd_write(image)),
         ("SD card, SDHC", lambda: sd_card(image, 4096, "SDHC/SDXC")),
         ("SD card, SDSC", lambda: sd_card(image, 1024, "SDSC")),
         ("SD card with FAT32", lambda: sd_files(image)),

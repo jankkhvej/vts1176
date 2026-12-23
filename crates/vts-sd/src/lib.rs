@@ -1,6 +1,6 @@
-//! SD card driver for the BCM2835's EMMC controller, read only.
+//! SD card driver for the BCM2835's EMMC controller.
 //!
-//! [`Sd`] is a state machine: [`Sd::start`] and [`Sd::read`] only note what
+//! [`Sd`] is a state machine: [`Sd::start`], [`Sd::read`] and [`Sd::write`] only note what
 //! to do, and each [`Sd::poll`] does a little of it and returns, at most the copying
 //! of one block of 512 bytes. It never waits for the card, and
 //! every state has a deadline, so a card that is pulled out or falls
@@ -65,7 +65,7 @@ pub enum Status {
     Off,
     /// At work: poll again.
     Busy,
-    /// The card is ready, and the last read, if any, is complete.
+    /// The card is ready, and the last read or write, if any, is complete.
     Ready,
     /// What was asked for failed; said once. The next poll tells whether the card
     /// can still be used (`Ready`) or not (`Off`).
@@ -110,9 +110,11 @@ enum Step {
     Width,
     /// CMD16: blocks of 512 bytes; only SDSC cards need it.
     BlockLength,
-    /// CMD17 or CMD18.
-    Read,
-    /// After a failed read, CMD12 and CMD13: stop, and see how the card is.
+    /// CMD17 or CMD18 to read, CMD24 to write.
+    Transfer,
+    /// CMD13 after a write: whether the card has stored the block.
+    Stored,
+    /// After a failed read or write, CMD12 and CMD13: stop, and see how the card is.
     Stop,
     Check,
 }
@@ -134,7 +136,7 @@ enum State {
     Issue(Step),
     /// The command is out, the answer not yet in.
     Answer(Step),
-    /// Blocks are coming in.
+    /// Blocks are coming in, or one is going out.
     Data,
 }
 
@@ -149,13 +151,17 @@ const CONTROLLER_US: u64 = 100_000;
 const ANSWER_US: u64 = 500_000;
 /// Between two blocks.
 const DATA_US: u64 = 500_000;
+/// A card may take 0.5 s to store a block. Also for how long it may stay busy
+/// after that, and for the pause between two questions.
+const STORE_US: u64 = 1_000_000;
+const STORE_AGAIN_US: u64 = 100;
 /// From the first ACMD41 on. The standard gives the card one second.
 const POWER_UP_US: u64 = 1_500_000;
 const POWER_UP_AGAIN_US: u64 = 5_000;
 /// Clocks for the card before its first command (at least 74, about 0.2 ms), and time
 /// after CMD0.
 const SETTLE_US: u64 = 1_000;
-/// A read is tried this often.
+/// A read or write is tried this often.
 const TRIES: u32 = 3;
 
 /// 2.7 to 3.6 V.
@@ -174,10 +180,13 @@ const STATUS_LOCKED: u32 = 1 << 25;
 const ADDRESS_ERROR: u32 = 1 << 13;
 /// The state "transfer" (bits 12:9): selected and idle.
 const STATE_TRANSFER: u32 = 4;
+/// The states "receive" and "programming": still busy with a block.
+const STATES_STORING: [u32; 2] = [6, 7];
 
-/// The read that is under way.
+/// The read or write that is under way.
 #[derive(Clone, Copy, Default)]
-struct Reading {
+struct Transfer {
+    write: bool,
     first: u32,
     count: usize,
     done: usize,
@@ -194,15 +203,17 @@ pub struct Sd<R> {
     deadline: u64,
     /// When ACMD41 is given up.
     power_up_by: u64,
+    /// When a card that is busy storing a block is given up.
+    stored_by: u64,
     /// The card answered CMD8.
     version_2: bool,
     /// The card's address, in the high half as commands want it.
     address: u32,
     info: Info,
-    reading: Reading,
-    /// Why the read failed that is being cleaned up after.
+    transfer: Transfer,
+    /// Why the read or write failed that is being cleaned up after.
     error: Error,
-    /// Reads that had to be repeated, since the start.
+    /// Reads and writes that had to be repeated, since the start.
     pub repeated: u32,
 }
 
@@ -216,10 +227,11 @@ impl<R: Regs> Sd<R> {
             state: State::Off,
             deadline: 0,
             power_up_by: 0,
+            stored_by: 0,
             version_2: false,
             address: 0,
             info: Info::default(),
-            reading: Reading::default(),
+            transfer: Transfer::default(),
             error: Error::NoCard,
             repeated: 0,
         }
@@ -232,7 +244,7 @@ impl<R: Regs> Sd<R> {
         self.address = 0;
         self.repeated = 0;
         self.gap_us = gap_us(SLOW_HZ);
-        self.write(CONTROL1, SRST_HC);
+        self.set(CONTROL1, SRST_HC);
         self.enter(State::Reset, now + CONTROLLER_US);
     }
 
@@ -251,13 +263,36 @@ impl<R: Regs> Sd<R> {
         if !len.is_multiple_of(BLOCK) || !(1..=MAX_BLOCKS).contains(&count) || !on_card {
             return Err(Error::Range);
         }
-        self.reading = Reading {
+        self.transfer = Transfer {
+            write: false,
             first,
             count,
             done: 0,
             tries: 1,
         };
-        self.issue(Step::Read, now);
+        self.issue(Step::Transfer, now);
+        Ok(())
+    }
+
+    /// Write one block. Its contents are the first 512 bytes of the buffer given to
+    /// [`poll`](Self::poll), the same ones until that says `Ready`; then the
+    /// card has stored them. After a failure the block may have the old
+    /// contents or the new ones.
+    pub fn write(&mut self, block: u32, now: u64) -> Result<(), Error> {
+        if self.state != State::Ready {
+            return Err(Error::NotReady);
+        }
+        if block >= self.info.blocks {
+            return Err(Error::Range);
+        }
+        self.transfer = Transfer {
+            write: true,
+            first: block,
+            count: 1,
+            done: 0,
+            tries: 1,
+        };
+        self.issue(Step::Transfer, now);
         Ok(())
     }
 
@@ -266,8 +301,8 @@ impl<R: Regs> Sd<R> {
         (self.info.clock_hz != 0).then_some(self.info)
     }
 
-    /// Go on with the work. `buf` is where a read goes: the same buffer
-    /// in every call until the read is over, as long as asked for in `read`; otherwise it may
+    /// Go on with the work. `buf` is where a read goes and a write comes from: the same buffer
+    /// in every call until that is over, as long as asked for; otherwise it may
     /// be empty.
     pub fn poll(&mut self, now: u64, buf: &mut [u8]) -> Status {
         match self.state {
@@ -283,17 +318,17 @@ impl<R: Regs> Sd<R> {
             }
             State::Reset => {
                 if self.regs.read(CONTROL1) & SRST_HC == 0 {
-                    self.write(CONTROL2, 0);
-                    self.write(CONTROL0, POWER_3V3);
-                    self.write(IRPT_EN, 0);
-                    self.write(IRPT_MASK, ALL_USED);
+                    self.set(CONTROL2, 0);
+                    self.set(CONTROL0, POWER_3V3);
+                    self.set(IRPT_EN, 0);
+                    self.set(IRPT_MASK, ALL_USED);
                     self.set_clock(SLOW_HZ, Step::Idle, now);
                 }
             }
             State::Clock(next) => {
                 let control = self.regs.read(CONTROL1);
                 if control & CLK_STABLE != 0 {
-                    self.write(CONTROL1, control | CLK_EN);
+                    self.set(CONTROL1, control | CLK_EN);
                     self.state = State::Pause(now + SETTLE_US, next);
                 }
             }
@@ -309,9 +344,10 @@ impl<R: Regs> Sd<R> {
                 }
             }
             State::Issue(step) => {
-                // CMD12 ends a transfer, so it does not wait for one.
+                // CMD12 ends a transfer, so it does not wait for one, and a card
+                // that stores a block answers CMD13.
                 let lines = match step {
-                    Step::Stop => CMD_INHIBIT,
+                    Step::Stop | Step::Stored | Step::Check => CMD_INHIBIT,
                     _ => CMD_INHIBIT | DAT_INHIBIT,
                 };
                 if self.regs.read(STATUS) & lines == 0 {
@@ -354,7 +390,7 @@ impl<R: Regs> Sd<R> {
 
     /// Two writes within two card clocks can get lost in this controller,
     /// so there is a pause after each.
-    fn write(&mut self, at: usize, value: u32) {
+    fn set(&mut self, at: usize, value: u32) {
         self.regs.write(at, value);
         self.regs.wait_us(self.gap_us);
     }
@@ -363,15 +399,15 @@ impl<R: Regs> Sd<R> {
         let (bits, out) = divider(self.base_hz, hz);
         let control = self.regs.read(CONTROL1);
         // Stopped first: a divider must not change under a running clock.
-        self.write(CONTROL1, control & !CLK_EN);
-        self.write(CONTROL1, DATA_TIMEOUT_MAX | bits | CLK_INTLEN);
+        self.set(CONTROL1, control & !CLK_EN);
+        self.set(CONTROL1, DATA_TIMEOUT_MAX | bits | CLK_INTLEN);
         self.gap_us = gap_us(out);
         self.enter(State::Clock(next), now + CONTROLLER_US);
     }
 
     fn reset_lines(&mut self, next: Step, now: u64) {
         let control = self.regs.read(CONTROL1);
-        self.write(CONTROL1, control | SRST_CMD | SRST_DATA);
+        self.set(CONTROL1, control | SRST_CMD | SRST_DATA);
         self.enter(State::Lines(next), now + CONTROLLER_US);
     }
 
@@ -397,26 +433,31 @@ impl<R: Regs> Sd<R> {
             Step::PullUp => (42, 0, PLAIN),
             Step::Width => (6, 2, PLAIN),
             Step::BlockLength => (16, BLOCK as u32, PLAIN),
-            Step::Read => {
-                let r = self.reading;
-                self.write(BLKSIZECNT, (r.count as u32) << 16 | BLOCK as u32);
+            Step::Transfer => {
+                let r = self.transfer;
+                self.set(BLKSIZECNT, (r.count as u32) << 16 | BLOCK as u32);
                 let at = match self.info.high_capacity {
                     true => r.first,
                     // Such a card has at most 4 GB.
                     false => r.first.wrapping_mul(BLOCK as u32),
                 };
-                let data = PLAIN | CMD_IS_DATA | TM_READ;
+                let data = PLAIN | CMD_IS_DATA;
                 match r.count {
-                    1 => (17, at, data),
-                    _ => (18, at, data | TM_MULTI_BLOCK | TM_BLKCNT_EN | TM_AUTO_CMD12),
+                    _ if r.write => (24, at, data),
+                    1 => (17, at, data | TM_READ),
+                    _ => (
+                        18,
+                        at,
+                        data | TM_READ | TM_MULTI_BLOCK | TM_BLKCNT_EN | TM_AUTO_CMD12,
+                    ),
                 }
             }
             Step::Stop => (12, 0, BUSY | CMD_ABORT),
-            Step::Check => (13, card, PLAIN),
+            Step::Check | Step::Stored => (13, card, PLAIN),
         };
-        self.write(INTERRUPT, u32::MAX);
-        self.write(ARG1, arg);
-        self.write(CMDTM, index << CMD_INDEX_SHIFT | flags);
+        self.set(INTERRUPT, u32::MAX);
+        self.set(ARG1, arg);
+        self.set(CMDTM, index << CMD_INDEX_SHIFT | flags);
     }
 
     fn answer(&mut self, step: Step, now: u64) {
@@ -453,7 +494,7 @@ impl<R: Regs> Sd<R> {
         if has_status && resp & STATUS_ERRORS != 0 {
             let error = Error::Card(resp);
             return match step {
-                Step::Read => self.recover(error, now),
+                Step::Transfer | Step::Stored => self.recover(error, now),
                 _ => self.give_up(error),
             };
         }
@@ -514,7 +555,7 @@ impl<R: Regs> Sd<R> {
             Step::WidthPrefix => Step::Width,
             Step::Width => {
                 let control = self.regs.read(CONTROL0);
-                self.write(CONTROL0, control | HCTL_DWIDTH);
+                self.set(CONTROL0, control | HCTL_DWIDTH);
                 return self.set_clock(FAST_HZ, Step::BlockLength, now);
             }
             Step::BlockLength => {
@@ -522,23 +563,41 @@ impl<R: Regs> Sd<R> {
                 self.state = State::Ready;
                 return;
             }
-            Step::Read => {
-                self.write(INTERRUPT, CMD_DONE);
+            Step::Transfer => {
+                self.set(INTERRUPT, CMD_DONE);
                 return self.enter(State::Data, now + DATA_US);
             }
-            Step::Stop => Step::Check,
+            Step::Stored => {
+                match resp >> 9 & 0xf {
+                    STATE_TRANSFER => self.state = State::Ready,
+                    s if STATES_STORING.contains(&s) && now < self.stored_by => {
+                        self.state = State::Pause(now + STORE_AGAIN_US, Step::Stored);
+                    }
+                    _ => self.recover(Error::Timeout, now),
+                }
+                return;
+            }
+            Step::Stop => {
+                self.stored_by = now + STORE_US;
+                Step::Check
+            }
             Step::Check => {
+                let storing = STATES_STORING.contains(&(resp >> 9 & 0xf));
+                if self.transfer.write && storing && now < self.stored_by {
+                    self.state = State::Pause(now + STORE_AGAIN_US, Step::Check);
+                    return;
+                }
                 if resp >> 9 & 0xf != STATE_TRANSFER {
                     return self.give_up(self.error);
                 }
-                if self.reading.tries >= TRIES {
+                if self.transfer.tries >= TRIES {
                     self.state = State::Failed(self.error);
                     return;
                 }
-                self.reading.tries += 1;
-                self.reading.done = 0;
+                self.transfer.tries += 1;
+                self.transfer.done = 0;
                 self.repeated = self.repeated.wrapping_add(1);
-                Step::Read
+                Step::Transfer
             }
         };
         self.issue(next, now);
@@ -554,17 +613,20 @@ impl<R: Regs> Sd<R> {
             Step::PowerUpPrefix if error == Error::Timeout && !self.version_2 => {
                 self.give_up(Error::NoCard);
             }
-            Step::Read => self.recover(error, now),
+            Step::Transfer | Step::Stored => self.recover(error, now),
             // The card may have stopped by itself, and then does not answer
             // this one.
-            Step::Stop => self.reset_lines(Step::Check, now),
+            Step::Stop => {
+                self.stored_by = now + STORE_US;
+                self.reset_lines(Step::Check, now);
+            }
             // It was there, and now it is not.
             Step::Check if error == Error::Timeout => self.give_up(Error::NoCard),
             _ => self.give_up(error),
         }
     }
 
-    /// A read failed: bring controller and card back in order, then try again.
+    /// A read or write failed: bring controller and card back in order, then try again.
     fn recover(&mut self, error: Error, now: u64) {
         self.error = error;
         self.reset_lines(Step::Stop, now);
@@ -579,10 +641,23 @@ impl<R: Regs> Sd<R> {
             };
             return self.recover(error, now);
         }
-        let Reading { count, done, .. } = self.reading;
-        if done < count && flags & READ_RDY != 0 {
+        let Transfer { count, done, .. } = self.transfer;
+        if self.transfer.write && done < count {
+            if flags & WRITE_RDY == 0 {
+                return;
+            }
+            self.set(INTERRUPT, WRITE_RDY);
+            let Some(block) = buf.first_chunk::<BLOCK>() else {
+                return self.recover(Error::Range, now);
+            };
+            for word in block.as_chunks::<4>().0 {
+                self.set(DATA, u32::from_le_bytes(*word));
+            }
+            self.transfer.done += 1;
+            self.deadline = now + STORE_US;
+        } else if done < count && flags & READ_RDY != 0 {
             // Cleared first: the next block sets it again.
-            self.write(INTERRUPT, READ_RDY);
+            self.set(INTERRUPT, READ_RDY);
             let at = done * BLOCK;
             let Some(block) = buf.get_mut(at..at + BLOCK) else {
                 return self.recover(Error::Range, now);
@@ -590,10 +665,13 @@ impl<R: Regs> Sd<R> {
             for word in block.as_chunks_mut::<4>().0 {
                 *word = self.regs.read(DATA).to_le_bytes();
             }
-            self.reading.done += 1;
+            self.transfer.done += 1;
             self.deadline = now + DATA_US;
         } else if flags & DATA_DONE != 0 {
-            if done == count {
+            if done == count && self.transfer.write {
+                self.stored_by = now + STORE_US;
+                self.issue(Step::Stored, now);
+            } else if done == count {
                 self.state = State::Ready;
             } else {
                 self.recover(Error::Controller, now);
