@@ -2,6 +2,7 @@
 //! and autorepeat, up to the bytes for the host. The network adapter hangs
 //! on the same USB, so its phase (net.rs) is reached through here too.
 
+use alloc::sync::Arc;
 use core::fmt::Write;
 
 use vts_core::KeyEvent;
@@ -9,6 +10,7 @@ use vts_core::keyboard::{Autorepeat, KeyBytes, KeyEncoder, KeyModes, Layout, is_
 use vts_core::layoutbar::{LayoutBar, Overlay};
 use vts_core::screen::Screen;
 use vts_core::settings::Settings;
+use vts_crypto::SigningKey;
 use vts_crypto::random::Random;
 use vts_files::{Done, Error};
 use vts_session::seed_file::{self, SeedFile};
@@ -147,6 +149,19 @@ impl Input {
             }
         } else {
             self.ssh = host;
+        }
+    }
+
+    /// Go on with a new SSH key, if the user makes one in the menu. Once per frame.
+    pub fn work_on_key(&mut self, setup: &mut Setup) {
+        setup.work(&mut self.random);
+    }
+
+    /// Log in with this key from the next connection on. Without a session the key is read
+    /// from the card when there is one, and its passphrase is asked for.
+    pub fn use_key(&mut self, key: Arc<SigningKey>) {
+        if let Some(ssh) = self.network.ssh() {
+            ssh.session.use_key(key);
         }
     }
 

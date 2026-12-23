@@ -14,9 +14,8 @@ use vts_crypto::bcrypt::{Bcrypt, MAX_SALT};
 use vts_crypto::random::Random;
 use vts_crypto::{Secret, SigningKey, equal, scrubbed};
 use vts_files::{Contents, Done, Error, Job, Outcome};
-
-use crate::key_file::{self, FILE, KeyFile, Lock, PUBLIC_FILE, ROUNDS};
-use crate::{BCRYPT_STEPS, Password, key_problem};
+use vts_session::key_file::{self, FILE, KeyFile, Lock, PUBLIC_FILE, ROUNDS};
+use vts_session::{BCRYPT_STEPS, Password, key_problem};
 
 /// At the end of the public key, where people look to see whose it is.
 const COMMENT: &str = "vts1176";
@@ -40,43 +39,17 @@ enum State {
     Saving(Arc<SigningKey>),
     SavePublic(Arc<SigningKey>),
     SavingPublic(Arc<SigningKey>),
+    /// Only the text is left to read.
+    Over,
 }
 
-pub(crate) struct NewKey {
+pub struct NewKey {
     strings: &'static Strings,
     state: State,
-}
-
-/// What a call has led to.
-#[derive(Default)]
-pub(crate) struct Said {
-    /// For the screen, with its line ends.
-    pub text: String,
-    /// For the serial log.
-    pub log: &'static str,
-    /// It is over.
-    pub over: bool,
-    /// The new key, once it is on the card.
-    pub key: Option<Arc<SigningKey>>,
-    /// More to do: at once, or after a slow calculation in the next frame.
-    pub again: bool,
-    pub slow: bool,
-}
-
-impl Said {
-    fn text(text: impl Into<String>) -> Self {
-        Said {
-            text: text.into(),
-            ..Said::default()
-        }
-    }
-
-    fn over(text: String) -> Self {
-        Said {
-            over: true,
-            ..Said::text(text)
-        }
-    }
+    /// For the user, with line ends between its parts.
+    text: String,
+    /// The public key, as the host needs it.
+    line: String,
 }
 
 impl NewKey {
@@ -84,102 +57,110 @@ impl NewKey {
         NewKey {
             strings,
             state: State::Look,
+            text: String::new(),
+            line: String::new(),
         }
     }
 
-    /// A key press.
-    pub fn typed(&mut self, bytes: &[u8]) -> Said {
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn line(&self) -> &str {
+        &self.line
+    }
+
+    /// Whether the user is to type something behind the text.
+    pub fn asks(&self) -> bool {
+        matches!(
+            self.state,
+            State::Passphrase(_) | State::Again(..) | State::Without
+        )
+    }
+
+    /// A key press, as the bytes that a host would get. True: the user wants to go back.
+    pub fn typed(&mut self, bytes: &[u8]) -> bool {
         let s = self.strings;
         let cancel = matches!(bytes, b"\x03" | b"\x04" | b"\x1b");
         match &mut self.state {
             // Too late: a job has to end by itself.
             State::Save(..) | State::Saving(_) | State::SavePublic(_) | State::SavingPublic(_) => {
-                return Said::default();
+                return false;
             }
-            _ if cancel => return Said::over(format!("\r\n{}\r\n", s.cancelled)),
+            State::Over => return cancel || bytes == b"\r",
+            _ if cancel => return true,
             State::Without => {
-                return match core::str::from_utf8(bytes) {
-                    Ok("y" | "Y" | "н" | "Н") => {
-                        self.state = State::Make;
-                        Said::text(format!("Y\r\n{}\r\n", s.key_making))
-                    }
+                match core::str::from_utf8(bytes) {
+                    // The keys at their places on the Ukrainian layout, too.
+                    Ok("y" | "Y" | "н" | "Н") => self.go(State::Make, s.key_making),
                     Ok("n" | "N" | "т" | "Т") => {
-                        self.state = State::Passphrase(Password::new());
-                        Said::text(format!("N\r\n{} ", s.key_new_passphrase))
+                        self.go(State::Passphrase(Password::new()), s.key_new_passphrase);
                     }
-                    _ => Said::default(),
-                };
+                    _ => {}
+                }
+                return false;
             }
             State::Passphrase(password) | State::Again(_, password) => {
                 if bytes != b"\r" {
                     password.edit(bytes);
-                    return Said::default();
+                    return false;
                 }
             }
-            _ => return Said::default(),
+            _ => return false,
         }
         // Enter.
-        let (state, text) = match core::mem::replace(&mut self.state, State::Look) {
-            State::Passphrase(first) if first.0.is_empty() => {
-                (State::Without, format!("{} ", s.key_no_passphrase))
+        match core::mem::replace(&mut self.state, State::Look) {
+            State::Passphrase(first) if first.bytes().is_empty() => {
+                self.go(State::Without, s.key_no_passphrase);
             }
-            State::Passphrase(first) => (
-                State::Again(first, Password::new()),
-                format!("{} ", s.key_passphrase_again),
-            ),
-            State::Again(first, second) if equal(&first.0, &second.0) => {
-                (State::Start(second), format!("{}\r\n", s.key_making))
+            State::Passphrase(first) => {
+                self.go(State::Again(first, Password::new()), s.key_passphrase_again);
             }
-            _ => (
-                State::Passphrase(Password::new()),
-                format!("{}\r\n{} ", s.key_passphrases_differ, s.key_new_passphrase),
-            ),
-        };
+            State::Again(first, second) if equal(first.bytes(), second.bytes()) => {
+                self.go(State::Start(second), s.key_making);
+            }
+            _ => {
+                let text = format!("{}\n{}", s.key_passphrases_differ, s.key_new_passphrase);
+                self.go(State::Passphrase(Password::new()), text);
+            }
+        }
+        false
+    }
+
+    fn go(&mut self, state: State, text: impl Into<String>) {
         self.state = state;
-        Said::text(format!("\r\n{text}"))
+        self.text = text.into();
     }
 
     /// Do a part of the work. Without random numbers now, later.
-    pub fn step(&mut self, random: &mut Random) -> Said {
+    pub fn work(&mut self, random: &mut Random) {
         let made = match &mut self.state {
             State::Start(passphrase) => {
                 let mut salt = [0; MAX_SALT];
                 if random.fill(&mut salt).is_err() {
-                    return Said::default();
+                    return;
                 }
                 let mut work = Box::new(Bcrypt::idle());
-                work.start(&passphrase.0, &salt, ROUNDS)
+                work.start(passphrase.bytes(), &salt, ROUNDS)
                     .expect("a passphrase and a salt");
                 self.state = State::Working(work, salt);
-                return Said {
-                    again: true,
-                    ..Said::default()
-                };
+                return;
             }
             State::Working(work, salt) => {
                 for _ in 1..BCRYPT_STEPS {
                     work.step();
                 }
-                let slow = Said {
-                    slow: true,
-                    ..Said::default()
-                };
                 // Once the work is done, further steps only return the keys.
                 let Some(keys) = work.step() else {
-                    return slow;
+                    return;
                 };
                 make(random, Some(Lock { keys, salt }))
             }
             State::Make => make(random, None),
-            _ => return Said::default(),
+            _ => return,
         };
-        let Some((key, file)) = made else {
-            return Said::default();
-        };
-        self.state = State::Save(key, file);
-        Said {
-            slow: true,
-            ..Said::default()
+        if let Some((key, file)) = made {
+            self.state = State::Save(key, file);
         }
     }
 
@@ -197,7 +178,7 @@ impl NewKey {
                 },
             ),
             State::SavePublic(key) => {
-                let line = key_file::public_line(key.public(), COMMENT) + "\n";
+                let line = line_of(key.public()) + "\n";
                 let job = Job::Save {
                     path: PUBLIC_FILE.into(),
                     bytes: Contents::copy(line.as_bytes()),
@@ -214,56 +195,47 @@ impl NewKey {
         Some(job)
     }
 
-    pub fn job_done(&mut self, outcome: Outcome) -> Said {
+    /// Returns the new key, once it is on the card.
+    pub fn job_done(&mut self, outcome: Outcome) -> Option<Arc<SigningKey>> {
         let s = self.strings;
-        match core::mem::replace(&mut self.state, State::Look) {
+        match core::mem::replace(&mut self.state, State::Over) {
             State::Looking => {
-                let public = match outcome {
+                let file = match outcome {
                     Err(Error::NO_FILE) => {
-                        self.state = State::Passphrase(Password::new());
-                        return Said::text(format!("{} ", s.key_new_passphrase));
+                        self.go(State::Passphrase(Password::new()), s.key_new_passphrase);
+                        return None;
                     }
-                    Err(e) => return Said::over(format!("{FILE}: {}\r\n", e.text(s))),
-                    Ok(Done::Saved) => return Said::over(String::new()),
+                    Err(e) => Err(e.text(s)),
                     Ok(Done::Read(bytes)) => match key_file::read(&bytes) {
-                        Ok(KeyFile::Open(key)) => *key.public(),
-                        Ok(KeyFile::Locked(locked)) => *locked.public(),
-                        Err(problem) => {
-                            return Said::over(format!("{FILE}: {}\r\n", key_problem(s, problem)));
-                        }
+                        Ok(KeyFile::Open(key)) => Ok(*key.public()),
+                        Ok(KeyFile::Locked(locked)) => Ok(*locked.public()),
+                        Err(problem) => Err(key_problem(s, problem)),
                     },
+                    Ok(Done::Saved) => return None,
                 };
-                Said::over(format!("{}\r\n{}\r\n", s.key_exists, line_of(&public)))
+                match file {
+                    Ok(public) => {
+                        self.text = s.key_exists.into();
+                        self.line = line_of(&public);
+                    }
+                    Err(why) => self.text = format!("{FILE}: {why}"),
+                }
             }
             State::Saving(key) => match outcome {
-                Ok(_) => {
-                    self.state = State::SavePublic(key);
-                    Said {
-                        log: "key saved\n",
-                        ..Said::default()
-                    }
-                }
-                Err(e) => Said {
-                    log: "key not saved\n",
-                    ..Said::over(format!("{} {}\r\n", s.key_not_saved, e.text(s)))
-                },
+                Ok(_) => self.state = State::SavePublic(key),
+                Err(e) => self.text = format!("{} {}", s.key_not_saved, e.text(s)),
             },
             State::SavingPublic(key) => {
-                let trouble = match outcome {
-                    Ok(_) => String::new(),
-                    Err(e) => format!("{PUBLIC_FILE}: {}\r\n", e.text(s)),
+                self.text = match outcome {
+                    Ok(_) => s.key_saved.into(),
+                    Err(e) => format!("{PUBLIC_FILE}: {}\n{}", e.text(s), s.key_saved),
                 };
-                let line = line_of(key.public());
-                Said {
-                    key: Some(key),
-                    ..Said::over(format!("{trouble}{}\r\n{line}\r\n", s.key_saved))
-                }
+                self.line = line_of(key.public());
+                return Some(key);
             }
-            other => {
-                self.state = other;
-                Said::default()
-            }
+            other => self.state = other,
         }
+        None
     }
 }
 

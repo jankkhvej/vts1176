@@ -9,6 +9,7 @@ use std::io::{ErrorKind, Read, Write, stdin, stdout};
 use std::path::Path;
 use std::process::Command;
 
+use vts_crypto::random::Random;
 use vts_files::{Done, Error as CardError, Job, Outcome};
 use vts_setup::{Draft, Menu};
 
@@ -52,6 +53,20 @@ fn work(card: &Path, job: Job) -> Outcome {
     }
 }
 
+/// Ready to use, from the computer's own random numbers.
+fn random() -> Result<Random, Box<dyn Error>> {
+    let mut source = fs::File::open("/dev/urandom")?;
+    let mut random = Random::new();
+    let word = || {
+        let mut word = [0; 4];
+        source.read_exact(&mut word).ok()?;
+        Some(u32::from_ne_bytes(word))
+    };
+    let mut word = word;
+    while random.poll(0, &mut word).is_none() {}
+    Ok(random)
+}
+
 /// The length of the first key press in `bytes`: several can come at once.
 fn key(bytes: &[u8]) -> usize {
     match bytes {
@@ -69,14 +84,20 @@ fn key(bytes: &[u8]) -> usize {
 fn run(card: &Path) -> Result<Draft, Box<dyn Error>> {
     let file = fs::read_to_string(card.join("terminal.toml")).unwrap_or_default();
     let mut menu = Menu::open(Draft::new(&file), size()?, "");
+    let mut random = random()?;
     let mut bytes = [0; 256];
     loop {
-        while let Some(job) = menu.take_job() {
-            menu.job_done(work(card, job));
-        }
         if let Some(text) = menu.take_text() {
             stdout().write_all(text.as_bytes())?;
             stdout().flush()?;
+        }
+        // Enough for a new key. The terminal does one such part per frame.
+        for _ in 0..300 {
+            menu.work(&mut random);
+        }
+        if let Some(job) = menu.take_job() {
+            menu.job_done(work(card, job));
+            continue;
         }
         if menu.is_closed() {
             return Ok(menu.into_draft());

@@ -14,29 +14,11 @@ use sunset::sshwire::BinString;
 use vts_core::strings::Locale;
 use vts_crypto::SigningKey;
 use vts_crypto::bcrypt::Bcrypt;
-use vts_crypto::random::Random;
 use vts_files::{Done, Error, Job, Outcome};
-use vts_session::key_file::{self, KeyFile, Lock};
+use vts_session::key_file::{self, Lock};
 use vts_session::known_hosts::{FILE, Found, add, forget, look_up, name};
 use vts_session::{Session, Step, Trouble, fingerprint};
 use watch::left_by;
-
-/// A generator that is ready, always with the same numbers.
-fn random() -> Random {
-    random_from(1)
-}
-
-fn random_from(start: u32) -> Random {
-    let mut random = Random::new();
-    let mut n = start;
-    let word = || {
-        n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        Some(n ^ n >> 16)
-    };
-    let mut word = word;
-    while random.poll(0, &mut word).is_none() {}
-    random
-}
 
 struct User {
     session: Session,
@@ -54,9 +36,6 @@ struct User {
     key_file: Option<Vec<u8>>,
     no_key: Option<Error>,
     key_reads: usize,
-    public_file: String,
-    no_public: Option<Error>,
-    random: Random,
     /// The card takes its time.
     late: bool,
 }
@@ -78,9 +57,6 @@ impl User {
             key_file: None,
             no_key: None,
             key_reads: 0,
-            public_file: String::new(),
-            no_public: None,
-            random: random(),
             late: false,
         };
         user.connect();
@@ -123,16 +99,6 @@ impl User {
                 if let Some(e) = self.no_save {
                     return Err(e);
                 }
-                if path == key_file::FILE {
-                    assert!(keep_old);
-                    self.key_file = Some(bytes.to_vec());
-                    return Ok(Done::Saved);
-                }
-                if path == key_file::PUBLIC_FILE {
-                    assert!(!keep_old);
-                    self.public_file = String::from_utf8(bytes.to_vec()).unwrap();
-                    return self.no_public.map_or(Ok(Done::Saved), Err);
-                }
                 assert!(path == FILE && keep_old);
                 self.jobs.push("save");
                 self.file = Some(bytes.to_vec());
@@ -144,10 +110,7 @@ impl User {
     /// Until both sides are at rest.
     fn run(&mut self) {
         loop {
-            let step = match self.session.is_ended() {
-                true => self.session.work(&mut self.random),
-                false => self.session.step(),
-            };
+            let step = self.session.step();
             self.slow += usize::from(step == Step::Slow);
             let mut moved = step != Step::Idle;
             let output = self.session.output().to_vec();
@@ -275,7 +238,7 @@ fn saying_no() {
         let mut user = User::new(Locale::EnUs, None);
         user.run();
         user.types(key);
-        user.sees("Cancelled.\r\nEnter: connect again\r\nK: SSH key of this terminal\r\n");
+        user.sees("Cancelled.\r\nEnter: connect again\r\nPrint Screen: settings and SSH key\r\n");
         assert_eq!(user.server.kexes, 0);
         assert!(user.session.is_ended());
     }
@@ -892,6 +855,32 @@ fn a_key_with_a_passphrase() {
 }
 
 #[test]
+fn a_key_that_was_made_meanwhile() {
+    let mut user = User::new(Locale::EnUs, None);
+    user.run();
+    user.types("y");
+    let key = SigningKey::from_seed(&[5; 32]);
+    user.server.login_key = Some(*key.public());
+    user.session.use_key(Arc::new(key));
+    // This login goes on without it.
+    assert_eq!(user.types("right\r"), "\r\n$ ");
+    let reads = user.key_reads;
+    again(&mut user);
+    assert_eq!((user.screen.as_str(), user.key_reads), ("$ ", reads));
+}
+
+#[test]
+fn after_the_end_only_enter_counts() {
+    let mut user = at_the_shell();
+    user.session.trouble(Trouble::Lost);
+    user.run();
+    assert_eq!(user.types("kK л\u{3}"), "");
+    assert!(!user.session.take_reconnect());
+    user.types("\r");
+    assert!(user.session.take_reconnect());
+}
+
+#[test]
 fn without_the_key_if_the_passphrase_is_empty() {
     let mut user = with_key_file(Some("p"));
     user.run();
@@ -1008,242 +997,6 @@ fn typing_after_enter_does_not_change_the_passphrase() {
     assert!(user.log.contains("key unlocked"));
 }
 
-/// A user who has given up at the password.
-fn without_a_session() -> User {
-    let mut user = User::new(Locale::EnUs, None);
-    user.run();
-    user.types("y");
-    user.types("\u{3}");
-    user.sees("Enter: connect again\r\nK: SSH key of this terminal\r\n");
-    user
-}
-
-const NEW: &str = "\r\nPassphrase for a new key (empty: none): ";
-const AGAIN: &str = "\r\nThe same passphrase again: ";
-const MAKING: &str = "\r\nMaking the key...\r\n";
-const SAVED: &str = "The key was saved on the SD card. Add this line to ~/.ssh/authorized_keys on the \
-                     host; it is also in the file id_ed25519.pub:\r\n";
-const EXISTS: &str = "\r\nThere is a key on the SD card. This line belongs in ~/.ssh/authorized_keys \
-                      on the host:\r\n";
-const MORE: &str = "Enter: connect again\r\nK: SSH key of this terminal\r\n";
-
-fn public_of(line: &str) -> [u8; 32] {
-    use base64::Engine;
-    let code = line.split(' ').nth(1).unwrap();
-    let blob = base64::engine::general_purpose::STANDARD
-        .decode(code)
-        .unwrap();
-    blob[blob.len() - 32..].try_into().unwrap()
-}
-
-#[test]
-fn making_a_key_with_a_passphrase() {
-    let mut user = without_a_session();
-    assert_eq!(user.types("k"), NEW);
-    // Nothing of it is shown.
-    assert_eq!(user.types("hasłą\u{7f}o"), "");
-    assert_eq!(user.types("\r"), AGAIN);
-    let slow = user.slow;
-    let text = user.types("hasło\r");
-    let line = user.public_file.trim_end().to_string();
-    assert!(line.starts_with("ssh-ed25519 ") && line.ends_with(" vts1176"));
-    assert_eq!(text, format!("{MAKING}{SAVED}{line}\r\n{MORE}"));
-    // Spread over many frames.
-    assert_eq!(user.slow - slow, 8320 / 32);
-    assert!(user.log.contains("key saved") && !user.log.contains("has"));
-
-    // The salt is random.
-    let salt_of = |user: &User| match key_file::read(user.key_file.as_deref().unwrap()) {
-        Ok(KeyFile::Locked(locked)) => locked.salt_and_rounds().0.to_vec(),
-        _ => panic!("not locked"),
-    };
-    let salt = salt_of(&user);
-    assert!(salt.len() == 16 && salt != [0; 16]);
-    let mut other = without_a_session();
-    other.random = random_from(2);
-    other.types("k");
-    other.types("hasło\r");
-    other.types("hasło\r");
-    assert_ne!(salt_of(&other), salt);
-
-    // It is in use at once. No passphrase is asked for.
-    user.server.login_key = Some(public_of(&line));
-    again(&mut user);
-    assert_eq!(user.screen, "$ ");
-    // After switching off and on it is on the card.
-    let (file, known) = (user.key_file.take(), user.file.take());
-    let mut user = User::new(Locale::EnUs, None);
-    (user.key_file, user.file) = (file, known);
-    user.server.login_key = Some(public_of(&line));
-    user.run();
-    user.sees(ASKED);
-    assert!(user.types("hasło\r").ends_with("$ "));
-    // K shows the key that is there and changes nothing.
-    let file = user.key_file.clone();
-    user.session.trouble(Trouble::Lost);
-    user.run();
-    assert_eq!(user.types("K"), format!("{EXISTS}{line}\r\n{MORE}"));
-    assert_eq!(user.key_file, file);
-}
-
-#[test]
-fn making_a_key_without_a_passphrase() {
-    let mut user = without_a_session();
-    user.types("k");
-    let question = "\r\nWithout a passphrase anyone who has the SD card can log in with the key. \
-                    Make it like that? (Y/N) ";
-    assert_eq!(user.types("\r"), question);
-    // Only a clear answer counts; no leads back.
-    assert_eq!(user.types("x\r"), "");
-    assert_eq!(user.types("n"), format!("N{NEW}"));
-    assert_eq!(user.types("\r"), question);
-    assert!(user.key_file.is_none());
-    let text = user.types("y");
-    let line = user.public_file.trim_end().to_string();
-    assert_eq!(text, format!("Y{MAKING}{SAVED}{line}\r\n{MORE}"));
-    let Ok(KeyFile::Open(key)) = key_file::read(user.key_file.as_deref().unwrap()) else {
-        panic!("not open")
-    };
-    assert_eq!(*key.public(), public_of(&line));
-    // Two keys are never the same.
-    let mut other = without_a_session();
-    other.random = random_from(2);
-    other.types("k");
-    other.types("\r");
-    other.types("y");
-    assert_ne!(other.public_file, user.public_file);
-    // One of the open kind is shown as well.
-    assert_eq!(user.types("л"), format!("{EXISTS}{line}\r\n{MORE}"));
-}
-
-#[test]
-fn a_passphrase_typed_wrong_the_second_time() {
-    let mut user = without_a_session();
-    user.types("k");
-    user.types("one\r");
-    let text = user.types("onE\r");
-    assert_eq!(text, format!("\r\nThese were not the same.{NEW}"));
-    user.types("two\r");
-    assert!(user.types("two\r").contains(SAVED));
-}
-
-#[test]
-fn giving_up_a_new_key() {
-    let over = format!("\r\nCancelled.\r\n{MORE}");
-    for keys in ["k", "kab", "kab\r", "kab\ra", "k\r"] {
-        let mut user = without_a_session();
-        user.types(keys);
-        assert_eq!(user.types("\u{3}"), over, "{keys:?}");
-        assert!(user.key_file.is_none());
-        // Enter connects again.
-        assert_eq!(user.types("\r"), "");
-        assert!(user.session.take_reconnect());
-    }
-    // While it is made.
-    let mut user = without_a_session();
-    user.types("ka\r");
-    user.session.typed(b"a");
-    user.session.typed(b"\r");
-    for _ in 0..10 {
-        assert_ne!(user.session.work(&mut user.random), Step::Idle);
-    }
-    // Enter and letters do nothing now.
-    user.session.typed(b"\r");
-    user.session.typed(b"k");
-    user.session.typed(b"\x03");
-    user.run();
-    user.sees("Cancelled.");
-    assert!(user.key_file.is_none());
-    assert!(!user.session.take_reconnect());
-}
-
-#[test]
-fn a_new_key_that_cannot_be_saved() {
-    let mut user = without_a_session();
-    user.no_save = Some(Error::TooLarge);
-    user.types("k");
-    user.types("a\r");
-    let text = user.types("a\r");
-    let why = "The key was not saved: the file is too large.\r\n";
-    assert_eq!(text, format!("{MAKING}{why}{MORE}"));
-    // It is not used either: the terminal looks at the card again.
-    let reads = user.key_reads;
-    again(&mut user);
-    assert_eq!(user.key_reads, reads + 1);
-    assert_eq!(user.screen, "Password for user@host: ");
-
-    // Only the public part.
-    let mut user = without_a_session();
-    user.no_public = Some(Error::TooLarge);
-    user.types("k");
-    user.types("a\r");
-    let text = user.types("a\r");
-    let why = "id_ed25519.pub: the file is too large.\r\n";
-    assert!(text.starts_with(&format!("{MAKING}{why}{SAVED}ssh-ed25519 ")));
-    assert!(user.key_file.is_some());
-}
-
-#[test]
-fn no_new_key_if_the_card_cannot_be_read_or_has_a_file() {
-    for (error, file, says) in [
-        (Some(Error::NO_CARD), None, "there is no SD card."),
-        (
-            None,
-            Some(b"nonsense".to_vec()),
-            "this is not a key, or the file is damaged.",
-        ),
-    ] {
-        let mut user = without_a_session();
-        user.no_key = error;
-        user.key_file = file.clone();
-        assert_eq!(user.types("k"), format!("\r\nid_ed25519: {says}\r\n{MORE}"));
-        assert_eq!(user.key_file, file);
-    }
-}
-
-#[test]
-fn a_new_key_waits_for_random_numbers() {
-    for keys in ["ka\ra\r", "k\ry"] {
-        let mut user = without_a_session();
-        user.random = Random::new();
-        let slow = user.slow;
-        user.types(keys);
-        assert!(user.key_file.is_none());
-        // Not even the salt can be made.
-        assert_eq!(user.slow, slow);
-        assert_eq!(user.session.work(&mut user.random), Step::Idle);
-        user.random = random();
-        user.screen.clear();
-        user.run();
-        user.sees(SAVED);
-    }
-}
-
-#[test]
-fn keys_do_not_count_while_a_new_key_is_saved() {
-    let mut user = without_a_session();
-    user.types("k");
-    user.types("\r");
-    user.late = true;
-    user.types("y");
-    let job = user.session.take_job().unwrap();
-    assert_eq!(user.types("\u{3}\rk"), "");
-    let outcome = user.card(job);
-    user.session.job_done(outcome);
-    user.late = false;
-    user.run();
-    user.sees(SAVED);
-}
-
-#[test]
-fn after_enter_there_is_only_the_new_connection() {
-    let mut user = without_a_session();
-    let reads = user.key_reads;
-    assert_eq!(user.types("\rk"), "");
-    assert_eq!(user.key_reads, reads);
-    assert!(user.session.take_reconnect());
-}
-
 /// Eight bytes of a secret, or three times the same.
 fn look_for(secret: &[u8]) {
     let at = |i: usize| secret[i..i + 8].try_into().unwrap();
@@ -1257,73 +1010,14 @@ fn no_passphrase_is_left_in_memory() {
     look_for(PHRASE.as_bytes());
     assert_eq!(left_by(|| drop(PHRASE.to_string())).1, 1, "the test works");
     let typed = |keys: &str| format!("{PHRASE}{keys}");
-
-    // Making a key: typed twice, the second time wrong, given up at each place.
-    let mut user = without_a_session();
-    let twice = typed("\r") + &typed("\r");
-    for keys in [
-        typed("\u{3}"),
-        typed("\u{7f}\u{7f}\u{3}"),
-        typed(&("\u{7f}".repeat(PHRASE.len()) + "\u{3}")),
-        typed("\u{15}\u{3}"),
-        typed("\r\u{3}"),
-        typed("\r") + &typed("\u{3}"),
-        typed("\r") + &typed("x\r\u{3}"),
-    ] {
-        let (_, left) = left_by(|| {
-            user.types("k");
-            user.types(&keys);
-        });
-        assert_eq!(left, 0, "{keys:?}");
-        assert!(user.key_file.is_none());
-    }
-    let (_, left) = left_by(|| {
-        user.types("k");
-        user.types(&twice);
-    });
-    assert!(user.key_file.is_some());
-    assert_eq!(left, 0);
-
     // Unlocking it: wrong, given up, right.
-    let (file, known) = (user.key_file.take(), user.file.take());
-    let mut user = User::new(Locale::EnUs, None);
-    (user.key_file, user.file) = (file, known);
+    let mut user = with_key_file(Some(PHRASE));
     user.run();
+    user.types("y");
     user.sees(ASKED);
     for keys in [typed("x\r"), typed("\u{7f}\r"), typed("\r")] {
         let (_, left) = left_by(|| user.types(&keys).len());
         assert_eq!(left, 0, "{keys:?}");
     }
     assert!(user.log.contains("key unlocked"));
-}
-
-#[test]
-fn no_new_key_is_left_in_memory() {
-    // The numbers are the same each time, so the first run tells the key.
-    let seed_of = |user: &User| {
-        let file = String::from_utf8(user.key_file.clone().unwrap()).unwrap();
-        let code: String = file.lines().filter(|l| !l.starts_with('-')).collect();
-        use base64::Engine;
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(code)
-            .unwrap();
-        let public = public_of(&user.public_file);
-        let at = bytes.windows(32).rposition(|w| w == public).unwrap();
-        bytes[at - 32..at].to_vec()
-    };
-    let make = || {
-        let mut user = without_a_session();
-        user.types("k");
-        user.types("\r");
-        user
-    };
-    let mut user = make();
-    user.types("y");
-    let seed = seed_of(&user);
-    look_for(&seed);
-    assert_eq!(left_by(|| drop(seed.clone())).1, 1, "the test works");
-
-    let mut user = make();
-    assert_eq!(left_by(|| user.types("y").len()).1, 0);
-    assert_eq!(seed_of(&user), seed);
 }

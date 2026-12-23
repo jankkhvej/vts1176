@@ -97,8 +97,9 @@ errors, and held keys may slow only themselves.
 11. Hardware watchdog kicked once per loop; a 2 s stall reboots and the reason is
     shown on next boot.
 12. Never write to the SD card while running. Only explicit setup-menu saves,
-    first-use host keys, an SSH key that the user makes (K after a session),
-    and the seed file, once, right after one of these saves. All are done with
+    first-use host keys, and the seed file, once, right after one of these
+    saves. The menu saves the settings, an SSH key that the user makes there,
+    and `known_hosts` when a host's key is to be forgotten. All are done with
     `vts_fat`'s `save`: the new contents go into free clusters, then one block
     write switches the directory entry to them. The old file stays as `.bak`
     (for example `terminal.toml.bak`), except for the seed file and the public

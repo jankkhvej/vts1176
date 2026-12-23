@@ -17,7 +17,7 @@ extern crate alloc;
 
 pub mod key_file;
 pub mod known_hosts;
-mod new_key;
+mod password;
 pub mod seed_file;
 
 use alloc::{boxed::Box, format, string::String, sync::Arc, vec::Vec};
@@ -31,17 +31,15 @@ use sunset::sshwire::encode;
 use sunset::{Error, Event, Exit, Runner};
 use vts_core::strings::{Locale, Strings};
 use vts_crypto::bcrypt::Bcrypt;
-use vts_crypto::random::Random;
-use vts_crypto::{SigningKey, sha256, wipe};
+use vts_crypto::{SigningKey, sha256};
 use vts_files::{Done, Job, Outcome};
 
 use key_file::{KeyFile, Locked, Problem};
 use known_hosts::Found;
-use new_key::{NewKey, Said};
+pub use password::Password;
 
 /// Keys that wait for the connection, in bytes. More are dropped and counted.
 const TYPED: usize = 1024;
-const MAX_PASSWORD: usize = 256;
 /// Steps of bcrypt in one frame while a key is unlocked or made. There are 8,320 in all, so
 /// the user waits for 260 frames, about 4 s.
 pub const BCRYPT_STEPS: usize = 32;
@@ -69,53 +67,6 @@ enum Ask {
     Password(Password),
     /// Of the user's key.
     Passphrase(Password, Box<Locked>),
-}
-
-/// What has been typed so far. Never grows, so no copies stay behind.
-struct Password(Vec<u8>);
-
-impl Password {
-    fn new() -> Self {
-        Password(Vec::with_capacity(MAX_PASSWORD))
-    }
-
-    fn push(&mut self, b: u8) {
-        if self.0.len() < MAX_PASSWORD {
-            self.0.push(b);
-        }
-    }
-
-    /// A key press other than Enter.
-    fn edit(&mut self, bytes: &[u8]) {
-        match bytes {
-            b"\x7f" | b"\x08" => self.backspace(),
-            // Ctrl+U.
-            b"\x15" => *self = Password::new(),
-            // Not arrows and function keys.
-            [0x1b, ..] => {}
-            _ => bytes
-                .iter()
-                .filter(|b| **b >= 0x20)
-                .for_each(|b| self.push(*b)),
-        }
-    }
-
-    /// Take back the last character.
-    fn backspace(&mut self) {
-        while let Some(b) = self.0.pop() {
-            if b & 0xc0 != 0x80 {
-                break;
-            }
-        }
-    }
-}
-
-impl Drop for Password {
-    fn drop(&mut self) {
-        // All that was ever written, also what was taken back.
-        self.0.resize(MAX_PASSWORD, 0);
-        wipe(&mut self.0);
-    }
 }
 
 /// A key that is being unlocked with what the user has typed.
@@ -180,8 +131,6 @@ pub struct Session {
     /// The card is busy with the file of that key.
     reading_key: bool,
     unlocking: Option<Unlocking>,
-    /// After a session: the user makes a key.
-    new_key: Option<NewKey>,
     /// Accepted by the user, but not on the card: asked once per start of the
     /// terminal.
     known_host: Option<[u8; 32]>,
@@ -230,7 +179,6 @@ impl Session {
             key,
             reading_key: false,
             unlocking: None,
-            new_key: None,
             known_host: None,
             check: None,
             job: None,
@@ -266,6 +214,11 @@ impl Session {
         self.user = user.into();
         self.host = host.into();
         self.port = port;
+    }
+
+    /// The user has made a key: log in with it from the next connection on.
+    pub fn use_key(&mut self, key: Arc<SigningKey>) {
+        self.key = Some(key);
     }
 
     /// The user has made the terminal forget the host's key: ask about it again.
@@ -406,58 +359,9 @@ impl Session {
                 }
             }
             State::Login => self.answer(bytes),
-            State::Ended => self.typed_at_the_end(bytes),
+            State::Ended if bytes == b"\r" => self.reconnect = true,
+            State::Ended => {}
         }
-    }
-
-    fn typed_at_the_end(&mut self, bytes: &[u8]) {
-        if let Some(new_key) = &mut self.new_key {
-            let said = new_key.typed(bytes);
-            self.new_key_says(said);
-            return;
-        }
-        match core::str::from_utf8(bytes) {
-            Ok("\r") => self.reconnect = true,
-            // The same key on the Ukrainian layout.
-            Ok("k" | "K" | "л" | "Л") if !self.reconnect => {
-                self.say("");
-                self.new_key = Some(NewKey::new(self.strings));
-            }
-            _ => {}
-        }
-    }
-
-    /// What there is to do without a connection. Call it when the session has ended.
-    pub fn work(&mut self, random: &mut Random) -> Step {
-        let Some(new_key) = &mut self.new_key else {
-            return Step::Idle;
-        };
-        let said = new_key.step(random);
-        let step = match (said.slow, said.again) {
-            (true, _) => Step::Slow,
-            (_, true) => Step::Again,
-            _ => Step::Idle,
-        };
-        self.new_key_says(said);
-        step
-    }
-
-    fn new_key_says(&mut self, said: Said) {
-        self.push_text(said.text.as_bytes());
-        self.log.push_str(said.log);
-        if said.key.is_some() {
-            self.key = said.key;
-        }
-        if said.over {
-            self.new_key = None;
-            self.offer_more();
-        }
-    }
-
-    /// What the user can do now.
-    fn offer_more(&mut self) {
-        self.say(self.strings.reconnect);
-        self.say(self.strings.own_key);
     }
 
     fn answer(&mut self, bytes: &[u8]) {
@@ -517,7 +421,7 @@ impl Session {
             && let Ask::Password(password) = &self.ask
         {
             // What cannot be a password (not UTF-8) is not sent.
-            let text = core::str::from_utf8(&password.0).unwrap_or_default();
+            let text = core::str::from_utf8(password.bytes()).unwrap_or_default();
             match runner.password(Some(text)) {
                 // New keys are being made.
                 Err(Error::NoRoom) => {}
@@ -649,10 +553,7 @@ impl Session {
         if self.job_taken.is_some() {
             return None;
         }
-        let job = match &mut self.new_key {
-            Some(new_key) => new_key.take_job(),
-            None => self.job.take(),
-        }?;
+        let job = self.job.take()?;
         self.job_taken = Some(true);
         Some(job)
     }
@@ -661,11 +562,6 @@ impl Session {
     pub fn job_done(&mut self, outcome: Outcome) {
         // The connection for which it was may be over.
         if self.job_taken.take() != Some(true) {
-            return;
-        }
-        if let Some(new_key) = &mut self.new_key {
-            let said = new_key.job_done(outcome);
-            self.new_key_says(said);
             return;
         }
         match self.check.take() {
@@ -843,7 +739,7 @@ impl Session {
         };
         let mut work = Box::new(Bcrypt::idle());
         let (salt, rounds) = locked.salt_and_rounds();
-        match work.start(&passphrase.0, salt, rounds) {
+        match work.start(passphrase.bytes(), salt, rounds) {
             Ok(()) => {
                 self.log.push_str("unlocking the key\n");
                 self.say(self.strings.key_unlocking);
@@ -936,7 +832,8 @@ impl Session {
         self.typed.clear();
         self.say("");
         self.say(text);
-        self.offer_more();
+        self.say(self.strings.reconnect);
+        self.say(self.strings.open_setup);
     }
 
     /// The last output of the host comes before our message.
@@ -1031,7 +928,8 @@ fn clean(text: &str) -> String {
     out
 }
 
-fn key_problem(s: &Strings, problem: Problem) -> &'static str {
+/// What the user can do about it.
+pub fn key_problem(s: &Strings, problem: Problem) -> &'static str {
     match problem {
         Problem::NotAKey | Problem::WrongPassphrase => s.key_damaged,
         Problem::OtherType => s.key_other_type,

@@ -2,12 +2,15 @@
 //! session's, its files, and which settings count.
 
 use alloc::string::String;
+use alloc::sync::Arc;
 use core::fmt::Write;
 
 use vts_core::render::Rotation;
 use vts_core::screen::Screen;
 use vts_core::settings::{Layouts, Settings, parse};
 use vts_core::strings::Locale;
+use vts_crypto::SigningKey;
+use vts_crypto::random::Random;
 use vts_files::{Job, Outcome};
 use vts_setup::{Draft, Menu};
 use vts_term::Alacritty;
@@ -135,6 +138,20 @@ impl Setup {
             self.say("other settings in use");
         }
         settings
+    }
+
+    /// Go on with a new SSH key, if one is being made. Once per frame.
+    pub fn work(&mut self, random: &mut Random) {
+        if let Some(open) = &mut self.open {
+            open.menu.work(random);
+        }
+    }
+
+    /// The SSH key that the user has made, once.
+    pub fn take_key(&mut self) -> Option<Arc<SigningKey>> {
+        let key = self.open.as_mut()?.menu.take_key()?;
+        self.say("ssh key saved");
+        Some(key)
     }
 
     /// True once if the host's key is to be forgotten.

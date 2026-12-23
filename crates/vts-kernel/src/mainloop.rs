@@ -611,6 +611,7 @@ pub fn run(
         note::set(Reason::Running(Phase::Network));
         let start = timer::now();
         input.network(start + u64::from(NETWORK_BUDGET_US), &mut serial);
+        input.work_on_key(&mut setup);
         if let Some(test) = &mut key_test {
             // Where the session does it.
             test.work(timer::now);
@@ -659,6 +660,9 @@ pub fn run(
                 timers.cancel(TimerId::DemoPart);
                 screen.feed(b"\x1bc");
             }
+        }
+        if let Some(key) = setup.take_key() {
+            input.use_key(key);
         }
         if setup.take_forgotten() {
             input.forget_host_key();
