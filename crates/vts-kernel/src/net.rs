@@ -2,9 +2,10 @@
 //! adapter and the TCP/IP stack (`vts-xarxa`), and what the stack does with
 //! time.
 //!
-//! The IPv4 address, the router and the DNS servers come from DHCP. The stack
-//! answers pings by itself. With `vts.dns=NAME` the kernel looks up that name
-//! after each new lease and logs its addresses, which tests DNS.
+//! The IPv4 address, the router and the DNS servers come from DHCP, the IPv6
+//! ones from router advertisements. The stack answers pings by itself. With
+//! `vts.dns=NAME` the kernel looks up that name after each new lease and each
+//! new IPv6 address, and logs its addresses, which tests DNS.
 
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
@@ -16,13 +17,13 @@ use core::ptr::addr_of_mut;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use vts_usb::host::Host;
-use vts_usb::lan95xx::Link;
+use vts_usb::lan95xx::{self, Groups, Link};
 use xarxa::dns::{DnsClient, DnsQueryHandle, GetQueryResultError};
 use xarxa::driver::{Capabilities, Driver, DriverBuf, HardwareAddress, LinkState, RxWanted};
-use xarxa::iface::IfaceHandle;
 use xarxa::iface::dhcpv4::DhcpLease;
+use xarxa::iface::{AddrState, IfaceHandle};
 use xarxa::time::Instant;
-use xarxa::wire::{DnsType, IpAddr};
+use xarxa::wire::{DnsType, IpAddr, IpCidr};
 use xarxa::{Stack, StaticPool};
 
 use crate::console;
@@ -63,6 +64,8 @@ fn take_packets() -> Option<&'static mut Packets> {
 struct Queues {
     mac: [u8; 6],
     link: bool,
+    /// Multicast groups for the adapter's filter.
+    groups: Groups,
     /// Empty buffers for frames to come.
     empty: Vec<DriverBuf>,
     received: VecDeque<DriverBuf>,
@@ -123,14 +126,24 @@ impl Driver for Port {
         self.0.borrow_mut().to_send.push_back(buf);
         Ok(())
     }
+
+    fn set_multicast_filter(&mut self, addresses: &[[u8; 6]]) {
+        self.0.borrow_mut().groups = lan95xx::groups(addresses);
+    }
 }
 
 struct Running {
     stack: Stack<'static>,
     iface: IfaceHandle,
     dns: Option<DnsClient>,
-    query: Option<DnsQueryHandle>,
+    /// Lookups under way: IPv4 and IPv6 addresses.
+    queries: [Option<DnsQueryHandle>; 2],
     lease: Option<DhcpLease>,
+    /// The interface's configuration as last looked at.
+    generation: u32,
+    servers: Vec<IpAddr>,
+    /// IPv6 addresses and whether they are in use, as last logged.
+    addresses: Vec<(IpCidr, bool)>,
 }
 
 pub struct Network {
@@ -157,6 +170,7 @@ impl Network {
             queues: Rc::new(RefCell::new(Queues {
                 mac: mac.unwrap_or_default(),
                 link: false,
+                groups: [0; 2],
                 empty: Vec::with_capacity(QUEUE),
                 received: VecDeque::with_capacity(QUEUE),
                 to_send: VecDeque::with_capacity(QUEUE),
@@ -198,13 +212,19 @@ impl Network {
             self.off = true;
             return;
         };
+        // Neither fails on Ethernet.
         let _ = stack.iface(iface).set_dhcpv4(Some(Default::default()));
+        let _ = stack.iface(iface).set_slaac(Some(Default::default()));
+        stack.iface(iface).set_dad(true);
         self.running = Some(Running {
             stack,
             iface,
             dns: None,
-            query: None,
+            queries: [None; 2],
             lease: None,
+            generation: 0,
+            servers: Vec::new(),
+            addresses: Vec::new(),
         });
     }
 
@@ -251,6 +271,7 @@ impl Network {
                 self.next_poll = net.poll(now, self.lookup, log);
                 due = false;
             }
+            host.set_groups(self.queues.borrow().groups);
             // The adapter takes one frame at a time. Room in the queue lets
             // the stack go on.
             let mut q = self.queues.borrow_mut();
@@ -297,75 +318,131 @@ impl Network {
     }
 }
 
+/// What the lookups ask for.
+const RECORDS: [DnsType; 2] = [DnsType::A, DnsType::Aaaa];
+
 impl Running {
     /// Let the stack work. Returns when it wants to be asked again.
     fn poll(&mut self, now: u64, lookup: Option<&str>, log: &mut impl Write) -> u64 {
         let at = instant(now);
         let mut next = self.stack.poll(at);
-        if self.stack.iface(self.iface).dhcpv4_lease() != self.lease.as_ref() {
-            self.new_lease(lookup, log);
+        let generation = self.stack.iface(self.iface).config_generation();
+        if self.generation != generation {
+            self.generation = generation;
+            self.configured(lookup, log);
         }
         if let Some(dns) = &mut self.dns {
             next = next.min(dns.poll(&mut self.stack, at));
-            if self.query.is_some() {
+            if self.queries.iter().any(Option::is_some) {
                 // A query sent just now can start timers in the stack.
                 next = next.min(self.stack.poll(at));
             }
-            if let Some(query) = self.query {
-                match dns.get_query_result(query) {
-                    Err(GetQueryResultError::Pending) => {}
-                    result => {
-                        self.query = None;
-                        let name = lookup.unwrap_or_default();
-                        let mut line = Line::new();
-                        match result {
-                            Ok(found) => {
-                                let _ = write!(line, "network: {name} is at");
-                                for address in found.iter() {
-                                    let _ = write!(line, " {address}");
-                                }
-                            }
-                            Err(_) => {
-                                let _ = write!(line, "network: no address found for {name}");
-                            }
+            for query in &mut self.queries {
+                let Some(handle) = *query else { continue };
+                let result = dns.get_query_result(handle);
+                if matches!(result, Err(GetQueryResultError::Pending)) {
+                    continue;
+                }
+                *query = None;
+                let name = lookup.unwrap_or_default();
+                let mut line = Line::new();
+                match result {
+                    Ok(found) => {
+                        let _ = write!(line, "network: {name} is at");
+                        for address in found.iter() {
+                            let _ = write!(line, " {address}");
                         }
-                        let _ = write!(log, "{}\r\n", line.as_str());
+                    }
+                    Err(_) => {
+                        let _ = write!(line, "network: no address found for {name}");
                     }
                 }
+                let _ = write!(log, "{}\r\n", line.as_str());
             }
         }
         let wait = u64::from(next.saturating_duration_since(at).as_millis()) * 1000;
         now + wait.clamp(1000, POLL_US)
     }
 
-    /// The lease is new, has changed or is lost.
-    fn new_lease(&mut self, lookup: Option<&str>, log: &mut impl Write) {
-        self.lease = self.stack.iface(self.iface).dhcpv4_lease().cloned();
-        let Some(lease) = &self.lease else {
-            let _ = write!(log, "network: address lost\r\n");
+    /// Addresses, routes or DNS servers may have changed.
+    fn configured(&mut self, lookup: Option<&str>, log: &mut impl Write) {
+        let mut look_up = [false; 2];
+        let iface = self.stack.iface(self.iface);
+        if iface.dhcpv4_lease() != self.lease.as_ref() {
+            self.lease = iface.dhcpv4_lease().cloned();
+            look_up[0] = self.lease.is_some();
+            log_lease(self.lease.as_ref(), log);
+        }
+
+        let mut addresses = Vec::new();
+        for a in iface.ip_addrs() {
+            let IpCidr::V6(cidr) = a.cidr else { continue };
+            let used = match a.state {
+                AddrState::Assigned => true,
+                AddrState::Duplicate => false,
+                // Still being checked.
+                _ => continue,
+            };
+            if !self.addresses.contains(&(a.cidr, used)) {
+                look_up[1] |= used && !cidr.address().is_unicast_link_local();
+                let what = if used {
+                    ""
+                } else {
+                    " is in use by another host"
+                };
+                let _ = write!(log, "network: address {cidr}{what}\r\n");
+            }
+            addresses.push((a.cidr, used));
+        }
+        self.addresses = addresses;
+
+        // Those from DHCP come first (RFC 8106, 5.3.1).
+        let mut servers: Vec<IpAddr> = Vec::new();
+        if let Some(lease) = &self.lease {
+            servers.extend(lease.dns_servers.iter().map(|&a| IpAddr::from(a)));
+        }
+        servers.extend(iface.slaac_dns_servers().map(IpAddr::from));
+        if servers != self.servers {
+            let mut line = Line::new();
+            let _ = write!(line, "network: DNS");
+            for server in &servers {
+                let _ = write!(line, " {server}");
+            }
+            let none = if servers.is_empty() { " none" } else { "" };
+            let _ = write!(log, "{}{none}\r\n", line.as_str());
+            match &mut self.dns {
+                Some(dns) => dns.update_servers(&servers),
+                None => self.dns = DnsClient::new(&mut self.stack, &servers).ok(),
+            }
+            self.servers = servers;
+        }
+
+        let (Some(dns), Some(name)) = (&mut self.dns, lookup) else {
             return;
         };
-        let mut line = Line::new();
-        let _ = write!(line, "network: address {} from DHCP", lease.address);
-        if let Some(router) = lease.router {
-            let _ = write!(line, ", router {router}");
-        }
-        for server in lease.dns_servers.iter() {
-            let _ = write!(line, ", DNS {server}");
-        }
-        let _ = write!(log, "{}\r\n", line.as_str());
-        let servers: Vec<IpAddr> = lease.dns_servers.iter().map(|&a| a.into()).collect();
-        match &mut self.dns {
-            Some(dns) => dns.update_servers(&servers),
-            None => self.dns = DnsClient::new(&mut self.stack, &servers).ok(),
-        }
-        if let (Some(dns), Some(name), None) = (&mut self.dns, lookup, self.query) {
-            self.query = dns.start_query(&mut self.stack, name, DnsType::A).ok();
-            if self.query.is_none() {
-                let _ = write!(log, "vts.dns={name}: not a name\r\n");
+        for ((query, wanted), kind) in self.queries.iter_mut().zip(look_up).zip(RECORDS) {
+            if wanted && query.is_none() {
+                *query = dns.start_query(&mut self.stack, name, kind).ok();
+                if query.is_none() {
+                    let _ = write!(log, "vts.dns={name}: not a name\r\n");
+                }
             }
         }
     }
+}
+
+/// The lease is new, has changed or is lost.
+fn log_lease(lease: Option<&DhcpLease>, log: &mut impl Write) {
+    let Some(lease) = lease else {
+        let _ = write!(log, "network: address lost\r\n");
+        return;
+    };
+    let mut line = Line::new();
+    let _ = write!(line, "network: address {} from DHCP", lease.address);
+    if let Some(router) = lease.router {
+        let _ = write!(line, ", router {router}");
+    }
+    let _ = write!(log, "{}\r\n", line.as_str());
 }
 
 pub struct LinkText(pub Option<Link>);

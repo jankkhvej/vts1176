@@ -7,7 +7,7 @@ use crate::error::Full;
 use crate::storage::Vec;
 
 use crate::driver::DriverBuf;
-use crate::iface::{Iface, IfaceState};
+use crate::iface::{AddrState, Iface, IfaceState};
 use crate::stack::{Blocked, StackInner};
 use crate::time::{Clock, Duration, Instant};
 use crate::wire::*;
@@ -85,6 +85,17 @@ impl State {
             Some(GroupState::Joined) => true,
             Some(GroupState::Leaving) => false,
         }
+    }
+
+    /// Whether the report that we listen to this group has yet to go out.
+    pub(crate) fn report_waits(&self, addr: IpAddr) -> bool {
+        self.get(&addr) == Some(GroupState::Joining)
+    }
+
+    /// Forget the solicited-node groups, to join them again.
+    pub(crate) fn drop_solicited_node_groups(&mut self) {
+        self.groups
+            .retain(|(a, _)| !matches!(a, IpAddr::V6(a) if a.is_solicited_node_multicast()));
     }
 
     fn get(&self, addr: &IpAddr) -> Option<GroupState> {
@@ -238,8 +249,13 @@ impl IfaceState<'_> {
         // Joining only touches the group table, so the address table can be
         // walked by index.
         for i in 0..self.ip_addrs.len() {
-            #[allow(irrefutable_let_patterns)]
-            if let IpCidr::V6(cidr) = self.ip_addrs[i].cidr {
+            // The random delay of duplicate address detection comes before the report
+            // (RFC 4862 §5.4.2).
+            let a = &self.ip_addrs[i];
+            if matches!(a.state, AddrState::New | AddrState::Waiting(_) | AddrState::Duplicate) {
+                continue;
+            }
+            if let IpCidr::V6(cidr) = a.cidr {
                 let _ = self.join_multicast_group(cidr.address().solicited_node().into());
             }
         }

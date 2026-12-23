@@ -17,7 +17,7 @@ use crate::byteorder::NetworkEndian;
 // Modified for VTS1176: upstream uses `heapless::Vec`.
 use crate::storage::BoundedVec as Vec;
 
-use super::{AddrOrigin, IfaceAddr, IfaceState, Preferred};
+use super::{AddrOrigin, AddrState, IfaceAddr, IfaceState, Preferred};
 use crate::config::DHCP_MAX_DNS_SERVER_COUNT;
 use crate::driver::ChecksumCapabilities;
 use crate::driver::DriverBuf;
@@ -749,6 +749,7 @@ impl IfaceState<'_> {
                     cidr,
                     origin: AddrOrigin::Dhcpv4,
                     preferred: Preferred::Always,
+                    state: AddrState::Assigned,
                 };
                 if self.ip_addrs.push(addr).is_err() {
                     warn!("dhcp: address table full (iface-addr-count), leased address not assigned");
@@ -1057,7 +1058,8 @@ mod test {
             &[IfaceAddr {
                 cidr: IpCidr::new(OFFERED_IP.into(), 24),
                 origin: AddrOrigin::Dhcpv4,
-                preferred: Preferred::Always
+                preferred: Preferred::Always,
+                state: AddrState::Assigned,
             }]
         );
         let route = stack.routes().default_ipv4_route().unwrap();
@@ -1571,7 +1573,8 @@ mod test {
             &[IfaceAddr {
                 cidr: IpCidr::new(OFFERED_IP.into(), 24),
                 origin: AddrOrigin::Dhcpv4,
-                preferred: Preferred::Always
+                preferred: Preferred::Always,
+                state: AddrState::Assigned,
             }]
         );
         let route = stack.routes().default_ipv4_route().unwrap();
@@ -1666,7 +1669,8 @@ mod test {
             &[IfaceAddr {
                 cidr: IpCidr::new(OFFERED_IP.into(), 24),
                 origin: AddrOrigin::Dhcpv4,
-                preferred: Preferred::Always
+                preferred: Preferred::Always,
+                state: AddrState::Assigned,
             }]
         );
         assert!(stack.routes().default_ipv4_route().is_some());

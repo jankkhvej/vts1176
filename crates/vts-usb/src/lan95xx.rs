@@ -12,8 +12,8 @@
 //!
 //! What the chip is set to:
 //!
-//! - It receives frames for its own address and broadcasts, nothing else,
-//!   and drops damaged ones by itself.
+//! - It receives frames for its own address, broadcasts and the multicast
+//!   groups in its hash table, and drops damaged ones by itself.
 //! - It packs as many frames as fit into one bulk transfer of up to
 //!   [`BURST`] bytes, and answers with an empty one when it has none.
 //! - No pause frames in either direction. What does not fit into its 20 KB
@@ -46,6 +46,8 @@ pub mod reg {
     pub const MAC_CR: u16 = 0x100;
     pub const ADDRH: u16 = 0x104;
     pub const ADDRL: u16 = 0x108;
+    pub const HASHH: u16 = 0x10c;
+    pub const HASHL: u16 = 0x110;
     pub const MII_ACCESS: u16 = 0x114;
     pub const MII_DATA: u16 = 0x118;
 }
@@ -74,11 +76,13 @@ pub mod pmt_ctl {
 /// LED_GPIO_CFG (7.3.9): the three pins drive the LEDs.
 pub const LEDS: u32 = 1 << 24 | 1 << 20 | 1 << 16;
 
-/// MAC_CR (7.4.1). Without any filter bit the MAC takes its own address
-/// and broadcasts.
+/// MAC_CR (7.4.1).
 pub mod mac_cr {
     pub const NO_RECEIVE_OWN: u32 = 1 << 23;
     pub const FULL_DUPLEX: u32 = 1 << 20;
+    /// Its own address, broadcasts, and multicasts by the hash table
+    /// (table 5-45).
+    pub const HASH_MULTICAST: u32 = 1 << 13;
     pub const TX_ENABLE: u32 = 1 << 3;
     pub const RX_ENABLE: u32 = 1 << 2;
 }
@@ -108,6 +112,40 @@ pub mod phy {
     pub const STATUS_LINK: u32 = 1 << 2;
     /// 10 and 100 Mbit/s, half and full duplex, no pause frames, IEEE 802.3.
     pub const ADVERTISE_ALL: u32 = 0xf << 5 | 1;
+}
+
+/// The multicast hash table, low half first: a set bit lets all addresses
+/// with that hash through (5.5.4.2, 7.4.4).
+pub type Groups = [u32; 2];
+
+/// The bit of an address in [`Groups`]: the upper six bits of the Ethernet
+/// checksum over it. The data sheet does not say in which bit order it is
+/// taken; FreeBSD `if_smsc.c` (`smsc_hash`) does.
+fn hash(address: &[u8; 6]) -> usize {
+    let mut crc = u32::MAX;
+    for byte in address {
+        for i in 0..8 {
+            let out = crc >> 31 ^ u32::from(byte >> i & 1);
+            crc = (crc << 1) ^ (out * 0x04c1_1db7);
+        }
+    }
+    (crc >> 26) as usize
+}
+
+/// The table for these multicast addresses.
+pub fn groups(addresses: &[[u8; 6]]) -> Groups {
+    let mut table = [0; 2];
+    for a in addresses {
+        let bit = hash(a);
+        table[bit / 32] |= 1 << (bit % 32);
+    }
+    table
+}
+
+/// Whether the table lets this multicast address through.
+pub fn passes(table: Groups, address: &[u8; 6]) -> bool {
+    let bit = hash(address);
+    table[bit / 32] >> (bit % 32) & 1 != 0
 }
 
 /// The offset puts the IP header, 14 bytes into the frame, on a 4-byte
@@ -165,6 +203,8 @@ enum Sequence {
     Speed,
     /// Set the MAC up for the link.
     Enable(Link),
+    /// Write a changed hash table.
+    Filter,
 }
 
 const MII_IDLE: Op = Op::Until(reg::MII_ACCESS, mii::BUSY, 0);
@@ -242,6 +282,11 @@ pub struct Chip {
     /// ID_REV.
     pub id: u32,
     pub link: Option<Link>,
+    /// The multicast groups wanted. A change is written with the next look
+    /// at the link.
+    pub groups: Groups,
+    /// Those in the chip.
+    written: Groups,
 }
 
 impl Chip {
@@ -256,6 +301,8 @@ impl Chip {
             value: 0,
             id: 0,
             link: None,
+            groups: [0; 2],
+            written: [0; 2],
         }
     }
 
@@ -282,8 +329,14 @@ impl Chip {
                 } else {
                     mac_cr::NO_RECEIVE_OWN
                 };
-                let on = mac_cr::TX_ENABLE | mac_cr::RX_ENABLE;
+                let on = mac_cr::HASH_MULTICAST | mac_cr::TX_ENABLE | mac_cr::RX_ENABLE;
                 (self.at == 0).then_some(Op::Write(reg::MAC_CR, duplex | on))
+            }
+            Sequence::Filter => {
+                let [low, high] = self.written;
+                [Op::Write(reg::HASHL, low), Op::Write(reg::HASHH, high)]
+                    .get(self.at)
+                    .copied()
             }
         }
     }
@@ -345,11 +398,22 @@ impl Chip {
         self.step();
     }
 
+    /// The chip is up to date with the link: write the hash table if it has
+    /// changed. True if there is nothing to write.
+    fn filtered(&mut self) -> bool {
+        if self.link.is_none() || self.written == self.groups {
+            return true;
+        }
+        self.written = self.groups;
+        self.start(Sequence::Filter);
+        false
+    }
+
     /// A sequence is through: start the one that follows from it. True if
     /// there is none.
     fn ended(&mut self) -> bool {
         match self.sequence {
-            Sequence::BringUp => return true,
+            Sequence::BringUp | Sequence::Filter => return true,
             Sequence::Status => {
                 // The link bit stays 0 until read once after a loss, so a
                 // short one is seen too.
@@ -359,7 +423,7 @@ impl Chip {
                     return true;
                 }
                 if self.link.is_some() {
-                    return true;
+                    return self.filtered();
                 }
                 self.start(Sequence::Speed);
             }
@@ -370,7 +434,7 @@ impl Chip {
             },
             Sequence::Enable(link) => {
                 self.link = Some(link);
-                return true;
+                return self.filtered();
             }
         }
         false
@@ -436,6 +500,7 @@ pub(crate) mod tests {
     pub(crate) struct Registers {
         pub mac_cr: u32,
         pub address: [u32; 2],
+        pub groups: Groups,
         pub hw_cfg: u32,
         pub burst_cap: u32,
         pub tx_cfg: u32,
@@ -459,6 +524,7 @@ pub(crate) mod tests {
             Registers {
                 mac_cr: 1 << 18,
                 address: [u32::MAX, 0xffff],
+                groups: [0; 2],
                 hw_cfg: 1 << 12 | 1 << 9,
                 burst_cap: 0,
                 tx_cfg: 0,
@@ -518,6 +584,8 @@ pub(crate) mod tests {
                 reg::MAC_CR => self.mac_cr = v,
                 reg::ADDRL => self.address[0] = v,
                 reg::ADDRH => self.address[1] = v,
+                reg::HASHL => self.groups[0] = v,
+                reg::HASHH => self.groups[1] = v,
                 reg::HW_CFG => self.hw_cfg = v,
                 reg::BURST_CAP => self.burst_cap = v,
                 reg::TX_CFG => self.tx_cfg = v,
@@ -601,6 +669,55 @@ pub(crate) mod tests {
         assert_eq!(chip.link, None);
     }
 
+    /// All hosts (IPv6 and IPv4), and two solicited-node groups. The bits were
+    /// worked out with zlib's crc32.
+    const GROUPS: [([u8; 6], usize); 4] = [
+        ([0x33, 0x33, 0, 0, 0, 1], 62),
+        ([1, 0, 0x5e, 0, 0, 1], 31),
+        ([0x33, 0x33, 0xff, 0, 0, 1], 29),
+        ([0x33, 0x33, 0xff, 0x12, 0x34, 0x56], 2),
+    ];
+
+    #[test]
+    fn hash_table() {
+        for (address, bit) in GROUPS {
+            assert_eq!(hash(&address), bit);
+        }
+        let table = groups(&[GROUPS[0].0, GROUPS[1].0]);
+        assert_eq!(table, [1 << 31, 1 << 30]);
+        assert_eq!(
+            GROUPS.map(|(a, _)| passes(table, &a)),
+            [true, true, false, false]
+        );
+    }
+
+    #[test]
+    fn groups_are_written_when_they_change() {
+        let mut regs = Registers::default();
+        let mut chip = Chip::new(MAC);
+        run(&mut chip, &mut regs).unwrap();
+        chip.groups = [1, 2];
+        // Not without a link, but together with it.
+        regs.cable = 0;
+        chip.check_link();
+        run(&mut chip, &mut regs).unwrap();
+        assert_eq!(regs.groups, [0, 0]);
+        regs.cable = 0b110 << 2;
+        chip.check_link();
+        run(&mut chip, &mut regs).unwrap();
+        assert_eq!(regs.groups, [1, 2]);
+        assert!(chip.link.is_some());
+        // Once is enough.
+        regs.groups = [7, 7];
+        chip.check_link();
+        run(&mut chip, &mut regs).unwrap();
+        assert_eq!(regs.groups, [7, 7]);
+        chip.groups = [3, 4];
+        chip.check_link();
+        run(&mut chip, &mut regs).unwrap();
+        assert_eq!(regs.groups, [3, 4]);
+    }
+
     #[test]
     fn link_comes_goes_and_changes() {
         let mut regs = Registers::default();
@@ -616,13 +733,13 @@ pub(crate) mod tests {
         assert_eq!(regs.mac_cr, 0);
         regs.cable = 0b110 << 2;
         assert_eq!(look(&mut regs), Some((100, true)));
-        assert_eq!(regs.mac_cr, 1 << 20 | 1 << 3 | 1 << 2);
+        assert_eq!(regs.mac_cr, 1 << 20 | 1 << 13 | 1 << 3 | 1 << 2);
         assert_eq!(look(&mut regs), Some((100, true)));
         // Plugged into something else between two looks.
         (regs.cable, regs.lost) = (0b001 << 2, true);
         assert_eq!(look(&mut regs), None);
         assert_eq!(look(&mut regs), Some((10, false)));
-        assert_eq!(regs.mac_cr, 1 << 23 | 1 << 3 | 1 << 2);
+        assert_eq!(regs.mac_cr, 1 << 23 | 1 << 13 | 1 << 3 | 1 << 2);
         for (bits, link) in [(0b101, (10, true)), (0b010, (100, false))] {
             (regs.cable, regs.lost) = (bits << 2, true);
             assert_eq!(look(&mut regs), None);

@@ -1066,7 +1066,7 @@ fn lan9512_comes_up_next_to_a_keyboard() {
     assert_eq!(links(&w), [Some((100, true))]);
     let regs = &w.bus.devs[net].net.regs;
     assert_eq!(regs.address, [2, 0x100]);
-    assert_eq!(regs.mac_cr, 1 << 20 | 1 << 3 | 1 << 2);
+    assert_eq!(regs.mac_cr, 1 << 20 | 1 << 13 | 1 << 3 | 1 << 2);
     a(&mut w.bus, k);
     w.run_ms(50);
     assert_eq!(w.keys, [(4, true), (4, false)]);
@@ -1146,6 +1146,34 @@ fn a_broken_read_loses_its_frames_and_no_others() {
 fn adapters() -> [(World, usize); 2] {
     let (w, net, _) = board_with_net();
     [ecm(), (w, net)]
+}
+
+#[test]
+fn multicast_groups_reach_the_adapter() {
+    let all = [0x33, 0x33, 0, 0, 0, 1];
+    let groups = lan95xx::groups(&[all]);
+    let (mut w, net, _) = board_with_net();
+    w.host.set_groups(groups);
+    // Soon, not only with the next look at the link.
+    w.run_ms(100);
+    assert_eq!(w.bus.devs[net].net.regs.groups, groups);
+
+    // The other adapter lets everything through, so the host sorts it out.
+    let (mut w, net) = ecm();
+    let to = |address: [u8; 6]| {
+        let mut f = frame(64);
+        f[..6].copy_from_slice(&address);
+        f
+    };
+    let (ours, others) = (to(all), to([0x33, 0x33, 0xff, 0, 0, 1]));
+    w.bus.devs[net]
+        .net
+        .bursts
+        .extend([ours.clone(), others.clone()]);
+    assert_eq!(receive(&mut w, 20), [[0u8; 0]; 0]);
+    w.host.set_groups(groups);
+    w.bus.devs[net].net.bursts.extend([ours.clone(), others]);
+    assert_eq!(receive(&mut w, 20), [ours]);
 }
 
 #[test]

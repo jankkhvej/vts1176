@@ -60,6 +60,11 @@ pub const SLAAC_PREFIX_COUNT: usize = 8;
 /// A limit. Here: 4, upstream: 2.
 pub const SLAAC_ROUTER_COUNT: usize = 4;
 
+/// Max DNS servers from router advertisements SLAAC tracks per interface.
+///
+/// RFC 8106 §5.3.1 recommends at least three.
+pub const SLAAC_DNS_SERVER_COUNT: usize = 3;
+
 // ======== Neighbors
 
 /// Max neighbors the stack remembers, across all interfaces.

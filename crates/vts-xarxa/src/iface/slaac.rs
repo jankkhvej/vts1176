@@ -8,7 +8,7 @@
 //!
 //! Needs the `slaac` feature.
 
-use crate::config::{SLAAC_PREFIX_COUNT, SLAAC_ROUTER_COUNT};
+use crate::config::{SLAAC_DNS_SERVER_COUNT, SLAAC_PREFIX_COUNT, SLAAC_ROUTER_COUNT};
 use crate::storage::Vec;
 
 use super::{AddrOrigin, IfaceAddr, IfaceState, Preferred};
@@ -24,6 +24,8 @@ use crate::wire::{
 
 const MAX_RTR_SOLICITATIONS: u8 = 3;
 const RTR_SOLICITATION_INTERVAL: Duration = Duration::from_secs(4);
+/// See [`PrefixInfo::refreshed`].
+const TWO_HOURS: Duration = Duration::from_secs(2 * 60 * 60);
 const IPV6_DEFAULT: Ipv6Cidr = Ipv6Cidr::new(Ipv6Addr::UNSPECIFIED, 0);
 
 /// SLAAC configuration, passed to [`Iface::set_slaac`](super::Iface::set_slaac).
@@ -113,6 +115,18 @@ impl PrefixInfo {
         Self::new(preferred_until, valid_until)
     }
 
+    /// The information after another advertisement of the prefix. Modified for
+    /// VTS1176: the rules of RFC 4862 §5.5.3 e, so that a single forged advertisement
+    /// can not take the address away: a lifetime is not cut below two hours.
+    fn refreshed(&self, prefix: &PrefixInformation, now: Instant) -> Self {
+        let mut new = Self::from_prefix(prefix, now);
+        let remaining = self.valid_until.saturating_duration_since(now);
+        if prefix.valid_lifetime <= TWO_HOURS && prefix.valid_lifetime <= remaining {
+            new.valid_until = self.valid_until.min(now + TWO_HOURS);
+        }
+        new
+    }
+
     /// Get whether the prefix is still valid.
     fn is_valid(&self, now: Instant) -> bool {
         self.valid_until > now
@@ -143,6 +157,8 @@ pub(crate) struct Slaac {
     prefix: Vec<(Ipv6Cidr, PrefixInfo), SLAAC_PREFIX_COUNT>,
     /// Set of routes received.
     routes: Vec<Route, SLAAC_ROUTER_COUNT>,
+    /// DNS servers received, and until when they may be used.
+    dns: Vec<(Ipv6Addr, Instant), SLAAC_DNS_SERVER_COUNT>,
     /// Router discovery phase.
     phase: Phase,
     /// Signal for address and route updates.
@@ -160,6 +176,7 @@ impl Slaac {
         Self {
             prefix: Vec::new(),
             routes: Vec::new(),
+            dns: Vec::new(),
             phase: Phase::Start,
             sync_required: false,
             num_solicitations: MAX_RTR_SOLICITATIONS,
@@ -170,6 +187,34 @@ impl Slaac {
 
     pub(crate) fn state(&self) -> &SlaacState {
         &self.state
+    }
+
+    pub(crate) fn dns_servers(&self) -> impl Iterator<Item = Ipv6Addr> + '_ {
+        self.dns.iter().map(|(addr, _)| *addr)
+    }
+
+    /// Process a DNS server from an advertisement (RFC 8106 §6.2). Written for
+    /// VTS1176.
+    fn process_dns_server(&mut self, addr: Ipv6Addr, lifetime: Duration, now: Instant) {
+        if !addr.x_is_unicast() {
+            return;
+        }
+        self.dns
+            .retain(|(a, until)| *a != addr || (!lifetime.is_zero() && *until > now));
+        let until = now + lifetime;
+        if let Some((_, old)) = self.dns.iter_mut().find(|(a, _)| *a == addr) {
+            *old = until;
+        } else if !lifetime.is_zero() {
+            // A full table gives up the server that would be the first to go.
+            if self.dns.is_full()
+                && let Some(i) = (0..self.dns.len()).min_by_key(|&i| self.dns[i].1.saturating_duration_since(now))
+                && self.dns[i].1 < until
+            {
+                self.dns.remove(i);
+            }
+            let _ = self.dns.push((addr, until));
+        }
+        self.sync_required = true;
     }
 
     /// Get whether router advertisement information is updated.
@@ -188,7 +233,12 @@ impl Slaac {
         if cidr.prefix_len() != 64 {
             return;
         }
-        let prefix_info = PrefixInfo::from_prefix(prefix, now);
+        let known = self.prefix.iter().find(|(c, i)| c == cidr && i.is_valid(now));
+        let prefix_info = match known {
+            Some((_, old)) => old.refreshed(prefix, now),
+            None if prefix.valid_lifetime.is_zero() => return,
+            None => PrefixInfo::from_prefix(prefix, now),
+        };
         // Modified for VTS1176: a full table gives up an expired prefix, else a
         // deprecated one, so a network that changes its prefix is followed.
         if self.prefix.is_full() && !self.prefix.iter().any(|(c, _)| c == cidr) {
@@ -207,14 +257,6 @@ impl Slaac {
         // Unlike the original, a refreshed lifetime also syncs, so the expiry on
         // the installed address and route follows the latest advertisement.
         self.sync_required = true;
-    }
-
-    fn expire_prefix(&mut self, cidr: &Ipv6Cidr, now: Instant) {
-        if let Some((_, info)) = self.prefix.iter_mut().find(|(c, _)| c == cidr) {
-            info.valid_until = now;
-            info.preferred_until = now;
-            self.sync_required = true;
-        }
     }
 
     fn add_route(&mut self, cidr: &Ipv6Cidr, router: &Ipv6Addr, valid_until: Instant, now: Instant) {
@@ -253,13 +295,10 @@ impl Slaac {
             return;
         }
 
-        let cidr = Ipv6Cidr::new(prefix.prefix, prefix.prefix_len);
-
-        if prefix.valid_lifetime > Duration::ZERO {
-            self.add_prefix(&cidr, &prefix, now);
-        } else {
-            self.expire_prefix(&cidr, now);
-        }
+        // Modified for VTS1176: the bits after the prefix mean nothing, so they must
+        // not make it another one.
+        let network = Ipv6Addr::from_octets(prefix.prefix.mask(prefix.prefix_len));
+        self.add_prefix(&Ipv6Cidr::new(network, prefix.prefix_len), &prefix, now);
     }
 
     /// Process a router advertisement's information.
@@ -306,6 +345,14 @@ impl Slaac {
         expired
     }
 
+    fn dns_expire_sync_required(&self, clock: &mut Clock) -> bool {
+        let mut expired = false;
+        for (_, until) in self.dns.iter() {
+            expired |= clock.expired(*until);
+        }
+        expired
+    }
+
     fn route_expire_sync_required(&self, clock: &mut Clock) -> bool {
         let mut expired = false;
         for route in self.routes.iter() {
@@ -320,13 +367,15 @@ impl Slaac {
         // advertisement can install state before or after discovery.
         let prefix_expired = self.prefix_expire_sync_required(clock);
         let route_expired = self.route_expire_sync_required(clock);
-        self.has_ra_update() || prefix_expired || route_expired
+        let dns_expired = self.dns_expire_sync_required(clock);
+        self.has_ra_update() || prefix_expired || route_expired || dns_expired
     }
 
     /// Remove expired routes and prefixes.
     fn update_slaac_state(&mut self, now: Instant) {
         self.prefix.retain(|(_, info)| info.is_valid(now));
         self.routes.retain(|r| r.is_valid(now));
+        self.dns.retain(|(_, until)| *until > now);
         self.sync_required = false;
     }
 
@@ -421,6 +470,17 @@ impl IfaceState<'_> {
         });
         slaac.process_advertisement(&src_addr, flags, router_lifetime, prefixes, now);
 
+        // Third pass: the DNS servers.
+        for opt in NdiscOptions::new_unchecked(options) {
+            if opt.option_type() == NdiscOptionType::RecursiveDnsServer
+                && let Some((lifetime, servers)) = opt.dns_servers()
+            {
+                for addr in servers {
+                    slaac.process_dns_server(addr, lifetime, now);
+                }
+            }
+        }
+
         if let Some(lladdr) = lladdr
             && lladdr.is_unicast()
         {
@@ -432,6 +492,7 @@ impl IfaceState<'_> {
     fn sync_slaac_state(&mut self, inner: &mut StackInner, now: Instant) {
         let timestamp = now;
         let hardware_addr = self.hardware_addr;
+        let state = self.first_addr_state();
         let Some(slaac) = &self.slaac else { return };
 
         // Addresses come and go without touching the link state: the router that
@@ -479,6 +540,7 @@ impl IfaceState<'_> {
                         cidr: IpCidr::V6(address),
                         origin: AddrOrigin::Slaac,
                         preferred,
+                        state,
                     };
                     if self.ip_addrs.push(new_addr).is_err() {
                         warn!("slaac: address table full (iface-addr-count), address not assigned");
@@ -838,13 +900,19 @@ mod test {
         expire_prefix.preferred_lifetime = Duration::ZERO;
         expire_prefix.valid_lifetime = Duration::ZERO;
 
-        // Invalidate the prefix, but not the route
+        // Withdraw the prefix, but not the route. It is only deprecated: a lifetime is
+        // not cut below two hours (RFC 4862 §5.5.3 e).
+        let (_, before) = slaac.prefix[0];
         advertise(&mut slaac, VALID, Some(expire_prefix), now);
-
         assert!(sync_required(&slaac, now).0);
-        for (_prefix, info) in slaac.prefix.iter() {
-            assert!(!info.is_valid(now));
-        }
+        let (_, info) = slaac.prefix[0];
+        assert_eq!((info.valid_until, info.preferred_until), (before.valid_until, now));
+        slaac.update_slaac_state(now);
+
+        // It goes when its time is over.
+        let now = info.valid_until;
+        advertise(&mut slaac, VALID, None, now);
+        assert!(sync_required(&slaac, now).0);
         for route in slaac.routes.iter() {
             assert!(route.is_valid(now));
         }

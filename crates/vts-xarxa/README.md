@@ -23,6 +23,12 @@ errors passed on to the sockets.
 - No `heapless`: bounded lists are `alloc` collections with a limit.
 - No `byteorder`: `src/byteorder.rs` has the eight functions that were used.
 - No `document-features`, which only made documentation.
+- Duplicate address detection (RFC 4862, 5.4) with `Iface::set_dad`, in
+  `src/iface/dad.rs`. Probes of other hosts for our addresses are answered.
+- DNS servers from router advertisements (RFC 8106):
+  `Iface::slaac_dns_servers`.
+- One router advertisement can not cut the lifetime of an address below two hours
+  (RFC 4862, 5.5.3).
 - No build script: the limits in `src/config.rs` are constants.
 - The tests of the parts that stay are kept, except seven tests of the whole
   stack that need raw sockets. They use the stack's own generator instead of

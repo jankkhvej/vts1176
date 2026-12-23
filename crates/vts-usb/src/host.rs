@@ -453,6 +453,8 @@ pub struct Host {
     /// Configurations of the device being enumerated.
     configurations: u8,
     mac: Option<[u8; 6]>,
+    /// Multicast groups to receive.
+    groups: crate::lan95xx::Groups,
     net: Option<net::Net>,
     net_stats: net::NetStats,
     keys: Queue<KeyEvent, KEY_QUEUE>,
@@ -489,6 +491,7 @@ impl Host {
             lights: 0,
             configurations: 1,
             mac: None,
+            groups: [0; 2],
             net: None,
             net_stats: net::NetStats {
                 received: 0,

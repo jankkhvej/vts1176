@@ -11,6 +11,8 @@ pub struct WireState {
     pub rx: VecDeque<Vec<u8>>,
     pub tx: Vec<Vec<u8>>,
     pub in_poll: usize,
+    /// The cable is out.
+    pub down: bool,
 }
 impl WireState {
     pub fn sent(&mut self, f: Vec<u8>) {

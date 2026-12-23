@@ -10,7 +10,7 @@
 //! one no more than the loop can take.
 
 use super::{Event, Failure, Host, Job, MAX_ERRORS, MS, Role, Step, address, request};
-use crate::lan95xx::{self, Chip, Link};
+use crate::lan95xx::{self, Chip, Groups, Link};
 use crate::{Controller, Dir, Endpoint, Kind, MAX_TRANSFER, Outcome, Pid};
 
 pub const TX_CHANNEL: usize = super::CHANNELS - 2;
@@ -347,6 +347,21 @@ impl Host {
         self.mac = Some(mac);
     }
 
+    /// The multicast groups to receive ([`lan95xx::groups`]).
+    pub fn set_groups(&mut self, groups: Groups) {
+        if self.groups == groups {
+            return;
+        }
+        self.groups = groups;
+        if let Some(n) = &mut self.net
+            && let Adapter::Lan95xx(chip) = &mut n.adapter
+        {
+            chip.groups = groups;
+            // It is written after a look at the link: do that now.
+            n.check_at = 0;
+        }
+    }
+
     /// The link, if there is an adapter and it has one.
     pub fn link(&self) -> Option<Link> {
         self.net.as_ref().and_then(|n| n.link)
@@ -374,9 +389,15 @@ impl Host {
                 },
                 Adapter::Ecm(_) => {
                     n.held = 0;
-                    let to = burst.get(..6);
-                    if to.is_some_and(|to| to != BROADCAST && self.mac.is_none_or(|m| to != m)) {
-                        break;
+                    if let Some(to) = burst.first_chunk::<6>() {
+                        let wanted = if to[0] & 1 == 0 {
+                            self.mac.as_ref() == Some(to)
+                        } else {
+                            *to == BROADCAST || lan95xx::passes(self.groups, to)
+                        };
+                        if !wanted {
+                            break;
+                        }
                     }
                     Some(burst)
                 }
@@ -458,6 +479,8 @@ impl Host {
         if d.tt.is_some() {
             return false;
         }
+        let mut chip = Chip::new(mac);
+        chip.groups = self.groups;
         let pipe = |(number, max_packet)| {
             let ep = Endpoint {
                 address: address(self.current),
@@ -472,7 +495,7 @@ impl Host {
         self.net = Some(Net {
             device: self.current,
             adapter: match found.ecm {
-                None => Adapter::Lan95xx(Chip::new(mac)),
+                None => Adapter::Lan95xx(chip),
                 Some(ecm) => Adapter::Ecm(ecm),
             },
             rx: pipe(found.bulk[0]),

@@ -2,7 +2,7 @@
 #![allow(dead_code)]
 use super::frames::*;
 
-use xarxa::driver::{Capabilities, Driver, DriverBuf, HardwareAddress, RxWanted};
+use xarxa::driver::{Capabilities, Driver, DriverBuf, HardwareAddress, LinkState, RxWanted};
 use xarxa::{AllocPool, Stack, dns::DnsClient, iface::IfaceHandle, tcp::*, time::Instant, wire::*};
 struct Dev {
     wire: Wire,
@@ -33,6 +33,13 @@ impl Driver for Dev {
         b.set_len(f.len());
         b.copy_from_slice(&f);
         Some(b)
+    }
+    fn link_state(&mut self) -> LinkState {
+        if self.wire.borrow().down {
+            LinkState::Down
+        } else {
+            LinkState::Up
+        }
     }
     fn can_transmit(&mut self) -> bool {
         true
@@ -103,6 +110,9 @@ impl Host {
             w,
             now: Instant::from_millis(0),
         }
+    }
+    pub fn time(&self) -> u32 {
+        self.now.as_millis()
     }
     pub fn wire(&self) -> Wire {
         self.w.clone()
