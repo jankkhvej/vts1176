@@ -32,6 +32,11 @@ struct Dev {
     sent: usize,
     /// Answers nothing.
     dead: bool,
+    /// Transfers to it never end.
+    silent: bool,
+    /// What it was told to light up, and whether it takes that.
+    lights: Vec<u8>,
+    refuses_lights: bool,
     /// NAKs this many control packets first.
     naks: u32,
     resets: u32,
@@ -45,6 +50,9 @@ struct Bus {
     result: [Option<Outcome>; CHANNELS],
     data: [Vec<u8>; CHANNELS],
     busy_split: Option<usize>,
+    /// Translator buffers left busy: device address and endpoint.
+    tt_busy: Vec<(u8, u8)>,
+    tt_cleared: Vec<(u8, u8)>,
     transfers: u32,
 }
 
@@ -70,6 +78,9 @@ impl Bus {
             reply: Vec::new(),
             sent: 0,
             dead: false,
+            silent: false,
+            lights: Vec::new(),
+            refuses_lights: false,
             naks: 0,
             resets: 0,
         });
@@ -92,6 +103,12 @@ impl Bus {
                 p.1 = false;
                 p.2 |= port::C_CONNECTION;
             }
+        }
+    }
+
+    fn release(&mut self, ch: usize) {
+        if self.busy_split == Some(ch) {
+            self.busy_split = None;
         }
     }
 
@@ -183,6 +200,22 @@ impl Bus {
             }
             // SET_IDLE is refused.
             (0x21, 0x0a) => return None,
+            (0x21, 9) => {
+                assert_eq!((v0, v1, i0, d.setup[6]), (0, 2, 1, 1), "output report");
+                if d.refuses_lights {
+                    return None;
+                }
+                vec![]
+            }
+            (0x23, 8) => {
+                assert_eq!(speed, Speed::High, "only these have a translator");
+                assert_eq!(i0, 1, "the one translator");
+                assert_eq!(v1 & 0x78, 0, "control, reserved bits 0");
+                let buffer = (v0 >> 4 | (v1 & 7) << 4, v0 & 15);
+                self.tt_busy.retain(|&b| b != buffer);
+                self.tt_cleared.push(buffer);
+                vec![]
+            }
             (0xa0, 6) => vec![9, 0x29, d.ports.len() as u8, 0, 0, 1, 0, 0, 0xff],
             (0xa3, 0) => {
                 let (powered, enabled, change) = d.ports[usize::from(i0) - 1];
@@ -258,6 +291,9 @@ impl Bus {
             return (gone, vec![]);
         };
         if self.devs[i].dead {
+            if ep.tt.is_some() {
+                self.tt_busy.push((ep.address, ep.number));
+            }
             return (Outcome::Error, vec![]);
         }
         assert_eq!(ep.speed, self.devs[i].speed);
@@ -304,7 +340,13 @@ impl Bus {
         if d.setup[6] == 0xee {
             return (Outcome::Stall, vec![]);
         }
-        let has_data = d.setup[6] > 0;
+        let sends = d.setup[0] & 0x80 == 0;
+        if sends && d.setup[6] > 0 && dir == Dir::Out {
+            assert_eq!((pid, out.len()), (Pid::Data1, 1));
+            d.lights.push(out[0]);
+            return (done(1), vec![]);
+        }
+        let has_data = d.setup[6] > 0 && !sends;
         if dir == Dir::In && has_data {
             let rest = &d.reply[d.sent..];
             let part = rest[..rest.len().min(in_len)].to_vec();
@@ -356,6 +398,13 @@ impl Controller for Bus {
             assert_eq!(self.busy_split, None, "two splits at a time");
             self.busy_split = Some(ch);
         }
+        let silent = |d: &Dev| d.silent && d.address == ep.address;
+        if self.devs.iter().any(silent) {
+            if ep.tt.is_some() {
+                self.tt_busy.push((ep.address, ep.number));
+            }
+            return true;
+        }
         let (outcome, data) = self.transfer(ep, dir, pid, out, in_len);
         self.result[ch] = Some(outcome);
         self.data[ch] = data;
@@ -363,10 +412,11 @@ impl Controller for Bus {
     }
 
     fn poll(&mut self, ch: usize) -> Option<Outcome> {
-        if self.busy_split == Some(ch) {
-            self.busy_split = None;
+        let result = self.result[ch].take();
+        if result.is_some() {
+            self.release(ch);
         }
-        self.result[ch].take()
+        result
     }
 
     fn data(&self, ch: usize) -> &[u8] {
@@ -374,7 +424,8 @@ impl Controller for Bus {
     }
 
     fn cancel(&mut self, ch: usize) {
-        self.poll(ch);
+        self.result[ch] = None;
+        self.release(ch);
     }
 }
 
@@ -651,4 +702,122 @@ fn full_key_queue_counts_what_it_drops() {
         w.host.poll(w.now, &mut w.bus);
     }
     assert_eq!(w.host.dropped_keys(), 80 - KEY_QUEUE as u32);
+}
+
+#[test]
+fn caps_lock_light_follows_and_comes_back_after_a_replug() {
+    let (mut w, _, k) = board();
+    assert_eq!(w.bus.devs[k].lights, [0], "told once when plugged in");
+    w.host.set_lights(crate::hid::CAPS_LOCK_LIGHT);
+    w.run_ms(50);
+    assert_eq!(w.bus.devs[k].lights, [0, 2]);
+    w.run_ms(500);
+    assert_eq!(w.bus.devs[k].lights, [0, 2], "only on a change");
+    w.bus.set_plugged(k, false);
+    w.run_ms(400);
+    w.bus.set_plugged(k, true);
+    w.run_ms(1000);
+    assert_eq!(w.bus.devs[k].lights, [0, 2, 2]);
+    w.host.set_lights(0);
+    w.run_ms(50);
+    assert_eq!(w.bus.devs[k].lights, [0, 2, 2, 0]);
+    a(&mut w.bus, k);
+    w.run_ms(50);
+    assert_eq!(w.keys, [(4, true), (4, false)]);
+    assert_eq!(w.failures(), 0);
+}
+
+#[test]
+fn every_keyboard_shows_the_lights() {
+    let (mut w, hub, k) = board();
+    let other = w.bus.plug(What::Keyboard, Speed::Full, Some((hub, 2)));
+    w.host.set_lights(2);
+    w.run_ms(1000);
+    assert_eq!(w.bus.devs[k].lights.last(), Some(&2));
+    assert_eq!(w.bus.devs[other].lights, [2]);
+}
+
+#[test]
+fn keyboard_that_refuses_lights_still_types() {
+    let mut w = World::new();
+    let k = w.bus.plug(What::Keyboard, Speed::Full, None);
+    w.bus.devs[k].refuses_lights = true;
+    w.run_ms(400);
+    w.host.set_lights(2);
+    w.run_ms(200);
+    a(&mut w.bus, k);
+    w.run_ms(50);
+    assert_eq!(w.keys, [(4, true), (4, false)]);
+    assert_eq!(w.failures(), 0);
+    let asked = |e: &&Event| matches!(e, Event::Lights { .. });
+    assert_eq!(w.events.iter().filter(asked).count(), 1, "asked once");
+}
+
+#[test]
+fn translator_buffer_is_cleared_once_an_endpoint_is_given_up() {
+    // Answers nothing, or its transfers never end.
+    for silent in [false, true] {
+        let (mut w, _, k) = board();
+        let address = w.bus.devs[k].address;
+        w.bus.devs[k].silent = silent;
+        w.bus.devs[k].dead = !silent;
+        while w.failures() == 0 {
+            w.run_ms(1);
+        }
+        w.bus.devs[k].silent = false;
+        w.bus.devs[k].dead = false;
+        assert_eq!(w.bus.tt_cleared, []);
+        w.run_ms(20);
+        assert_eq!(w.bus.tt_cleared, [(address, 1)], "silent: {silent}");
+        assert_eq!(w.bus.tt_busy, []);
+        w.run_ms(1500);
+        a(&mut w.bus, k);
+        w.run_ms(50);
+        assert_eq!(w.keys, [(4, true), (4, false)]);
+        assert_eq!(w.bus.tt_cleared.len(), 1);
+    }
+}
+
+#[test]
+fn translator_buffer_of_a_failed_control_transfer_is_cleared() {
+    let (mut w, hub, _) = board();
+    let bad = w.bus.plug(What::Keyboard, Speed::Low, Some((hub, 2)));
+    w.bus.devs[bad].dead = true;
+    w.run_ms(60_000);
+    assert_eq!(w.failures(), 5);
+    assert_eq!(w.bus.tt_cleared, [(0, 0); 5]);
+    assert_eq!(w.bus.tt_busy, []);
+}
+
+#[test]
+fn quick_replug_of_a_failing_keyboard_clears_before_the_new_one() {
+    let (mut w, _, k) = board();
+    w.bus.devs[k].dead = true;
+    w.run_ms(12); // some failed polls, not enough to give up
+    assert!(!w.bus.tt_busy.is_empty());
+    w.bus.set_plugged(k, false);
+    w.bus.devs[k].dead = false;
+    w.bus.set_plugged(k, true);
+    w.run_ms(150);
+    assert_eq!(w.host.keyboards(), 0);
+    assert_eq!(w.bus.tt_busy, []);
+    w.run_ms(1000);
+    assert_eq!(w.host.keyboards(), 1);
+    assert_eq!(w.bus.tt_cleared.len(), 1);
+}
+
+#[test]
+fn pulling_a_hub_is_no_failure_whenever_it_happens() {
+    for ms in 0..220 {
+        let (mut w, hub, _) = board();
+        let inner = w.bus.plug(What::Hub(4), Speed::Full, Some((hub, 2)));
+        w.bus.plug(What::Keyboard, Speed::Low, Some((inner, 4)));
+        w.run_ms(1500 + ms);
+        assert_eq!(w.host.keyboards(), 2);
+        w.bus.set_plugged(inner, false);
+        w.run_ms(400);
+        assert_eq!(w.host.keyboards(), 1);
+        assert_eq!(w.failures(), 0, "pulled after {ms} ms");
+        assert_eq!(w.bus.tt_busy, []);
+    }
 }

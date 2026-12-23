@@ -9,6 +9,7 @@ use vts_core::keyboard::{
 };
 use vts_core::layoutbar::{LayoutBar, Overlay};
 use vts_core::screen::Screen;
+use vts_usb::hid;
 use vts_usb::host::{At, Event, Host, Role};
 
 use crate::text::Line;
@@ -137,6 +138,11 @@ impl Input {
             let _ = write!(line, "keyboard: layout {}\r\n", self.layout().code());
             let _ = log.write_str(line.as_str());
         }
+        self.host.set_lights(if self.encoder.caps_lock {
+            hid::CAPS_LOCK_LIGHT
+        } else {
+            0
+        });
         self.bar.update(now, &self.encoder);
         pressed
     }
@@ -201,9 +207,34 @@ impl Input {
                     ""
                 }
             ),
+            Event::Lights {
+                at,
+                address,
+                lights,
+                accepted,
+            } => write!(
+                l,
+                "usb: {} device {address}: lights {lights:#04x}{}\r\n",
+                Place(at),
+                refused(accepted)
+            ),
+            Event::TtCleared {
+                hub,
+                address,
+                endpoint,
+                accepted,
+            } => write!(
+                l,
+                "usb: hub {hub}: clear translator buffer of device {address} endpoint {endpoint}{}\r\n",
+                refused(accepted)
+            ),
         };
         Some(l)
     }
+}
+
+fn refused(accepted: bool) -> &'static str {
+    if accepted { "" } else { " (refused)" }
 }
 
 fn log_key(log: &mut impl Write, ev: &KeyEvent) -> core::fmt::Result {
