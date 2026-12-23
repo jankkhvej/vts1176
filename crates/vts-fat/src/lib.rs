@@ -12,6 +12,11 @@
 //! directory has at most [`MAX_ENTRIES`] entries, and a file is no larger than
 //! the volume, so a cluster chain that runs in a circle ends as well.
 //!
+//! Everything that needs the disk is `async`, so that whoever waits for the
+//! disk can do something else meanwhile. There is no runtime behind it: the
+//! caller polls the future, and wakers are not used. Between two polls there is
+//! at most the work on one block, or a few hundred looks at the same one.
+//!
 //! Nothing is allocated, and an error while reading changes nothing: the
 //! same call can be made again.
 //!
@@ -23,13 +28,18 @@
 mod name;
 mod write;
 
+use core::future::{Future, poll_fn};
 use core::ops::Range;
+use core::task::Poll;
 
 pub use name::Name;
 pub use write::BlocksMut;
 
 /// Bytes in a block of the disk, and in a sector of the volumes we read.
 pub const BLOCK: usize = 512;
+/// How often the block in memory is used before the caller gets a turn. On a
+/// damaged volume a chain can run in a circle within one block for long.
+const HITS: u32 = 256;
 /// The most entries that a directory can have (2 MB of them).
 pub const MAX_ENTRIES: u32 = 65_536;
 
@@ -39,7 +49,11 @@ pub trait Blocks {
     /// Its size.
     fn count(&self) -> u32;
     /// Fill `buf`, whole blocks, from block `first` on. All of them are on the disk.
-    fn read(&mut self, first: u32, buf: &mut [u8]) -> core::result::Result<(), Self::Error>;
+    fn read(
+        &mut self,
+        first: u32,
+        buf: &mut [u8],
+    ) -> impl Future<Output = core::result::Result<(), Self::Error>>;
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -98,6 +112,8 @@ pub struct Volume<B> {
     block: [u8; BLOCK],
     /// Which one it is.
     cached: Option<u32>,
+    /// How often it was used since the caller last had a turn.
+    hits: u32,
 }
 
 /// A place in a directory.
@@ -162,13 +178,13 @@ pub struct Entry {
 impl<B: Blocks> Volume<B> {
     /// Find the volume: in the first partition with a type of FAT32 that holds
     /// one, else on the disk as a whole.
-    pub fn mount(mut disk: B) -> Result<Self, B::Error> {
+    pub async fn mount(mut disk: B) -> Result<Self, B::Error> {
         let mut block = [0; BLOCK];
         let count = disk.count();
         if count == 0 {
             return Err(Error::NoVolume);
         }
-        disk.read(0, &mut block)?;
+        disk.read(0, &mut block).await?;
         if !has_signature(&block) {
             return Err(Error::NoVolume);
         }
@@ -183,7 +199,7 @@ impl<B: Blocks> Volume<B> {
             let found = match first.checked_add(size) {
                 Some(end) if (1..count).contains(&first) && end <= count => {
                     let mut boot = [0; BLOCK];
-                    disk.read(first, &mut boot)?;
+                    disk.read(first, &mut boot).await?;
                     layout(&boot, first..end)
                 }
                 _ => Err(Problem::Damaged),
@@ -207,6 +223,7 @@ impl<B: Blocks> Volume<B> {
             layout,
             block: [0; BLOCK],
             cached: None,
+            hits: 0,
         }
     }
 
@@ -230,12 +247,12 @@ impl<B: Blocks> Volume<B> {
 
     /// The file or directory at a path like `keys/id_ed25519`, from the root
     /// on. Upper and lower case are the same.
-    pub fn find(&mut self, path: &str) -> Result<Entry, B::Error> {
+    pub async fn find(&mut self, path: &str) -> Result<Entry, B::Error> {
         let mut dir = Some(self.root());
         let mut found = None;
         for part in path.split('/').filter(|p| !p.is_empty()) {
             let here = dir.ok_or(Error::WrongKind)?;
-            let (entry, _) = self.look_up(here, part)?.ok_or(Error::NotFound)?;
+            let (entry, _) = self.look_up(here, part).await?.ok_or(Error::NotFound)?;
             dir = match entry.kind {
                 Kind::Dir(d) => Some(d),
                 Kind::File(_) => None,
@@ -246,8 +263,12 @@ impl<B: Blocks> Volume<B> {
     }
 
     /// Look for a name in a directory, from this place on.
-    fn look_up(&mut self, mut dir: Dir, name: &str) -> Result<Option<(Entry, Place)>, B::Error> {
-        while let Some(found) = self.next_placed(&mut dir)? {
+    async fn look_up(
+        &mut self,
+        mut dir: Dir,
+        name: &str,
+    ) -> Result<Option<(Entry, Place)>, B::Error> {
+        while let Some(found) = self.next_placed(&mut dir).await? {
             if found.0.name.is(name) {
                 return Ok(Some(found));
             }
@@ -256,8 +277,8 @@ impl<B: Blocks> Volume<B> {
     }
 
     /// Open the file at a path.
-    pub fn open(&mut self, path: &str) -> Result<File, B::Error> {
-        match self.find(path)?.kind {
+    pub async fn open(&mut self, path: &str) -> Result<File, B::Error> {
+        match self.find(path).await?.kind {
             Kind::File(f) => Ok(f),
             Kind::Dir(_) => Err(Error::WrongKind),
         }
@@ -265,18 +286,18 @@ impl<B: Blocks> Volume<B> {
 
     /// The next entry of a directory, `None` at its end. Volume labels, `.` and
     /// `..` are left out.
-    pub fn next(&mut self, dir: &mut Dir) -> Result<Option<Entry>, B::Error> {
-        Ok(self.next_placed(dir)?.map(|(entry, _)| entry))
+    pub async fn next(&mut self, dir: &mut Dir) -> Result<Option<Entry>, B::Error> {
+        Ok(self.next_placed(dir).await?.map(|(entry, _)| entry))
     }
 
-    fn next_placed(&mut self, dir: &mut Dir) -> Result<Option<(Entry, Place)>, B::Error> {
+    async fn next_placed(&mut self, dir: &mut Dir) -> Result<Option<(Entry, Place)>, B::Error> {
         // Only a success moves the caller's place.
         let mut at = *dir;
         let mut long_name = name::Long::new();
         let mut long_start = at;
         let entry = loop {
             let before = at;
-            let Some(Slot { raw, .. }) = self.raw_entry(&mut at)? else {
+            let Some(Slot { raw, .. }) = self.raw_entry(&mut at).await? else {
                 break None;
             };
             let attributes = raw[11];
@@ -322,7 +343,7 @@ impl<B: Blocks> Volume<B> {
 
     /// Read on in a file until `buf` is full or the file ends; returns how much it
     /// was, 0 at the end.
-    pub fn read(&mut self, file: &mut File, buf: &mut [u8]) -> Result<usize, B::Error> {
+    pub async fn read(&mut self, file: &mut File, buf: &mut [u8]) -> Result<usize, B::Error> {
         // Larger than the volume: not a file that can be there.
         if u64::from(file.size) > u64::from(self.size()) * BLOCK as u64 {
             return Err(Error::Damaged);
@@ -334,7 +355,7 @@ impl<B: Blocks> Volume<B> {
         while !rest.is_empty() {
             let in_cluster = at.pos % self.cluster_bytes();
             if in_cluster == 0 && at.pos != 0 {
-                at.cluster = self.after(at.cluster)?.ok_or(Error::Damaged)?;
+                at.cluster = self.after(at.cluster).await?.ok_or(Error::Damaged)?;
             }
             let first = self.first_block(at.cluster)? + in_cluster / BLOCK as u32;
             let skip = in_cluster as usize % BLOCK;
@@ -342,12 +363,12 @@ impl<B: Blocks> Volume<B> {
                 // Whole blocks go straight to the caller, up to a cluster.
                 let to_end = (self.cluster_bytes() - in_cluster) as usize;
                 let (part, more) = rest.split_at_mut(to_end.min(rest.len() / BLOCK * BLOCK));
-                self.disk.read(first, part)?;
+                self.disk.read(first, part).await?;
                 rest = more;
                 part.len()
             } else {
                 let (part, more) = rest.split_at_mut(rest.len().min(BLOCK - skip));
-                let block = self.load(first)?;
+                let block = self.load(first).await?;
                 part.copy_from_slice(&block[skip..skip + part.len()]);
                 rest = more;
                 part.len()
@@ -359,12 +380,12 @@ impl<B: Blocks> Volume<B> {
     }
 
     /// The next entry of a directory, used or not. `None` at its end.
-    fn raw_entry(&mut self, at: &mut Dir) -> Result<Option<Slot>, B::Error> {
+    async fn raw_entry(&mut self, at: &mut Dir) -> Result<Option<Slot>, B::Error> {
         if at.done {
             return Ok(None);
         }
         if at.entry == self.entries_per_cluster() {
-            match self.after(at.cluster)? {
+            match self.after(at.cluster).await? {
                 Some(next) => (at.cluster, at.entry) = (next, 0),
                 None => {
                     at.done = true;
@@ -377,7 +398,7 @@ impl<B: Blocks> Volume<B> {
         }
         let block = self.first_block(at.cluster)? + at.entry / PER_BLOCK as u32;
         let index = at.entry as usize % PER_BLOCK;
-        let raw = self.load(block)?.as_chunks::<32>().0[index];
+        let raw = self.load(block).await?.as_chunks::<32>().0[index];
         at.entry += 1;
         at.seen += 1;
         Ok(Some(Slot { block, index, raw }))
@@ -388,9 +409,9 @@ impl<B: Blocks> Volume<B> {
     }
 
     /// The cluster after this one in its chain, `None` after the last one.
-    fn after(&mut self, cluster: u32) -> Result<Option<u32>, B::Error> {
+    async fn after(&mut self, cluster: u32) -> Result<Option<u32>, B::Error> {
         self.first_block(cluster)?;
-        let block = self.load(self.layout.fat + cluster / 128)?;
+        let block = self.load(self.layout.fat + cluster / 128).await?;
         // The highest four bits mean nothing.
         match long(block, (cluster % 128) as usize * 4) & 0x0fff_ffff {
             0x0fff_fff8.. => Ok(None),
@@ -411,15 +432,30 @@ impl<B: Blocks> Volume<B> {
         Ok(l.data + (cluster - 2) * l.blocks_per_cluster)
     }
 
-    fn load(&mut self, block: u32) -> Result<&[u8; BLOCK], B::Error> {
+    async fn load(&mut self, block: u32) -> Result<&[u8; BLOCK], B::Error> {
+        self.hits += 1;
         if self.cached != Some(block) {
+            self.hits = 0;
             // Whatever a failed read leaves behind does not count.
             self.cached = None;
-            self.disk.read(block, &mut self.block)?;
+            self.disk.read(block, &mut self.block).await?;
             self.cached = Some(block);
+        } else if self.hits >= HITS {
+            self.hits = 0;
+            pause().await;
         }
         Ok(&self.block)
     }
+}
+
+/// Give the caller a turn: not ready the first time it is polled.
+async fn pause() {
+    let mut polled = false;
+    poll_fn(|_| match core::mem::replace(&mut polled, true) {
+        true => Poll::Ready(()),
+        false => Poll::Pending,
+    })
+    .await;
 }
 
 impl Dir {

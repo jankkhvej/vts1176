@@ -82,7 +82,7 @@ impl Phase {
             Phase::Timers => "running timers or sleeping (main loop)",
             Phase::Usb => "reading USB and the keyboard (main loop)",
             Phase::Network => "handling network frames (main loop)",
-            Phase::SdCard => "reading the SD card",
+            Phase::SdCard => "using the SD card",
         }
     }
 }

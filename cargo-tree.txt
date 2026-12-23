@@ -38,6 +38,11 @@ vts-desktop v0.1.0 (./crates/vts-desktop)
 
 vts-fat v0.1.0 (./crates/vts-fat)
 
+vts-files v0.1.0 (./crates/vts-files)
+├── vts-core v0.1.0 (./crates/vts-core)
+├── vts-fat v0.1.0 (./crates/vts-fat)
+└── vts-sd v0.1.0 (./crates/vts-sd)
+
 vts-kernel v0.1.0 (./crates/vts-kernel)
 ├── rlsf v0.2.3
 │   ├── cfg-if v1.0.5
@@ -47,6 +52,7 @@ vts-kernel v0.1.0 (./crates/vts-kernel)
 ├── vts-core v0.1.0 (./crates/vts-core)
 ├── vts-crypto v0.1.0 (./crates/vts-crypto)
 ├── vts-fat v0.1.0 (./crates/vts-fat)
+├── vts-files v0.1.0 (./crates/vts-files) (*)
 ├── vts-sd v0.1.0 (./crates/vts-sd)
 ├── vts-session v0.1.0 (./crates/vts-session)
 │   ├── base64 v0.22.1
@@ -114,6 +120,11 @@ vts-desktop v0.1.0 (./crates/vts-desktop)
     └── vts-core v0.1.0 (./crates/vts-core)
 
 vts-fat v0.1.0 (./crates/vts-fat)
+
+vts-files v0.1.0 (./crates/vts-files)
+├── vts-core v0.1.0 (./crates/vts-core)
+├── vts-fat v0.1.0 (./crates/vts-fat)
+└── vts-sd v0.1.0 (./crates/vts-sd)
 
 vts-sd v0.1.0 (./crates/vts-sd)
 

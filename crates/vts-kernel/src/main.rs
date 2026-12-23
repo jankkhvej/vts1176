@@ -41,6 +41,7 @@ mod faulttest;
 mod fb;
 mod fbbench;
 mod fdt;
+mod files;
 mod heap;
 mod input;
 mod irq;
@@ -193,7 +194,8 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
         engine::check();
     }
     let mut card = sd::init();
-    let (mut settings, problems) = load_settings(card.as_mut());
+    let mut started = card.as_mut().filter(|c| c.info().is_some());
+    let (mut settings, problems) = load_settings(started.as_deref_mut());
     // After a reset that was not a power-on, or after any boot when
     // vts.hold is set (to read the reset status after a power-on), keep
     // the boot log on the screen long enough to photograph it.
@@ -235,14 +237,9 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
         cryptobench::run()
     }
     if arg("vts.run") == Some("sd-bench")
-        && let Some(card) = &mut card
+        && let Some(card) = started
     {
         sd::bench(card);
-    }
-    if arg("vts.run") == Some("sd-write-test")
-        && let Some(card) = &mut card
-    {
-        sd::write_test(card);
     }
     if arg("vts.run") == Some("pan-test") {
         pan::run(console::take_framebuffer(), false);
@@ -320,7 +317,8 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     }
     let mut input = input::Input::new(keylog, &settings, arg("vts.dns"));
     input.set_ssh(host);
-    mainloop::run(fb, copy, two_pages, input, &settings, &problems)
+    let files = card.map(|c| files::Files::new(c, arg("vts.run") == Some("sd-write-test")));
+    mainloop::run(fb, copy, two_pages, input, files, &settings, &problems)
 }
 
 /// Read `terminal.toml`. Without a card or a file these are the defaults.

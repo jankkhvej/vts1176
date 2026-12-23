@@ -12,8 +12,8 @@ for the ARM1176JZF-S core inside the BCM2835.
 > in software to fit the panel. USB keyboards and the Ethernet port work on the board, with IPv4
 > (DHCP), IPv6 (SLAAC), DNS and answers to pings. An SSH session to one host
 > works on the board, with a password or a test key. Files on a FAT32 SD
-> card can be read, and small ones saved, also on the board. The settings come from
-> a file on the card. A macOS
+> card can be read, and small ones saved, also on the board and while the terminal is in
+> use. The settings come from a file on the card. A macOS
 > desktop harness runs a local shell in a window with the same keyboard code and
 > the chosen terminal engine (a no_std fork of `alacritty_terminal`,
 > `TERM=xterm-256color`). See the [project brief](docs/brief.md).
@@ -65,6 +65,7 @@ crates/vts-sd/        SD card driver (no_std): start-up, reads and writes, teste
                      simulated card
 crates/vts-fat/      FAT32 with long names (no_std): reads files, saves small ones safely; tested
                      with power cuts, damaged volumes and cards made by macOS
+crates/vts-files/    reads and saves files in small steps while the main loop runs (no_std)
 crates/vts-session/  an SSH session as the user sees it (no_std): questions, messages, typing
 crates/vts-sunset/   SSH client: cut-down fork of sunset (0BSD)
 crates/vts-desktop/  macOS test harness: minifb window + local shell on a PTY

@@ -19,8 +19,9 @@ monitor, one of them behind a hub and with a keyboard unplugged and plugged
 in again. One run has a USB network adapter (net.rs) next to a keyboard and
 gets an address, a name and pings from a network of ours (qemu_lan.py), and
 two log in to an sshd on this computer (ssh.rs, qemu_ssh.py). Four have an
-SD card (sd.rs), one of them with a FAT32 volume made by macOS. One more saves files on
-such a card and is stopped while it does, and two read their settings from one: a
+SD card (sd.rs), one of them with a FAT32 volume made by macOS. Two more save files on
+such a card from the main loop (files.rs) while keys are typed; one is stopped
+while it does and the other loses its card. Two read their settings from one: a
 good file, with which the terminal logs in to sshd, and one with mistakes. The others
 have none. QEMU
 has no LAN9512, so that chip's driver is not part of this.
@@ -450,28 +451,43 @@ def fsck(card: pathlib.Path) -> list[str]:
     return [line for line in said.splitlines() if not re.match(fine, line)]
 
 
+def boot_card(tmp: str) -> pathlib.Path:
+    """A card made by macOS with a `config.txt`."""
+    files, card = pathlib.Path(tmp) / "files", pathlib.Path(tmp) / "card.img"
+    files.mkdir()
+    shutil.copyfile(DEFAULT_IMAGE.parents[1] / "boot" / "config.txt", files / "config.txt")
+    make_card(card, files, 128)
+    return card
+
+
+SAVED = (r"sd-write-test: at save \d+, [1-9]\d* saves, \d+ ms each, longest \d+ ms, "
+         r"longest step \d+ us, 0 repeated, file and backup right\n")
+KEYBOARD = ("-device", "usb-kbd,usb_version=2,port=1")
+
+
 def sd_write(image: pathlib.Path) -> tuple[str | None, str]:
-    """Files are saved over and over. QEMU is stopped in the middle, twice: the
-    next boot must find a whole file, and macOS nothing worse than clusters that
-    no file uses."""
+    """Files are saved over and over while the main loop runs. QEMU is stopped in
+    the middle, twice: the next boot must find a whole file, and macOS nothing worse
+    than clusters that no file uses. The last time keys are typed meanwhile."""
     with tempfile.TemporaryDirectory() as tmp:
-        files, card = pathlib.Path(tmp) / "files", pathlib.Path(tmp) / "card.img"
-        files.mkdir()
-        shutil.copyfile(DEFAULT_IMAGE.parents[1] / "boot" / "config.txt", files / "config.txt")
-        make_card(card, files, 128)
+        card = boot_card(tmp)
         texts = []
         found = r"sd-write-test: found the file of save {}, the backup of save {}, both whole"
         some = r"Some\(\d+\)"
-        for want, until in (
-            ([found.format("None", "None")], "sd-write-test: at save"),
-            ([found.format(some, some)], "sd-write-test: at save"),
-            ([found.format(some, some),
-              r"sd-write-test: \d+ saves, \d+ ms each, longest \d+ ms, longest poll \d+ us, file and backup right",
-              r"sd-write-test: done, 0 reads or writes repeated", MAIN_LOOP], "timer overflows"),
+        at = "sd-write-test: at save"
+        for want, until, then in (
+            ([found.format("None", "None")], at, ()),
+            ([found.format(some, some)], at, ()),
+            ([found.format(some, some), SAVED, r"key: 0x04 down", r"key: 0x04 up", SAVED,
+              r"key: 0x05 down", r"key: 0x05 up", SAVED, MAIN_LOOP,
+              r"main loop: sd card avg \d+ max \d+ us per frame \([1-9]\d* frames, 0 overruns\)\n"],
+             "sd-write-test: end",
+             ((at, "sendkey a"), (at, "sendkey b"), (at, ""), ("main loop: sd card", ""),
+              ("overruns)", "quit"))),
         ):
             text = boot(
-                image, "vts.run=sd-write-test vts.mode=hello", until, timeout_s=50,
-                options=("-drive", f"if=sd,format=raw,file={card}"),
+                image, "vts.run=sd-write-test vts.keylog=on vts.mode=hello", until, timeout_s=50,
+                options=("-drive", f"if=sd,format=raw,file={card}", *KEYBOARD), then=then,
             )
             texts.append(text)
             said = fsck(card)
@@ -480,6 +496,24 @@ def sd_write(image: pathlib.Path) -> tuple[str | None, str]:
             if missing:
                 return missing, "\n".join(texts)
     return None, "\n".join(texts)
+
+
+def sd_write_pulled(image: pathlib.Path) -> tuple[str | None, str]:
+    """The card is taken out while files are saved: that ends with an error, again and
+    again, and the terminal goes on."""
+    with tempfile.TemporaryDirectory() as tmp:
+        text = boot(
+            image, "vts.run=sd-write-test vts.keylog=on vts.mode=hello", "key: 0x04 up", timeout_s=50,
+            options=("-drive", f"if=sd,id=card,format=raw,file={boot_card(tmp)}", *KEYBOARD),
+            then=(
+                ("sd-write-test: at save", "drive_del card"), ("sd-write-test: error", ""),
+                ("sd-write-test: error", ""), ("timer overflows", "sendkey a"),
+            ),
+        )
+    return check(text, [
+        SAVED, r"sd-write-test: error after \d+ ms: .*\n",
+        r"sd-write-test: error after \d+ ms: there is no SD card\. ", MAIN_LOOP, r"key: 0x04 up",
+    ]), text
 
 
 def display_test(image: pathlib.Path) -> tuple[str | None, str]:
@@ -562,6 +596,7 @@ def main() -> int:
         ("SSH login refused", lambda: ssh_refused(image)),
         ("USB keyboard on the root port", lambda: usb_keyboard_on_root(image)),
         ("SD card, files saved (vts.run=sd-write-test)", lambda: sd_write(image)),
+        ("SD card pulled out while files are saved", lambda: sd_write_pulled(image)),
         ("SD card, SDHC", lambda: sd_card(image, 4096, "SDHC/SDXC")),
         ("SD card, SDSC", lambda: sd_card(image, 1024, "SDSC")),
         ("SD card with FAT32", lambda: sd_files(image)),

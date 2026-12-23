@@ -38,6 +38,7 @@ use vts_term::Alacritty;
 
 use crate::display::{self, FbCopy, FbDisplay};
 use crate::fb::{self, Framebuffer};
+use crate::files::Files;
 use crate::input::Input;
 use crate::text::{self, Line};
 use crate::{console, heap, led, note, surface, timer, uart, usb, watchdog};
@@ -50,6 +51,11 @@ const PARSER_BUDGET_US: u32 = 4_000;
 /// Keyboard (0.5 ms) and USB (1 ms) together.
 const INPUT_BUDGET_US: u32 = 1_500;
 const NETWORK_BUDGET_US: u32 = 3_000;
+/// The SD card, only while a file is read or saved.
+const FILES_BUDGET_US: u32 = 1_000;
+/// While the loop has nothing to do, USB and the network have their turn after
+/// this much work on a file.
+const FILES_SLICE_US: u64 = 100;
 /// The panel shows at most 30 frames per second, so a new screen state is
 /// drawn at most that often; a drawing that ran out of time goes on in
 /// the next loop frame.
@@ -141,6 +147,8 @@ struct Window {
     state: PhaseStats,
     parser: PhaseStats,
     network: PhaseStats,
+    /// Only the frames in which there was a job.
+    files: PhaseStats,
     /// Loop work per frame, without the sleep.
     frame: PhaseStats,
     bytes: usize,
@@ -160,6 +168,7 @@ impl Window {
             state: self.state.take_window(),
             parser: self.parser.take_window(),
             network: self.network.take_window(),
+            files: self.files.take_window(),
             frame: self.frame.take_window(),
             bytes: core::mem::take(&mut self.bytes),
             complete: core::mem::take(&mut self.complete),
@@ -230,6 +239,7 @@ pub fn run(
     copy: FbCopy,
     two_pages: bool,
     mut input: Input,
+    mut files: Option<Files>,
     settings: &Settings,
     problems: &Problems,
 ) -> ! {
@@ -501,7 +511,18 @@ pub fn run(
         win.network
             .record((timer::now() - start) as u32, NETWORK_BUDGET_US);
 
-        // 6. Timers, then sleep until the next frame or timer.
+        // 5. The SD card, if there is a job for it.
+        if let Some(files) = &mut files
+            && files.busy()
+        {
+            note::set(Reason::Running(Phase::SdCard));
+            let start = timer::now();
+            files.poll(start + u64::from(FILES_BUDGET_US));
+            win.files
+                .record((timer::now() - start) as u32, FILES_BUDGET_US);
+        }
+
+        // 7. Timers, then sleep until the next frame or timer.
         note::set(Reason::Running(Phase::Timers));
         let now = timer::now();
         while let Some(id) = timers.pop_expired(now) {
@@ -539,6 +560,9 @@ pub fn run(
                             input.keyboards(),
                         );
                         input.log_network(&mut serial);
+                        if last.files.runs > 0 {
+                            log_files(&mut serial, &last.files);
+                        }
                     }
                     now + LOG_US
                 }
@@ -571,6 +595,11 @@ pub fn run(
         {
             let _ = serial.write_str(line.as_str());
         }
+        if serial.is_empty()
+            && let Some(line) = files.as_mut().and_then(Files::event_line)
+        {
+            let _ = serial.write_str(line.as_str());
+        }
         serial.send();
         win.frame
             .record((timer::now() - frame_start) as u32, FRAME_US as u32);
@@ -590,6 +619,14 @@ pub fn run(
             input.poll_usb();
             note::set(Reason::Running(Phase::Network));
             input.network(wake, &mut serial);
+            // The card has no interrupt, so with a job there is no sleep.
+            if let Some(files) = &mut files
+                && files.busy()
+            {
+                note::set(Reason::Running(Phase::SdCard));
+                files.poll(wake.min(timer::now() + FILES_SLICE_US));
+                continue;
+            }
             note::set(Reason::Running(Phase::Timers));
             let until = input.next_deadline().map_or(wake, |t| t.min(wake));
             timer::sleep_unless(until, usb::finished);
@@ -838,6 +875,17 @@ fn log(
         in_use() >> 10,
         dropped_lines,
         timer_overflows,
+    );
+}
+
+fn log_files(out: &mut SerialLine, files: &PhaseStats) {
+    let _ = write!(
+        out,
+        "main loop: sd card avg {} max {} us per frame ({} frames, {} overruns)\r\n",
+        files.average_us(),
+        files.max_us,
+        files.runs,
+        files.overruns,
     );
 }
 
