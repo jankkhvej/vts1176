@@ -3,6 +3,7 @@
 #include <stdint.h>
 typedef unsigned int u_int;
 typedef uint8_t u_int8_t;
+typedef uint16_t u_int16_t;
 typedef uint32_t u_int32_t;
 typedef uint64_t u_int64_t;
 #define __BEGIN_DECLS

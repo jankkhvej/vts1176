@@ -26,6 +26,8 @@ fn main() {
             "sys/crypto/poly1305.c".into(),
             "lib/libc/hash/sha256.c".into(),
             "lib/libc/hash/sha512.c".into(),
+            "lib/libc/crypt/blowfish.c".into(),
+            "lib/libutil/bcrypt_pbkdf.c".into(),
             "lib/libcrypto/curve25519/curve25519-generic.c".into(),
             // The two files called curve25519.c need different object names.
             here.join("c/libressl_curve25519.c"),
@@ -46,6 +48,8 @@ fn main() {
             "-Wno-unused",
             // Attributes only OpenBSD's compiler knows (__bounded__).
             "-Wno-unknown-attributes",
+            // bcrypt_pbkdf.c hashes a `char *`.
+            "-Wno-pointer-sign",
         ],
     });
 }
