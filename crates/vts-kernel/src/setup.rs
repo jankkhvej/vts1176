@@ -73,6 +73,8 @@ impl Setup {
             screen: Alacritty::new(cols, rows, cell_px),
             waiting: false,
         });
+        // Now, or the user would see an empty screen first.
+        self.draw();
         self.say("open");
     }
 
