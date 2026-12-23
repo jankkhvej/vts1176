@@ -448,6 +448,17 @@ name = "vts-core"
 version = "0.1.0"
 
 [[package]]
+name = "vts-crypto"
+version = "0.1.0"
+
+[[package]]
+name = "vts-crypto-check"
+version = "0.1.0"
+dependencies = [
+ "vts-crypto",
+]
+
+[[package]]
 name = "vts-desktop"
 version = "0.1.0"
 dependencies = [
@@ -463,6 +474,7 @@ dependencies = [
  "rlsf",
  "vts-board",
  "vts-core",
+ "vts-crypto",
  "vts-term",
  "vts-usb",
  "vts-xarxa",

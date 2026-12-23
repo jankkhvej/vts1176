@@ -4,6 +4,8 @@ members = [
     "crates/vts-alacritty",
     "crates/vts-board",
     "crates/vts-core",
+    "crates/vts-crypto",
+    "crates/vts-crypto-check",
     "crates/vts-desktop",
     "crates/vts-kernel",
     "crates/vts-term",
@@ -17,6 +19,8 @@ default-members = [
     "crates/vts-alacritty",
     "crates/vts-board",
     "crates/vts-core",
+    "crates/vts-crypto",
+    "crates/vts-crypto-check",
     "crates/vts-desktop",
     "crates/vts-term",
     "crates/vts-usb",
@@ -33,6 +37,7 @@ publish = false
 [workspace.dependencies]
 vts-board = { path = "crates/vts-board" }
 vts-core = { path = "crates/vts-core" }
+vts-crypto = { path = "crates/vts-crypto" }
 vts-usb = { path = "crates/vts-usb" }
 
 [profile.release]

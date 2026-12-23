@@ -18,6 +18,11 @@ vts-core v0.1.0 (./crates/vts-core)
 
 vts-core v0.1.0 (./crates/vts-core)
 
+vts-crypto v0.1.0 (./crates/vts-crypto)
+
+vts-crypto-check v0.1.0 (./crates/vts-crypto-check)
+└── vts-crypto v0.1.0 (./crates/vts-crypto)
+
 vts-desktop v0.1.0 (./crates/vts-desktop)
 ├── minifb v0.29.1
 │   ├── raw-window-handle v0.6.2
@@ -38,13 +43,22 @@ vts-kernel v0.1.0 (./crates/vts-kernel)
 │   └── rustversion v1.0.23 (proc-macro)
 ├── vts-board v0.1.0 (./crates/vts-board)
 ├── vts-core v0.1.0 (./crates/vts-core)
-└── vts-term v0.1.0 (./crates/vts-term) (*)
+├── vts-crypto v0.1.0 (./crates/vts-crypto)
+├── vts-term v0.1.0 (./crates/vts-term) (*)
+├── vts-usb v0.1.0 (./crates/vts-usb)
+│   └── vts-core v0.1.0 (./crates/vts-core)
+└── vts-xarxa v0.15.0 (./crates/vts-xarxa)
+    └── bitflags v2.13.2
 [build-dependencies]
 └── vts-core v0.1.0 (./crates/vts-core)
 
 vts-term v0.1.0 (./crates/vts-term) (*)
 
+vts-usb v0.1.0 (./crates/vts-usb) (*)
+
 vts-vte v0.15.0 (./crates/vts-vte) (*)
+
+vts-xarxa v0.15.0 (./crates/vts-xarxa) (*)
 
 # cargo tree --workspace --exclude vts-kernel --target aarch64-apple-darwin --edges normal,build
 
@@ -64,6 +78,11 @@ vts-board v0.1.0 (./crates/vts-board)
 
 vts-core v0.1.0 (./crates/vts-core)
 
+vts-crypto v0.1.0 (./crates/vts-crypto)
+
+vts-crypto-check v0.1.0 (./crates/vts-crypto-check)
+└── vts-crypto v0.1.0 (./crates/vts-crypto)
+
 vts-desktop v0.1.0 (./crates/vts-desktop)
 ├── minifb v0.29.1
 │   ├── raw-window-handle v0.6.2
@@ -79,4 +98,10 @@ vts-desktop v0.1.0 (./crates/vts-desktop)
 
 vts-term v0.1.0 (./crates/vts-term) (*)
 
+vts-usb v0.1.0 (./crates/vts-usb)
+└── vts-core v0.1.0 (./crates/vts-core)
+
 vts-vte v0.15.0 (./crates/vts-vte) (*)
+
+vts-xarxa v0.15.0 (./crates/vts-xarxa)
+└── bitflags v2.13.2

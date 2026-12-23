@@ -9,7 +9,8 @@
 //! display test (framebuffer sizes and font scales, see demo.rs) instead
 //! of the main loop, `vts.run=pan-test` the smooth-scroll experiment
 //! (pan.rs), `vts.run=fb-bench` the memory and drawing timings
-//! (fbbench.rs), `vts.run=all` the bench, one pass of the pan test and
+//! (fbbench.rs), `vts.run=crypto-bench` a check and timings of the
+//! cryptography (cryptobench.rs), `vts.run=all` the memory bench, one pass of the pan test and
 //! then the main loop; `vts.rotate=0|90|180|270` turns the terminal (270 by
 //! default, the panel's landscape mounting) and `vts.fbcopy=bursts|memcpy`
 //! picks how it copies pixels to the framebuffer (display.rs).
@@ -25,6 +26,7 @@ extern crate alloc;
 mod atags;
 mod console;
 mod cpu;
+mod cryptobench;
 mod demo;
 mod display;
 mod edid;
@@ -203,6 +205,9 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             last_reset.as_str(),
             console::take_framebuffer(),
         )
+    }
+    if arg("vts.run") == Some("crypto-bench") {
+        cryptobench::run()
     }
     if arg("vts.run") == Some("pan-test") {
         pan::run(console::take_framebuffer(), false);

@@ -10,7 +10,9 @@ engine check (engine.rs) fills the scrollback, trims it and frees it all,
 and that the main loop (mainloop.rs) draws on two pages and logs its
 timings; `vts.pages=1` must keep it to one. More
 runs check that `vts.run=display-test` still starts the display test, that
-`vts.run=fb-bench` (fbbench.rs) runs to the end, and that `vts.run=all`
+`vts.run=fb-bench` (fbbench.rs) runs to the end, that
+`vts.run=crypto-bench` (cryptobench.rs) finds the cryptography giving the
+right results and leaving nothing on the stack, and that `vts.run=all`
 goes from the bench through one pass of the pan test (pan.rs) to the main
 loop. Two runs type on a USB keyboard (input.rs, usb.rs) through QEMU's
 monitor, one of them behind a hub and with a keyboard unplugged and plugged
@@ -242,6 +244,21 @@ def fb_bench(image: pathlib.Path) -> tuple[str | None, str]:
     ]), text
 
 
+def crypto_bench(image: pathlib.Path) -> tuple[str | None, str]:
+    """The ARM code of the cryptography gives the value that the tests on the
+    Mac computed with two implementations, and wipes its stack."""
+    text = boot(image, "vts.run=crypto-bench", "crypto-bench: done", timeout_s=60)
+    missing = check(text, [
+        r"crypto-bench: self-test ok, \d+ rounds",
+        r"X25519 shared secret: \d+ us",
+        r"Ed25519 sign: \d+ us",
+        r"packet of 32 KB: \d+ us",
+        r"crypto-bench: done",
+    ])
+    left = re.search(r"crypto-bench: (?!Ed25519 verify).*, [1-9]\d* words left", text)
+    return missing or (left and f"a clean stack: {left[0]}"), text
+
+
 def whole_board_test(image: pathlib.Path) -> tuple[str | None, str]:
     """One boot for a whole board test: the bench, one pass of the pan test
     (three speeds of 15 s), then the main loop."""
@@ -276,6 +293,7 @@ def main() -> int:
         ("boot without fault (engine check, main loop)", lambda: normal_boot(image)),
         ("one page (vts.pages=1)", lambda: one_page(image)),
         ("fb bench (vts.run=fb-bench)", lambda: fb_bench(image)),
+        ("cryptography (vts.run=crypto-bench)", lambda: crypto_bench(image)),
         ("USB keyboard behind a hub", lambda: usb_keyboard(image)),
         ("USB network adapter and keyboard", lambda: usb_network(image)),
         ("USB keyboard on the root port", lambda: usb_keyboard_on_root(image)),

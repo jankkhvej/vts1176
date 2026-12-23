@@ -19,11 +19,13 @@ It also writes cargo-tree.txt: the dependency tree per platform, checked in
 so that every change to it shows up in review. Finally it checks
 supply-chain/audits.toml: every compiled crate needs an audit entry matching
 its version and checksum, and crates linked into kernel.img need a full one.
+The C code and test data in third_party/ must match the SHA256SUMS file in
+each directory, with no file missing or extra.
 
 Run from anywhere inside the repository, with network access:
 
     scripts/vendor.py           # re-vendor, write cargo-tree.txt, check audits
-    scripts/vendor.py --check   # only check audits (offline)
+    scripts/vendor.py --check   # only check audits and third_party/ (offline)
 
 Needs Python 3.11 or newer (tomllib) and nothing outside the standard
 library.
@@ -50,6 +52,9 @@ VENDOR = ROOT / "vendor"
 TREE = ROOT / "cargo-tree.txt"
 AUDITS = ROOT / "supply-chain" / "audits.toml"
 LOCK = ROOT / "Cargo.lock"
+THIRD_PARTY = ROOT / "third_party"
+# Ours; every other file in a third_party/ directory comes from upstream.
+OWN_FILES = {"README.md", "SHA256SUMS"}
 # The crate that becomes kernel.img; everything it links must be read in full.
 KERNEL = "vts-kernel"
 
@@ -177,6 +182,37 @@ def report_audits(used: set[tuple[str, str]]) -> None:
     print(f"{AUDITS.relative_to(ROOT)}: all {len(used)} compiled crates audited")
 
 
+def check_third_party() -> None:
+    """Every upstream file is listed in SHA256SUMS and unchanged."""
+    problems = []
+    count = 0
+    for directory in sorted(p for p in THIRD_PARTY.iterdir() if p.is_dir()):
+        listed = {}
+        for line in (directory / "SHA256SUMS").read_text().splitlines():
+            digest, name = line.split("  ", 1)
+            listed[name] = digest
+        found = {
+            str(p.relative_to(directory)): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in directory.rglob("*") if p.is_file()
+        }
+        for name in OWN_FILES:
+            found.pop(name, None)
+        for name in sorted(listed.keys() | found.keys()):
+            if name not in found:
+                problems.append(f"{directory.name}/{name}: missing")
+            elif name not in listed:
+                problems.append(f"{directory.name}/{name}: not in SHA256SUMS")
+            elif listed[name] != found[name]:
+                problems.append(f"{directory.name}/{name}: changed")
+        count += len(found)
+    if problems:
+        print(f"third_party/: {len(problems)} problem(s)")
+        for p in problems:
+            print(f"  {p}")
+        raise SystemExit(1)
+    print(f"third_party/: all {count} files as upstream")
+
+
 def stub_manifest(text: str) -> str:
     """Cargo.toml without the tables and keys a stub cannot satisfy."""
     out = []
@@ -226,6 +262,7 @@ def stub(path: pathlib.Path) -> None:
 
 def main() -> None:
     if sys.argv[1:] == ["--check"]:
+        check_third_party()
         report_audits(used_packages())
         return
     if sys.argv[1:]:
@@ -274,6 +311,7 @@ def main() -> None:
     for name in stubbed:
         print(f"  stub: {name}")
     print(f"{TREE.name}: written")
+    check_third_party()
     report_audits(used)
 
 
