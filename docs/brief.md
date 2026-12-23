@@ -193,7 +193,9 @@ In QEMU (`qemu-faults.py` with the small network in `qemu_lan.py`) the kernel ge
 
 On the board (23 Dec 2026), with a computer that shares its internet connection over the cable: address and DNS servers come from DHCP, a name is looked up, and the random number generator works. Pings of 56 and 1472 bytes, 7 a second together, are answered in 1.5 and 1.9 ms (median of the first two and a half minutes), 13 ms at most; none was lost except while the cable was out. After the cable is back the kernel gets its address again by itself. A keyboard was typed on meanwhile: no USB errors and no bad frames. The network phase takes 41 µs at most, far below its 3 ms. The parser went over its 4 ms three times in the demo of full pages, as it did two or three times in recordings from before the stack.
 
-IPv6 has not been on the board yet. Still missing in the stack: a limit on ICMP answers and path MTU discovery.
+IPv6 on the board (23 Dec 2026, same setup): both addresses, the DNS server from the advertisements and the IPv6 addresses of a name are there after the start, and again by themselves after the cable was out. So the multicast filter of the LAN9512 lets the right groups through. Pings of 56 bytes to both addresses for six minutes: none was lost except around the time the cable was out, and the first answer after it took up to 0.4 s. Unfragmented pings of up to 1452 bytes came back with the right data. No USB errors, no bad frames, no phase over its time, 8 µs at most for the network phase. With key logging on, fast typing overfilled the serial log once and it dropped 81 pieces.
+
+Still missing in the stack: a limit on ICMP answers, path MTU discovery and putting fragments together. The last one shows with macOS: its `ping6` splits everything above 1280 bytes unless told otherwise (`-m`, as root), so `ping6 -s 1233` and larger gets no answer.
 
 ### Reusing FreeBSD’s Pi drivers
 
