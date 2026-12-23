@@ -99,7 +99,7 @@ fn run(card: &Path) -> Result<Draft, Box<dyn Error>> {
             menu.job_done(work(card, job));
             continue;
         }
-        if menu.is_closed() {
+        if menu.is_closed() || menu.wants_restart() {
             return Ok(menu.into_draft());
         }
         let n = stdin().read(&mut bytes)?;

@@ -11,6 +11,7 @@ use vts_core::settings::{FontSize, Settings};
 use vts_core::strings::{Locale, Setup};
 use vts_core::{CursorShape, Rgb};
 
+use crate::display::Mode;
 use crate::edit::{list, quoted};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,6 +32,10 @@ pub enum Item {
     CursorBlink,
     /// Opens the page with the colours.
     Colors,
+    /// Opens the page with the display modes.
+    Display,
+    /// Not in the settings, but in `config.txt`.
+    Mode(Mode),
     Layouts,
     Switch,
     SetupF3,
@@ -53,6 +58,7 @@ pub enum Row {
 pub enum Page {
     Main,
     Colors,
+    Display,
 }
 
 impl Page {
@@ -70,7 +76,15 @@ impl Page {
             Page::Main => {
                 rows.push(Row::Item(Save));
                 rows.extend(part(s.host, &[Name, Port, User, OwnKey, ForgetHost]));
-                let terminal = [Language, Font, Rotation, Cursor, CursorBlink, Colors];
+                let terminal = [
+                    Language,
+                    Font,
+                    Rotation,
+                    Cursor,
+                    CursorBlink,
+                    Colors,
+                    Display,
+                ];
                 rows.extend(part(s.terminal, &terminal));
                 rows.extend(part(s.keyboard, &[Layouts, Switch, SetupF3]));
                 rows.extend(part(s.network, &[Address, Router, Dns, Ipv6]));
@@ -79,6 +93,10 @@ impl Page {
                 rows.extend([Row::Item(Back), Row::Gap]);
                 rows.extend([Foreground, Background].map(Row::Item));
                 rows.extend((0..16).map(|i| Row::Item(Color(i))));
+            }
+            Page::Display => {
+                rows.extend([Row::Item(Back), Row::Gap]);
+                rows.extend(crate::display::Mode::ALL.map(|m| Row::Item(Mode(m))));
             }
         }
         rows
@@ -127,9 +145,13 @@ impl Item {
     /// Section and key in the file. `None` for what is not a setting.
     pub fn place(self) -> Option<(&'static str, &'static str)> {
         Some(match self {
-            Item::Save | Item::Back | Item::Colors | Item::OwnKey | Item::ForgetHost => {
-                return None;
-            }
+            Item::Save
+            | Item::Back
+            | Item::Colors
+            | Item::OwnKey
+            | Item::ForgetHost
+            | Item::Display
+            | Item::Mode(_) => return None,
             Item::Name => ("host", "name"),
             Item::Port => ("host", "port"),
             Item::User => ("host", "user"),
@@ -166,6 +188,10 @@ impl Item {
             Item::Cursor => s.cursor,
             Item::CursorBlink => s.cursor_blink,
             Item::Colors => s.colors,
+            Item::Display => s.display,
+            Item::Mode(Mode::Auto) => s.automatic,
+            Item::Mode(Mode::Native) => "1536x2048, 30 Hz",
+            Item::Mode(Mode::Half) => "768x1024, 60 Hz",
             Item::Layouts => s.layouts,
             Item::Switch => s.switch,
             Item::SetupF3 => s.setup_f3,
@@ -189,6 +215,8 @@ impl Item {
             Item::Language => s.hint_language,
             Item::Font => s.hint_font,
             Item::Cursor | Item::CursorBlink => s.hint_cursor,
+            Item::Display => s.hint_display,
+            Item::Mode(_) => s.hint_mode,
             Item::Layouts => s.hint_layouts,
             Item::SetupF3 => s.hint_setup_f3,
             Item::Address => s.hint_address,

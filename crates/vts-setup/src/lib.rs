@@ -6,7 +6,8 @@
 //! result. So the menu cannot show anything else than what the terminal will do, and all
 //! that people wrote in the file stays.
 //!
-//! It also makes the terminal's SSH key (`new_key`) and forgets the key of a host.
+//! It also makes the terminal's SSH key (`new_key`), forgets the key of a host, and changes
+//! the display mode in the firmware's `config.txt` ([`display`]).
 //!
 //! The file is read when the menu opens and once more just before it is saved, because the
 //! card may have been changed on a computer in between.
@@ -18,6 +19,7 @@
 
 extern crate alloc;
 
+pub mod display;
 pub mod edit;
 mod field;
 mod item;

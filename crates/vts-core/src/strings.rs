@@ -162,6 +162,8 @@ pub struct Setup {
     pub cursor: &'static str,
     pub cursor_blink: &'static str,
     pub colors: &'static str,
+    /// Not in `terminal.toml`, but in the firmware's `config.txt`.
+    pub display: &'static str,
     pub layouts: &'static str,
     pub switch: &'static str,
     pub setup_f3: &'static str,
@@ -179,6 +181,8 @@ pub struct Setup {
     /// In place of a value.
     pub from_network: &'static str,
     pub not_set: &'static str,
+    /// The display mode that `config.txt` asks for.
+    pub in_use: &'static str,
     pub block: &'static str,
     pub underline: &'static str,
     pub bar: &'static str,
@@ -190,6 +194,8 @@ pub struct Setup {
     pub hint_language: &'static str,
     pub hint_font: &'static str,
     pub hint_cursor: &'static str,
+    pub hint_display: &'static str,
+    pub hint_mode: &'static str,
     pub hint_layouts: &'static str,
     pub hint_setup_f3: &'static str,
     pub hint_address: &'static str,
@@ -204,10 +210,14 @@ pub struct Setup {
     pub ask_save: &'static str,
     /// After the name of the host.
     pub ask_forget_host: &'static str,
+    pub ask_display: &'static str,
     pub saving: &'static str,
     /// Followed by the reason.
     pub not_saved: &'static str,
     pub host_forgotten: &'static str,
+    /// Before the display mode.
+    pub save_first: &'static str,
+    pub restarting: &'static str,
 }
 
 const EN: Strings = Strings {
@@ -287,6 +297,7 @@ const EN: Strings = Strings {
         cursor: "Cursor",
         cursor_blink: "Cursor blinks",
         colors: "Colours",
+        display: "Display mode",
         layouts: "Layouts",
         switch: "Next layout with",
         setup_f3: "Ctrl+Shift+F3 opens this menu",
@@ -302,6 +313,7 @@ const EN: Strings = Strings {
         automatic: "automatic",
         from_network: "from the network (DHCP)",
         not_set: "not set",
+        in_use: "in use",
         block: "block",
         underline: "underline",
         bar: "bar",
@@ -312,6 +324,8 @@ const EN: Strings = Strings {
         hint_language: "Texts of the terminal, and LANG for the host.",
         hint_font: "Automatic: 16x32 on screens at least 1600 pixels wide, otherwise 8x16.",
         hint_cursor: "Until a program on the host asks for another one.",
+        hint_display: "Resolution of the screen. A new one needs a restart.",
+        hint_mode: "If the screen stays black: on a computer, replace config.txt on the SD card with config.txt.bak.",
         hint_layouts: "us, uk, ua and pl, in the order of switching. The first one is active at the start.",
         hint_setup_f3: "Print Screen (F13 on Apple keyboards) always opens it.",
         hint_address: "Address and prefix length, like 192.0.2.10/24. Empty: ask the network (DHCP).",
@@ -324,9 +338,12 @@ const EN: Strings = Strings {
         wrong_value: "This value is not possible.",
         ask_save: "Save the changes? Y: yes, N: no, Esc: go on here",
         ask_forget_host: "Forget the key of this host? Y: yes, N: no.",
+        ask_display: "Restart with this display mode? A connection is lost. Y: yes, N: no.",
         saving: "Saving...",
         not_saved: "The changes were not saved and count only until the terminal is switched off:",
         host_forgotten: "The key is forgotten. The terminal asks about it at the next connection.",
+        save_first: "Save the other changes first.",
+        restarting: "Saved. The terminal restarts...",
     },
 };
 
@@ -407,6 +424,7 @@ const UK: Strings = Strings {
         cursor: "Курсор",
         cursor_blink: "Курсор блимає",
         colors: "Кольори",
+        display: "Режим екрана",
         layouts: "Розкладки",
         switch: "Наступна розкладка",
         setup_f3: "Ctrl+Shift+F3 відкриває це меню",
@@ -422,6 +440,7 @@ const UK: Strings = Strings {
         automatic: "автоматично",
         from_network: "з мережі (DHCP)",
         not_set: "не задано",
+        in_use: "діє зараз",
         block: "блок",
         underline: "підкреслення",
         bar: "риска",
@@ -432,6 +451,8 @@ const UK: Strings = Strings {
         hint_language: "Тексти термінала та LANG для хоста.",
         hint_font: "Автоматично: 16x32 на екранах завширшки від 1600 пікселів, інакше 8x16.",
         hint_cursor: "Доки програма на хості не попросить інший.",
+        hint_display: "Роздільність екрана. Нова потребує перезапуску.",
+        hint_mode: "Якщо екран лишиться чорним: на комп'ютері замініть config.txt на SD-карті файлом config.txt.bak.",
         hint_layouts: "us, uk, ua та pl у порядку перемикання. Перша діє від початку.",
         hint_setup_f3: "Print Screen (F13 на клавіатурах Apple) відкриває його завжди.",
         hint_address: "Адреса й довжина префікса, наприклад 192.0.2.10/24. Порожньо: запитати мережу (DHCP).",
@@ -444,9 +465,12 @@ const UK: Strings = Strings {
         wrong_value: "Таке значення неможливе.",
         ask_save: "Зберегти зміни? Y: так, N: ні, Esc: продовжити тут",
         ask_forget_host: "Забути ключ цього хоста? Y: так, N: ні.",
+        ask_display: "Перезапустити з цим режимом екрана? З'єднання буде втрачено. Y: так, N: ні.",
         saving: "Збереження...",
         not_saved: "Зміни не збережено, вони діють лише до вимкнення термінала:",
         host_forgotten: "Ключ забуто. Термінал запитає про нього під час наступного з'єднання.",
+        save_first: "Спершу збережіть інші зміни.",
+        restarting: "Збережено. Термінал перезапускається...",
     },
 };
 
@@ -527,6 +551,7 @@ const PL: Strings = Strings {
         cursor: "Kursor",
         cursor_blink: "Kursor miga",
         colors: "Kolory",
+        display: "Tryb ekranu",
         layouts: "Układy",
         switch: "Następny układ",
         setup_f3: "Ctrl+Shift+F3 otwiera to menu",
@@ -542,6 +567,7 @@ const PL: Strings = Strings {
         automatic: "automatycznie",
         from_network: "z sieci (DHCP)",
         not_set: "nie ustawiono",
+        in_use: "używany teraz",
         block: "blok",
         underline: "podkreślenie",
         bar: "kreska",
@@ -552,6 +578,8 @@ const PL: Strings = Strings {
         hint_language: "Teksty terminala i LANG dla hosta.",
         hint_font: "Automatycznie: 16x32 na ekranach o szerokości od 1600 pikseli, w innym razie 8x16.",
         hint_cursor: "Dopóki program na hoście nie poprosi o inny.",
+        hint_display: "Rozdzielczość ekranu. Nowa wymaga ponownego uruchomienia.",
+        hint_mode: "Jeśli ekran pozostanie czarny: na komputerze zastąp config.txt na karcie SD plikiem config.txt.bak.",
         hint_layouts: "us, uk, ua i pl w kolejności przełączania. Pierwszy działa od startu.",
         hint_setup_f3: "Print Screen (F13 na klawiaturach Apple) otwiera je zawsze.",
         hint_address: "Adres i długość prefiksu, np. 192.0.2.10/24. Puste: zapytaj sieć (DHCP).",
@@ -564,9 +592,12 @@ const PL: Strings = Strings {
         wrong_value: "Taka wartość jest niemożliwa.",
         ask_save: "Zapisać zmiany? Y: tak, N: nie, Esc: zostań tutaj",
         ask_forget_host: "Zapomnieć klucz tego hosta? Y: tak, N: nie.",
+        ask_display: "Uruchomić ponownie z tym trybem ekranu? Połączenie zostanie przerwane. Y: tak, N: nie.",
         saving: "Zapisywanie...",
         not_saved: "Zmiany nie zostały zapisane i działają tylko do wyłączenia terminala:",
         host_forgotten: "Klucz został zapomniany. Terminal zapyta o niego przy następnym połączeniu.",
+        save_first: "Najpierw zapisz inne zmiany.",
+        restarting: "Zapisano. Terminal uruchamia się ponownie...",
     },
 };
 

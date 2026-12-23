@@ -23,12 +23,14 @@ pub enum Reason {
     },
     /// Stopped by a Rust panic while in this phase.
     Panic(Phase),
+    /// The user wanted a restart, for a new display mode.
+    Restart(Phase),
 }
 
 impl Reason {
     pub fn phase(self) -> Phase {
         match self {
-            Reason::Running(phase) | Reason::Panic(phase) => phase,
+            Reason::Running(phase) | Reason::Panic(phase) | Reason::Restart(phase) => phase,
             Reason::Exception { phase, .. } => phase,
         }
     }
@@ -115,6 +117,7 @@ const MAGIC: u32 = 0x5654_5331; // "VTS1"
 const RUNNING: u32 = 1;
 const EXCEPTION: u32 = 2;
 const PANIC: u32 = 3;
+const RESTART: u32 = 4;
 
 // The first word: kind in bits 7:0, phase in 15:8, the fault-test flag in
 // bit 16, stage in 23:20, step in 31:24.
@@ -152,6 +155,7 @@ impl Note {
                 ..
             } => (EXCEPTION, [vector, pc, address]),
             Reason::Panic(_) => (PANIC, [0, 0, 0]),
+            Reason::Restart(_) => (RESTART, [0, 0, 0]),
         };
         let mut first = kind
             | (reason.phase() as u32) << PHASE_SHIFT
@@ -188,6 +192,7 @@ impl Note {
                 address,
             },
             PANIC => Reason::Panic(phase),
+            RESTART => Reason::Restart(phase),
             _ => return None,
         };
         let progress = Progress {
@@ -243,6 +248,7 @@ mod tests {
             Reason::Running(Phase::Render),
             Reason::Panic(Phase::Parser),
             Reason::Running(Phase::Timers),
+            Reason::Restart(Phase::Timers),
         ] {
             for progress in progress {
                 assert_eq!(

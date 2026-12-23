@@ -13,6 +13,7 @@ use vts_crypto::random::Random;
 use vts_files::{Done, Error, Job, Outcome};
 use vts_session::known_hosts;
 
+use crate::display;
 use crate::edit;
 use crate::field::Field;
 use crate::item::{Item, Page, Row};
@@ -132,6 +133,12 @@ enum Card {
     Forget(String),
     /// It has a job of the [`NewKey`].
     Key,
+    /// The display mode is read, to show it or to change it to this one.
+    Display(Option<display::Mode>),
+    /// The file with the new display mode is being saved.
+    SaveDisplay,
+    /// It is saved. Nothing more until the terminal restarts.
+    Restart,
 }
 
 enum Mode {
@@ -141,6 +148,8 @@ enum Mode {
     Ask,
     /// Forget the key of this host? As it is named in the file.
     AskForget(String),
+    /// Restart with this display mode?
+    AskDisplay(display::Mode),
     /// An SSH key is made or shown, in place of the list.
     Key(NewKey),
     Closed,
@@ -151,6 +160,8 @@ pub struct Menu {
     size: (u16, u16),
     page: Page,
     at: Item,
+    /// What `config.txt` asks for, if it is one of ours.
+    display: Option<display::Mode>,
     mode: Mode,
     card: Card,
     job: Option<Job>,
@@ -172,6 +183,7 @@ impl Menu {
             size,
             page: Page::Main,
             at: Item::Save,
+            display: None,
             mode: Mode::Choose,
             card: Card::Look,
             job: Some(read(settings::FILE)),
@@ -185,6 +197,12 @@ impl Menu {
 
     pub fn is_closed(&self) -> bool {
         matches!(self.mode, Mode::Closed)
+    }
+
+    /// The new display mode is on the card: restart the terminal, once nothing else is being
+    /// saved.
+    pub fn wants_restart(&self) -> bool {
+        matches!(self.card, Card::Restart)
     }
 
     /// For the next time.
@@ -287,6 +305,16 @@ impl Menu {
                 Key::Text("n" | "N" | "т" | "Т") | Key::Escape => self.mode = Mode::Choose,
                 _ => {}
             },
+            Mode::AskDisplay(mode) => match key {
+                Key::Text("y" | "Y" | "н" | "Н") => {
+                    self.card = Card::Display(Some(*mode));
+                    self.job = Some(read(display::FILE));
+                    self.message = self.strings().saving.into();
+                    self.mode = Mode::Choose;
+                }
+                Key::Text("n" | "N" | "т" | "Т") | Key::Escape => self.mode = Mode::Choose,
+                _ => {}
+            },
             Mode::Key(_) | Mode::Closed => {}
         }
     }
@@ -301,7 +329,7 @@ impl Menu {
             Key::End => self.move_by(1000),
             Key::Left => self.next(true),
             Key::Right | Key::Text(" ") => self.next(false),
-            Key::Escape if self.page == Page::Colors => self.back(),
+            Key::Escape if self.page != Page::Main => self.back(),
             Key::Escape => self.leave(),
             Key::Enter => match self.at {
                 Item::Save => self.save(),
@@ -318,6 +346,18 @@ impl Menu {
                     self.page = Page::Colors;
                     self.at = Item::Back;
                 }
+                // The first look may still be under way.
+                Item::Display if !matches!(self.card, Card::Idle) => {}
+                // A restart would lose them.
+                Item::Display if self.draft.text() != self.draft.file => {
+                    self.message = self.strings().save_first.into();
+                }
+                Item::Display => {
+                    self.card = Card::Display(None);
+                    self.job = Some(read(display::FILE));
+                }
+                Item::Mode(mode) if self.display == Some(mode) => self.back(),
+                Item::Mode(mode) => self.mode = Mode::AskDisplay(mode),
                 at if at.is_typed() => {
                     let text = at.typed(&parse(self.draft.text().as_bytes()).0);
                     self.mode = Mode::Type(Field::new(&text));
@@ -342,8 +382,11 @@ impl Menu {
     }
 
     fn back(&mut self) {
+        self.at = match self.page {
+            Page::Display => Item::Display,
+            _ => Item::Colors,
+        };
         self.page = Page::Main;
-        self.at = Item::Colors;
     }
 
     /// The next value of the chosen line.
@@ -407,6 +450,9 @@ impl Menu {
         if let Card::Forget(host) = card {
             return self.forget(host, outcome);
         }
+        if let Card::Display(_) | Card::SaveDisplay = card {
+            return self.display(card, outcome);
+        }
         if let Card::Key = card {
             if let Mode::Key(key) = &mut self.mode {
                 self.new_key = key.job_done(outcome);
@@ -465,7 +511,7 @@ impl Menu {
                 self.apply(text);
                 self.mode = Mode::Closed;
             }
-            Card::Idle | Card::Look | Card::Forget(_) | Card::Key => {}
+            _ => {}
         }
     }
 
@@ -488,6 +534,32 @@ impl Menu {
             Ok(Done::Saved) | Err(Error::NO_FILE) => self.strings().host_forgotten.into(),
             Err(e) => format!("{}: {}", known_hosts::FILE, e.text(self.texts())),
         };
+    }
+
+    /// What the card says about the display mode.
+    fn display(&mut self, card: Card, outcome: Outcome) {
+        match (card, outcome) {
+            (Card::Display(None), Ok(Done::Read(file))) => {
+                self.display = display::Mode::of(&file);
+                self.page = Page::Display;
+                self.at = Item::Back;
+            }
+            (Card::Display(Some(mode)), Ok(Done::Read(file))) => {
+                self.job = Some(Job::Save {
+                    path: display::FILE.into(),
+                    bytes: mode.put(&file).into(),
+                    keep_old: true,
+                });
+                self.card = Card::SaveDisplay;
+            }
+            (_, Ok(_)) => {
+                self.message = self.strings().restarting.into();
+                self.card = Card::Restart;
+            }
+            (_, Err(e)) => {
+                self.message = format!("{}: {}", display::FILE, e.text(self.texts()));
+            }
+        }
     }
 
     /// The changes count all the same.
@@ -526,6 +598,7 @@ impl Menu {
             (Mode::Key(_), _) => s.own_key,
             (_, Page::Main) => s.title,
             (_, Page::Colors) => s.colors,
+            (_, Page::Display) => s.display,
         };
         page.at(0);
         let _ = write!(
@@ -593,7 +666,11 @@ impl Menu {
             if let Some(c) = item.color(&values) {
                 let _ = write!(page.out, "\x1b[48;2;{};{};{}m    \x1b[0m ", c.r, c.g, c.b);
             }
-            page.out.push_str(&cut(&item.shown(&values, s), room));
+            let shown = match item {
+                Item::Mode(mode) if self.display == Some(mode) => s.in_use.into(),
+                _ => item.shown(&values, s),
+            };
+            page.out.push_str(&cut(&shown, room));
         }
 
         let footer = rows.saturating_sub(5);
@@ -608,6 +685,7 @@ impl Menu {
         let question;
         let message = match &self.mode {
             Mode::Ask => s.ask_save,
+            Mode::AskDisplay(_) => s.ask_display,
             Mode::AskForget(host) => {
                 question = format!("{host}: {}", s.ask_forget_host);
                 &question
@@ -622,7 +700,7 @@ impl Menu {
         let keys = match self.mode {
             Mode::Type(_) => s.keys_edit,
             Mode::Key(_) => s.keys_key,
-            Mode::Ask | Mode::AskForget(_) => "",
+            Mode::Ask | Mode::AskForget(_) | Mode::AskDisplay(_) => "",
             _ => s.keys_list,
         };
         let _ = write!(page.out, "\x1b[7m{:cols$}", cut(&format!("  {keys}"), cols));

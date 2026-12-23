@@ -207,10 +207,11 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
         Err(problems) => problems.clone(),
     };
     let file = file.as_deref().unwrap_or_default();
-    // After a reset that was not a power-on, or after any boot when
+    // After a reset that nobody asked for, or after any boot when
     // vts.hold is set (to read the reset status after a power-on), keep
     // the boot log on the screen long enough to photograph it.
-    if last.is_some() || hold.is_some() {
+    let wanted = last.is_none_or(|r| matches!(r.reason, Reason::Restart(_)));
+    if !wanted || hold.is_some() {
         let _ = write!(
             console::Log,
             "holding this screen for {} s\r\n",
@@ -438,6 +439,7 @@ fn last_reset_line(last: Option<Record>, found: note::Found) -> Line {
             )
         }
         Reason::Panic(_) => write!(l, "Last reset: after a panic {at}"),
+        Reason::Restart(_) => write!(l, "Last reset: for a new display mode"),
     };
     let yes_no = |b| if b { "yes" } else { "no" };
     let _ = write!(
