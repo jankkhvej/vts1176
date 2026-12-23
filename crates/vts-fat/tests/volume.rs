@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use vts_fat::{BLOCK, Entry, Error, Kind, MAX_ENTRIES, Volume};
+use vts_fat::{BLOCK, Entry, Error, Kind, MAX_ENTRIES};
 
 type Read<T> = Result<T, Error<&'static str>>;
 

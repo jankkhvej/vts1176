@@ -96,6 +96,15 @@ pub struct Strings {
     pub settings_missing: &'static str,
     /// Followed by how many.
     pub settings_more: &'static str,
+    /// Why a file on the SD card could not be read or saved.
+    pub card_missing: &'static str,
+    pub card_no_volume: &'static str,
+    pub card_full: &'static str,
+    pub card_read_only: &'static str,
+    pub card_damaged: &'static str,
+    pub card_failed: &'static str,
+    pub file_missing: &'static str,
+    pub file_too_large: &'static str,
 }
 
 const EN: Strings = Strings {
@@ -129,6 +138,14 @@ const EN: Strings = Strings {
     settings_twice: "set before, the first value counts:",
     settings_missing: "a setting is missing:",
     settings_more: "More problems in the settings:",
+    card_missing: "there is no SD card.",
+    card_no_volume: "the SD card has no FAT32 volume.",
+    card_full: "the SD card is full.",
+    card_read_only: "the file is marked as read only.",
+    card_damaged: "the files on the SD card are damaged. Check it on a computer.",
+    card_failed: "the SD card does not work.",
+    file_missing: "there is no such file.",
+    file_too_large: "the file is too large.",
 };
 
 const UK: Strings = Strings {
@@ -162,6 +179,14 @@ const UK: Strings = Strings {
     settings_twice: "вже задано раніше, діє перше значення:",
     settings_missing: "бракує налаштування:",
     settings_more: "Інших проблем у налаштуваннях:",
+    card_missing: "немає SD-карти.",
+    card_no_volume: "на SD-карті немає розділу FAT32.",
+    card_full: "на SD-карті немає місця.",
+    card_read_only: "файл позначено лише для читання.",
+    card_damaged: "файлову систему SD-карти пошкоджено. Перевірте її на комп’ютері.",
+    card_failed: "SD-карта не працює.",
+    file_missing: "такого файлу немає.",
+    file_too_large: "файл завеликий.",
 };
 
 const PL: Strings = Strings {
@@ -195,6 +220,14 @@ const PL: Strings = Strings {
     settings_twice: "ustawione już wcześniej, liczy się pierwsza wartość:",
     settings_missing: "brakuje ustawienia:",
     settings_more: "Innych problemów w ustawieniach:",
+    card_missing: "brak karty SD.",
+    card_no_volume: "na karcie SD nie ma partycji FAT32.",
+    card_full: "karta SD jest pełna.",
+    card_read_only: "plik jest tylko do odczytu.",
+    card_damaged: "system plików na karcie SD jest uszkodzony. Sprawdź ją na komputerze.",
+    card_failed: "karta SD nie działa.",
+    file_missing: "nie ma takiego pliku.",
+    file_too_large: "plik jest za duży.",
 };
 
 #[cfg(test)]

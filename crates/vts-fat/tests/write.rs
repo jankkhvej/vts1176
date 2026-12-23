@@ -6,7 +6,7 @@ mod common;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use common::*;
-use vts_fat::{BLOCK, Blocks, BlocksMut, Dir, Error, Kind, MAX_ENTRIES, Volume};
+use vts_fat::{BLOCK, Blocks, BlocksMut, Dir, Error, Kind, MAX_ENTRIES};
 
 const INFO: u32 = START + 1;
 const FAT: u32 = START + RESERVED;
@@ -41,13 +41,13 @@ impl Blocks for Recorder {
         self.disk.count
     }
 
-    fn read(&mut self, first: u32, buf: &mut [u8]) -> Result<(), Self::Error> {
-        self.disk.read(first, buf)
+    async fn read(&mut self, first: u32, buf: &mut [u8]) -> Result<(), Self::Error> {
+        self.disk.read(first, buf).await
     }
 }
 
 impl BlocksMut for Recorder {
-    fn write(&mut self, block: u32, data: &[u8; BLOCK]) -> Result<(), Self::Error> {
+    async fn write(&mut self, block: u32, data: &[u8; BLOCK]) -> Result<(), Self::Error> {
         // Never the partition table, the boot sector or another partition.
         let fine = block == INFO || (FAT..START + SIZE).contains(&block);
         assert!(fine, "block {block} is not for us");
@@ -800,4 +800,27 @@ fn random_damage() {
     }
     println!("{results:?}");
     assert!(results["Ok(())"] > count / 2);
+}
+
+/// The disk is always ready, but a chain that runs in a circle within one
+/// block needs no disk: the caller gets a turn all the same.
+#[test]
+fn a_circle_does_not_hold_up_the_caller() {
+    use std::pin::pin;
+    use std::task::{Context, Waker};
+    let size = (CLUSTERS - 100) * CLUSTER as u32;
+    let mut d = with_info(&[short(b"A          ", 0x20, 50, size)]);
+    d.link(50, 51);
+    d.link(51, 50);
+    let mut v = common::volume::wait(vts_fat::Volume::mount(Recorder::new(d))).unwrap();
+    let mut pauses = 0;
+    let mut job = pin!(v.save("a", b"new", false));
+    while job
+        .as_mut()
+        .poll(&mut Context::from_waker(Waker::noop()))
+        .is_pending()
+    {
+        pauses += 1;
+    }
+    assert!(pauses >= (CLUSTERS - 100) / 256, "{pauses} pauses");
 }

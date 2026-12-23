@@ -2,13 +2,18 @@
 //! and read what we write. macOS only, and slower than the other tests:
 //! `cargo test -p vts-fat --test macos -- --ignored`
 
+#[path = "common/volume.rs"]
+mod volume;
+
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use vts_fat::{BLOCK, Blocks, BlocksMut, Dir, Kind, Volume};
+use vts_fat::{BLOCK, Blocks, BlocksMut, Dir, Kind};
+
+use volume::Volume;
 
 struct Image(File);
 
@@ -19,7 +24,7 @@ impl Blocks for Image {
         (self.0.metadata().unwrap().len() / BLOCK as u64) as u32
     }
 
-    fn read(&mut self, first: u32, buf: &mut [u8]) -> io::Result<()> {
+    async fn read(&mut self, first: u32, buf: &mut [u8]) -> io::Result<()> {
         self.0.read_exact_at(buf, u64::from(first) * BLOCK as u64)
     }
 }
@@ -131,7 +136,7 @@ impl Blocks for Later<'_> {
         (self.file.metadata().unwrap().len() / BLOCK as u64) as u32
     }
 
-    fn read(&mut self, first: u32, buf: &mut [u8]) -> io::Result<()> {
+    async fn read(&mut self, first: u32, buf: &mut [u8]) -> io::Result<()> {
         self.file
             .read_exact_at(buf, u64::from(first) * BLOCK as u64)?;
         for (n, out) in (first..).zip(buf.chunks_mut(BLOCK)) {
@@ -144,7 +149,7 @@ impl Blocks for Later<'_> {
 }
 
 impl BlocksMut for Later<'_> {
-    fn write(&mut self, block: u32, data: &[u8; BLOCK]) -> io::Result<()> {
+    async fn write(&mut self, block: u32, data: &[u8; BLOCK]) -> io::Result<()> {
         self.writes.push((block, *data));
         Ok(())
     }

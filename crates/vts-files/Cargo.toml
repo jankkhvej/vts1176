@@ -1,0 +1,12 @@
+[package]
+name = "vts-files"
+description = "Reads and saves files on the SD card in small steps, for a main loop that must not wait. Needs no hardware; tested on the host, used by the kernel."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vts-core.workspace = true
+vts-fat.workspace = true
+vts-sd.workspace = true

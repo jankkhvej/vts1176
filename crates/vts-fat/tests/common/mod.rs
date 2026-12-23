@@ -2,9 +2,13 @@
 
 #![allow(dead_code)]
 
+pub mod volume;
+
 use std::collections::HashMap;
 
 use vts_fat::{BLOCK, Blocks};
+
+pub use volume::Volume;
 
 pub const START: u32 = 63;
 pub const RESERVED: u32 = 32;
@@ -31,7 +35,7 @@ impl Blocks for Disk {
         self.count
     }
 
-    fn read(&mut self, first: u32, buf: &mut [u8]) -> Result<(), Self::Error> {
+    async fn read(&mut self, first: u32, buf: &mut [u8]) -> Result<(), Self::Error> {
         assert!(!buf.is_empty() && buf.len().is_multiple_of(BLOCK));
         for (i, out) in buf.chunks_mut(BLOCK).enumerate() {
             let n = first + i as u32;
