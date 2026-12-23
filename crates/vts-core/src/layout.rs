@@ -45,6 +45,12 @@ impl Layout {
         Layout::ALL.into_iter().find(|l| l.code() == code)
     }
 
+    /// Layouts from a comma-separated list of codes, such as `pl,ua`:
+    /// the ones that exist, in that order.
+    pub fn list(codes: &str) -> impl Iterator<Item = Layout> + '_ {
+        codes.split(',').filter_map(Layout::from_code)
+    }
+
     /// Whether Right Alt is AltGr (third and fourth level) here.
     pub fn has_altgr(self) -> bool {
         self != Layout::Us
@@ -377,6 +383,13 @@ mod tests {
                 assert!(l[0].is_some() && l[1].is_some(), "{layout:?} {key:#x}");
             }
         }
+    }
+
+    #[test]
+    fn lists_keep_their_order_and_skip_unknown_codes() {
+        assert!(Layout::list("pl,ua").eq([Layout::Polish, Layout::Ukrainian]));
+        assert!(Layout::list("uk,,xx,us").eq([Layout::Uk, Layout::Us]));
+        assert_eq!(Layout::list("").count(), 0);
     }
 
     #[test]

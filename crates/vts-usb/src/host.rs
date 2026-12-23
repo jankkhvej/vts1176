@@ -229,6 +229,8 @@ enum Step {
         change: u16,
         left: u16,
     },
+    /// A device failed: is it still there?
+    AskFailed(Failure),
     /// The port of a failed device is switched off.
     PortOff,
     PortDebounced,
@@ -601,7 +603,14 @@ impl Host {
             .flatten()
             .find_map(|d| d.failed.map(|why| (d.at, why)));
         if let Some((at, why)) = failed {
-            self.fail(now, at, why, ctl);
+            // Pulling a device out looks like a failure at first (a hub
+            // answers STALL for it), so ask its port before counting one.
+            if let At::Hub(..) = at {
+                self.at = at;
+                self.port_status(now, Step::AskFailed(why));
+            } else {
+                self.fail(now, at, why, ctl);
+            }
             return true;
         }
         if root.connected && self.root.may_try(now) {
@@ -699,6 +708,14 @@ impl Host {
                 change,
                 left,
             } => self.clear_change(now, status, change, left, ctl),
+            Step::AskFailed(why) => {
+                let (status, change) = self.status_reply(len)?;
+                if status & port::CONNECTED != 0 && change & port::C_CONNECTION == 0 {
+                    self.fail(now, self.at, why, ctl);
+                } else {
+                    self.clear_change(now, status, change, change & port::CHANGES, ctl);
+                }
+            }
             Step::PortOff => {}
             Step::PortDebounced => self.port_status(now, Step::PortStill),
             Step::PortStill => {
@@ -1368,6 +1385,7 @@ fn asks_hub(step: Step) -> bool {
     matches!(
         step,
         Step::Scanned
+            | Step::AskFailed(_)
             | Step::ChangeCleared { .. }
             | Step::PortOff
             | Step::PortStill

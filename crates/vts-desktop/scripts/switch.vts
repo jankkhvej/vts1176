@@ -1,0 +1,27 @@
+# Switching layouts with GUI+Space over a full last row (40x6 cells): the
+# names cover its right end for a while and leave it as it was.
+run /bin/cat
+layouts pl,ua,us,uk
+wait 300
+send \x1b[6;1Ha status line up to the right-hand edge.\x1b[1;1H\r
+wait 200
+snap before
+# A tap: the layout used before, or the second one at first.
+down gui
+down space
+up space
+up gui
+snap tap
+wait 1100
+# GUI held: the list, the last used first.
+down gui
+down space
+up space
+wait 250
+snap list
+down esc
+up esc
+up gui
+snap after
+send \x04
+wait 300

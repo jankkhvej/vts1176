@@ -123,7 +123,9 @@ impl Modifiers {
 /// reaches the host.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SwitchKey {
-    /// GUI (Windows or Command key) + Space, as on macOS.
+    /// GUI (Windows or Command key) + Space, as on macOS: a tap goes back
+    /// to the layout used before; with GUI held, each Space moves on
+    /// through the list, and letting GUI go picks the layout.
     #[default]
     GuiSpace,
     /// Ctrl and Shift pressed together and released with no other key.
@@ -214,19 +216,23 @@ impl KeyBytes {
 const ESC: u8 = 0x1b;
 
 /// Turns key events into bytes for the host. Holds the keyboard state that
-/// outlives a single event: Caps Lock, the active layout and a pending
-/// modifier-only switch chord.
+/// outlives a single event: Caps Lock, the active layout, the layouts used
+/// before it, and a switch that is under way.
 #[derive(Clone, Copy, Debug)]
 pub struct KeyEncoder {
     layouts: [Layout; MAX_LAYOUTS],
     count: usize,
     active: usize,
+    /// Places in `layouts`, the last used first (so `recent[0]` is active).
+    recent: [u8; MAX_LAYOUTS],
+    /// GUI is held after GUI+Space: the place in `recent` it would pick.
+    choice: Option<usize>,
     pub switch: SwitchKey,
     pub caps_lock: bool,
     /// Ctrl+Shift or Alt+Shift is held and nothing else was pressed.
     chord: bool,
-    /// The key that was pressed as the switch key (Space of GUI+Space, or
-    /// Caps Lock) and is still held. Its repeats send nothing, even after
+    /// The key that was pressed as the switch key (Space of GUI+Space, Caps
+    /// Lock, or the Escape that called a switch off) and is still held. Its repeats send nothing, even after
     /// the modifier is let go.
     switch_held: Option<u8>,
 }
@@ -254,6 +260,8 @@ impl KeyEncoder {
             layouts: list,
             count: count.max(1),
             active: 0,
+            recent: core::array::from_fn(|i| i as u8),
+            choice: None,
             switch,
             caps_lock: false,
             chord: false,
@@ -276,8 +284,36 @@ impl KeyEncoder {
         &self.layouts[..self.count]
     }
 
+    /// The switch under way: the layouts to choose from, the last used
+    /// first, and which of them letting GUI go would pick.
+    pub fn choosing(&self) -> Option<(impl Iterator<Item = Layout> + '_, usize)> {
+        let list = self.recent[..self.count].iter();
+        self.choice
+            .map(|at| (list.map(|&i| self.layouts[usize::from(i)]), at))
+    }
+
+    fn activate(&mut self, layout: usize) {
+        self.active = layout;
+        if let Some(at) = self.recent.iter().position(|&i| usize::from(i) == layout) {
+            self.recent[..=at].rotate_right(1);
+        }
+    }
+
     fn next_layout(&mut self) {
-        self.active = (self.active + 1) % self.count;
+        self.activate((self.active + 1) % self.count);
+    }
+
+    /// GUI+Space: move on through the list, or back with Shift.
+    fn choose_next(&mut self, back: bool) {
+        let step = if back { self.count - 1 } else { 1 };
+        self.choice = Some((self.choice.unwrap_or(0) + step) % self.count);
+    }
+
+    /// End a switch under way with the layout it has reached.
+    fn choose(&mut self) {
+        if let Some(at) = self.choice.take() {
+            self.activate(usize::from(self.recent[at]));
+        }
     }
 
     /// Whether `ev` is (part of) the switch key. Switches when it
@@ -294,12 +330,27 @@ impl KeyEncoder {
         }
         let m = ev.modifiers;
         let pair = match self.switch {
-            SwitchKey::GuiSpace | SwitchKey::CapsLock => {
-                let key = if self.switch == SwitchKey::GuiSpace {
-                    ev.usage == usage::SPACE && m.gui()
-                } else {
-                    ev.usage == usage::CAPS_LOCK && !m.shift()
-                };
+            SwitchKey::GuiSpace => {
+                let key = ev.usage == usage::SPACE && m.gui();
+                if key && ev.pressed {
+                    self.switch_held = Some(ev.usage);
+                    self.choose_next(m.shift());
+                    return true;
+                }
+                if self.choice.is_some() && ev.pressed && ev.usage == usage::ESCAPE {
+                    self.switch_held = Some(ev.usage);
+                    self.choice = None;
+                    return true;
+                }
+                // Typing before GUI is up already means the new layout.
+                let typing = ev.pressed && Modifiers::bit_for(ev.usage).is_none();
+                if !m.gui() || typing {
+                    self.choose();
+                }
+                return key;
+            }
+            SwitchKey::CapsLock => {
+                let key = ev.usage == usage::CAPS_LOCK && !m.shift();
                 if key && ev.pressed {
                     self.switch_held = Some(ev.usage);
                     self.next_layout();
@@ -738,24 +789,95 @@ mod tests {
         assert_eq!(typed(&mut us, letter(b'e'), RALT), "\x1be");
     }
 
+    /// GUI down, `spaces` times Space, GUI up.
+    fn switch(e: &mut KeyEncoder, spaces: usize) {
+        let m = KeyModes::default();
+        assert!(e.encode(&press(usage::LEFT_GUI, GUI), m).is_empty());
+        for _ in 0..spaces {
+            assert_eq!(typed(e, usage::SPACE, GUI), "");
+            assert!(e.encode(&release(usage::SPACE, GUI), m).is_empty());
+        }
+        assert!(e.encode(&release(usage::LEFT_GUI, 0), m).is_empty());
+        assert!(e.choosing().is_none());
+    }
+
     #[test]
-    fn gui_space_switches_and_sends_nothing() {
-        let layouts = [Layout::Us, Layout::Ukrainian, Layout::Polish];
-        let mut e = KeyEncoder::new(&layouts, SwitchKey::GuiSpace);
-        assert_eq!(typed(&mut e, usage::SPACE, GUI), "");
-        assert_eq!(e.layout(), Layout::Ukrainian);
-        e.encode(&release(usage::SPACE, GUI), KeyModes::default());
-        assert_eq!(typed(&mut e, letter(b'q'), 0), "й");
-        typed(&mut e, usage::SPACE, GUI);
+    fn a_tap_of_gui_space_goes_back_and_forth() {
+        let mut e = KeyEncoder::new(&Layout::ALL, SwitchKey::GuiSpace);
+        switch(&mut e, 3);
         assert_eq!(e.layout(), Layout::Polish);
+        for _ in 0..2 {
+            switch(&mut e, 1);
+            assert_eq!(e.layout(), Layout::Us);
+            switch(&mut e, 1);
+            assert_eq!(e.layout(), Layout::Polish);
+        }
+        // Now Polish, US, UK, Ukrainian.
+        switch(&mut e, 3);
+        assert_eq!(e.layout(), Layout::Ukrainian);
+        switch(&mut e, 1);
+        assert_eq!(e.layout(), Layout::Polish);
+        // All the way round changes nothing.
+        switch(&mut e, 4);
+        assert_eq!(e.layout(), Layout::Polish);
+        switch(&mut e, 1);
+        assert_eq!(e.layout(), Layout::Ukrainian);
+        assert_eq!(e.layouts(), Layout::ALL);
+        assert_eq!(typed(&mut e, usage::SPACE, 0), " ");
+    }
+
+    #[test]
+    fn the_layout_changes_when_gui_goes_up() {
+        let mut e = KeyEncoder::new(&Layout::ALL, SwitchKey::GuiSpace);
+        let at = |e: &KeyEncoder| e.choosing().map(|(_, at)| at);
         typed(&mut e, usage::SPACE, GUI);
-        assert_eq!(e.layout(), Layout::Us);
-        // A held switch key does not keep switching.
+        assert_eq!((e.layout(), at(&e)), (Layout::Us, Some(1)));
+        assert!(e.choosing().unwrap().0.eq(Layout::ALL));
+        // A held Space does not move on.
         let repeat = e.encode_repeat(&press(usage::SPACE, GUI), KeyModes::default());
         assert!(repeat.is_empty());
+        assert_eq!(at(&e), Some(1));
+        // Shift goes back, past the start to the end.
+        for want in [0, 3] {
+            e.encode(&release(usage::SPACE, GUI), KeyModes::default());
+            typed(&mut e, usage::SPACE, GUI | SHIFT);
+            assert_eq!(at(&e), Some(want));
+        }
+        // One of two GUI keys up: still choosing.
+        e.encode(&release(usage::RIGHT_GUI, GUI), KeyModes::default());
         assert_eq!(e.layout(), Layout::Us);
-        // Plain space still types.
-        assert_eq!(typed(&mut e, usage::SPACE, 0), " ");
+        e.encode(&release(usage::LEFT_GUI, 0), KeyModes::default());
+        assert_eq!((e.layout(), at(&e)), (Layout::Polish, None));
+    }
+
+    #[test]
+    fn typing_ends_a_switch_and_escape_calls_it_off() {
+        let mut e = KeyEncoder::new(&[Layout::Us, Layout::Ukrainian], SwitchKey::GuiSpace);
+        typed(&mut e, usage::SPACE, GUI);
+        assert_eq!(typed(&mut e, letter(b'q'), GUI), "й");
+        assert_eq!(e.layout(), Layout::Ukrainian);
+        typed(&mut e, usage::SPACE, GUI);
+        assert_eq!(typed(&mut e, usage::ESCAPE, GUI), "");
+        let held = e.encode_repeat(&press(usage::ESCAPE, 0), KeyModes::default());
+        assert!(held.is_empty());
+        e.encode(&release(usage::ESCAPE, GUI), KeyModes::default());
+        e.encode(&release(usage::LEFT_GUI, 0), KeyModes::default());
+        assert_eq!(e.layout(), Layout::Ukrainian);
+        assert_eq!(typed(&mut e, usage::ESCAPE, 0), "\x1b");
+        // With one layout there is nothing to change.
+        let mut one = KeyEncoder::single(Layout::Polish);
+        switch(&mut one, 1);
+        assert_eq!(one.layout(), Layout::Polish);
+    }
+
+    #[test]
+    fn other_switch_keys_go_round() {
+        let mut e = KeyEncoder::new(&Layout::ALL, SwitchKey::CapsLock);
+        for want in [Layout::Uk, Layout::Ukrainian, Layout::Polish, Layout::Us] {
+            typed(&mut e, usage::CAPS_LOCK, 0);
+            e.encode(&release(usage::CAPS_LOCK, 0), KeyModes::default());
+            assert_eq!(e.layout(), want);
+        }
     }
 
     #[test]
@@ -769,9 +891,9 @@ mod tests {
         let r = &mut repeat;
         assert!(feed(&mut e, r, press(usage::LEFT_GUI, GUI), 0).is_empty());
         assert!(feed(&mut e, r, press(usage::SPACE, GUI), 0).is_empty());
-        assert_eq!(e.layout(), Layout::Uk);
         // GUI goes up first; Space stays down past the repeat delay.
         assert!(feed(&mut e, r, release(usage::LEFT_GUI, 0), 10).is_empty());
+        assert_eq!(e.layout(), Layout::Uk);
         let held = r.poll(REPEAT_DELAY_US + 1).expect("space repeats");
         assert!(!held.modifiers.gui());
         assert!(e.encode_repeat(&held, KeyModes::default()).is_empty());

@@ -22,6 +22,8 @@ pub struct Desktop {
     modifiers: Modifiers,
     /// Caps Lock state last passed on to the core (see `sync_caps_lock`).
     caps_lock: bool,
+    /// The left Option key counts as Cmd.
+    pub option_is_cmd: bool,
     /// Key events lost because the queue was full.
     pub dropped_keys: u64,
 }
@@ -60,6 +62,7 @@ impl Desktop {
             keys: VecDeque::with_capacity(KEY_QUEUE),
             modifiers: Modifiers::default(),
             caps_lock: false,
+            option_is_cmd: false,
             dropped_keys: 0,
         })
     }
@@ -134,6 +137,10 @@ impl Desktop {
     fn key(&mut self, key: Key, pressed: bool) {
         let Some(usage) = hid_usage(key) else {
             return;
+        };
+        let usage = match usage {
+            usage::LEFT_ALT if self.option_is_cmd => usage::LEFT_GUI,
+            _ => usage,
         };
         self.event(usage, pressed);
     }

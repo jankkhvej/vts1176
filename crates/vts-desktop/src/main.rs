@@ -5,7 +5,7 @@
 //! Usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--rotate 0|90|180|270]
 //!                    [--scale fit|1|2] [--layouts us,uk,ua,pl]
 //!                    [--switch gui-space|ctrl-shift|alt-shift|caps-lock]
-//!                    [--script FILE --out DIR]
+//!                    [--option-is-cmd] [--script FILE --out DIR]
 //!
 //! With `--rotate`, the window shows the framebuffer as the Pi would send
 //! it to a display mounted that way round (the picture is turned).
@@ -17,8 +17,8 @@
 //!
 //! `--layouts` lists the keyboard layouts the switch key cycles through
 //! (the first is active at start); the window title shows the active one.
-//! macOS keeps Cmd+Space for Spotlight, so in the harness try another
-//! `--switch` key.
+//! macOS keeps Cmd+Space for Spotlight: with `--option-is-cmd` the left
+//! Option key counts as Cmd, so Option+Space switches.
 //!
 //! With `--script`, no window opens: the script (see `script.rs`) runs a
 //! program, types into it and saves screen snapshots into the `--out`
@@ -37,6 +37,7 @@ use std::time::{Duration, Instant};
 
 use vts_core::font::{PackedFont, pack_bdf};
 use vts_core::keyboard::{Autorepeat, KeyEncoder, KeyModes, Layout, SwitchKey};
+use vts_core::layoutbar::LayoutBar;
 use vts_core::render::{Fonts, GLYPH_SLOTS, Glyph, Renderer, Rotation};
 use vts_core::screen::Screen;
 use vts_core::{Cell, Display, Keyboard, Transport, TransportError};
@@ -68,6 +69,7 @@ struct Options {
     rotation: Rotation,
     layouts: Vec<Layout>,
     switch: SwitchKey,
+    option_is_cmd: bool,
     scale: WindowScale,
     script: Option<PathBuf>,
     out: Option<PathBuf>,
@@ -81,6 +83,7 @@ fn parse_args() -> Result<Options, String> {
         rotation: Rotation::R0,
         layouts: vec![Layout::Us],
         switch: SwitchKey::default(),
+        option_is_cmd: false,
         scale: WindowScale::Fit,
         script: None,
         out: None,
@@ -113,6 +116,7 @@ fn parse_args() -> Result<Options, String> {
                     "unknown switch key {v}; use gui-space, ctrl-shift, alt-shift or caps-lock"
                 ))?;
             }
+            "--option-is-cmd" => o.option_is_cmd = true,
             "--rotate" => {
                 let v = value()?;
                 o.rotation = v
@@ -132,7 +136,7 @@ fn parse_args() -> Result<Options, String> {
             "--script" => o.script = Some(PathBuf::from(value()?)),
             "--out" => o.out = Some(PathBuf::from(value()?)),
             "-h" | "--help" => {
-                return Err("usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--rotate 0|90|180|270] [--scale fit|1|2] [--layouts us,uk,ua,pl] [--switch gui-space|ctrl-shift|alt-shift|caps-lock] [--script FILE --out DIR]".into());
+                return Err("usage: vts-desktop [--font 8x16|16x32] [--cols N] [--rows N] [--rotate 0|90|180|270] [--scale fit|1|2] [--layouts us,uk,ua,pl] [--switch gui-space|ctrl-shift|alt-shift|caps-lock] [--option-is-cmd] [--script FILE --out DIR]".into());
             }
             _ => return Err(format!("unknown argument {arg}; see --help")),
         }
@@ -204,6 +208,7 @@ fn run(opts: Options) -> Result<(), String> {
     );
     let mut desktop =
         Desktop::new(vts_core::NAME, width, height, window).map_err(|e| format!("window: {e}"))?;
+    desktop.option_is_cmd = opts.option_is_cmd;
     let mut shadow = vec![Cell::default(); cols as usize * rows as usize];
     let mut glyphs = vec![Glyph::EMPTY; GLYPH_SLOTS];
     let mut renderer = Renderer::new(
@@ -230,6 +235,7 @@ fn run(opts: Options) -> Result<(), String> {
     let cell_px = (font.width() as u16, font.height() as u16);
     let mut screen = Alacritty::new(cols, rows, cell_px);
     let mut encoder = KeyEncoder::new(&opts.layouts, opts.switch);
+    let mut bar = LayoutBar::default();
     let mut shown_layout = None;
     let mut repeat = Autorepeat::default();
     let mut send: Vec<u8> = Vec::with_capacity(SEND_BUFFER);
@@ -250,6 +256,7 @@ fn run(opts: Options) -> Result<(), String> {
                 &mut dropped_send,
             );
         }
+        bar.update(now_us, &encoder);
         if shown_layout != Some(encoder.layout()) {
             shown_layout = Some(encoder.layout());
             desktop.set_title(&format!("{} [{}]", vts_core::NAME, encoder.layout().code()));
@@ -274,7 +281,7 @@ fn run(opts: Options) -> Result<(), String> {
         }
 
         // 2. Render changed cells.
-        if renderer.render(&mut screen, &mut desktop, now_us) {
+        if renderer.render(&mut bar.over(&mut screen), &mut desktop, now_us) {
             desktop.present();
         }
 

@@ -250,7 +250,12 @@ impl Bus {
                 "two devices at address {}",
                 ep.address
             );
-            return (Outcome::Error, vec![]);
+            // The board's hub answers STALL for a device that is gone.
+            let gone = match ep.tt {
+                Some(_) => Outcome::Stall,
+                None => Outcome::Error,
+            };
+            return (gone, vec![]);
         };
         if self.devs[i].dead {
             return (Outcome::Error, vec![]);
@@ -496,6 +501,7 @@ fn unplugging_releases_held_keys_and_replugging_works() {
     w.run_ms(400);
     assert_eq!(w.keys, [(4, false), (0xe1, false)]);
     assert_eq!(w.host.keyboards(), 0);
+    assert_eq!(w.failures(), 0, "pulled out, not failed");
     w.keys.clear();
     w.bus.set_plugged(k, true);
     w.run_ms(1000);

@@ -167,6 +167,8 @@ struct SerialLine {
     buf: [u8; 1024],
     len: usize,
     sent: usize,
+    /// Writes that found no room.
+    dropped: u32,
 }
 
 impl SerialLine {
@@ -175,6 +177,7 @@ impl SerialLine {
             buf: [0; 1024],
             len: 0,
             sent: 0,
+            dropped: 0,
         }
     }
 
@@ -192,11 +195,21 @@ impl SerialLine {
 }
 
 impl Write for SerialLine {
-    /// Text past the end of the buffer is dropped.
+    /// Text that does not fit is dropped and counted, a whole write at a
+    /// time.
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        let n = s.len().min(self.buf.len() - self.len);
-        self.buf[self.len..self.len + n].copy_from_slice(&s.as_bytes()[..n]);
-        self.len += n;
+        if s.len() > self.buf.len() - self.len {
+            self.buf.copy_within(self.sent..self.len, 0);
+            self.len -= self.sent;
+            self.sent = 0;
+        }
+        match self.buf[self.len..].get_mut(..s.len()) {
+            Some(room) => {
+                room.copy_from_slice(s.as_bytes());
+                self.len += s.len();
+            }
+            None => self.dropped = self.dropped.wrapping_add(1),
+        }
         Ok(())
     }
 }
@@ -354,7 +367,8 @@ pub fn run(
                 RENDER_BUDGET_US + PARSER_BUDGET_US
             };
             let deadline = frame_start + u64::from(budget);
-            let out = renderer.render_until(&mut screen, &mut display, frame_start, &mut || {
+            let mut shown = input.over(&mut screen);
+            let out = renderer.render_until(&mut shown, &mut display, frame_start, &mut || {
                 timer::now() < deadline
             });
             if out.drew {
@@ -702,9 +716,10 @@ fn log(
     keyboards: usize,
 ) {
     let (r, p, f) = (&w.render, &w.parser, &w.frame);
+    let log_drops = out.dropped;
     let _ = write!(
         out,
-        "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames); frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {keyboards} keyboard(s), {} usb interrupts; heap {} KB, {} lines trimmed, {} timer overflows\r\n",
+        "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames); frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {keyboards} keyboard(s), {} usb interrupts; heap {} KB, {} lines trimmed, {} timer overflows, {log_drops} log drops\r\n",
         r.average_us(),
         r.max_us,
         r.runs,

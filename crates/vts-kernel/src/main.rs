@@ -13,6 +13,7 @@
 //! then the main loop; `vts.rotate=0|90|180|270` turns the terminal (270 by
 //! default, the panel's landscape mounting) and `vts.fbcopy=bursts|memcpy`
 //! picks how it copies pixels to the framebuffer (display.rs).
+//! `vts.layouts=pl,ua` picks the keyboard layouts, the first one active;
 //! `vts.keylog=on` writes key events to the serial log (input.rs).
 
 #![no_std]
@@ -246,7 +247,7 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     };
     // vts.pages=1 draws on the visible screen, to compare.
     let two_pages = arg("vts.pages") != Some("1");
-    let input = input::Input::new(arg("vts.keylog") == Some("on"));
+    let input = input::Input::new(arg("vts.keylog") == Some("on"), arg("vts.layouts"));
     mainloop::run(fb, rotation, copy, two_pages, input)
 }
 

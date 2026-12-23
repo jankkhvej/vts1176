@@ -4,7 +4,11 @@
 use core::fmt::Write;
 
 use vts_core::KeyEvent;
-use vts_core::keyboard::{Autorepeat, KeyBytes, KeyEncoder, KeyModes, Layout, SwitchKey};
+use vts_core::keyboard::{
+    Autorepeat, KeyBytes, KeyEncoder, KeyModes, Layout, MAX_LAYOUTS, SwitchKey,
+};
+use vts_core::layoutbar::{LayoutBar, Overlay};
+use vts_core::screen::Screen;
 use vts_usb::host::{At, Event, Host, Role};
 
 use crate::text::Line;
@@ -18,6 +22,7 @@ pub struct Input {
     usb: Option<Usb>,
     host: Host,
     encoder: KeyEncoder,
+    bar: LayoutBar,
     repeat: Autorepeat,
     /// `vts.keylog=on`: key usages go to the serial log. For tests; it
     /// shows everything that is typed.
@@ -27,8 +32,25 @@ pub struct Input {
 
 impl Input {
     /// Set the USB controller up and say how it went. Without one the
-    /// terminal runs on, just without a keyboard.
-    pub fn new(keylog: bool) -> Self {
+    /// terminal runs on, just without a keyboard. `layouts` lists the
+    /// layouts to switch between, such as `pl,ua`; the first is active.
+    pub fn new(keylog: bool, layouts: Option<&str>) -> Self {
+        let mut list = Layout::ALL;
+        let mut count = list.len();
+        if let Some(codes) = layouts {
+            count = 0;
+            for layout in Layout::list(codes).take(MAX_LAYOUTS) {
+                list[count] = layout;
+                count += 1;
+            }
+            if count == 0 {
+                let _ = write!(
+                    console::Log,
+                    "vts.layouts={codes}: no layout of us, uk, ua, pl; using all\r\n"
+                );
+                (list, count) = (Layout::ALL, Layout::ALL.len());
+            }
+        }
         let usb = match usb::init() {
             Ok((usb, info)) => {
                 let _ = write!(
@@ -45,10 +67,16 @@ impl Input {
                 None
             }
         };
+        let _ = write!(console::Log, "keyboard: layouts");
+        for layout in &list[..count] {
+            let _ = write!(console::Log, " {}", layout.code());
+        }
+        let _ = write!(console::Log, "\r\n");
         Input {
             usb,
             host: Host::new(),
-            encoder: KeyEncoder::new(&Layout::ALL, SwitchKey::GuiSpace),
+            encoder: KeyEncoder::new(&list[..count], SwitchKey::GuiSpace),
+            bar: LayoutBar::default(),
             repeat: Autorepeat::default(),
             keylog,
             presses: 0,
@@ -76,13 +104,17 @@ impl Input {
         send: &mut impl FnMut(&KeyBytes),
     ) -> bool {
         let now = timer::now();
+        let layout = self.layout();
         let mut pressed = false;
         for _ in 0..KEYS_PER_FRAME {
             let Some(ev) = self.host.key() else {
                 break;
             };
             if self.keylog {
-                let _ = log_key(log, &ev);
+                // As one piece, so a full log drops whole lines.
+                let mut line = Line::new();
+                let _ = log_key(&mut line, &ev);
+                let _ = log.write_str(line.as_str());
             }
             self.repeat.on_event(&ev, now);
             if ev.pressed {
@@ -100,7 +132,18 @@ impl Input {
                 send(&bytes);
             }
         }
+        if self.layout() != layout {
+            let mut line = Line::new();
+            let _ = write!(line, "keyboard: layout {}\r\n", self.layout().code());
+            let _ = log.write_str(line.as_str());
+        }
+        self.bar.update(now, &self.encoder);
         pressed
+    }
+
+    /// The screen with what a layout switch shows over it.
+    pub fn over<'a>(&'a mut self, screen: &'a mut dyn Screen) -> Overlay<'a> {
+        self.bar.over(screen)
     }
 
     pub fn keyboards(&self) -> usize {
