@@ -84,8 +84,8 @@ errors, and held keys may slow only themselves.
 5. Every queue is bounded, has an explicit drop policy, and counts its drops on
    the status screen.
 6. Every loop phase has a time budget measured with the 1 MHz system timer
-   (order: keyboard, render, parser, network, USB housekeeping, timers + `wfi`;
-   budgets in the brief).
+   (order: keyboard, render, parser, network, SD card, USB housekeeping,
+   timers + `wfi`; budgets in the brief).
 7. Interrupt storms switch the source to polling until its queue drains
    (NAPI-style). DWC2 start-of-frame interrupts stay off.
 8. Fixed pools for packet and USB buffers, reserved at boot. The heap holds only
