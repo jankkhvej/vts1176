@@ -129,17 +129,19 @@ def one_page(image: pathlib.Path) -> tuple[str | None, str]:
 
 
 def usb_keyboard(image: pathlib.Path) -> tuple[str | None, str]:
-    """A keyboard behind a hub: typing (with Shift and autorepeat), pulled
-    out, and plugged into another port. QEMU's hub is a full-speed one, so
+    """A keyboard behind a hub: typing (with Shift and autorepeat), Caps Lock
+    and its light, pulled out, and plugged into another port, where the light
+    comes on again. QEMU's hub is a full-speed one, so
     split transactions are not part of this."""
     text = boot(
         image, "vts.keylog=on vts.mode=hello", "key: 0x06 up", timeout_s=30,
         options=("-device", "usb-hub,port=1", "-device", "usb-kbd,id=first,port=1.2"),
         then=(
             ("speed: keyboard", "sendkey shift-a"),
-            ("key: 0xe1 up", "device_del first"),
+            ("key: 0xe1 up", "sendkey caps_lock"),
+            ("lights 0x02", "device_del first"),
             ("is gone", "device_add usb-kbd,id=second,port=1.5"),
-            ("speed: keyboard", "sendkey c"),
+            ("lights 0x02", "sendkey c"),
         ),
     )
     return check(text, [
@@ -148,8 +150,10 @@ def usb_keyboard(image: pathlib.Path) -> tuple[str | None, str]:
         r"usb: hub 1 port 2 device 2, .*: keyboard",
         r"key: 0xe1 down, modifiers 0x02", r"key: 0x04 down, modifiers 0x02",
         r"key: 0x04 up", r"key: 0xe1 up, modifiers 0x00",
+        r"usb: hub 1 port 2 device 2: lights 0x02\r?\n",
         r"usb: hub 1 port 2 device 2 is gone",
         r"usb: hub 1 port 5 device 2, .*: keyboard",
+        r"usb: hub 1 port 5 device 2: lights 0x02\r?\n",
         r"key: 0x06 down, modifiers 0x00", r"key: 0x06 up",
     ]) or ("no USB failure" if " failed: " in text else None), text
 

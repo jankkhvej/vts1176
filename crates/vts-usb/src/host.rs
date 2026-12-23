@@ -14,6 +14,11 @@
 //! 10 s; after five failures it is left alone until the device is
 //! unplugged. (Its power stays on: a hub does not see an unplugged device
 //! on a port without power.)
+//!
+//! A split transaction that is given up halfway can leave its buffer in the
+//! hub's translator busy, and the translator may have only two of them. So
+//! once an endpoint is given up, the hub is told to clear its buffer (USB
+//! 2.0, 11.17.5), before anything else gets the device's address.
 
 use vts_core::KeyEvent;
 
@@ -129,6 +134,21 @@ pub enum Event {
         failures: u8,
         given_up: bool,
     },
+    /// A keyboard was told which lights to show.
+    Lights {
+        at: At,
+        address: u8,
+        lights: u8,
+        /// If not, it is not asked again until it is replugged.
+        accepted: bool,
+    },
+    /// A hub was asked to clear a translator buffer.
+    TtCleared {
+        hub: u8,
+        address: u8,
+        endpoint: u8,
+        accepted: bool,
+    },
 }
 
 /// A fixed queue. When it is full, new entries are dropped and counted.
@@ -213,10 +233,45 @@ struct Keyboard {
     running: bool,
     errors: u8,
     state: BootKeyboard,
+    /// The lights it shows, once it was told.
+    lights: Option<u8>,
+    refuses_lights: bool,
+}
+
+/// An endpoint given up in the middle of a split transaction.
+#[derive(Clone, Copy)]
+struct Stuck {
+    tt: Tt,
+    address: u8,
+    endpoint: u8,
+    dir: Dir,
+}
+
+impl Stuck {
+    /// `None` for an endpoint that is reached without a translator.
+    fn new(ep: &Endpoint, dir: Dir) -> Option<Stuck> {
+        ep.tt.map(|tt| Stuck {
+            tt,
+            address: ep.address,
+            endpoint: ep.number,
+            dir,
+        })
+    }
+
+    /// wValue of CLEAR_TT_BUFFER (USB 2.0, table 11-18). The endpoint type
+    /// (bits 12:11) is the one in the split transactions, and those are
+    /// always control (0) here, see `dwc2::hcchar`.
+    fn value(&self) -> u16 {
+        let dir = match self.dir {
+            Dir::In => 1 << 15,
+            Dir::Out => 0,
+        };
+        dir | u16::from(self.address) << 4 | u16::from(self.endpoint)
+    }
 }
 
 /// What comes after a wait or a control transfer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 enum Step {
     RootDebounced,
     RootResetDone,
@@ -254,6 +309,12 @@ enum Step {
     HubDescriptor,
     PortPowered(u8),
     HubReady,
+    /// The keyboard in this slot was told to show these lights.
+    LightsSet {
+        slot: usize,
+        lights: u8,
+    },
+    TtCleared(Stuck),
 }
 
 enum Job {
@@ -294,6 +355,8 @@ mod request {
     pub const SET_ADDRESS: u8 = 5;
     pub const GET_DESCRIPTOR: u8 = 6;
     pub const SET_CONFIGURATION: u8 = 9;
+    pub const CLEAR_TT_BUFFER: u8 = 8;
+    pub const HID_SET_REPORT: u8 = 9;
     pub const HID_SET_IDLE: u8 = 0x0a;
     pub const HID_SET_PROTOCOL: u8 = 0x0b;
 
@@ -315,6 +378,8 @@ mod descriptor {
 }
 
 const CLASS_HUB: u8 = 9;
+/// SET_REPORT: an output report without a number, in the high byte.
+const OUTPUT_REPORT: u16 = 2 << 8;
 
 /// Port feature selectors and status bits (USB 2.0, tables 11-17, 11-21
 /// and 11-22).
@@ -352,6 +417,10 @@ pub struct Host {
     scan_at: u64,
     /// The channel whose split transaction is on its way.
     split: Option<usize>,
+    /// Translator buffers to clear, by the channel that left them.
+    stuck: [Option<Stuck>; CHANNELS],
+    /// The lights keyboards should show.
+    lights: u8,
     keys: Queue<KeyEvent, KEY_QUEUE>,
     events: Queue<Event, EVENT_QUEUE>,
 }
@@ -382,6 +451,8 @@ impl Host {
             scan: (0, 1),
             scan_at: 0,
             split: None,
+            stuck: [None; CHANNELS],
+            lights: 0,
             keys: Queue::new(),
             events: Queue::new(),
         }
@@ -400,6 +471,12 @@ impl Host {
     /// The next entry for the log.
     pub fn event(&mut self) -> Option<Event> {
         self.events.pop()
+    }
+
+    /// The lights all keyboards should show, as bits of the output report
+    /// (`hid::CAPS_LOCK_LIGHT`). Keyboards plugged in later get them too.
+    pub fn set_lights(&mut self, lights: u8) {
+        self.lights = lights;
     }
 
     /// Keyboards ready to type on.
@@ -445,6 +522,7 @@ impl Host {
     /// that end (they raise an interrupt) and the root port.
     pub fn next_deadline(&self) -> Option<u64> {
         let job = match self.job {
+            Job::Idle if self.stuck.iter().any(Option::is_some) || self.dark().is_some() => Some(0),
             Job::Idle => self.devices.iter().any(is_hub).then_some(self.scan_at),
             Job::Wait(until, _) => Some(until),
             Job::Request(_) => self.control.as_ref().and_then(|c| {
@@ -536,9 +614,16 @@ impl Host {
                         self.split = None;
                     }
                 }
+                if k.running || k.errors > 0 {
+                    self.stuck[channel] = Stuck::new(&k.ep, Dir::In);
+                }
                 let mut state = k.state;
                 state.release_all(&mut |e| self.keys.push(e));
             }
+        }
+        // A hub that is gone has nothing to clear.
+        for s in &mut self.stuck {
+            s.take_if(|s| gone[usize::from(s.tt.hub) - 1]);
         }
         for (i, d) in self.devices.iter_mut().enumerate() {
             if let Some(d) = d.take_if(|_| gone[i])
@@ -597,6 +682,10 @@ impl Host {
 
     /// Pick the next job. False if nothing is due.
     fn next_job(&mut self, now: u64, root: RootPort, ctl: &mut impl Controller) -> bool {
+        if let Some(stuck) = self.stuck.iter_mut().find_map(Option::take) {
+            self.clear_tt(now, stuck);
+            return true;
+        }
         let failed = self
             .devices
             .iter()
@@ -611,6 +700,10 @@ impl Host {
             } else {
                 self.fail(now, at, why, ctl);
             }
+            return true;
+        }
+        if let Some(slot) = self.dark() {
+            self.send_lights(now, slot);
             return true;
         }
         if root.connected && self.root.may_try(now) {
@@ -654,14 +747,15 @@ impl Host {
     ) {
         self.job = Job::Idle;
         if let Err(why) = self.step(now, step, result, root, ctl) {
-            // A hub that does not answer about its port has failed itself.
-            let at = match (self.at, asks_hub(step)) {
-                (At::Hub(hub, _), true) => {
-                    self.devices[usize::from(hub) - 1].map_or(self.at, |d| d.at)
-                }
-                _ => self.at,
-            };
-            self.fail(now, at, why, ctl);
+            // A hub that does not answer about its port has failed itself,
+            // or was pulled out: `next_job` finds out which.
+            if let (At::Hub(hub, _), true) = (self.at, asks_hub(step))
+                && let Some(d) = &mut self.devices[usize::from(hub) - 1]
+            {
+                d.failed = Some(why);
+                return;
+            }
+            self.fail(now, self.at, why, ctl);
         }
     }
 
@@ -673,8 +767,15 @@ impl Host {
         root: RootPort,
         ctl: &mut impl Controller,
     ) -> Result<(), Failure> {
-        // Some keyboards refuse these; they work anyway.
-        let optional = matches!(step, Step::ProtocolSet | Step::IdleSet);
+        if let Step::LightsSet { slot, lights } = step {
+            // Whatever went wrong, typing may still work: if the keyboard
+            // is broken or gone, polling it will tell.
+            self.lights_set(slot, lights, result.is_ok());
+            return Ok(());
+        }
+        // Some keyboards refuse the first two; they work anyway. A hub that
+        // refuses to clear a buffer is no worse off than before.
+        let optional = matches!(step, Step::ProtocolSet | Step::IdleSet | Step::TtCleared(_));
         let len = match result {
             Err(Failure::Stall) if optional => 0,
             r => r?,
@@ -883,6 +984,14 @@ impl Host {
                 self.scan_at = now;
                 self.ready(now)?;
             }
+            Step::TtCleared(stuck) => self.events.push(Event::TtCleared {
+                hub: stuck.tt.hub,
+                address: stuck.address,
+                endpoint: stuck.endpoint,
+                accepted: result.is_ok(),
+            }),
+            // Dealt with above.
+            Step::LightsSet { .. } => {}
         }
         Ok(())
     }
@@ -944,7 +1053,9 @@ impl Host {
         if !connected || replugged {
             *p = Port::default();
         }
-        if connected && p.may_try(now) {
+        // A buffer to clear goes first, as the next device gets the same
+        // address; the next scan comes back here.
+        if connected && p.may_try(now) && self.stuck.iter().all(Option::is_none) {
             self.job = Job::Wait(now + DEBOUNCE_US, Step::PortDebounced);
         }
     }
@@ -1056,6 +1167,8 @@ impl Host {
                 running: false,
                 errors: 0,
                 state: BootKeyboard::default(),
+                lights: None,
+                refuses_lights: false,
             });
             role = Role::Keyboard;
         }
@@ -1127,6 +1240,65 @@ impl Host {
         Ok(())
     }
 
+    /// A keyboard that does not show the lights it should.
+    fn dark(&self) -> Option<usize> {
+        self.keyboards.iter().position(|k| {
+            k.as_ref().is_some_and(|k| {
+                !k.refuses_lights
+                    && k.lights != Some(self.lights)
+                    && self.devices[k.device].is_some_and(|d| d.ready && d.failed.is_none())
+            })
+        })
+    }
+
+    fn send_lights(&mut self, now: u64, slot: usize) {
+        let Some(k) = &self.keyboards[slot] else {
+            return;
+        };
+        let (device, interface, lights) = (k.device, k.interface, self.lights);
+        self.current = device;
+        self.request(
+            now,
+            [request::TO_HID, request::HID_SET_REPORT],
+            OUTPUT_REPORT,
+            u16::from(interface),
+            1,
+            Step::LightsSet { slot, lights },
+        );
+        self.buffer[0] = lights;
+    }
+
+    fn lights_set(&mut self, slot: usize, lights: u8, accepted: bool) {
+        let Some(k) = &mut self.keyboards[slot] else {
+            return;
+        };
+        k.lights = Some(lights);
+        k.refuses_lights = !accepted;
+        if let Some(d) = self.devices[k.device] {
+            self.events.push(Event::Lights {
+                at: d.at,
+                address: address(k.device),
+                lights,
+                accepted,
+            });
+        }
+    }
+
+    /// Ask the hub to clear a translator buffer. Hubs are used with their
+    /// first interface setting, where one translator serves all ports; it
+    /// is number 1 (11.23.1 and 11.24.2.3).
+    fn clear_tt(&mut self, now: u64, stuck: Stuck) {
+        self.at = At::Hub(stuck.tt.hub, stuck.tt.port);
+        self.current = usize::from(stuck.tt.hub) - 1;
+        self.send(
+            now,
+            [request::TO_PORT, request::CLEAR_TT_BUFFER],
+            stuck.value(),
+            1,
+            Step::TtCleared(stuck),
+        );
+    }
+
     /// GET_STATUS of the job's hub port.
     fn port_status(&mut self, now: u64, then: Step) {
         self.hub_request(now, [request::FROM_PORT, request::GET_STATUS], 0, 4, then);
@@ -1145,8 +1317,9 @@ impl Host {
         self.current = current;
     }
 
-    /// Start a control transfer to the current device; `len` bytes come
-    /// back into the buffer.
+    /// Start a control transfer to the current device. `len` bytes come
+    /// back into the buffer, or go out from it (the caller fills it in
+    /// afterwards), as `kind` says.
     fn request(
         &mut self,
         now: u64,
@@ -1172,7 +1345,11 @@ impl Host {
                 tt: d.tt,
             },
             setup: [kind, what, v0, v1, i0, i1, l0, l1],
-            dir: Dir::In,
+            dir: if kind & request::FROM_DEVICE != 0 {
+                Dir::In
+            } else {
+                Dir::Out
+            },
             len: usize::from(len).min(BUFFER),
             stage: Stage::Setup,
             pid: Pid::Setup,
@@ -1207,12 +1384,17 @@ impl Host {
                     return None;
                 }
                 ctl.cancel(CONTROL_CHANNEL);
+                self.stuck[CONTROL_CHANNEL] = Stuck::new(&c.ep, c.packet_dir());
                 self.control = None;
                 self.release(CONTROL_CHANNEL);
                 return Some(Err(Failure::Timeout));
             };
             c.running = false;
+            let stuck = Stuck::new(&c.ep, c.packet_dir());
             let ended = c.on_outcome(now, outcome, ctl, &mut self.buffer);
+            if ended == Some(Err(Failure::Error)) {
+                self.stuck[CONTROL_CHANNEL] = stuck;
+            }
             self.release(CONTROL_CHANNEL);
             if ended.is_some() {
                 self.control = None;
@@ -1226,7 +1408,7 @@ impl Host {
         }
         let split = c.ep.tt.is_some();
         let blocked = split && self.split.is_some();
-        if now >= c.retry_at && !blocked && c.start(ctl) && split {
+        if now >= c.retry_at && !blocked && c.start(ctl, &self.buffer) && split {
             self.split = Some(CONTROL_CHANNEL);
         }
         None
@@ -1297,23 +1479,37 @@ impl Host {
 }
 
 impl Control {
+    /// Which way the packets of the running part go.
+    fn packet_dir(&self) -> Dir {
+        match self.stage {
+            Stage::Setup => Dir::Out,
+            Stage::Data => self.dir,
+            // Against the direction of the data; In without data.
+            Stage::Status if self.len > 0 && self.dir == Dir::In => Dir::Out,
+            Stage::Status => Dir::In,
+        }
+    }
+
     /// Start the next part. False if the channel is busy.
-    fn start(&mut self, ctl: &mut impl Controller) -> bool {
+    fn start(&mut self, ctl: &mut impl Controller, buffer: &[u8; BUFFER]) -> bool {
         let ep = self.ep;
-        let (dir, out, len): (Dir, &[u8], usize) = match self.stage {
-            Stage::Setup => (Dir::Out, &self.setup, 8),
+        let (out, len): (&[u8], usize) = match self.stage {
+            Stage::Setup => (&self.setup, 8),
             Stage::Data => {
                 // The hub's translator takes one packet at a time.
                 let max = match ep.tt {
                     Some(_) => usize::from(ep.max_packet),
                     None => MAX_TRANSFER,
                 };
-                (self.dir, &[], (self.len - self.pos).min(max))
+                let len = (self.len - self.pos).min(max);
+                match self.dir {
+                    Dir::In => (&[], len),
+                    Dir::Out => (&buffer[self.pos..self.pos + len], len),
+                }
             }
-            // Against the direction of the data.
-            Stage::Status if self.len > 0 => (Dir::Out, &[], 0),
-            Stage::Status => (Dir::In, &[], 0),
+            Stage::Status => (&[], 0),
         };
+        let dir = self.packet_dir();
         self.chunk = len;
         self.running = ctl.start(CONTROL_CHANNEL, &ep, dir, self.pid, out, len);
         self.running
@@ -1348,9 +1544,15 @@ impl Control {
                     };
                 }
                 Stage::Data => {
-                    let data = ctl.data(CONTROL_CHANNEL);
-                    let n = len.min(self.chunk).min(data.len());
-                    buffer[self.pos..self.pos + n].copy_from_slice(&data[..n]);
+                    let n = match self.dir {
+                        Dir::Out => len.min(self.chunk),
+                        Dir::In => {
+                            let data = ctl.data(CONTROL_CHANNEL);
+                            let n = len.min(self.chunk).min(data.len());
+                            buffer[self.pos..self.pos + n].copy_from_slice(&data[..n]);
+                            n
+                        }
+                    };
                     self.pos += n;
                     self.pid = next;
                     if self.pos >= self.len || n < self.chunk {
@@ -1391,6 +1593,7 @@ fn asks_hub(step: Step) -> bool {
             | Step::PortStill
             | Step::ResetSent
             | Step::ResetCleared { .. }
+            | Step::TtCleared(_)
     )
 }
 

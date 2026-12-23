@@ -7,6 +7,10 @@
 use vts_core::keyboard::usage;
 use vts_core::{KeyEvent, Modifiers};
 
+/// The Caps Lock light in the output report (HID 1.11, appendix B.1): one
+/// byte, a bit per light.
+pub const CAPS_LOCK_LIGHT: u8 = 1 << 1;
+
 const KEYS: usize = 6;
 /// Usage "ErrorRollOver": more keys are down than fit; the key list says
 /// nothing.
