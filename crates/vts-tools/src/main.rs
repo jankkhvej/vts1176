@@ -4,7 +4,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use vts_tools::{Failed, Result, card, qemu, release, root};
+use vts_tools::{Failed, Result, card, qemu, release, root, suite};
 
 const USAGE: &str = "\
 usage: cargo run -p vts-tools -- COMMAND
@@ -13,6 +13,9 @@ usage: cargo run -p vts-tools -- COMMAND
       Boot target/kernel.img in QEMU, with the serial console on this terminal.
       Quit with Ctrl-A, then X. All other options go to QEMU, for example
       -d int,guest_errors
+  test [--image FILE] [--jobs N] [--repeat N] [--log] [NAME...]
+      Test target/kernel.img in QEMU: all tests or only the ones named, 4 at a
+      time. With --log also the console of those that pass. --list shows the names
   card IMAGE DIRECTORY [MEGABYTES]
       Make the image of an SD card with macOS's own tools: a partition table and
       a FAT32 volume with the contents of a directory (512 MB)
@@ -27,6 +30,7 @@ fn main() -> ExitCode {
     };
     let result = match command.as_str() {
         "boot" => boot(args),
+        "test" => test(args),
         "card" => make_card(args),
         "release" => release(args),
         _ => Err(USAGE.into()),
@@ -60,6 +64,52 @@ fn boot(args: &[String]) -> Result<ExitCode> {
     }
     let status = qemu::interactive(&image, &cmdline, &options)?;
     Ok(if status.success() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+fn test(args: &[String]) -> Result<ExitCode> {
+    let (mut image, mut jobs, mut repeat, mut logs) =
+        (qemu::default_image(), suite::PARALLEL, 1, false);
+    let mut cases = suite::all();
+    let mut names: Vec<&String> = vec![];
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let mut value = || {
+            args.next()
+                .ok_or_else(|| Failed(format!("{arg} needs a value")))
+        };
+        let number = |text: &str| match text.parse() {
+            Ok(n @ 1..) => Ok(n),
+            _ => Err(Failed(format!("{arg}: {text} is not a number from 1 on"))),
+        };
+        match arg.as_str() {
+            "--image" => image = PathBuf::from(value()?),
+            "--jobs" => jobs = number(value()?)?,
+            "--repeat" => repeat = number(value()?)?,
+            "--log" => logs = true,
+            "--list" => {
+                cases
+                    .iter()
+                    .for_each(|case| println!("{:20} {}", case.name, case.title));
+                return Ok(ExitCode::SUCCESS);
+            }
+            _ => names.push(arg),
+        }
+    }
+    if let Some(unknown) = names
+        .iter()
+        .find(|name| !cases.iter().any(|case| case.name == **name))
+    {
+        return Err(format!("no test {unknown}, see --list").into());
+    }
+    if !names.is_empty() {
+        cases.retain(|case| names.iter().any(|name| *name == case.name));
+    }
+    let passed = suite::run(&cases, repeat, jobs, logs, &image);
+    Ok(if passed {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE

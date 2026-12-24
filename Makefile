@@ -5,6 +5,8 @@
 #   make check          before a merge: also the kernel in QEMU
 #   make release-check  before a release and after a change of a dependency:
 #                       also the slow tests and the dependencies (needs network)
+#   make qemu TESTS="NAME..."
+#                       only the kernel in QEMU, all tests or some of them
 #   make release FIRMWARE=DIRECTORY
 #                       the files of a release, in target/release-files: an SD card
 #                       image, kernel.img, the licences and the SHA-256 sums
@@ -38,7 +40,7 @@ kernel:
 	scripts/build-kernel.sh
 
 qemu: kernel
-	scripts/qemu-faults.py
+	$(TOOLS) test $(TESTS)
 
 # Attach disk images and start sshd, so `cargo test` leaves them out.
 slow-tests:

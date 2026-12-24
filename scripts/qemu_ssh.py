@@ -5,7 +5,7 @@ It listens on the loopback interface, or on the address it is given, and lets
 in one key, whose seed goes to the kernel on its command line. Whoever logs in
 gets a small script, not a shell.
 
-Imported by qemu-faults.py and board-ssh.py. Python 3, standard library only.
+Imported by board-ssh.py. Python 3, standard library only.
 """
 
 import base64

@@ -162,10 +162,11 @@ scripts/vendor.py --tree       # write cargo-tree.txt after a change between our
 scripts/vendor.py --check      # audits complete, third_party/ and cargo-tree.txt as they should be (offline)
 scripts/advisories.py          # dependencies and forks against today's RustSec advisories (needs network)
 scripts/run-qemu.sh            # boot it in QEMU raspi1ap (--cmdline "..."); quit with Ctrl-A X
-scripts/qemu-faults.py         # boot checks (MMU, timer interrupt), then one boot per
-                               # deliberate fault, checking each report, the
-                               # watchdog reset note, USB, network, and SSH with
-                               # this computer's /usr/sbin/sshd
+make qemu                      # the kernel in QEMU: boot checks (MMU, timer interrupt), one boot
+                               # per deliberate fault, checking each report, the watchdog reset
+                               # note, USB, network, SD card, setup menu, and SSH with this
+                               # computer's /usr/sbin/sshd
+make qemu TESTS="hang sd-files"  # only some of them; `cargo run -p vts-tools -- test --list` has the names
 make release FIRMWARE=DIR      # the files of a release: SD card image, kernel.img, licences
 scripts/board-ssh.py           # an SSH host that examines the terminal on a real board
                                # (see its --help)
