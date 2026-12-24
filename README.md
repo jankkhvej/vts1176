@@ -14,7 +14,7 @@ for the ARM1176JZF-S core inside the BCM2835.
 > works on the board, with a password or a test key; the keys of known hosts are kept on the
 > SD card. Files on a FAT32 SD
 > card can be read, and small ones saved, also on the board and while the terminal is in
-> use. The settings come from a file on the card. A macOS
+> use. The settings come from a file on the card. The bell flashes the screen. A macOS
 > desktop harness runs a local shell in a window with the same keyboard code and
 > the chosen terminal engine (a no_std fork of `alacritty_terminal`,
 > `TERM=xterm-256color`). See the [project brief](docs/brief.md).

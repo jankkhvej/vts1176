@@ -181,6 +181,18 @@ fn damage_is_reported_once() {
 }
 
 #[test]
+fn bell_is_heard_once() {
+    let mut s = engine(4, 1);
+    // The end of a title is no bell.
+    s.feed(b"\x1b]0;title\x07");
+    assert!(!s.take_bell());
+    s.feed(b"a\x07\x07b");
+    assert!(s.take_bell());
+    assert!(!s.take_bell());
+    assert_eq!(s.cell(1, 0).ch, 'b');
+}
+
+#[test]
 fn background_follows_reverse_screen() {
     let mut s = engine(4, 1);
     assert_eq!(s.background(), screen::DEFAULT_BG);

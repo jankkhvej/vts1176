@@ -180,6 +180,8 @@ pub struct Renderer<'a> {
     /// The row the next call starts at, so that when time runs out every
     /// row still gets its turn, not only the top ones.
     next_row: u16,
+    /// All colours are inverse.
+    flash: bool,
     /// Glyph rows (bit mask, bit n = row n) of underline, double underline
     /// and strike lines.
     underline: u64,
@@ -289,6 +291,7 @@ impl<'a> Renderer<'a> {
             drawing_hidden: false,
             hidden_free_at: 0,
             next_row: 0,
+            flash: false,
             underline,
             double_underline: underline | underline >> (2 * thickness),
             strike: glyph_rows(&font, '-').unwrap_or(1 << (cell_h / 2)),
@@ -391,6 +394,16 @@ impl<'a> Renderer<'a> {
         }
     }
 
+    /// Draw all colours inverse from now on, or no longer (the visual bell). Only between
+    /// two states: when the last call was done.
+    pub fn set_flash(&mut self, on: bool) {
+        if self.flash != on {
+            self.flash = on;
+            self.mark_all(0);
+            self.mark_all(1);
+        }
+    }
+
     /// Draw everything that changed since the last call, with no time
     /// limit. See [`Renderer::render_until`]. Returns whether anything was
     /// drawn; the caller then calls [`Display::present`].
@@ -418,7 +431,10 @@ impl<'a> Renderer<'a> {
         now_us: u64,
         more: &mut dyn FnMut() -> bool,
     ) -> Rendered {
-        let bg = screen.background();
+        let bg = match self.flash {
+            true => screen.background().inverse(),
+            false => screen.background(),
+        };
         let blink_on = (now_us / BLINK_HALF_PERIOD_US) % 2 == 0;
         let cursor = screen.cursor();
         let style = screen.cursor_style();
@@ -473,6 +489,11 @@ impl<'a> Renderer<'a> {
                     && let Some(cell) = cells.get_mut(col.wrapping_sub(left) as usize)
                 {
                     draw_cursor(cell, style.shape);
+                }
+                if self.flash {
+                    for cell in cells.iter_mut() {
+                        (cell.fg, cell.bg) = (cell.fg.inverse(), cell.bg.inverse());
+                    }
                 }
                 let i = shadow + (top + row) as usize * self.cols as usize + left as usize;
                 let mut k = 0;
@@ -1105,6 +1126,30 @@ mod tests {
         fb
     }
 
+    #[test]
+    fn a_flash_is_the_picture_in_inverse_colours() {
+        let normal = font(false);
+        let fonts = Fonts {
+            normal: PackedFont::new(&normal).unwrap(),
+            bold: None,
+        };
+        let mut shadow = vec![Cell::default(); 6];
+        let mut r =
+            Renderer::new(fonts, Rotation::R0, (14, 14), 3, 2, &mut shadow, &mut []).unwrap();
+        let mut g = sample();
+        g.cursor = Some((1, 1));
+        let mut fb = Fb::new(14, 14);
+        r.render(&mut g, &mut fb, 0);
+        let plain = fb.px.clone();
+        // Nothing else has changed. The margins and the cursor are part of it.
+        for on in [true, true, false] {
+            r.set_flash(on);
+            r.render(&mut g, &mut fb, 0);
+            let same = |(a, b): (&u32, &u32)| a ^ b == if on { 0xffffff } else { 0 };
+            assert!(plain.iter().zip(&fb.px).all(same), "{on}");
+        }
+    }
+
     fn sample() -> Grid {
         let mut g = Grid::new(3, 2);
         g.set(0, 0, a(0));
@@ -1638,7 +1683,10 @@ mod tests {
                     (seed >> 8) % n
                 };
                 let mut now = 0;
+                let mut flash = false;
                 for step in 0..600 {
+                    flash ^= random(12) == 0;
+                    r.set_flash(flash);
                     match random(5) {
                         0 | 1 => {
                             let attrs = [0, Attrs::BLINK, Attrs::BOLD, Attrs::UNDERLINE];
@@ -1676,6 +1724,7 @@ mod tests {
                             .unwrap();
                     let mut fb = Fb::new(size.0, size.1);
                     g.damage.push(Damage::All);
+                    one.set_flash(flash);
                     one.render(&mut g, &mut fb, now);
                     assert!(d.picture() == fb.px, "{rotation:?} step {step}");
                 }
