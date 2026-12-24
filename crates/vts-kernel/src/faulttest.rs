@@ -1,6 +1,6 @@
 //! Deliberate faults, to check that the memory map protects what it
 //! should. Chosen with `vts.fault=NAME` on the kernel command line; run by
-//! `scripts/qemu-faults.py`, which checks each report.
+//! `make qemu`, which checks each report.
 //!
 //! Each test prints what it expects (with the address, where it is known
 //! only after linking), then does the forbidden thing. The

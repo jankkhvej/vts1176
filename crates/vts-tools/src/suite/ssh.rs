@@ -1,0 +1,446 @@
+//! Logins to OpenSSH's `sshd` on this computer (`sshd.rs`).
+
+use std::fs;
+
+use super::{
+    MAIN_LOOP, REPORT, Test, cards, cells, dump, keys, left_in_memory, letters, must, same,
+};
+use crate::Result;
+use crate::command::{run, text};
+use crate::pattern::{check, escape, find, find_all};
+use crate::qemu::Boot;
+use crate::sshd::{SCRIPT, Sshd, make_key, secret_of};
+use crate::temp::TempDir;
+
+/// The end of the line has to be there, too.
+pub const CLOSED: &str = "ssh: session closed\r\n";
+/// QEMU's own network: this computer is 10.0.2.2 there.
+const NETWORK: [&str; 8] = [
+    "-netdev",
+    "user,id=lan",
+    "-device",
+    "usb-hub,port=1",
+    "-device",
+    "usb-net,netdev=lan,port=1.1",
+    "-device",
+    "usb-kbd,port=1.2",
+];
+
+/// With the host on the command line.
+fn without_card(sshd: &Sshd, seed: &[u8; 32], until: &str) -> Boot {
+    let host = format!(
+        "vts.ssh={}@10.0.2.2:{} vts.lang=pl_PL",
+        sshd.user, sshd.port
+    );
+    boot(&format!("{host} {}", test_key(seed)), until)
+}
+
+/// With the host in the settings on the card, and without a `seed` the key as well.
+pub fn with_card(card: &std::path::Path, seed: Option<&[u8; 32]>, until: &str) -> Boot {
+    boot(&seed.map(test_key).unwrap_or_default(), until).with(&["-drive", &cards::drive(card)])
+}
+
+fn boot(cmdline: &str, until: &str) -> Boot {
+    Boot::new(format!("{cmdline} vts.keylog=on"), until)
+        .seconds(40)
+        .with(&NETWORK)
+}
+
+pub fn test_key(seed: &[u8; 32]) -> String {
+    format!("vts.testkey={}", hex(seed))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Say yes to the host key. The question comes before or after the keyboard is found; both are
+/// there by the next report.
+pub fn accept(boot: Boot) -> Boot {
+    boot.wait("ssh: host key SHA256").on(REPORT, keys("y"))
+}
+
+/// The section `[host]` of `terminal.toml`.
+pub fn host(sshd: &Sshd) -> String {
+    host_at(sshd, sshd.port)
+}
+
+pub fn host_at(sshd: &Sshd, port: u16) -> String {
+    format!(
+        "\n[host]\nname = \"10.0.2.2\"\nport = {port}\nuser = \"{}\"\n",
+        sshd.user
+    )
+}
+
+/// Log in with a key made for this run. The script on the host writes down the terminal's size,
+/// `LANG` and `TERM`, sends more than a window of text, waits for a typed line and ends with
+/// status 7.
+pub fn session(t: &mut Test<'_>) -> Result<()> {
+    let sshd = Sshd::new(SCRIPT)?;
+    let boot = without_card(&sshd, &sshd.seed, CLOSED);
+    whole_session(t, &sshd, boot, "rotation 0", "pl_PL").map(drop)
+}
+
+fn whole_session(
+    t: &mut Test<'_>,
+    sshd: &Sshd,
+    boot: Boot,
+    shown: &str,
+    lang: &str,
+) -> Result<String> {
+    // By the time of the report after the start all the output is there.
+    let text = t.boot(
+        &accept(boot)
+            .wait("ssh: session open")
+            .on(REPORT, keys("o k ret")),
+    )?;
+    check(
+        &text,
+        &[
+            &format!(r"ssh: host key {}\n", escape(&sshd.fingerprint)),
+            r"ssh: logged in\n",
+            r"ssh: session open\n",
+            r"ssh: shell ended, status 7\n",
+            r"ssh: session closed\n",
+        ],
+    )?;
+    must(!text.contains(&hex(&sshd.seed)), "a log without the key")?;
+    must(!text.contains("key: 0x"), "a log without what is typed")?;
+    let (columns, rows) = cells(&text, shown)?;
+    let want = format!("{lang}.UTF-8 xterm-256color {rows} {columns} ok");
+    same("text from the shell", &sshd.result(), &want)?;
+    Ok(text)
+}
+
+/// Everything the session needs comes from `terminal.toml`: the host, a fixed address (DHCP
+/// would give another one), language, font and rotation.
+pub fn settings_file(t: &mut Test<'_>) -> Result<()> {
+    let sshd = Sshd::new(SCRIPT)?;
+    let dir = TempDir::new()?;
+    let settings = format!(
+        r#"{}[terminal]
+language = "uk_UA"
+font = "8x16"
+rotation = 270
+[keyboard]
+layouts = ["us", "pl"]
+switch = "caps-lock"
+[network]
+address = "10.0.2.77/24"
+router = "10.0.2.2"
+dns = ["10.0.2.3"]
+ipv6 = false
+"#,
+        host(&sshd)
+    );
+    let card = cards::with(&dir, &settings, &[])?;
+    let boot = with_card(&card, Some(&sshd.seed), CLOSED);
+    let text = whole_session(t, &sshd, boot, "rotation 270", "uk_UA")?;
+    check(
+        &text,
+        &[
+            r"settings: terminal.toml, \d+ bytes, 0 problem\(s\)\n",
+            r"keyboard: layouts us pl, caps-lock switches\n",
+            r"rotation 270, \d+x\d+ cells of 8x16",
+            r"self-test: OK\n",
+            MAIN_LOOP,
+            r"network: link .*; address 10\.0\.2\.77/24",
+        ],
+    )?;
+    check(
+        &text,
+        &[
+            r"network: IPv6 is off\n",
+            r"network: fixed address 10\.0\.2\.77/24, router 10\.0\.2\.2\n",
+            r"network: DNS 10\.0\.2\.3\n",
+        ],
+    )?;
+    let other = text.contains("from DHCP") || find(&text, "network: address .*:")?.is_some();
+    must(!other, "no other address")
+}
+
+/// The key of the host is asked about once and kept on the card, where ssh-keygen finds it. At
+/// the next boot nobody asks, and a host with another key is refused, until the user makes the
+/// menu forget the old one.
+pub fn known_hosts(t: &mut Test<'_>) -> Result<()> {
+    let first = Sshd::new(SCRIPT)?;
+    let dir = TempDir::new()?;
+    let card = cards::with(&dir, &host(&first), &[])?;
+    let fingerprint = format!(r"ssh: host key {}\n", escape(&first.fingerprint));
+    let boot = || with_card(&card, Some(&first.seed), "ssh: session open");
+    let text = t.boot(&accept(boot()))?;
+    check(
+        &text,
+        &[&fingerprint, r"ssh: host key saved\n", r"ssh: logged in\n"],
+    )?;
+    let text = t.boot(&boot())?;
+    check(
+        &text,
+        &[&fingerprint, r"ssh: host key known\n", r"ssh: logged in\n"],
+    )?;
+
+    let port = first.port;
+    drop(first);
+    let second = Sshd::on(SCRIPT, port)?;
+    let boot = with_card(&card, Some(&second.seed), "ssh: session open")
+        .wait("ssh: the host key is not the right one\r\n")
+        .on(REPORT, keys("print"))
+        .on("setup: open", keys("tab tab tab tab tab ret y"))
+        .wait("host's key is forgotten")
+        .on(REPORT, keys("esc"))
+        .on("setup: closed", keys("ret"));
+    let text = t.boot(&accept(boot))?;
+    check(
+        &text,
+        &[
+            "ssh: host key SHA256",
+            r"the host key is not the right one\n",
+            r"setup: the host's key is forgotten\n",
+            r"setup: closed\n",
+            r"ssh: host key saved\n",
+            r"ssh: logged in\n",
+        ],
+    )?;
+    let file = cards::file(&card, "known_hosts")?;
+    let lines = String::from_utf8_lossy(&file);
+    must(
+        lines.lines().count() == 1,
+        &format!("one line for the host, got {lines:?}"),
+    )?;
+    let found = dir.join("known_hosts");
+    fs::write(&found, &file)?;
+    let host = format!("[10.0.2.2]:{port}");
+    let said = text_of_lookup(&host, &found)?;
+    must(
+        said.contains(&second.fingerprint),
+        &format!("the new key for the host, got {said:?}"),
+    )
+}
+
+/// What ssh-keygen finds about a host.
+fn text_of_lookup(host: &str, file: &std::path::Path) -> Result<String> {
+    text(
+        "ssh-keygen",
+        &[
+            "-l".as_ref(),
+            "-F".as_ref(),
+            host.as_ref(),
+            "-f".as_ref(),
+            file.as_os_str(),
+        ],
+    )
+}
+
+/// The seed file is written after the first host key was saved, used at the next boot and not
+/// changed there. Both times nothing of it is left in the memory.
+pub fn seed_file(t: &mut Test<'_>) -> Result<()> {
+    let sshd = Sshd::new(SCRIPT)?;
+    let dir = TempDir::new()?;
+    let card = cards::with(&dir, &host(&sshd), &[])?;
+    let copy = dir.join("memory");
+    let boot = || with_card(&card, Some(&sshd.seed), "nothing");
+    let seed_is_only_on_the_card = || -> Result<Vec<u8>> {
+        let seed = cards::file(&card, "random.seed")?;
+        let mut different = seed.clone();
+        different.sort_unstable();
+        different.dedup();
+        let good = seed.len() == 32 && different.len() >= 16;
+        must(
+            good,
+            &format!("32 random bytes on the card, got {}", seed.len()),
+        )?;
+        left_in_memory(&copy, "name = \"10.0.2.2\"", &[("seed", &seed)])?;
+        Ok(seed)
+    };
+
+    let text = t.boot(&accept(boot()).on("random: seed file saved", dump(&copy)))?;
+    check(
+        &text,
+        &[r"ssh: host key saved\n", r"random: seed file saved\n"],
+    )?;
+    let first = seed_is_only_on_the_card()?;
+    fs::remove_file(&copy)?;
+
+    let text = t.boot(&boot().on("ssh: session open", dump(&copy)))?;
+    check(
+        &text,
+        &[r"random: seed file in use\n", r"ssh: host key known\n"],
+    )?;
+    let second = seed_is_only_on_the_card()?;
+    must(first == second, "the same seed file after the second boot")
+}
+
+/// Log in with a key that ssh-keygen made, from the card: once without a passphrase and once
+/// with one, which is typed. Afterwards neither the secret key as it is in the file nor the
+/// passphrase is left in the memory.
+pub fn key_login(t: &mut Test<'_>) -> Result<()> {
+    let phrase = "kwz7hdqv";
+    let sshd = Sshd::new(SCRIPT)?;
+    let dir = TempDir::new()?;
+    let key = dir.join("key");
+    make_key(&key)?;
+    sshd.let_in(&fs::read(dir.join("key.pub"))?)?;
+    let (seed, line) = secret_of(&key)?;
+    let secrets: [(&str, &[u8]); 3] = [
+        ("key", &seed),
+        ("key's file", &line),
+        ("passphrase", phrase.as_bytes()),
+    ];
+
+    let open = TempDir::new()?;
+    let card = cards::with(&open, &host(&sshd), &[("id_ed25519", &fs::read(&key)?)])?;
+    let copy = open.join("memory");
+    let text =
+        t.boot(&accept(with_card(&card, None, "nothing")).on("ssh: session open", dump(&copy)))?;
+    check(&text, &[r"ssh: key read\n", r"ssh: logged in\n"])?;
+    left_in_memory(&copy, "name = \"10.0.2.2\"", &secrets)?;
+    drop(open);
+
+    let lock = [
+        "-q",
+        "-p",
+        "-P",
+        "",
+        "-N",
+        phrase,
+        "-Z",
+        "chacha20-poly1305@openssh.com",
+        "-f",
+    ];
+    run(
+        "ssh-keygen",
+        &[&lock.map(std::path::Path::new)[..], &[&key]].concat(),
+    )?;
+    let locked = TempDir::new()?;
+    let card = cards::with(&locked, &host(&sshd), &[("id_ed25519", &fs::read(&key)?)])?;
+    let copy = locked.join("memory");
+    // The question for the passphrase comes when the host key was saved.
+    let boot = accept(with_card(&card, None, "nothing"))
+        .wait("random: seed file saved")
+        .on(REPORT, keys(&format!("{} ret", letters(phrase))))
+        .on("ssh: session open", dump(&copy));
+    let text = t.boot(&boot)?;
+    check(
+        &text,
+        &[
+            r"ssh: unlocking the key\n",
+            r"ssh: key unlocked\n",
+            r"ssh: logged in\n",
+        ],
+    )?;
+    left_in_memory(&copy, "name = \"10.0.2.2\"", &secrets)
+}
+
+/// A key that the host does not know, and no password asked for: the session ends with a
+/// message, and Enter tries again without asking about the host.
+pub fn refused(t: &mut Test<'_>) -> Result<()> {
+    let sshd = Sshd::new(SCRIPT)?;
+    let boot = accept(without_card(&sshd, &[0; 32], "nothing"))
+        .on("ssh: error: no way left", keys("ret"))
+        .on("ssh: error: no way left", "quit");
+    let text = t.boot(&boot)?;
+    let once = ["ssh: host key SHA256:", "ssh: error: no way left"];
+    check(&text, &[once, once].concat())
+}
+
+/// The picture waits for the end of an update (mode 2026), also when the updates come without a
+/// pause. Only one that never ends is shown unfinished.
+pub fn synchronized_updates(t: &mut Test<'_>) -> Result<()> {
+    let script = r#"#!/bin/sh
+stty -echo
+i=0
+while [ $i -lt 100 ]; do
+    printf '\033[?2026h\033[2J'
+    sleep 0.04
+    printf '\033[Hmenu\033[?2026l'
+    i=$((i + 1))
+done
+page=$(printf '\033[?2026h\033[2J\033[H'; seq 1000 1400; printf '\033[?2026l')
+i=0
+while [ $i -lt 1500 ]; do
+    echo "$page"
+    i=$((i + 1))
+done
+printf '\033[?2026hno end'
+read line
+echo "$line" >> "{out}"
+"#;
+    let sshd = Sshd::new(script)?;
+    // By the third report all the output has been there for a while.
+    let boot = accept(without_card(&sshd, &sshd.seed, CLOSED))
+        .wait("ssh: session open")
+        .wait(REPORT)
+        .wait(REPORT)
+        .on(REPORT, keys("a ret"));
+    let text = t.boot(&boot)?;
+    check(&text, &[r"ssh: session open\n", r"ssh: session closed\n"])?;
+    let counts = find_all(&text, r"held in (\d+) frames, (\d+) cut")?;
+    let last = counts.last().ok_or("a count of the frames that waited")?;
+    let good = last.group(1).parse().is_ok_and(|held: u32| held >= 100) && last.group(2) == "1";
+    must(
+        good,
+        &format!("held in 100 frames or more and 1 cut, got {}", last.all()),
+    )
+}
+
+/// A few KB from the host that are as much work as megabytes of text. The main loop goes on
+/// between them, or the watchdog would restart the board (QEMU has none that waits).
+pub fn much_work(t: &mut Test<'_>) -> Result<()> {
+    let script = r#"#!/bin/sh
+stty -echo
+while :; do
+    printf 'x\033[65535b\033#8\033[2J\033[99S\033[3J\033c'
+done &
+read line
+kill $!
+echo "$line" >> "{out}"
+"#;
+    let sshd = Sshd::new(script)?;
+    // The report is about the second before it.
+    let boot = accept(without_card(&sshd, &sshd.seed, CLOSED))
+        .wait("ssh: session open")
+        .wait(REPORT)
+        .on(REPORT, keys("a ret"));
+    let text = t.boot(&boot)?;
+    check(&text, &[r"ssh: session open\n", r"ssh: session closed\n"])?;
+    let times = find_all(&text, r"parser avg \d+ max (\d+) us")?;
+    let longest = times
+        .iter()
+        .filter_map(|f| f.group(1).parse().ok())
+        .max()
+        .unwrap_or(0);
+    must(
+        (1..200_000).contains(&longest),
+        &format!("a parser phase of 200 ms at most, got {longest} us"),
+    )
+}
+
+/// Output from the host turns the screen on, and a key is sent as always then.
+pub fn screen_off_host(t: &mut Test<'_>) -> Result<()> {
+    let script = r#"#!/bin/sh
+stty -echo
+sleep 65
+echo here
+read line
+echo "$line" >> "{out}"
+"#;
+    let sshd = Sshd::new(script)?;
+    let dir = TempDir::new()?;
+    let card = cards::with(
+        &dir,
+        &format!("{}[terminal]\nscreen_off = 1\n", host(&sshd)),
+        &[],
+    )?;
+    let boot = accept(with_card(&card, Some(&sshd.seed), CLOSED)).seconds(120);
+    let text = t.boot(&boot.on("screen: on", keys("a ret")))?;
+    check(
+        &text,
+        &[
+            r"ssh: session open\n",
+            r"screen: off after \d+ us\n",
+            r"screen: on after \d+ us\n",
+            r"ssh: session closed\n",
+        ],
+    )?;
+    same("text in the shell", &sshd.result().trim(), &"a")
+}

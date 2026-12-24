@@ -12,8 +12,12 @@ use std::path::Path;
 pub mod card;
 pub mod command;
 pub mod fat32;
+pub mod lan;
+pub mod pattern;
 pub mod qemu;
 pub mod release;
+pub mod sshd;
+pub mod suite;
 pub mod temp;
 
 /// Why something did not work, for the person at the keyboard.
