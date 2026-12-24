@@ -1,5 +1,7 @@
 //! The commands, see `USAGE`.
 
+#![expect(clippy::print_stdout, reason = "these are tools for a terminal")]
+
 use std::env;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};

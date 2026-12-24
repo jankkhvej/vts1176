@@ -1,5 +1,7 @@
 //! The display mode in `config.txt`.
 
+#![expect(clippy::unwrap_used, reason = "a test may stop at any mistake")]
+
 use vts_setup::display::Mode;
 
 const CONFIG: &str = include_str!("../../../boot/config.txt");

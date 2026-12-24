@@ -1,6 +1,12 @@
 //! Key files, in both directions against the computer's `ssh-keygen`, and
 //! damaged ones. All keys are made for the test and thrown away.
 
+#![expect(
+    clippy::unwrap_used,
+    clippy::unwrap_in_result,
+    reason = "a test may stop at any mistake"
+)]
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

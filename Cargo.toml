@@ -61,19 +61,58 @@ vts-usb = { path = "crates/vts-usb" }
 # For our own crates. The forks (vts-alacritty, vts-sunset, vts-vte, vts-xarxa)
 # have lints of their own, close to upstream's.
 [workspace.lints.rust]
+ambiguous_negative_literals = "warn"
+explicit_outlives_requirements = "warn"
+ffi_unwind_calls = "warn"
+keyword_idents_2024 = "warn"
+meta_variable_misuse = "warn"
+missing_abi = "warn"
+missing_unsafe_on_extern = "warn"
+non_ascii_idents = "warn"
+redundant_lifetimes = "warn"
+single_use_lifetimes = "warn"
+unit_bindings = "warn"
+unsafe_attr_outside_unsafe = "warn"
 unsafe_op_in_unsafe_fn = "deny"
+unused_extern_crates = "warn"
+unused_import_braces = "warn"
 unused_lifetimes = "warn"
+unused_macro_rules = "warn"
+
+[workspace.lints.cargo]
+missing_lints_inheritance = "warn"
+unused_dependencies = "warn"
+unused_workspace_dependencies = "warn"
+unused_workspace_package_fields = "warn"
 
 [workspace.lints.clippy]
+alloc_instead_of_core = "warn"
 allow_attributes = "warn"
 allow_attributes_without_reason = "warn"
 as_ptr_cast_mut = "warn"
+as_underscore = "warn"
 borrow_as_ptr = "warn"
 dbg_macro = "warn"
+exit = "warn"
+float_arithmetic = "warn"
+fn_to_numeric_cast_any = "warn"
+get_unwrap = "warn"
+large_types_passed_by_value = "warn"
 mem_forget = "warn"
+mod_module_files = "warn"
+print_stdout = "warn"
 ptr_as_ptr = "warn"
+redundant_type_annotations = "warn"
+rest_pat_in_fully_bound_structs = "warn"
 todo = "warn"
 undocumented_unsafe_blocks = "warn"
+unimplemented = "warn"
+unnecessary_safety_comment = "warn"
+unnecessary_safety_doc = "warn"
+unreachable = "warn"
+unwrap_in_result = "warn"
+unwrap_used = "warn"
+verbose_file_reads = "warn"
 
 # Tests make keys from passphrases, which is slow on purpose. Checks for
 # overflows stay on.

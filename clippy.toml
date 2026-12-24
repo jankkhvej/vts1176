@@ -1,0 +1,5 @@
+# A test may stop at the first thing that is not as it should be.
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-print-in-tests = true
+allow-unwrap-in-tests = true

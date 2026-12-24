@@ -2,6 +2,9 @@
 //! random ones that are new in each run. A failure prints the seed;
 //! `VTS_SEED=<number>` runs it again.
 
+#![expect(clippy::unwrap_used, reason = "a test may stop at any mistake")]
+#![expect(clippy::print_stdout, reason = "numbers for whoever runs it")]
+
 use std::hash::{BuildHasher, RandomState};
 
 use vts_crypto::bcrypt::Bcrypt;

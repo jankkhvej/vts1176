@@ -1,6 +1,8 @@
 //! The driver against a simulated controller with a simulated card, whose
 //! faults are set by each test.
 
+#![expect(clippy::unwrap_used, reason = "a test may stop at any mistake")]
+
 mod sim;
 
 use sim::{Card, Fault, Kind, SIZE, content};

@@ -2,6 +2,9 @@
 //! and read what we write. macOS only, and slower than the other tests:
 //! `cargo test -p vts-fat --test macos -- --ignored`
 
+#![expect(clippy::unwrap_used, reason = "a test may stop at any mistake")]
+#![expect(clippy::print_stdout, reason = "numbers for whoever runs it")]
+
 #[path = "common/volume.rs"]
 mod volume;
 

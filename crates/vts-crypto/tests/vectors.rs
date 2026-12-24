@@ -1,5 +1,7 @@
 //! Known answers from the standards.
 
+#![expect(clippy::unwrap_used, reason = "a test may stop at any mistake")]
+
 use vts_crypto::{
     Sha256, SigningKey, chacha20, ed25519_verify, poly1305, sha256, sha512, x25519, x25519_public,
 };

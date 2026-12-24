@@ -257,7 +257,7 @@ pub fn secret_of(key: &Path) -> Result<([u8; 32], Vec<u8>)> {
     // Four characters are three bytes.
     let (first, last) = (place.div_ceil(3) * 4, (place + 32) / 3 * 4);
     let mut start = 0;
-    let mut longest: &str = "";
+    let mut longest = "";
     for line in lines {
         let place = |at: usize| at.saturating_sub(start).min(line.len());
         let piece = &line[place(first)..place(last)];

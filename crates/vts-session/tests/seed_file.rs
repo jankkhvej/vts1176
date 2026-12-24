@@ -1,5 +1,7 @@
 //! When the seed file is read and written, and that it is never replaced.
 
+#![expect(clippy::unwrap_used, reason = "a test may stop at any mistake")]
+
 use vts_crypto::random::Random;
 use vts_files::{Contents, Done, Error, Job};
 use vts_session::seed_file::{BYTES, FILE, SeedFile};

@@ -1,6 +1,8 @@
 //! Saving files: what is on the disk afterwards, and after a power cut at
 //! every single write.
 
+#![expect(clippy::unwrap_used, reason = "a test may stop at any mistake")]
+
 mod common;
 
 use std::collections::{BTreeMap, HashMap, HashSet};

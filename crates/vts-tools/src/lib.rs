@@ -3,6 +3,7 @@
 //! `kernel.img`. `cargo run -p vts-tools` lists the commands; most of them have a target
 //! in the `Makefile`.
 
+#![expect(clippy::print_stdout, reason = "these are tools for a terminal")]
 #![forbid(unsafe_code)]
 
 use std::fmt;

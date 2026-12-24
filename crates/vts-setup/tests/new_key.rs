@@ -1,6 +1,8 @@
 //! Making an SSH key in the menu, on a real terminal screen and with a card that these
 //! tests play.
 
+#![expect(clippy::unwrap_used, reason = "a test may stop at any mistake")]
+
 mod common;
 #[path = "../../vts-session/tests/watch/mod.rs"]
 mod watch;
