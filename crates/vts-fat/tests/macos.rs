@@ -55,19 +55,13 @@ fn all(v: &mut Volume<Image>, mut dir: Dir, path: &str, out: &mut Vec<(String, V
 }
 
 /// An image `card.img` with the contents of the directory `files`.
-fn make(here: &Path, megabytes: u32) -> PathBuf {
+fn make(here: &Path, megabytes: u64) -> PathBuf {
     let image = here.join("card.img");
-    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/fat_image.py");
-    let status = Command::new(script)
-        .args([&image, &here.join("files")])
-        .arg(megabytes.to_string())
-        .status()
-        .unwrap();
-    assert!(status.success());
+    vts_tools::card::make(&image, &here.join("files"), megabytes).unwrap();
     image
 }
 
-fn round_trip(megabytes: u32) {
+fn round_trip(megabytes: u64) {
     let here = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("fat-{megabytes}"));
     let _ = fs::remove_dir_all(&here);
     let mut want = vec![
@@ -174,7 +168,7 @@ fn fsck(volume: &Path) -> Vec<String> {
 }
 
 /// Save files, with a look by macOS after every single write.
-fn checked_by_macos(megabytes: u32) {
+fn checked_by_macos(megabytes: u64) {
     let here = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("fat-write-{megabytes}"));
     let _ = fs::remove_dir_all(&here);
     fs::create_dir_all(here.join("files/keys")).unwrap();

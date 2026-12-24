@@ -1,0 +1,10 @@
+[package]
+name = "vts-tools"
+description = "Tools for the developer's computer: the kernel in QEMU, cards made by macOS. Never part of the kernel."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

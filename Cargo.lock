@@ -472,6 +472,7 @@ name = "vts-fat"
 version = "0.1.1"
 dependencies = [
  "vts-crypto",
+ "vts-tools",
 ]
 
 [[package]]
@@ -545,6 +546,10 @@ dependencies = [
  "vts-alacritty",
  "vts-core",
 ]
+
+[[package]]
+name = "vts-tools"
+version = "0.1.1"
 
 [[package]]
 name = "vts-usb"
