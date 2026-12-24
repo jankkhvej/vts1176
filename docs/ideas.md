@@ -39,3 +39,32 @@ the HDMI signal off.
 - On an IPS LCD a saver is decoration, not burn-in protection. Power saving
   (blank, then HDMI off) is in the MVP; savers are not.
 
+### ASCII fire
+
+A fire of characters over the whole width of the screen, dark red at the tips
+and bright yellow at the bottom. The model is the `fireplace` theme of
+[gh-yule-log](https://github.com/leereilly/gh-yule-log) (Go, MIT), a GitHub CLI
+extension that GitHub showed in a post in December 2026.
+
+- How it works: each cell has a heat value. Every step puts heat into a few
+  random cells of the bottom row (about one in nine columns), then each cell
+  becomes the average of itself, its right neighbour and the two cells below
+  them. Rounding down cools the flames. The heat selects one of ten characters
+  (` .:^*xsS#$`) and one of four colours. Integers only, one small array.
+- Cost: a simulation of 128x48 cells with the default heat changes about 1,050
+  of the 6,144 cells per step (17 %, at most 19 %), and the flames are about 22
+  rows high. A full redraw takes 22.1 ms on the board, so a step should take
+  about 4 ms to draw, perhaps twice that with two pages. This is an estimate;
+  measure it on the board first. If it is too much, take fewer steps per
+  second or less heat, which makes the flames lower.
+- 15 to 20 steps per second are a good start; the original makes 33, more than
+  the panel shows.
+- The effect is much older than this program: a
+  [JavaScript version](http://maettig.com/code/javascript/asciifire.html) is
+  from 2002 and a [Python one](https://gist.github.com/msimpson/1096950) from
+  2011. Neither states a licence, so their code is not used. We write our own
+  from the description above, with our own characters and colours. If code from
+  gh-yule-log is ported after all, it goes into `DEPENDENCIES.md`.
+- Not taken over: the scrolling Git log under the fire (the terminal has no
+  repository), and the other themes. Wind (the flames lean to one side) and an
+  amber or green palette are cheap extras.
