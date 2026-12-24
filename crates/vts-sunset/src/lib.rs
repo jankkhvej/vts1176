@@ -7,6 +7,11 @@
 //! exchange always, one session per connection.
 
 #![no_std]
+// The data come from outside: no index or number without a check, or a reason.
+#![cfg_attr(
+    not(test),
+    warn(clippy::cast_possible_truncation, clippy::indexing_slicing)
+)]
 #![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
 #![forbid(unsafe_code)]
 #![deny(unused_must_use)]

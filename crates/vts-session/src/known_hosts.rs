@@ -51,9 +51,9 @@ impl<'a> Line<'a> {
             .split(|b| b.is_ascii_whitespace())
             .filter(|f| !f.is_empty())
             .peekable();
-        let marker = fields.next_if(|f| f[0] == b'@');
+        let marker = fields.next_if(|f| f.starts_with(b"@"));
         let (names, kind, key) = (fields.next()?, fields.next()?, fields.next()?);
-        let counts = names[0] != b'#' && kind == TYPE.as_bytes();
+        let counts = !names.starts_with(b"#") && kind == TYPE.as_bytes();
         (counts && matches_list(names, name.as_bytes())).then_some(Line { marker, key })
     }
 }
@@ -130,13 +130,13 @@ fn matches(pattern: &[u8], name: &[u8]) -> bool {
     let (mut p, mut n) = (0, 0);
     // Behind the last star, and where in the name it stopped.
     let mut star = None;
-    while n < name.len() {
+    while let Some(here) = name.get(n) {
         match pattern.get(p) {
             Some(b'*') => {
                 p += 1;
                 star = Some((p, n));
             }
-            Some(c) if *c == b'?' || c.eq_ignore_ascii_case(&name[n]) => {
+            Some(c) if *c == b'?' || c.eq_ignore_ascii_case(here) => {
                 p += 1;
                 n += 1;
             }
@@ -150,5 +150,5 @@ fn matches(pattern: &[u8], name: &[u8]) -> bool {
             }
         }
     }
-    pattern[p..].iter().all(|b| *b == b'*')
+    pattern.iter().skip(p).all(|b| *b == b'*')
 }

@@ -45,10 +45,15 @@ impl RemoteVersion {
 
     /// The line without CR and LF, once it is there.
     pub fn version(&self) -> Option<&[u8]> {
-        (self.state == State::Done).then(|| &self.storage[..self.len])
+        let line = self.storage.get(..self.len);
+        line.filter(|_| self.state == State::Done)
     }
 
     /// Returns how many bytes belong to the version and the lines before it.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "at the start a line is no longer than the prefix"
+    )]
     pub fn consume(&mut self, buf: &[u8]) -> Result<usize> {
         for (taken, &b) in buf.iter().enumerate() {
             match self.state {

@@ -168,6 +168,11 @@ impl<'a, T: SSHDecode<'a>> SSHDecode<'a> for Blob<T> {
 /// Write a secret of 32 bytes as SSH's `mpint`: without zeros in front, but
 /// with one if the number would look negative. How many zeros there are
 /// shows in the time this takes; the format leaves no choice.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "at most all of the 32 bytes are zero"
+)]
+#[expect(clippy::cast_possible_truncation, reason = "at most 32 bytes")]
 pub(crate) fn enc_mpint(number: &[u8; 32], s: &mut dyn SSHSink) -> Result<()> {
     let zeros = number.iter().take_while(|b| **b == 0).count();
     let digits = &number[zeros..];
@@ -187,7 +192,10 @@ impl SSHEncode for u8 {
 
 impl<'a> SSHDecode<'a> for u8 {
     fn dec(s: &mut SSHSource<'a>) -> Result<Self> {
-        Ok(s.take(1)?[0])
+        s.take(1)?
+            .first()
+            .copied()
+            .ok_or(Error::SSHProto("packet too short"))
     }
 }
 
