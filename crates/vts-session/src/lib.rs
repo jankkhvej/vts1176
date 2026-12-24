@@ -45,6 +45,9 @@ use key_file::{KeyFile, Locked, Problem};
 use known_hosts::Found;
 pub use password::Password;
 
+/// Passwords in one connection, as in OpenSSH's client (`NumberOfPasswordPrompts`).
+const MAX_PASSWORDS: u8 = 3;
+
 /// Keys that wait for the connection, in bytes. More are dropped and counted.
 const TYPED: usize = 1024;
 /// Of these, so many are only for keys: the terminal's answers to a host that asks and does
@@ -173,8 +176,8 @@ pub struct Session {
     ask: Ask,
     /// The key was offered in this connection.
     key_offered: bool,
-    /// A password was sent in this connection.
-    password_sent: bool,
+    /// Passwords sent in this connection.
+    passwords_sent: u8,
     /// A password that waits until it can be sent.
     submit: bool,
     typed: Vec<u8>,
@@ -219,7 +222,7 @@ impl Session {
             runner: None,
             ask: Ask::Nothing,
             key_offered: false,
-            password_sent: false,
+            passwords_sent: 0,
             submit: false,
             typed: Vec::with_capacity(TYPED),
             dropped: 0,
@@ -273,7 +276,7 @@ impl Session {
         self.state = State::Login;
         self.trusted = false;
         self.key_offered = false;
-        self.password_sent = false;
+        self.passwords_sent = 0;
     }
 
     /// There is no connection, or no longer one.
@@ -531,7 +534,7 @@ impl Session {
                 Err(e) => return self.fail(e),
                 Ok(()) => {
                     self.submit = false;
-                    self.password_sent = true;
+                    self.passwords_sent += 1;
                     self.ask = Ask::Nothing;
                 }
             }
@@ -589,9 +592,12 @@ impl Session {
                 self.offer_key(key);
             }
             Next::Password => {
-                if self.password_sent {
+                if self.passwords_sent > 0 {
                     self.log.push_str("password refused\n");
                     self.say(s.wrong_password);
+                }
+                if self.passwords_sent >= MAX_PASSWORDS {
+                    return self.fail(Error::NoAuthMethods);
                 }
                 self.ask = Ask::Password(Password::new());
                 self.show_question();
@@ -609,7 +615,7 @@ impl Session {
             Next::Authenticated => {
                 self.log.push_str("logged in\n");
                 // Otherwise a question for a password in the session could pass for ours.
-                if !self.key_offered && !self.password_sent {
+                if !self.key_offered && self.passwords_sent == 0 {
                     self.say(s.no_login);
                 }
                 if let Some(runner) = &mut self.runner

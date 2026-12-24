@@ -56,7 +56,7 @@ fn x25519_vectors() {
 
 #[test]
 fn ed25519_vectors() {
-    let mut accepted = 0;
+    let (mut accepted, mut refused) = (0, 0);
     for_each("ed25519_test.json", |g, t| {
         let public = array(g.get("publicKey").get("pk"));
         let ok = match <[u8; 64]>::try_from(t.get("sig").hex()) {
@@ -68,13 +68,20 @@ fn ed25519_vectors() {
         match t.get("result").text() {
             "valid" => assert!(ok, "test {id}"),
             "invalid" => assert!(!ok, "test {id}"),
-            // Points with a small-order part, where the RFC allows both.
-            other => assert_eq!(other, "acceptable", "test {id}"),
+            // Public keys with a small-order part, where the RFC allows both. We refuse a key
+            // that is nothing else, because then anyone can sign for it. With the others, too,
+            // only the owner can sign.
+            other => {
+                assert_eq!(other, "acceptable", "test {id}");
+                let small = t.get("flags").list()[0].text() == "SmallOrderPublicKey";
+                assert_eq!(ok, !small, "test {id}");
+                refused += u32::from(small);
+            }
         }
         accepted += u32::from(ok);
     });
     println!("{accepted} accepted");
-    assert!(accepted > 50);
+    assert!(accepted > 50 && refused == 8);
 }
 
 /// RFC 8439's own combination, put together here from the two parts.
