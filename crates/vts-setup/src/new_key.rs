@@ -150,8 +150,22 @@ impl NewKey {
         self.text = text.into();
     }
 
-    /// Do a part of the work. Without random numbers now, later.
-    pub fn work(&mut self, random: &mut Random) {
+    /// Do a part of the work. Without random numbers now, later; if there will be none, this
+    /// is the end. True: there is a new text.
+    pub fn work(&mut self, random: &mut Random) -> bool {
+        let waits = matches!(
+            self.state,
+            State::Start(_) | State::Working(..) | State::Make
+        );
+        if waits && random.has_failed() {
+            self.go(State::Over, self.strings.key_no_random);
+            return true;
+        }
+        self.make_key(random);
+        false
+    }
+
+    fn make_key(&mut self, random: &mut Random) {
         let made = match &mut self.state {
             State::Start(passphrase) => {
                 let mut salt = [0; MAX_SALT];

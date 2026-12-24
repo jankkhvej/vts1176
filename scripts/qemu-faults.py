@@ -1189,6 +1189,11 @@ def crypto_bench(image: pathlib.Path) -> tuple[str | None, str]:
         r"packet of 32 KB: \d+ us",
         r"random: new block and a key: \d+ us",
         r"crypto-bench: bcrypt_pbkdf ok, 4 rounds",
+        r"a careless function: [1-9]\d* pieces",
+        r"random block: 0 pieces",
+        r"random output: 0 pieces",
+        r"shared secret: 0 pieces",
+        r"signing key: 0 pieces",
         r"crypto-bench: done",
     ])
     left = re.search(r"crypto-bench: (?!Ed25519 verify).*, [1-9]\d* words left", text)

@@ -180,6 +180,8 @@ pub fn x25519_public(secret: &[u8; 32]) -> [u8; 32] {
 /// The secret shared with the owner of `public`. `None` if it is all zeros,
 /// which happens only for a public key chosen to force it; RFC 8731 requires
 /// to end the connection then.
+///
+/// Call it in [`scrubbed`], because returning the secret leaves a copy on the stack.
 pub fn x25519(secret: &[u8; 32], public: &[u8; 32]) -> Option<Secret<32>> {
     let _quiet = quiet();
     let mut shared = Secret::zero();
@@ -200,7 +202,8 @@ pub struct SigningKey {
 }
 
 impl SigningKey {
-    /// `seed`: 32 random bytes, the private key as SSH stores it.
+    /// `seed`: 32 random bytes, the private key as SSH stores it. Call it in [`scrubbed`],
+    /// because returning the key leaves a copy on the stack.
     pub fn from_seed(seed: &[u8; 32]) -> SigningKey {
         let _quiet = quiet();
         let mut expanded = Secret::zero();

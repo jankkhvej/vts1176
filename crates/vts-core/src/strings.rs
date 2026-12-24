@@ -108,6 +108,7 @@ pub struct Strings {
     pub key_saved: &'static str,
     /// Followed by the reason.
     pub key_not_saved: &'static str,
+    pub key_no_random: &'static str,
     /// Followed by what is typed, which is not shown.
     pub key_new_passphrase: &'static str,
     pub key_passphrase_again: &'static str,
@@ -296,6 +297,7 @@ const EN: Strings = Strings {
     key_exists: "There is a key on the SD card. This line belongs in ~/.ssh/authorized_keys on the host:",
     key_saved: "The key was saved on the SD card. Add this line to ~/.ssh/authorized_keys on the host; it is also in the file id_ed25519.pub:",
     key_not_saved: "The key was not saved:",
+    key_no_random: "The random number generator has failed. No key can be made.",
     key_new_passphrase: "Passphrase for a new key (empty: none):",
     key_passphrase_again: "The same passphrase again:",
     key_passphrases_differ: "These were not the same.",
@@ -452,6 +454,7 @@ const UK: Strings = Strings {
     key_exists: "На SD-карті є ключ. Цей рядок має бути у файлі ~/.ssh/authorized_keys на хості:",
     key_saved: "Ключ збережено на SD-карті. Додайте цей рядок до ~/.ssh/authorized_keys на хості; він є також у файлі id_ed25519.pub:",
     key_not_saved: "Ключ не збережено:",
+    key_no_random: "Генератор випадкових чисел несправний. Створити ключ неможливо.",
     key_new_passphrase: "Парольна фраза для нового ключа (порожня: без неї):",
     key_passphrase_again: "Та сама фраза ще раз:",
     key_passphrases_differ: "Фрази не збігаються.",
@@ -608,6 +611,7 @@ const PL: Strings = Strings {
     key_exists: "Na karcie SD jest klucz. Ten wiersz powinien być w pliku ~/.ssh/authorized_keys na hoście:",
     key_saved: "Klucz zapisano na karcie SD. Dodaj ten wiersz do ~/.ssh/authorized_keys na hoście; jest też w pliku id_ed25519.pub:",
     key_not_saved: "Klucz nie został zapisany:",
+    key_no_random: "Generator liczb losowych nie działa. Nie można utworzyć klucza.",
     key_new_passphrase: "Hasło do nowego klucza (puste: bez hasła):",
     key_passphrase_again: "To samo hasło jeszcze raz:",
     key_passphrases_differ: "Hasła się różnią.",
