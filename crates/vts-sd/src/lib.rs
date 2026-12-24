@@ -541,6 +541,11 @@ impl<R: Regs> Sd<R> {
                 let Some(blocks) = csd::blocks(self.long_response(resp)) else {
                     return self.give_up(Error::Unsupported);
                 };
+                // Its blocks have addresses in bytes, which end at 4 GB. After that a
+                // write would go to the wrong block.
+                if !self.info.high_capacity && u64::from(blocks) * BLOCK as u64 > 1 << 32 {
+                    return self.give_up(Error::Unsupported);
+                }
                 self.info.blocks = blocks;
                 Step::Select
             }
