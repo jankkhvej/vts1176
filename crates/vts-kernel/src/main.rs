@@ -572,7 +572,7 @@ fn heap_check(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) {
     };
     // A block that grows (and so moves between size classes) and a small
     // one, then both freed: the heap must be empty again.
-    let mut v = alloc::vec::Vec::new();
+    let mut v = Vec::new();
     for i in 0..1000u32 {
         v.push(i);
     }

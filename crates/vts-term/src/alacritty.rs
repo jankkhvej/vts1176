@@ -176,7 +176,7 @@ impl Alacritty {
     /// The engine's grid, for tests that look past the `Screen` trait
     /// (scrollback, combining characters).
     #[cfg(test)]
-    pub(crate) fn grid(&self) -> &vts_alacritty::Grid<vts_alacritty::term::cell::Cell> {
+    pub(crate) fn grid(&self) -> &vts_alacritty::Grid<term::cell::Cell> {
         self.term.grid()
     }
 

@@ -319,7 +319,7 @@ mod tests {
 
     struct Tables {
         l1: Box<L1Table>,
-        l2: std::vec::Vec<L2Table>,
+        l2: vec::Vec<L2Table>,
     }
 
     impl Tables {
