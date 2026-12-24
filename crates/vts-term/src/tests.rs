@@ -508,6 +508,16 @@ fn a_synchronized_update_is_open_until_its_end() {
 }
 
 #[test]
+fn bracketed_paste_is_on_while_the_host_wants_it() {
+    let mut s = Alacritty::new(10, 2, (8, 16));
+    assert!(!s.bracketed_paste());
+    s.feed(b"\x1b[?2004h");
+    assert!(s.bracketed_paste());
+    s.feed(b"\x1b[?2004l");
+    assert!(!s.bracketed_paste());
+}
+
+#[test]
 fn feeding_stops_where_an_update_ends() {
     let mut s = Alacritty::new(10, 2, (8, 16));
     let text = b"a\x1b[?2026hb\x1b[?2026hc\x1b[?2026l\x1b[?2026hd\x1b[?2026l\x1b[?2026le";

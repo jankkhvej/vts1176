@@ -186,6 +186,20 @@ impl Setup {
         Some(key)
     }
 
+    /// Whether there is a session that text can be typed into. Once per frame.
+    pub fn set_session(&mut self, session: bool) {
+        if let Some(open) = &mut self.open {
+            open.menu.set_session(session);
+        }
+    }
+
+    /// Text to be typed into the session, once. Ask before [`take_closed`](Self::take_closed).
+    pub fn take_typing(&mut self) -> Option<String> {
+        let text = self.open.as_mut()?.menu.take_typing()?;
+        self.say("the public key is typed");
+        Some(text)
+    }
+
     /// True once if the host's key is to be forgotten.
     pub fn take_forgotten(&mut self) -> bool {
         let forgotten = self.open.as_mut().is_some_and(|o| o.menu.take_forgotten());

@@ -273,6 +273,10 @@ impl Screen for Alacritty {
         self.term.mode().contains(TermMode::SYNC_UPDATE)
     }
 
+    fn bracketed_paste(&self) -> bool {
+        self.term.mode().contains(TermMode::BRACKETED_PASTE)
+    }
+
     fn end_update(&mut self) {
         self.term.end_sync_update();
     }

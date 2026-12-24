@@ -404,6 +404,15 @@ fn all_texts_have_room() {
             let line = user.line();
             assert!(line.ends_with(" vts1176") && line.len() == 88, "{line}");
             assert!(user.rows().concat().contains(s.setup.keys_key));
+            // The offer, in two rows of its own.
+            user.menu.set_session(true);
+            let rows = user.rows();
+            let offer = format!(
+                "{} {}",
+                rows[rows.len() - 5].trim(),
+                rows[rows.len() - 4].trim()
+            );
+            assert_eq!(offer.trim(), s.setup.type_key);
         }
     }
     // On any screen without a panic.
@@ -414,6 +423,115 @@ fn all_texts_have_room() {
         user.wait();
         user.rows();
     }
+}
+
+/// The key is there, on its page.
+fn with_a_key() -> User {
+    let mut user = User::new();
+    user.keys("\r\ry");
+    user.wait();
+    user
+}
+
+#[test]
+fn the_line_is_typed_into_the_session() {
+    let mut user = with_a_key();
+    let line = user.line();
+    // The offer wraps.
+    let offers = |user: &mut User| user.rows().concat().contains("1: type this line");
+    // Without a session the keys do nothing.
+    assert!(!offers(&mut user));
+    user.keys("12");
+    assert!(!user.menu.is_closed() && user.menu.take_typing().is_none());
+    user.menu.set_session(true);
+    assert!(offers(&mut user));
+    user.menu.set_session(false);
+    assert!(!offers(&mut user));
+    user.menu.set_session(true);
+    user.keys("3");
+    assert!(!user.menu.is_closed());
+    user.keys("1");
+    assert!(user.menu.is_closed());
+    assert_eq!(user.menu.take_typing(), Some(line));
+    assert_eq!(user.menu.take_typing(), None);
+}
+
+#[test]
+fn digits_belong_to_the_passphrase() {
+    let mut user = User::new();
+    user.menu.set_session(true);
+    user.keys("\r12\r12\r");
+    user.wait();
+    let locked = key_file::read(&user.card[FILE]);
+    assert!(matches!(locked, Ok(KeyFile::Locked(_))));
+    assert!(user.menu.take_typing().is_none() && !user.menu.is_closed());
+}
+
+#[test]
+fn a_key_from_the_card_is_typed_with_our_comment() {
+    let mut user = with_a_key();
+    let line = user.line();
+    let seed = [7; 32];
+    let file = key_file::write(&seed, "x\\nssh-ed25519 y'; rm", 1, None);
+    user.card.insert(FILE.into(), file.to_vec());
+    user.keys("\x1b\r");
+    user.menu.set_session(true);
+    user.keys("1");
+    let typed = user.menu.take_typing().unwrap();
+    let public = SigningKey::from_seed(&seed);
+    assert_eq!(typed, key_file::public_line(public.public(), "vts1176"));
+    assert_ne!(typed, line);
+}
+
+#[test]
+fn changes_are_not_lost_by_typing() {
+    let mut user = with_a_key();
+    user.menu.set_session(true);
+    // Another language, then the key again.
+    user.keys("\x1b\t\t");
+    user.menu.typed(b"\x1b[C");
+    user.menu.typed(b"\x1b[Z");
+    user.menu.typed(b"\x1b[Z");
+    user.keys("\r1");
+    assert!(!user.menu.is_closed() && user.menu.take_typing().is_none());
+}
+
+/// What a host does with the command, in shells that users have.
+#[test]
+fn the_command_adds_the_line() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    let mut user = with_a_key();
+    let line = user.line();
+    user.menu.set_session(true);
+    user.keys("2");
+    let command = user.menu.take_typing().unwrap();
+    assert!(command.is_ascii() && !command.contains(|c: char| c.is_control()));
+    let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("type-key home");
+    for shell in ["sh", "bash", "zsh", "tcsh"] {
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let run = || {
+            let mut shell = Command::new(shell);
+            let done = shell.args(["-c", &command]).env("HOME", &home).output();
+            let done = done.unwrap();
+            assert!(done.status.success() && done.stderr.is_empty(), "{done:?}");
+        };
+        let file = home.join(".ssh/authorized_keys");
+        let mode = |p: &std::path::Path| p.metadata().unwrap().permissions().mode() & 0o777;
+        run();
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            format!("\n{line}\n")
+        );
+        assert_eq!((mode(&home.join(".ssh")), mode(&file)), (0o700, 0o600));
+        // Behind a line without an end.
+        std::fs::write(&file, "ssh-ed25519 other").unwrap();
+        run();
+        let both = format!("ssh-ed25519 other\n{line}\n");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), both);
+    }
+    std::fs::remove_dir_all(&home).unwrap();
 }
 
 /// Eight bytes of a secret, or three times the same.

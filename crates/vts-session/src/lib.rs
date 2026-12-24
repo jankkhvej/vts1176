@@ -381,6 +381,28 @@ impl Session {
         }
     }
 
+    /// The shell is there, so what is typed goes to the host.
+    pub fn is_open(&self) -> bool {
+        self.state == State::Shell
+    }
+
+    /// Text that the terminal types for the user, whole or not at all. Only into an open
+    /// session: elsewhere it would be the answer to a question. `bracketed`: with the marks
+    /// around it that tell a program on the host that nobody typed it (mode 2004).
+    pub fn paste(&mut self, text: &str, bracketed: bool) -> bool {
+        // Then it cannot press Enter or end the marks.
+        if !self.is_open() || text.contains(|c: char| c.is_control()) {
+            return false;
+        }
+        let (before, after) = match bracketed {
+            true => ("\x1b[200~", "\x1b[201~"),
+            false => ("", ""),
+        };
+        let dropped = self.dropped;
+        self.typed([before, text, after].concat().as_bytes());
+        self.dropped == dropped
+    }
+
     fn answer(&mut self, bytes: &[u8]) {
         let cancel = matches!(bytes, b"\x03" | b"\x04" | b"\x1b");
         match &mut self.ask {

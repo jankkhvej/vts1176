@@ -809,6 +809,10 @@ pub fn run(
                 setup.close_untouched();
             }
         }
+        setup.set_session(input.is_session_open());
+        if let Some(text) = setup.take_typing() {
+            input.paste(&text, screen.bracketed_paste());
+        }
         if setup.take_closed() {
             open_offline = false;
             picture.renderer.invalidate();

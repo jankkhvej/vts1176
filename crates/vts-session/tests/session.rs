@@ -731,6 +731,36 @@ fn typing_ahead_is_limited() {
 }
 
 #[test]
+fn text_that_the_terminal_types() {
+    let mut user = at_the_shell();
+    assert!(user.session.is_open());
+    assert!(user.session.paste("ssh-ed25519 AAAA me", false));
+    assert!(user.session.paste("b", true));
+    user.run();
+    assert_eq!(user.server.typed, b"ssh-ed25519 AAAA me\x1b[200~b\x1b[201~");
+    // Nothing that presses a key by itself, and all of it or nothing.
+    for text in ["a\r", "a\n", "\x1b[201~a", &"a".repeat(1025)] {
+        assert!(!user.session.paste(text, false));
+    }
+    user.run();
+    assert_eq!(user.server.typed.len(), 19 + 13);
+}
+
+#[test]
+fn it_types_nothing_where_something_is_asked() {
+    let mut user = User::new(Locale::EnUs, None);
+    // The question about the host's key, then the password.
+    for answer in ["y", "right\r"] {
+        user.run();
+        assert!(!user.session.is_open());
+        assert!(!user.session.paste("y", false));
+        user.types(answer);
+    }
+    user.sees("$ ");
+    assert!(user.session.is_open());
+}
+
+#[test]
 fn a_new_size() {
     let mut user = at_the_shell();
     user.session.resize(80, 24);

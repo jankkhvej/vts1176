@@ -206,6 +206,19 @@ impl Input {
         }
     }
 
+    /// The host reads what is typed.
+    pub fn is_session_open(&mut self) -> bool {
+        self.network.ssh().is_some_and(|ssh| ssh.session.is_open())
+    }
+
+    /// Text that the terminal types for the user (see `Session::paste`).
+    pub fn paste(&mut self, text: &str, bracketed: bool) {
+        if let Some(ssh) = self.network.ssh() {
+            ssh.session.paste(text, bracketed);
+            self.network.wake();
+        }
+    }
+
     /// Bytes for the host, one key or one answer of the terminal.
     pub fn to_host(&mut self, bytes: &[u8]) {
         if let Some(ssh) = self.network.ssh() {
