@@ -115,8 +115,15 @@ pub trait Screen {
 pub enum Damage {
     /// Anything may have changed.
     All,
-    /// Columns `left..=right` of `row` may have changed.
-    Span { row: u16, left: u16, right: u16 },
+    /// Part of one row may have changed.
+    Span {
+        /// The row, from 0 at the top.
+        row: u16,
+        /// The first column.
+        left: u16,
+        /// The last column.
+        right: u16,
+    },
 }
 
 /// A colour as terminal state stores it, before it is resolved for drawing.
@@ -133,14 +140,21 @@ pub enum Color {
 /// Attributes as terminal state stores them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Style {
+    /// Bold font, if there is one.
     pub bold: bool,
     /// Faint (SGR 2): the foreground at two thirds of its intensity.
     pub dim: bool,
+    /// Foreground and background swapped.
     pub inverse: bool,
+    /// Not shown, but there.
     pub hidden: bool,
+    /// One line under the text.
     pub underline: bool,
+    /// Two lines under the text.
     pub double_underline: bool,
+    /// A line through the text.
     pub strike: bool,
+    /// The text goes on and off.
     pub blink: bool,
     /// The whole screen is in reverse video (DECSCNM): the default
     /// foreground and background swap, as in xterm. Explicit colours stay.
@@ -182,12 +196,16 @@ const ANSI: [Rgb; 16] = [
 /// palette.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Theme {
+    /// Text without a colour of its own.
     pub foreground: Rgb,
+    /// What is behind it.
     pub background: Rgb,
+    /// The first 16 entries of the palette.
     pub ansi: [Rgb; 16],
 }
 
 impl Theme {
+    /// The colours without any setting.
     pub const DEFAULT: Theme = Theme {
         foreground: DEFAULT_FG,
         background: DEFAULT_BG,

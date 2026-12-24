@@ -14,6 +14,7 @@ pub use crate::layout::Layout;
 use crate::{KeyEvent, Modifiers};
 
 /// USB HID usage IDs used by name in this crate.
+#[expect(missing_docs, reason = "the names in the HID Usage Tables")]
 pub mod usage {
     pub const A: u8 = 0x04;
     pub const Z: u8 = 0x1d;
@@ -80,27 +81,39 @@ pub mod usage {
 }
 
 impl Modifiers {
+    /// Left Ctrl.
     pub const LEFT_CTRL: u8 = 1 << 0;
+    /// Left Shift.
     pub const LEFT_SHIFT: u8 = 1 << 1;
+    /// Left Alt.
     pub const LEFT_ALT: u8 = 1 << 2;
+    /// Left GUI: the Windows or Command key.
     pub const LEFT_GUI: u8 = 1 << 3;
+    /// Right Ctrl.
     pub const RIGHT_CTRL: u8 = 1 << 4;
+    /// Right Shift.
     pub const RIGHT_SHIFT: u8 = 1 << 5;
+    /// Right Alt, which is AltGr on some layouts.
     pub const RIGHT_ALT: u8 = 1 << 6;
+    /// Right GUI.
     pub const RIGHT_GUI: u8 = 1 << 7;
 
+    /// Either Ctrl is held.
     pub fn ctrl(self) -> bool {
         self.0 & (Self::LEFT_CTRL | Self::RIGHT_CTRL) != 0
     }
 
+    /// Either Shift is held.
     pub fn shift(self) -> bool {
         self.0 & (Self::LEFT_SHIFT | Self::RIGHT_SHIFT) != 0
     }
 
+    /// Either Alt is held, AltGr included.
     pub fn alt(self) -> bool {
         self.0 & (Self::LEFT_ALT | Self::RIGHT_ALT) != 0
     }
 
+    /// Either GUI is held.
     pub fn gui(self) -> bool {
         self.0 & (Self::LEFT_GUI | Self::RIGHT_GUI) != 0
     }
@@ -156,6 +169,7 @@ impl SwitchKey {
         }
     }
 
+    /// The key with this name in the configuration file.
     pub fn from_code(code: &str) -> Option<SwitchKey> {
         SwitchKey::ALL.into_iter().find(|k| k.code() == code)
     }
@@ -183,10 +197,12 @@ pub struct KeyBytes {
 }
 
 impl KeyBytes {
+    /// What to send.
     pub fn as_bytes(&self) -> &[u8] {
         &self.buf[..self.len as usize]
     }
 
+    /// The key sends nothing.
     pub fn is_empty(&self) -> bool {
         self.len == 0
     }
@@ -230,7 +246,9 @@ pub struct KeyEncoder {
     recent: [u8; MAX_LAYOUTS],
     /// GUI is held after GUI+Space: the place in `recent` it would pick.
     choice: Option<usize>,
+    /// What switches layouts.
     pub switch: SwitchKey,
+    /// Caps Lock is on.
     pub caps_lock: bool,
     /// Ctrl+Shift or Alt+Shift is held and nothing else was pressed.
     chord: bool,

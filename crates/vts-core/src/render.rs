@@ -29,10 +29,14 @@ use crate::{Attrs, Cell, CursorShape, Display, Rgb};
 /// with 90, the logical top-left corner appears at the physical top-right.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Rotation {
+    /// Not rotated.
     #[default]
     R0,
+    /// By 90 degrees.
     R90,
+    /// By 180 degrees.
     R180,
+    /// By 270 degrees.
     R270,
 }
 
@@ -48,6 +52,7 @@ impl Rotation {
         }
     }
 
+    /// The rotation in degrees.
     pub fn degrees(self) -> u32 {
         match self {
             Rotation::R0 => 0,
@@ -91,7 +96,9 @@ pub const BLINK_HALF_PERIOD_US: u64 = 500_000;
 /// is not used.
 #[derive(Clone, Copy)]
 pub struct Fonts<'a> {
+    /// For all text that is not bold, and for all if there is no other font.
     pub normal: PackedFont<'a>,
+    /// For bold text.
     pub bold: Option<PackedFont<'a>>,
 }
 

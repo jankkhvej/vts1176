@@ -10,6 +10,7 @@
 
 #![no_std]
 #![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
+#![warn(missing_docs)]
 #![deny(unsafe_code)]
 
 #[cfg(any(feature = "pack", test))]
@@ -37,8 +38,11 @@ pub const NAME: &str = "VTS1176";
 /// pixel format (for example RGB565).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Rgb {
+    /// Red.
     pub r: u8,
+    /// Green.
     pub g: u8,
+    /// Blue.
     pub b: u8,
 }
 
@@ -70,7 +74,9 @@ impl Attrs {
     /// One underline. Curly, dotted and dashed underlines are drawn like
     /// this until underline styles are supported.
     pub const UNDERLINE: u8 = 1 << 1;
+    /// Two underlines.
     pub const DOUBLE_UNDERLINE: u8 = 1 << 2;
+    /// A line through the character.
     pub const STRIKE: u8 = 1 << 3;
     /// The character (and its lines) blink; the background stays.
     pub const BLINK: u8 = 1 << 4;
@@ -81,6 +87,7 @@ impl Attrs {
     /// colour. Set by the renderer, never by a [`screen::Screen`].
     pub const CURSOR_BAR: u8 = 1 << 6;
 
+    /// Whether `bit`, one of the constants, is set.
     pub fn has(self, bit: u8) -> bool {
         self.0 & bit != 0
     }
@@ -92,6 +99,7 @@ pub enum CursorShape {
     /// The cell in inverse video.
     #[default]
     Block,
+    /// A line at the bottom of the cell.
     Underline,
     /// A vertical bar at the cell's left edge (xterm's DECSCUSR 5 and 6).
     Bar,
@@ -101,7 +109,9 @@ pub enum CursorShape {
 /// blinking block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CursorStyle {
+    /// What it looks like.
     pub shape: CursorShape,
+    /// It goes on and off.
     pub blinking: bool,
 }
 
@@ -121,9 +131,13 @@ impl Default for CursorStyle {
 #[derive(Clone, Copy, Debug, Eq)]
 #[repr(C, align(4))]
 pub struct Cell {
+    /// The character; a space if there is none.
     pub ch: char,
+    /// Its colour.
     pub fg: Rgb,
+    /// How it is drawn.
     pub attrs: Attrs,
+    /// The colour behind it.
     pub bg: Rgb,
 }
 
@@ -190,8 +204,11 @@ pub struct Modifiers(pub u8);
 /// IDs, so keyboard layouts are handled once, in the core.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeyEvent {
+    /// Which key.
     pub usage: u8,
+    /// Pressed, not released.
     pub pressed: bool,
+    /// The modifiers that are held.
     pub modifiers: Modifiers,
 }
 

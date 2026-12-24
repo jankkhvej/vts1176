@@ -29,6 +29,7 @@ struct Choosing {
     list: bool,
 }
 
+/// The names of the layouts, shown for a moment when they change.
 pub struct LayoutBar {
     cells: [Cell; MAX_CELLS],
     len: usize,

@@ -11,6 +11,7 @@ pub const FLASH_US: u64 = 100_000;
 /// From the start of one flash to the next, at least.
 pub const PERIOD_US: u64 = 1_000_000;
 
+/// When to flash the screen.
 #[derive(Default)]
 pub struct Bell {
     flash: Flash,

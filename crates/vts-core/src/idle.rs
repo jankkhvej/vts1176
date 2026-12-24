@@ -7,6 +7,7 @@
 
 use crate::KeyEvent;
 
+/// Whether the screen is on, and until when.
 pub struct Idle {
     /// Microseconds; `None`: the screen stays on.
     limit: Option<u64>,
@@ -30,6 +31,7 @@ impl Idle {
         idle
     }
 
+    /// Another time without keys and output, from now on. As in [`new`](Self::new).
     pub fn set_minutes(&mut self, minutes: u16) {
         self.limit = (minutes > 0).then(|| u64::from(minutes) * 60_000_000);
     }

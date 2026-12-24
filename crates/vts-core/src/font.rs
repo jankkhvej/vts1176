@@ -11,8 +11,10 @@
 
 /// Largest supported glyph cell.
 pub const MAX_WIDTH: u32 = 32;
+/// The height that goes with [`MAX_WIDTH`].
 pub const MAX_HEIGHT: u32 = 64;
 
+/// Why a font file cannot be used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BdfError {
     /// Missing or malformed `FONTBOUNDINGBOX`.
@@ -160,14 +162,17 @@ impl<'a> PackedFont<'a> {
         })
     }
 
+    /// Width of a glyph in pixels.
     pub fn width(&self) -> u32 {
         self.width
     }
 
+    /// Height of a glyph in pixels.
     pub fn height(&self) -> u32 {
         self.height
     }
 
+    /// Bytes from one row of a bitmap to the next.
     pub fn bytes_per_row(&self) -> usize {
         self.width.div_ceil(8) as usize
     }
