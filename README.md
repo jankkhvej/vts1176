@@ -203,6 +203,10 @@ The project rules (licensing, supply-chain policy, robustness rules) are in
 kitty behaviour is implemented from its public protocol documentation, never
 from its source.
 
+## Security
+
+Please report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
+
 ## License
 
 Licensed under either of
