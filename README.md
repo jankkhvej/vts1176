@@ -154,6 +154,7 @@ scripts/build-kernel.sh        # -> target/kernel.img
 scripts/vendor.py              # after a dependency change: re-vendor (needs network)
 scripts/vendor.py --tree       # write cargo-tree.txt after a change between our own crates (offline)
 scripts/vendor.py --check      # audits complete, third_party/ and cargo-tree.txt as they should be (offline)
+scripts/advisories.py          # dependencies and forks against today's RustSec advisories (needs network)
 scripts/run-qemu.sh            # boot it in QEMU raspi1ap (--cmdline "..."); quit with Ctrl-A X
 scripts/qemu-faults.py         # boot checks (MMU, timer interrupt), then one boot per
                                # deliberate fault, checking each report, the

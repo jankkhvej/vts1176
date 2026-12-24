@@ -55,6 +55,8 @@ The project is MIT OR Apache-2.0.
   honestly how much was read. `scripts/vendor.py --check` enforces it, and
   crates linked into `kernel.img` must be `full`. `cargo-deny` enforces the
   licence allowlist, bans, duplicate versions and RustSec advisories.
+- `scripts/advisories.py` runs daily on GitHub. After taking over a new upstream
+  release into a fork, update its `FORKS` table.
 - `build.rs` and procedural macros run on the developer's machine: allowed only
   after their code has been read and they are listed as allowed in
   `deny.toml`. Turn off derive features that are only conveniences.
