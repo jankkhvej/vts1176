@@ -25,7 +25,7 @@ such a card from the main loop (files.rs) while keys are typed; one is stopped
 while it does and the other loses its card. Two read their settings from one: a
 good file, with which the terminal logs in to sshd, and one with mistakes. One keeps
 the host key of an sshd there from one boot to the next, and one the seed file, which
-must not be left in the memory. The others
+must not be left in the memory. One has the card of a release (sd_image.py). The others
 have none. QEMU
 has no LAN9512, so that chip's driver is not part of this.
 
@@ -64,6 +64,7 @@ from fat_image import read as read_card
 from qemu_boot import DEFAULT_IMAGE, boot
 from qemu_lan import NAME, PREFIX, Lan
 from qemu_ssh import Sshd
+import sd_image
 
 # QEMUs at a time: few enough that none of them runs late.
 PARALLEL = 4
@@ -953,6 +954,49 @@ def fsck(card: pathlib.Path) -> list[str]:
     return [line for line in said.splitlines() if not re.match(fine, line)]
 
 
+def release_card(image: pathlib.Path) -> tuple[str | None, str]:
+    """The card of a release (sd_image.py, without the firmware): macOS finds nothing wrong
+    with it, the kernel reads it, the menu opens by itself and saves a host on it."""
+    files = sd_image.contents(image.read_bytes(), {}, sd_image.licences())
+    made = sd_image.card(files)
+    if sd_image.card(files) != made:
+        return "the same image twice", ""
+    # What neither macOS nor our kernel looks at: the copies of the boot sectors and of the
+    # FAT, and that long names are filled up with 0xffff.
+    volume = made[sd_image.START * 512:]
+    fat = struct.unpack_from("<I", volume, 36)[0] * 512
+    if volume[:3 * 512] != volume[6 * 512:9 * 512]:
+        return "a copy of the boot sectors", ""
+    if volume[32 * 512:32 * 512 + fat] != volume[32 * 512 + fat:32 * 512 + 2 * fat]:
+        return "two equal FATs", ""
+    if b"l\0\0\0" + b"\xff" * 4 not in volume:
+        return "long names filled up", ""
+    with tempfile.TemporaryDirectory() as tmp:
+        card = pathlib.Path(tmp) / "card.img"
+        card.write_bytes(made)
+        said = fsck(card)
+        drive = ("-drive", f"if=sd,format=raw,file={card}")
+        first = boot(image, "vts.run=sd-bench vts.mode=hello", "sd-bench: done", timeout_s=40, options=drive)
+        second = boot(
+            image, "vts.mode=hello", "setup: closed\r\n", timeout_s=40, options=(*drive, *KEYBOARD),
+            then=(("setup: open by itself", ""), ("timer overflows", keys("tab", "ret", "b", "o", "x", "ret", "home", "ret"))),
+        )
+        said += fsck(card)
+        got = read_card(card, *files, "terminal.toml")
+    text = first + second
+    listed = [rf"sd-bench: {re.escape(name)}, {len(data)} bytes\n" for name, data in files.items()]
+    missing = check(text, [
+        r"fat: FAT32, 253 MB in clusters of 2048 bytes", *listed,
+        rf"sd-bench: kernel.img, \d+ KB/s, SHA-256 {hashlib.sha256(files['kernel.img']).hexdigest()}",
+        r"settings: no terminal.toml, using the defaults", r"setup: open by itself\n", r"setup: closed\n",
+    ])
+    if missing is None and said:
+        missing = f"a good volume, but macOS says {said}"
+    if missing is None and got != [*files.values(), b'[host]\nname = "box"\n']:
+        missing = f"all files and the new settings, got {[(f or b'')[:40] for f in got]}"
+    return missing, text
+
+
 def boot_card(tmp: str) -> pathlib.Path:
     """A card made by macOS with a `config.txt`."""
     files, card = pathlib.Path(tmp) / "files", pathlib.Path(tmp) / "card.img"
@@ -1156,6 +1200,7 @@ def main() -> int:
         ("SD card, SDHC", lambda: sd_card(image, 4096, "SDHC/SDXC")),
         ("SD card, SDSC", lambda: sd_card(image, 1024, "SDSC")),
         ("SD card with FAT32", lambda: sd_files(image)),
+        ("SD card of a release", lambda: release_card(image)),
         ("SD card pulled out", lambda: sd_card(image, 4096, "SDHC/SDXC", pull=True)),
         ("display test (vts.run=display-test)", lambda: display_test(image)),
     ] + [(name, lambda name=name: fault_test(image, name)) for name in TESTS]
