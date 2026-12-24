@@ -74,7 +74,7 @@ pub fn init() {
 /// Send one byte. Dropped if the transmit FIFO stays full.
 pub fn write_byte(byte: u8) {
     if wait_clear(FR_TXFF) {
-        write(DR, byte as u32);
+        write(DR, u32::from(byte));
     }
 }
 
@@ -85,7 +85,7 @@ pub fn write_ready(bytes: &[u8]) -> usize {
         if read(FR) & FR_TXFF != 0 {
             return i;
         }
-        write(DR, byte as u32);
+        write(DR, u32::from(byte));
     }
     bytes.len()
 }

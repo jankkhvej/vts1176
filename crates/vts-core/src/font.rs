@@ -137,8 +137,8 @@ impl<'a> PackedFont<'a> {
         if data.len() < HEADER_LEN || &data[..4] != MAGIC {
             return None;
         }
-        let width = u16::from_le_bytes([data[4], data[5]]) as u32;
-        let height = u16::from_le_bytes([data[6], data[7]]) as u32;
+        let width = u32::from(u16::from_le_bytes([data[4], data[5]]));
+        let height = u32::from(u16::from_le_bytes([data[6], data[7]]));
         let count = u32::from_le_bytes([data[8], data[9], data[10], data[11]]) as usize;
         if width == 0 || width > MAX_WIDTH || height == 0 || height > MAX_HEIGHT {
             return None;

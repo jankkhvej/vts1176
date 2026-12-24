@@ -293,8 +293,8 @@ pub fn window_size(
         return points(n, ppp);
     }
     // Too big even at one screen pixel each: shrink to fit, in points.
-    let (rw, rh) = ((room.0 / ppp) as u64, (room.1 / ppp) as u64);
-    let (fw, fh) = (fb.0 as u64, fb.1 as u64);
+    let (rw, rh) = (u64::from(room.0 / ppp), u64::from(room.1 / ppp));
+    let (fw, fh) = (u64::from(fb.0), u64::from(fb.1));
     if rw * fh <= rh * fw {
         (rw.max(1) as usize, (fh * rw / fw).max(1) as usize)
     } else {

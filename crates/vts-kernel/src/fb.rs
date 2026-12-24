@@ -205,7 +205,7 @@ impl Framebuffer {
             return;
         }
         let words = self.width as usize / 2;
-        let pair = (colour as u32) << 16 | colour as u32;
+        let pair = u32::from(colour) << 16 | u32::from(colour);
         for y in 0..self.height as usize {
             let row = self.base + y * self.pitch as usize;
             for i in 0..words {

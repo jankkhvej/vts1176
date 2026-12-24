@@ -116,7 +116,7 @@ fn vendor(hi: u8, lo: u8) -> [u8; 3] {
 }
 
 fn descriptor(edid: &mut Edid, d: &[u8]) {
-    let clock = u16::from_le_bytes([d[0], d[1]]) as u32 * 10; // kHz
+    let clock = u32::from(u16::from_le_bytes([d[0], d[1]])) * 10; // kHz
     if clock != 0 {
         if let Some(mode) = detailed(d, clock) {
             edid.push(mode);
@@ -144,23 +144,23 @@ fn descriptor(edid: &mut Edid, d: &[u8]) {
         }
         0xfd => {
             edid.v_range = Some((d[5], d[6]));
-            edid.max_clock_mhz = Some(d[9] as u16 * 10);
+            edid.max_clock_mhz = Some(u16::from(d[9]) * 10);
         }
         _ => {}
     }
 }
 
 fn detailed(d: &[u8], clock_khz: u32) -> Option<Mode> {
-    let h_active = d[2] as u32 | ((d[4] as u32 & 0xf0) << 4);
-    let h_blank = d[3] as u32 | ((d[4] as u32 & 0x0f) << 8);
-    let v_active = d[5] as u32 | ((d[7] as u32 & 0xf0) << 4);
-    let v_blank = d[6] as u32 | ((d[7] as u32 & 0x0f) << 8);
+    let h_active = u32::from(d[2]) | ((u32::from(d[4]) & 0xf0) << 4);
+    let h_blank = u32::from(d[3]) | ((u32::from(d[4]) & 0x0f) << 8);
+    let v_active = u32::from(d[5]) | ((u32::from(d[7]) & 0xf0) << 4);
+    let v_blank = u32::from(d[6]) | ((u32::from(d[7]) & 0x0f) << 8);
     let interlaced = d[17] & 0x80 != 0;
     let total = (h_active + h_blank) * (v_active + v_blank);
     if h_active == 0 || v_active == 0 || total == 0 {
         return None;
     }
-    let hz = (clock_khz as u64 * 1000 + total as u64 / 2) / total as u64;
+    let hz = (u64::from(clock_khz) * 1000 + u64::from(total) / 2) / u64::from(total);
     // Interlaced: the lines and the rate are those of a field, half a picture. The rate stays,
     // as in the names of these modes (1080i at 50 Hz).
     let height = if interlaced { v_active * 2 } else { v_active };
@@ -180,7 +180,7 @@ fn standard_timings(edid: &mut Edid, bytes: &[u8]) {
         if *pair == [0x01, 0x01] || pair[0] == 0 {
             continue;
         }
-        let width = (pair[0] as u32 + 31) * 8;
+        let width = (u32::from(pair[0]) + 31) * 8;
         let height = match pair[1] >> 6 {
             0 => width * 10 / 16,
             1 => width * 3 / 4,
@@ -190,7 +190,7 @@ fn standard_timings(edid: &mut Edid, bytes: &[u8]) {
         edid.push(Mode {
             width: width as u16,
             height: height as u16,
-            hz: (pair[1] & 0x3f) as u16 + 60,
+            hz: u16::from(pair[1] & 0x3f) + 60,
             clock_khz: 0,
             interlaced: false,
             source: Source::Standard,
@@ -282,7 +282,7 @@ fn cea_extension(edid: &mut Edid, ext: &[u8; BLOCK]) {
     }
     let mut at = dtd_start;
     while at + 18 <= 127 {
-        let clock = u16::from_le_bytes([ext[at], ext[at + 1]]) as u32 * 10;
+        let clock = u32::from(u16::from_le_bytes([ext[at], ext[at + 1]])) * 10;
         if clock == 0 {
             break;
         }

@@ -279,7 +279,7 @@ pub fn resolve(ch: char, fg: Color, bg: Color, style: Style, theme: &Theme) -> C
 }
 
 fn dim(c: Rgb) -> Rgb {
-    let f = |v: u8| (v as u16 * 2 / 3) as u8;
+    let f = |v: u8| (u16::from(v) * 2 / 3) as u8;
     rgb(f(c.r), f(c.g), f(c.b))
 }
 

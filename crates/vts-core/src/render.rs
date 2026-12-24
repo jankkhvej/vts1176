@@ -98,7 +98,7 @@ pub struct Fonts<'a> {
 /// Grid size in cells that fits a display of physical size `size`.
 pub fn grid_size(size: (u32, u32), rotation: Rotation, font: &PackedFont<'_>) -> (u16, u16) {
     let (w, h) = rotation.logical(size);
-    let cols = (w / font.width()).min(u16::MAX as u32) as u16;
+    let cols = (w / font.width()).min(u32::from(u16::MAX)) as u16;
     let rows = (h / font.height()).min(MAX_ROWS as u32) as u16;
     (cols, rows)
 }
@@ -215,7 +215,7 @@ impl Glyph {
     };
 
     fn key(ch: char, bold: bool) -> u32 {
-        (ch as u32 + 1) | (bold as u32) << 31
+        (ch as u32 + 1) | u32::from(bold) << 31
     }
 }
 
@@ -260,8 +260,8 @@ impl<'a> Renderer<'a> {
         }
         let (w, h) = rotation.logical(display);
         let origin = (
-            (w - cols as u32 * cell_w) / 2,
-            (h - rows as u32 * cell_h) / 2,
+            (w - u32::from(cols) * cell_w) / 2,
+            (h - u32::from(rows) * cell_h) / 2,
         );
         let underline = glyph_rows(&font, '_').unwrap_or(1 << (cell_h - 2));
         let thickness = underline.count_ones();
@@ -327,9 +327,9 @@ impl<'a> Renderer<'a> {
         }
         // With margins above and below the grid, rows further down the
         // page would show in them: no spare rows then.
-        let spare = if h == self.rows as u32 * self.cell_h {
+        let spare = if h == u32::from(self.rows) * self.cell_h {
             let fit = (buffer_h / 2 / self.cell_h).min(cells as u32);
-            (fit - self.rows as u32).min(u16::MAX as u32) as u16
+            (fit - u32::from(self.rows)).min(u32::from(u16::MAX)) as u16
         } else {
             0
         };
@@ -360,13 +360,13 @@ impl<'a> Renderer<'a> {
     }
 
     fn page_height(&self) -> u32 {
-        self.rotation.logical(self.display).1 + self.spare as u32 * self.cell_h
+        self.rotation.logical(self.display).1 + u32::from(self.spare) * self.cell_h
     }
 
     /// Where the display's window starts in the buffer to show page `p`.
     fn window(&self, p: usize) -> (u32, u32) {
         let (w, h) = self.rotation.logical(self.display);
-        let y = self.page_y(p) + self.pages[p].top as u32 * self.cell_h;
+        let y = self.page_y(p) + u32::from(self.pages[p].top) * self.cell_h;
         let (x, y, _, _) = self.rotation.rect(self.buffer, (0, y, w, h));
         (x, y)
     }
@@ -383,7 +383,7 @@ impl<'a> Renderer<'a> {
     /// Forget what is on the display: the next calls draw every cell and
     /// the margins again (after something else drew over them).
     pub fn invalidate(&mut self) {
-        let pages = 1 + self.two_pages as usize;
+        let pages = 1 + usize::from(self.two_pages);
         let n = pages * self.page_cells();
         for cell in &mut self.shadow[..n] {
             cell.attrs.0 |= STALE;
@@ -587,11 +587,11 @@ impl<'a> Renderer<'a> {
         let changed: u32 = page.spans[..self.rows as usize]
             .iter()
             .filter(|(left, right)| left <= right)
-            .map(|&(left, right)| (right - left) as u32 + 1)
+            .map(|&(left, right)| u32::from(right - left) + 1)
             .sum();
         page.scrolled == 0
             && page.margin == Some(bg)
-            && changed <= self.cols as u32 * self.rows as u32 / 8
+            && changed <= u32::from(self.cols) * u32::from(self.rows) / 8
     }
 
     /// Move the screen's place on page `p` by the lines scrolled since the
@@ -603,8 +603,8 @@ impl<'a> Renderer<'a> {
         if scrolled == 0 {
             return;
         }
-        let spare = self.spare as i32;
-        let top = (page.top as i32).saturating_add(scrolled);
+        let spare = i32::from(self.spare);
+        let top = i32::from(page.top).saturating_add(scrolled);
         page.top = match top {
             _ if (0..=spare).contains(&top) => top as u16,
             _ if scrolled > 0 => 0,
@@ -648,8 +648,8 @@ impl<'a> Renderer<'a> {
     ) {
         let (cw, ch) = (self.cell_w, self.cell_h);
         let logical = (
-            self.origin.0 + col as u32 * cw,
-            self.page_y(p) + self.origin.1 + (self.pages[p].top + row) as u32 * ch,
+            self.origin.0 + u32::from(col) * cw,
+            self.page_y(p) + self.origin.1 + u32::from(self.pages[p].top + row) * ch,
             cw,
             ch,
         );
@@ -663,7 +663,7 @@ impl<'a> Renderer<'a> {
             let key = Glyph::key(cell.ch, bold);
             // Bold ASCII falls into the other half of the slots.
             // The mask keeps `i` below the length, whatever that is.
-            let i = (cell.ch as usize ^ (bold as usize) << 7) & (self.glyphs.len() - 1);
+            let i = (cell.ch as usize ^ usize::from(bold) << 7) & (self.glyphs.len() - 1);
             if self.glyphs[i].key != key {
                 let mut lines = [[0; 2]; MAX_HEIGHT];
                 let lines = &mut lines[..ph.next_multiple_of(8) as usize];
@@ -720,7 +720,7 @@ impl<'a> Renderer<'a> {
                 let row_bytes = font.bytes_per_row();
                 for (gy, bits) in bits.iter_mut().enumerate() {
                     let row = &glyph[gy * row_bytes..(gy + 1) * row_bytes];
-                    let v = row.iter().fold(0u32, |acc, &b| acc << 8 | b as u32);
+                    let v = row.iter().fold(0u32, |acc, &b| acc << 8 | u32::from(b));
                     *bits = v >> (row_bytes as u32 * 8 - cw);
                 }
             }
@@ -756,8 +756,8 @@ impl<'a> Renderer<'a> {
         let (w, h) = (self.rotation.logical(self.display).0, self.page_height());
         let y = self.page_y(p);
         let (gx, gy) = self.origin;
-        let gw = self.cols as u32 * self.cell_w;
-        let gh = (self.rows + self.spare) as u32 * self.cell_h;
+        let gw = u32::from(self.cols) * self.cell_w;
+        let gh = u32::from(self.rows + self.spare) * self.cell_h;
         let pixel = display.pixel(colour);
         for r in [
             (0, y, w, gy),
@@ -1020,7 +1020,7 @@ mod tests {
             (self.w, self.h)
         }
         fn pixel(&self, c: Rgb) -> u32 {
-            (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32
+            u32::from(c.r) << 16 | u32::from(c.g) << 8 | u32::from(c.b)
         }
         fn write_span(&mut self, x: u32, y: u32, pixels: &[u32]) {
             assert!(
@@ -1665,7 +1665,7 @@ mod tests {
         // Without margins (3 spare rows) and with (none).
         for (margin, spare) in [(0, 3), (2, 0)] {
             for rotation in [Rotation::R0, Rotation::R90, Rotation::R180, Rotation::R270] {
-                let logical = (COLS as u32 * 4 + margin, ROWS as u32 * 6 + margin);
+                let logical = (u32::from(COLS) * 4 + margin, u32::from(ROWS) * 6 + margin);
                 let size = rotation.logical(logical);
                 let buffer = rotation.logical((logical.0, 2 * logical.1 + 2 * 3 * 6 + 5));
                 let mut shadow = vec![Cell::default(); 4 * 8 * 4];

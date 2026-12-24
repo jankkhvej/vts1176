@@ -100,8 +100,8 @@ pub fn run(
             let size = Size {
                 cols,
                 rows,
-                width: (cols as u32 * font.width()).min(u16::MAX as u32) as u16,
-                height: (rows as u32 * font.height()).min(u16::MAX as u32) as u16,
+                width: (u32::from(cols) * font.width()).min(u32::from(u16::MAX)) as u16,
+                height: (u32::from(rows) * font.height()).min(u32::from(u16::MAX)) as u16,
             };
             let pty = Pty::spawn(
                 OsStr::new(program),

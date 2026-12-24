@@ -299,7 +299,7 @@ impl Screen for Alacritty {
         if col >= cols || row >= rows {
             return Cell::default();
         }
-        let c = &self.term.grid()[Line(row as i32)][Column(col as usize)];
+        let c = &self.term.grid()[Line(i32::from(row))][Column(col as usize)];
         self.resolve(c)
     }
 
@@ -312,7 +312,7 @@ impl Screen for Alacritty {
             return;
         }
         let from = Column(col as usize);
-        let line = &self.term.grid()[Line(row as i32)][from..from + inside.len()];
+        let line = &self.term.grid()[Line(i32::from(row))][from..from + inside.len()];
         // Neighbours mostly share colours and flags: resolve those only
         // when they change, and take the last result otherwise.
         let mut last = &line[0];
