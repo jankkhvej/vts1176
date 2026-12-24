@@ -65,6 +65,11 @@ pub fn svc_guard_page() -> u32 {
     sym!(__svc_stack_bottom) - mmu::PAGE
 }
 
+/// Where the kernel and its stacks end.
+pub fn kernel_end() -> u32 {
+    sym!(__kernel_end)
+}
+
 /// The regions of the map. `split` is `None` if the firmware did not
 /// answer; then only the kernel itself and the peripherals are mapped.
 fn regions(split: Option<&MemorySplit>) -> ([Region; 11], usize) {

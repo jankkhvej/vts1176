@@ -23,7 +23,7 @@ pub enum Reason {
     },
     /// Stopped by a Rust panic while in this phase.
     Panic(Phase),
-    /// The user wanted a restart, for a new display mode.
+    /// A restart that was wanted: for a new display mode, or by a test.
     Restart(Phase),
 }
 

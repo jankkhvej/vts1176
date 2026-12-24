@@ -103,3 +103,5 @@ ASSERT(__und_stack_top % 8 == 0 && __abt_stack_top % 8 == 0
 /* The reset note's high copy sits at 16 MB and the heap above it
  * (note.rs, heap.rs); the image and its stacks must stay below. */
 ASSERT(__kernel_end <= 0x01000000, "kernel image and stacks must end below 16 MB")
+/* ramtest.rs writes from 3 MB on. */
+ASSERT(__kernel_end <= 0x00300000, "kernel image and stacks must end below 3 MB (see ramtest.rs)")
