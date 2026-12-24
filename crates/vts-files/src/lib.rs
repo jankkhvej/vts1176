@@ -24,6 +24,7 @@
     warn(clippy::cast_possible_truncation, clippy::indexing_slicing)
 )]
 #![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
+#![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
 extern crate alloc;
@@ -92,13 +93,18 @@ impl fmt::Debug for Contents {
 /// What to do. Paths are from the root on, like `keys/id_ed25519`.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Job {
+    /// Read a whole file, of at most [`MAX_BYTES`].
     Read {
+        /// Where it is.
         path: String,
     },
     /// See `vts_fat::Volume::save`.
     Save {
+        /// Where it goes.
         path: String,
+        /// All that will be in it.
         bytes: Contents,
+        /// The file that was there stays, with `.bak` behind its name.
         keep_old: bool,
     },
 }
@@ -106,15 +112,18 @@ pub enum Job {
 /// What has come of a job.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Done {
+    /// What is in the file.
     Read(Contents),
     /// The file is on the card.
     Saved,
 }
 
+/// Why a job could not be done.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     /// Larger than [`MAX_BYTES`].
     TooLarge,
+    /// The volume or the card had a problem.
     Fat(vts_fat::Error<vts_sd::Error>),
 }
 
@@ -125,7 +134,9 @@ impl From<vts_fat::Error<vts_sd::Error>> for Error {
 }
 
 impl Error {
+    /// There is no card in the slot.
     pub const NO_CARD: Error = Error::Fat(vts_fat::Error::Disk(vts_sd::Error::NoCard));
+    /// There is no file at this path.
     pub const NO_FILE: Error = Error::Fat(vts_fat::Error::NotFound);
 
     /// For the user.
@@ -145,6 +156,7 @@ impl Error {
     }
 }
 
+/// How a job ended.
 pub type Outcome = Result<Done, Error>;
 
 type Running = Pin<Box<dyn Future<Output = Outcome>>>;
