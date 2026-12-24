@@ -23,9 +23,10 @@ use crate::{cpu, note, timer, uart, watchdog};
 /// The boot log comes before the settings, so the rotation is a guess: a display that is
 /// higher than wide is the panel in its usual landscape mounting (brief, display plan).
 fn rotation_for(fb: &Framebuffer) -> Rotation {
-    match fb.height > fb.width {
-        true => Rotation::R270,
-        false => Rotation::R0,
+    if fb.height > fb.width {
+        Rotation::R270
+    } else {
+        Rotation::R0
     }
 }
 
@@ -62,7 +63,7 @@ static mut BOOT_LOG: BootLog = BootLog {
 /// The boot log: each line goes to the serial console and, once
 /// [`init_screen`] has a framebuffer, to the screen. Lines end with `\n`;
 /// `\r` is dropped on the screen.
-pub struct Log;
+pub(crate) struct Log;
 
 impl Write for Log {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {
@@ -128,7 +129,7 @@ impl BootLog {
     }
 
     /// The title bar: boot number and `extra`.
-    fn title(p: &Painter, extra: &str) {
+    fn title(p: &Painter<'_>, extra: &str) {
         let mut l = Line::new();
         let _ = write!(l, " VTS1176 boot log | boot {}", note::boot());
         uptime(&mut l);
@@ -167,7 +168,7 @@ fn rows_for(line: &str, cols: u32) -> u32 {
 /// Put the boot log on the screen: a framebuffer the size of the display,
 /// with the lines logged so far. Without an answer from the firmware the
 /// log stays on the serial console only.
-pub fn init_screen() {
+pub(crate) fn init_screen() {
     let (w, h) = fb::display_size().unwrap_or(fb::FALLBACK_SIZE);
     let Ok(fbuf) = fb::init(w, h) else {
         uart::write_str("console: no framebuffer, boot log on serial only\r\n");
@@ -182,7 +183,7 @@ pub fn init_screen() {
 
 /// Hand the boot log's framebuffer to the next user (the display test);
 /// the screen keeps showing the log until that user draws.
-pub fn take_framebuffer() -> Option<Framebuffer> {
+pub(crate) fn take_framebuffer() -> Option<Framebuffer> {
     // SAFETY: as in `Log::write_str`.
     unsafe { (*addr_of_mut!(BOOT_LOG)).fb.take() }
 }
@@ -199,7 +200,7 @@ const MAX_HOLD_S: u32 = 600;
 
 /// Use `seconds` (capped at 10 minutes) for both holds instead of the
 /// defaults.
-pub fn set_hold(seconds: u32) {
+pub(crate) fn set_hold(seconds: u32) {
     HOLD_MS.store(seconds.min(MAX_HOLD_S) * 1000, Ordering::Relaxed);
 }
 
@@ -211,13 +212,13 @@ fn hold_ms(default: u32) -> u32 {
 }
 
 /// How long [`hold_boot_log`] holds, in seconds.
-pub fn boot_hold_seconds() -> u32 {
+pub(crate) fn boot_hold_seconds() -> u32 {
     hold_ms(BOOT_HOLD_MS) / 1000
 }
 
 /// Keep the boot log on the screen, with a countdown in its title, kicking
 /// the watchdog, so it can be read or photographed.
-pub fn hold_boot_log() {
+pub(crate) fn hold_boot_log() {
     let end = timer::now() + u64::from(hold_ms(BOOT_HOLD_MS)) * 1000;
     loop {
         let now = timer::now();
@@ -277,7 +278,7 @@ static TARGET_ROTATION: AtomicU32 = AtomicU32::new(0);
 /// Register the framebuffer that is on the screen now, drawn with
 /// `rotation`. Call again whenever it changes, and [`hide`] before it is
 /// released.
-pub fn show(fb: &Framebuffer, rotation: Rotation) {
+pub(crate) fn show(fb: &Framebuffer, rotation: Rotation) {
     TARGET_BASE.store(0, Ordering::Relaxed);
     TARGET_WIDTH.store(fb.width, Ordering::Relaxed);
     TARGET_HEIGHT.store(fb.height, Ordering::Relaxed);
@@ -287,7 +288,7 @@ pub fn show(fb: &Framebuffer, rotation: Rotation) {
 }
 
 /// No framebuffer on the screen any more (it is being released).
-pub fn hide() {
+pub(crate) fn hide() {
     TARGET_BASE.store(0, Ordering::Relaxed);
 }
 
@@ -298,7 +299,7 @@ static REPORTING: AtomicBool = AtomicBool::new(false);
 /// A fault or panic report: each line goes to the serial console and onto
 /// the registered framebuffer, which the first line turns red. Only for
 /// the fatal paths, which never return to the code they interrupted.
-pub struct Report {
+pub(crate) struct Report {
     /// Where to paint: `None` when no framebuffer is registered, or this
     /// is a second report (a fault inside the first one).
     fb: Option<Framebuffer>,
@@ -312,7 +313,7 @@ pub struct Report {
 impl Report {
     /// Start a report. Gives the watchdog the longest time it has while
     /// the report is painted; [`Report::hold_then_stop`] ends it.
-    pub fn start() -> Report {
+    pub(crate) fn start() -> Report {
         // After a panic they are still on.
         cpu::disable_irq();
         watchdog::set_timeout(watchdog::MAX_TIMEOUT_MS);
@@ -347,11 +348,11 @@ impl Report {
 
     /// Whether this is a second report, started while the first was still
     /// being written (a fault in the fault handler).
-    pub fn nested(&self) -> bool {
+    pub(crate) fn nested(&self) -> bool {
         self.nested
     }
 
-    fn title(p: &Painter, extra: &str) {
+    fn title(p: &Painter<'_>, extra: &str) {
         let mut l = Line::new();
         let _ = write!(l, " VTS1176 stopped | boot {}", note::boot());
         uptime(&mut l);
@@ -368,7 +369,7 @@ impl Report {
     /// then stop the CPU and let the watchdog (if running) reset the board
     /// after its normal time. Polls the timer: interrupts are masked on
     /// the fatal paths.
-    pub fn hold_then_stop(self) -> ! {
+    pub(crate) fn hold_then_stop(self) -> ! {
         let start = timer::now();
         let end = start + u64::from(hold_ms(REPORT_HOLD_MS)) * 1000;
         let mut next_kick = start;

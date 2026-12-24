@@ -185,7 +185,10 @@ pub fn framebuffer_size(
     rows: u16,
     rotation: Rotation,
 ) -> (usize, usize) {
-    let logical = (cols as u32 * font.width(), rows as u32 * font.height());
+    let logical = (
+        u32::from(cols) * font.width(),
+        u32::from(rows) * font.height(),
+    );
     let (w, h) = rotation.logical(logical);
     (w as usize, h as usize)
 }
@@ -227,8 +230,8 @@ fn run(opts: Options) -> Result<(), String> {
     let size = Size {
         cols,
         rows,
-        width: (cols as u32 * font.width()).min(u16::MAX as u32) as u16,
-        height: (rows as u32 * font.height()).min(u16::MAX as u32) as u16,
+        width: (u32::from(cols) * font.width()).min(u32::from(u16::MAX)) as u16,
+        height: (u32::from(rows) * font.height()).min(u32::from(u16::MAX)) as u16,
     };
     let mut pty = Pty::spawn(&shell, &["-l"], &[("TERM", "xterm-256color")], size)
         .map_err(|e| format!("pty: {e}"))?;

@@ -18,14 +18,14 @@ fn reg(at: usize, value: Option<u32>) -> u32 {
 }
 
 /// Start it, early in the boot: it takes a while to warm up.
-pub fn start() {
+pub(crate) fn start() {
     cpu::dmb();
     rng::start(reg);
     cpu::dmb();
 }
 
 /// The next random word, or `None` if there is none yet.
-pub fn next() -> Option<u32> {
+pub(crate) fn next() -> Option<u32> {
     cpu::dmb();
     let word = rng::next(reg);
     cpu::dmb();

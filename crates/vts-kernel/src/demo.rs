@@ -101,7 +101,7 @@ const STAGE_DRAWING: u8 = 2;
 const STAGE_WAITING: u8 = 3;
 
 /// What a stage number in the reset note means.
-pub fn stage_name(stage: u8) -> Option<&'static str> {
+pub(crate) fn stage_name(stage: u8) -> Option<&'static str> {
     match stage {
         STAGE_FRAMEBUFFER => Some("getting a framebuffer from the firmware"),
         STAGE_DRAWING => Some("drawing"),
@@ -112,7 +112,7 @@ pub fn stage_name(stage: u8) -> Option<&'static str> {
 
 /// Run the test forever. `fb`: a framebuffer to start with (the boot
 /// log's), if any.
-pub fn run(
+pub(crate) fn run(
     mode_label: &str,
     boot_tags: usize,
     boot_kind: &str,
@@ -270,7 +270,7 @@ struct Step {
     rotation: Rotation,
 }
 
-fn header(p: &Painter, at: &Step, draw_ms: Option<u32>, seconds_left: u32) {
+fn header(p: &Painter<'_>, at: &Step, draw_ms: Option<u32>, seconds_left: u32) {
     let s = p.surface;
     s.fill_rect(0, 0, s.width(), p.cell_height(), AMBER);
     let drawn = match draw_ms {
@@ -289,7 +289,7 @@ fn header(p: &Painter, at: &Step, draw_ms: Option<u32>, seconds_left: u32) {
     p.text(0, 0, l.as_str(), BLACK, AMBER);
 }
 
-fn countdown(p: &Painter, at: &Step, draw_ms: u32, total_ms: u32) {
+fn countdown(p: &Painter<'_>, at: &Step, draw_ms: u32, total_ms: u32) {
     let mut left = total_ms / 1000;
     while left > 0 {
         header(p, at, Some(draw_ms), left);
@@ -309,7 +309,7 @@ struct Info<'a> {
     edid: Option<&'a Edid>,
 }
 
-fn draw(p: &Painter, at: &Step, screen: &Screen, info: &Info) {
+fn draw(p: &Painter<'_>, at: &Step, screen: &Screen, info: &Info<'_>) {
     let Info {
         signal,
         signal_known,
@@ -440,7 +440,7 @@ fn preferred(e: &Edid) -> Line {
     }
 }
 
-fn edid_page(p: &Painter, mut row: u32, edid: Option<&Edid>) {
+fn edid_page(p: &Painter<'_>, mut row: u32, edid: Option<&Edid>) {
     let Some(e) = edid else {
         p.text(
             1,

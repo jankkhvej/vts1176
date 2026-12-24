@@ -61,14 +61,14 @@ fn check(ret: c_int) -> io::Result<c_int> {
 
 /// Grid and pixel size, as the shell sees them through `TIOCGWINSZ`.
 #[derive(Clone, Copy, Debug)]
-pub struct Size {
+pub(crate) struct Size {
     pub cols: u16,
     pub rows: u16,
     pub width: u16,
     pub height: u16,
 }
 
-pub struct Pty {
+pub(crate) struct Pty {
     master: File,
     child: Child,
     closed: bool,
@@ -77,7 +77,7 @@ pub struct Pty {
 impl Pty {
     /// Start `shell` on a new PTY of the given size, with `env` added to
     /// the inherited environment.
-    pub fn spawn(
+    pub(crate) fn spawn(
         shell: &OsStr,
         args: &[&str],
         env: &[(&str, &str)],
@@ -94,7 +94,7 @@ impl Pty {
             master
         };
 
-        let mut name = [0 as c_char; 128];
+        let mut name: [c_char; 128] = [0; 128];
         // SAFETY: `name` is valid for its full length, and ptsname_r
         // NUL-terminates on success.
         let slave_path = unsafe {
@@ -125,7 +125,8 @@ impl Pty {
                 // New session, then make the PTY (already on stdin) its
                 // controlling terminal, so job control and Ctrl+C work.
                 check(setsid())?;
-                check(ioctl(0, TIOCSCTTY, 0 as c_int))?;
+                let steal: c_int = 0;
+                check(ioctl(0, TIOCSCTTY, steal))?;
                 Ok(())
             });
         }
@@ -147,12 +148,12 @@ impl Pty {
 
     /// Tell the shell the terminal has a new size (it gets SIGWINCH).
     #[expect(dead_code, reason = "for a window that can change the grid size")]
-    pub fn resize(&self, size: Size) -> io::Result<()> {
+    pub(crate) fn resize(&self, size: Size) -> io::Result<()> {
         set_size(&self.master, size)
     }
 
     /// Whether the shell has exited.
-    pub fn exited(&mut self) -> bool {
+    pub(crate) fn exited(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(Some(_)))
     }
 }

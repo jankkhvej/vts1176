@@ -49,6 +49,7 @@ struct Blowfish([u32; 18 + 4 * 256]);
 impl Blowfish {
     fn encrypt(&self, [mut left, mut right]: [u32; 2]) -> [u32; 2] {
         let (keys, tables) = self.0.split_at(18);
+        #[expect(clippy::expect_used, reason = "the size is fixed")]
         let tables: &[u32; 1024] = tables.first_chunk().expect("four tables");
         let f = |x: u32| {
             let [a, b, c, d] = x.to_be_bytes().map(usize::from);

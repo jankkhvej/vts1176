@@ -3,14 +3,14 @@
 
 use vts_core::{Display, Rgb};
 
-pub struct Canvas {
+pub(crate) struct Canvas {
     pub pixels: Vec<u32>,
     pub width: usize,
     pub height: usize,
 }
 
 impl Canvas {
-    pub fn new(width: usize, height: usize) -> Self {
+    pub(crate) fn new(width: usize, height: usize) -> Self {
         Canvas {
             pixels: vec![0; width * height],
             width,
@@ -27,7 +27,7 @@ impl Display for Canvas {
     }
 
     fn pixel(&self, c: Rgb) -> u32 {
-        (c.r as u32) << 16 | (c.g as u32) << 8 | c.b as u32
+        u32::from(c.r) << 16 | u32::from(c.g) << 8 | u32::from(c.b)
     }
 
     fn write_span(&mut self, x: u32, y: u32, pixels: &[u32]) {

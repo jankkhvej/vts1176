@@ -814,7 +814,7 @@ fn a_circle_does_not_hold_up_the_caller() {
     let mut d = with_info(&[short(b"A          ", 0x20, 50, size)]);
     d.link(50, 51);
     d.link(51, 50);
-    let mut v = common::volume::wait(vts_fat::Volume::mount(Recorder::new(d))).unwrap();
+    let mut v = volume::wait(vts_fat::Volume::mount(Recorder::new(d))).unwrap();
     let mut pauses = 0;
     let mut job = pin!(v.save("a", b"new", false));
     while job

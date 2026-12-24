@@ -87,7 +87,7 @@ mod tests {
     fn feed(k: &mut BootKeyboard, report: &[u8]) -> Vec<(u8, bool, u8)> {
         let mut out = Vec::new();
         k.report(report, &mut |e| {
-            out.push((e.usage, e.pressed, e.modifiers.0))
+            out.push((e.usage, e.pressed, e.modifiers.0));
         });
         out
     }

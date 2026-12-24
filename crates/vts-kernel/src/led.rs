@@ -24,7 +24,7 @@ const FSEL_SHIFT: u32 = (PIN - 10) * 3;
 static HIGH: AtomicBool = AtomicBool::new(false);
 
 /// Make GPIO 16 an output. The other pins in GPFSEL1 keep their function.
-pub fn init() {
+pub(crate) fn init() {
     cpu::dmb();
     let v = read(GPFSEL1) & !(0b111 << FSEL_SHIFT) | 0b001 << FSEL_SHIFT;
     write(GPFSEL1, v);
@@ -32,7 +32,7 @@ pub fn init() {
 }
 
 /// Flip the LED.
-pub fn toggle() {
+pub(crate) fn toggle() {
     let high = !HIGH.load(Ordering::Relaxed);
     HIGH.store(high, Ordering::Relaxed);
     cpu::dmb();

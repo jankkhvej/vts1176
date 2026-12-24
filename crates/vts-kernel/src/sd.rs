@@ -34,7 +34,7 @@ const PINS_5: u32 = 0o7777;
 const ALT3_4: u32 = PINS_4;
 const ALT3_5: u32 = PINS_5;
 
-pub struct Emmc;
+pub(crate) struct Emmc;
 
 impl Regs for Emmc {
     fn read(&mut self, at: usize) -> u32 {
@@ -52,12 +52,12 @@ impl Regs for Emmc {
     }
 }
 
-pub type Card = Sd<Emmc>;
+pub(crate) type Card = Sd<Emmc>;
 
 /// Connect the card to the controller and start it. The boot log says what
 /// the firmware left behind and what card there is. If there is none or it does
 /// not work, the driver has no `info`; a card put in later can still be started.
-pub fn init() -> Option<Card> {
+pub(crate) fn init() -> Option<Card> {
     note::set(Reason::Running(Phase::SdCard));
     let mut card = connect();
     if let Some(card) = card.as_mut().filter(|c| c.info().is_some())
@@ -141,7 +141,7 @@ fn finish(sd: &mut Card, buf: &mut [u8]) -> Result<u32, Error> {
 }
 
 /// Read whole blocks and wait for them. For the boot only.
-pub fn read_blocks(sd: &mut Card, first: u32, buf: &mut [u8]) -> Result<(), Error> {
+pub(crate) fn read_blocks(sd: &mut Card, first: u32, buf: &mut [u8]) -> Result<(), Error> {
     sd.read(first, buf.len(), timer::now())?;
     finish(sd, buf).map(|_| ())
 }
@@ -209,7 +209,7 @@ async fn show_volume(card: &mut Card) -> Result<(), FatError> {
 
 /// The settings file, whole. `None` if there is none, or no volume that could
 /// have one.
-pub fn read_settings(card: &mut Card) -> Result<Option<Vec<u8>>, FatError> {
+pub(crate) fn read_settings(card: &mut Card) -> Result<Option<Vec<u8>>, FatError> {
     wait(settings_file(card))
 }
 
@@ -237,7 +237,7 @@ async fn settings_file(card: &mut Card) -> Result<Option<Vec<u8>>, FatError> {
 
 /// The seed file for the random generator, into `seed`. False: there is none, or not
 /// one of ours.
-pub fn read_seed(
+pub(crate) fn read_seed(
     card: &mut Card,
     seed: &mut Secret<{ seed_file::BYTES }>,
 ) -> Result<bool, FatError> {
@@ -302,7 +302,7 @@ const BENCH_BYTES: usize = 4 << 20;
 /// Read the start of the card in pieces of several sizes: the speed, the
 /// longest poll (which the main loop would have to bear), and whether
 /// every way gives the same bytes.
-pub fn bench(sd: &mut Card) {
+pub(crate) fn bench(sd: &mut Card) {
     note::set(Reason::Running(Phase::SdCard));
     let mut sums = [0u32; 3];
     for (blocks, sum) in [1, 8, 128].into_iter().zip(&mut sums) {

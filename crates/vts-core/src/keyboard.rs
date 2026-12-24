@@ -116,7 +116,7 @@ impl Modifiers {
     /// xterm's modifier parameter: 1 + Shift (1) + Alt (2) + Control (4).
     /// 1 means no modifier and is never sent.
     fn xterm_param(self) -> u8 {
-        1 + self.shift() as u8 + 2 * self.alt() as u8 + 4 * self.ctrl() as u8
+        1 + u8::from(self.shift()) + 2 * u8::from(self.alt()) + 4 * u8::from(self.ctrl())
     }
 }
 

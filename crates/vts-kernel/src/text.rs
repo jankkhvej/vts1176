@@ -12,17 +12,20 @@ static FONT_8X16_BOLD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/font_8x
 static FONT_16X32_BOLD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/font_16x32_bold.bin"));
 
 /// Terminus 8x16, built in.
-pub fn small_font() -> PackedFont<'static> {
+#[expect(clippy::expect_used, reason = "built in, and the same at every boot")]
+pub(crate) fn small_font() -> PackedFont<'static> {
     PackedFont::new(FONT_8X16).expect("built-in 8x16 font")
 }
 
 /// Terminus 16x32, built in.
-pub fn large_font() -> PackedFont<'static> {
+#[expect(clippy::expect_used, reason = "built in, and the same at every boot")]
+pub(crate) fn large_font() -> PackedFont<'static> {
     PackedFont::new(FONT_16X32).expect("built-in 16x32 font")
 }
 
 /// Terminus 8x16 and 16x32 bold, built in, for the terminal.
-pub fn bold_font(large: bool) -> PackedFont<'static> {
+#[expect(clippy::expect_used, reason = "built in, and the same at every boot")]
+pub(crate) fn bold_font(large: bool) -> PackedFont<'static> {
     let data = if large {
         FONT_16X32_BOLD
     } else {
@@ -34,7 +37,7 @@ pub fn bold_font(large: bool) -> PackedFont<'static> {
 /// The font for plain text on a surface: 16x32 on big screens (at least
 /// 1600 logical pixels wide), so it can be read on the iPad panel, else
 /// 8x16.
-pub fn font_for(surface: &Surface) -> PackedFont<'static> {
+pub(crate) fn font_for(surface: &Surface<'_>) -> PackedFont<'static> {
     if surface.width() >= 1600 {
         large_font()
     } else {
@@ -80,7 +83,7 @@ impl Write for Line {
     }
 }
 
-pub struct Painter<'a> {
+pub(crate) struct Painter<'a> {
     pub surface: Surface<'a>,
     pub font: PackedFont<'static>,
     /// Integer pixel scale (1 = native glyph size).
@@ -88,16 +91,16 @@ pub struct Painter<'a> {
 }
 
 impl Painter<'_> {
-    pub fn cell_width(&self) -> u32 {
+    pub(crate) fn cell_width(&self) -> u32 {
         self.font.width() * self.scale
     }
 
-    pub fn cell_height(&self) -> u32 {
+    pub(crate) fn cell_height(&self) -> u32 {
         self.font.height() * self.scale
     }
 
     /// Grid size in cells: (columns, rows).
-    pub fn grid(&self) -> (u32, u32) {
+    pub(crate) fn grid(&self) -> (u32, u32) {
         (
             self.surface.width() / self.cell_width(),
             self.surface.height() / self.cell_height(),
@@ -106,7 +109,7 @@ impl Painter<'_> {
 
     /// Draw `s` with its top-left corner at cell (col, row). Characters
     /// past the right edge are dropped. Returns the number of cells used.
-    pub fn text(&self, col: u32, row: u32, s: &str, fg: u16, bg: u16) -> u32 {
+    pub(crate) fn text(&self, col: u32, row: u32, s: &str, fg: u16, bg: u16) -> u32 {
         let (cols, rows) = self.grid();
         if row >= rows {
             return 0;
@@ -125,16 +128,17 @@ impl Painter<'_> {
     /// Draw `s` from cell (0, row), continuing on the next rows when it is
     /// wider than the grid. Returns the number of rows used (at least 1),
     /// counting rows below the grid that were not drawn.
-    pub fn wrapped(&self, row: u32, s: &str, fg: u16, bg: u16) -> u32 {
+    pub(crate) fn wrapped(&self, row: u32, s: &str, fg: u16, bg: u16) -> u32 {
         let (cols, _) = self.grid();
         let cols = cols.max(1) as usize;
         let mut used = 0;
         let mut rest = s;
         loop {
             let cut = rest.char_indices().nth(cols).map_or(rest.len(), |(i, _)| i);
-            self.text(0, row + used, &rest[..cut], fg, bg);
+            let (now, later) = rest.split_at(cut);
+            self.text(0, row + used, now, fg, bg);
             used += 1;
-            rest = &rest[cut..];
+            rest = later;
             if rest.is_empty() {
                 return used;
             }

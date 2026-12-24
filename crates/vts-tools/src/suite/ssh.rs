@@ -15,7 +15,7 @@ use crate::temp::TempDir;
 use crate::value::json;
 
 /// The end of the line has to be there, too.
-pub const CLOSED: &str = "ssh: session closed\r\n";
+pub(super) const CLOSED: &str = "ssh: session closed\r\n";
 /// QEMU's own network: this computer is 10.0.2.2 there.
 const NETWORK: [&str; 8] = [
     "-netdev",
@@ -38,7 +38,7 @@ fn without_card(sshd: &Sshd, seed: &[u8; 32], until: &str) -> Boot {
 }
 
 /// With the host in the settings on the card, and without a `seed` the key as well.
-pub fn with_card(card: &std::path::Path, seed: Option<&[u8; 32]>, until: &str) -> Boot {
+pub(super) fn with_card(card: &std::path::Path, seed: Option<&[u8; 32]>, until: &str) -> Boot {
     boot(&seed.map(test_key).unwrap_or_default(), until).with(&["-drive", &cards::drive(card)])
 }
 
@@ -50,16 +50,16 @@ fn boot(cmdline: &str, until: &str) -> Boot {
 
 /// Say yes to the host key. The question comes before or after the keyboard is found; both are
 /// there by the next report.
-pub fn accept(boot: Boot) -> Boot {
+pub(super) fn accept(boot: Boot) -> Boot {
     boot.wait("ssh: host key SHA256").on(REPORT, keys("y"))
 }
 
 /// The section `[host]` of `terminal.toml`.
-pub fn host(sshd: &Sshd) -> String {
+pub(super) fn host(sshd: &Sshd) -> String {
     host_at(sshd, sshd.port)
 }
 
-pub fn host_at(sshd: &Sshd, port: u16) -> String {
+pub(super) fn host_at(sshd: &Sshd, port: u16) -> String {
     format!(
         "\n[host]\nname = \"10.0.2.2\"\nport = {port}\nuser = \"{}\"\n",
         sshd.user
@@ -69,7 +69,7 @@ pub fn host_at(sshd: &Sshd, port: u16) -> String {
 /// Log in with a key made for this run. The script on the host writes down the terminal's size,
 /// `LANG` and `TERM`, sends more than a window of text, waits for a typed line and ends with
 /// status 7.
-pub fn session(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn session(t: &mut Test<'_>) -> Result<()> {
     let sshd = Sshd::new(SCRIPT)?;
     let boot = without_card(&sshd, &sshd.seed, CLOSED);
     whole_session(t, &sshd, boot, "rotation 0", "pl_PL").map(drop)
@@ -108,7 +108,7 @@ fn whole_session(
 
 /// The probe for the real board (`probe.rs`) examines the terminal in QEMU, without a pause and
 /// without typing.
-pub fn probe(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn probe(t: &mut Test<'_>) -> Result<()> {
     let tool = std::env::current_exe()?;
     let script = format!(
         "#!/bin/sh\nexec '{}' probe '{{out}}' --idle 0 --typing 0\n",
@@ -126,7 +126,7 @@ pub fn probe(t: &mut Test<'_>) -> Result<()> {
 
 /// Everything the session needs comes from `terminal.toml`: the host, a fixed address (DHCP
 /// would give another one), language, font and rotation.
-pub fn settings_file(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn settings_file(t: &mut Test<'_>) -> Result<()> {
     let sshd = Sshd::new(SCRIPT)?;
     let dir = TempDir::new()?;
     let settings = format!(
@@ -174,7 +174,7 @@ ipv6 = false
 /// The key of the host is asked about once and kept on the card, where ssh-keygen finds it. At
 /// the next boot nobody asks, and a host with another key is refused, until the user makes the
 /// menu forget the old one.
-pub fn known_hosts(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn known_hosts(t: &mut Test<'_>) -> Result<()> {
     let first = Sshd::new(SCRIPT)?;
     let dir = TempDir::new()?;
     let card = cards::with(&dir, &host(&first), &[])?;
@@ -245,7 +245,7 @@ fn text_of_lookup(host: &str, file: &std::path::Path) -> Result<String> {
 
 /// The seed file is written after the first host key was saved, used at the next boot and not
 /// changed there. Both times nothing of it is left in the memory.
-pub fn seed_file(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn seed_file(t: &mut Test<'_>) -> Result<()> {
     let sshd = Sshd::new(SCRIPT)?;
     let dir = TempDir::new()?;
     let card = cards::with(&dir, &host(&sshd), &[])?;
@@ -285,7 +285,7 @@ pub fn seed_file(t: &mut Test<'_>) -> Result<()> {
 /// Log in with a key that ssh-keygen made, from the card: once without a passphrase and once
 /// with one, which is typed. Afterwards neither the secret key as it is in the file nor the
 /// passphrase is left in the memory.
-pub fn key_login(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn key_login(t: &mut Test<'_>) -> Result<()> {
     let phrase = "kwz7hdqv";
     let sshd = Sshd::new(SCRIPT)?;
     let dir = TempDir::new()?;
@@ -345,7 +345,7 @@ pub fn key_login(t: &mut Test<'_>) -> Result<()> {
 
 /// A key that the host does not know, and no password asked for: the session ends with a
 /// message, and Enter tries again without asking about the host.
-pub fn refused(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn refused(t: &mut Test<'_>) -> Result<()> {
     let sshd = Sshd::new(SCRIPT)?;
     let boot = accept(without_card(&sshd, &[0; 32], "nothing"))
         .on("ssh: error: no way left", keys("ret"))
@@ -357,7 +357,7 @@ pub fn refused(t: &mut Test<'_>) -> Result<()> {
 
 /// The picture waits for the end of an update (mode 2026), also when the updates come without a
 /// pause. Only one that never ends is shown unfinished.
-pub fn synchronized_updates(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn synchronized_updates(t: &mut Test<'_>) -> Result<()> {
     let script = r#"#!/bin/sh
 stty -echo
 i=0
@@ -397,7 +397,7 @@ echo "$line" >> "{out}"
 
 /// A few KB from the host that are as much work as megabytes of text. The main loop goes on
 /// between them, or the watchdog would restart the board (QEMU has none that waits).
-pub fn much_work(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn much_work(t: &mut Test<'_>) -> Result<()> {
     let script = r#"#!/bin/sh
 stty -echo
 while :; do
@@ -428,7 +428,7 @@ echo "$line" >> "{out}"
 }
 
 /// Output from the host turns the screen on, and a key is sent as always then.
-pub fn screen_off_host(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn screen_off_host(t: &mut Test<'_>) -> Result<()> {
     let script = r#"#!/bin/sh
 stty -echo
 sleep 65

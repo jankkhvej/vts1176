@@ -553,7 +553,7 @@ pub(crate) mod tests {
             busy
         }
 
-        pub fn read(&mut self, r: u16) -> u32 {
+        pub(crate) fn read(&mut self, r: u16) -> u32 {
             match r {
                 reg::ID_REV => 0xec00_0002,
                 reg::PMT_CTL => {
@@ -578,7 +578,7 @@ pub(crate) mod tests {
             }
         }
 
-        pub fn write(&mut self, r: u16, v: u32) {
+        pub(crate) fn write(&mut self, r: u16, v: u32) {
             match r {
                 reg::PMT_CTL => {
                     self.pmt_ctl = v;

@@ -17,8 +17,6 @@
 //! A cut can leave clusters that are marked as used and belong to no file. They only
 //! take up room, and any program that repairs volumes gives them back.
 
-use core::future::Future;
-
 use vts_crypto::Secret;
 
 use crate::{
@@ -134,9 +132,10 @@ impl<B: BlocksMut> Volume<B> {
             None => None,
         };
         let backup_wanted = keep_old && matches!(old, Some((_, Some(_))));
-        let mut old_backup = match keep_old && old.is_some() {
-            true => self.file(dir, backup).await?,
-            false => None,
+        let mut old_backup = if keep_old && old.is_some() {
+            self.file(dir, backup).await?
+        } else {
+            None
         };
         let older = match &old_backup {
             Some((_, older)) => self.whole(*older).await?,

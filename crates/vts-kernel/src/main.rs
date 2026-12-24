@@ -29,6 +29,8 @@
 
 #![no_std]
 #![no_main]
+#![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
+#![warn(clippy::multiple_unsafe_ops_per_block)]
 
 extern crate alloc;
 
@@ -137,6 +139,7 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             let _ = write!(console::Log, "memory: {n} samples fine, {took} us\r\n");
         }
         // Nothing can be trusted any more, so there is no terminal either.
+        #[expect(clippy::panic, reason = "see above")]
         Err(bad) => panic!(
             "VTS1176 memory error at {:#x}: wrote {:#010x}, read {:#010x}",
             bad.at, bad.wrote, bad.read
@@ -166,9 +169,10 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             let words = c.split_ascii_whitespace();
             let others = words.clone().filter(|w| !w.starts_with("vts.")).count();
             for w in words.filter(|w| w.starts_with("vts.")) {
-                let w = match w.starts_with("vts.testkey=") {
-                    true => "vts.testkey=(not shown)",
-                    false => w,
+                let w = if w.starts_with("vts.testkey=") {
+                    "vts.testkey=(not shown)"
+                } else {
+                    w
                 };
                 let _ = write!(console::Log, " {w}");
             }
@@ -298,7 +302,7 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             let hold = hold
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(ALL_BENCH_HOLD_S);
-            pan::run(fbbench::run(fb.take(), Some(hold)), true)
+            pan::run(fbbench::run(fb.take(), Some(hold)), true);
         }
         _ => {}
     }
@@ -344,9 +348,10 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     let two_pages = arg("vts.pages") != Some("1");
     let key_test = arg("vts.run") == Some("key-test");
     // That test needs the demo's text.
-    let host = match key_test {
-        true => None,
-        false => ssh::Config::new(&words, &settings),
+    let host = if key_test {
+        None
+    } else {
+        ssh::Config::new(&words, &settings)
     };
     // All tests show it, too, if there is no host.
     let demo = arg("vts.run").is_some();
@@ -454,9 +459,10 @@ const ALL_BENCH_HOLD_S: u32 = 90;
 fn last_reset_line(last: Option<Record>, found: [bool; 2], rsts: u32) -> Line {
     let mut l = Line::new();
     let Some(Record { reason, progress }) = last else {
-        let _ = match wdog::is_power_on(rsts) {
-            true => write!(l, "Last reset: power-on (no note from the last run)"),
-            false => write!(l, "Last reset: a restart, but its note is lost"),
+        let _ = if wdog::is_power_on(rsts) {
+            write!(l, "Last reset: power-on (no note from the last run)")
+        } else {
+            write!(l, "Last reset: a restart, but its note is lost")
         };
         return l;
     };
@@ -569,7 +575,7 @@ fn heap_check(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) {
     };
     // A block that grows (and so moves between size classes) and a small
     // one, then both freed: the heap must be empty again.
-    let mut v = alloc::vec::Vec::new();
+    let mut v = Vec::new();
     for i in 0..1000u32 {
         v.push(i);
     }
@@ -635,7 +641,7 @@ fn progress(out: &mut impl Write, phase: Phase, step: u8, stage: u8) -> core::fm
 }
 
 #[panic_handler]
-fn panic(info: &PanicInfo) -> ! {
+fn panic(info: &PanicInfo<'_>) -> ! {
     let mut out = console::Report::start();
     if !out.nested() {
         note::set(Reason::Panic(note::phase()));

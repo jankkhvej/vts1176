@@ -141,7 +141,7 @@ impl Alacritty {
             ..Default::default()
         }));
         let config = config(CursorStyle::default());
-        let term = Term::new(config, &Size(cols, rows), Listener(shared.clone()));
+        let term = Term::new(config, &Size(cols, rows), Listener(Rc::clone(&shared)));
         Alacritty {
             term,
             parser: Processor::new(),
@@ -176,7 +176,7 @@ impl Alacritty {
     /// The engine's grid, for tests that look past the `Screen` trait
     /// (scrollback, combining characters).
     #[cfg(test)]
-    pub(crate) fn grid(&self) -> &vts_alacritty::Grid<vts_alacritty::term::cell::Cell> {
+    pub(crate) fn grid(&self) -> &vts_alacritty::Grid<term::cell::Cell> {
         self.term.grid()
     }
 
@@ -299,7 +299,7 @@ impl Screen for Alacritty {
         if col >= cols || row >= rows {
             return Cell::default();
         }
-        let c = &self.term.grid()[Line(row as i32)][Column(col as usize)];
+        let c = &self.term.grid()[Line(i32::from(row))][Column(col as usize)];
         self.resolve(c)
     }
 
@@ -312,7 +312,7 @@ impl Screen for Alacritty {
             return;
         }
         let from = Column(col as usize);
-        let line = &self.term.grid()[Line(row as i32)][from..from + inside.len()];
+        let line = &self.term.grid()[Line(i32::from(row))][from..from + inside.len()];
         // Neighbours mostly share colours and flags: resolve those only
         // when they change, and take the last result otherwise.
         let mut last = &line[0];
@@ -366,7 +366,7 @@ impl Screen for Alacritty {
             return None;
         }
         let p = self.term.grid().cursor.point;
-        Some((p.column.0 as u16, p.line.0 as u16))
+        Some((p.column.0 as u16, u16::try_from(p.line.0).ok()?))
     }
 
     fn cursor_style(&self) -> CursorStyle {

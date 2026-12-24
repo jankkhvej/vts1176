@@ -282,7 +282,7 @@ fn a_generator_for_one_connection() {
     a.fill(&mut z);
     assert_ne!(x, z);
     // Not ready: no generator either.
-    assert!(vts_crypto::random::Random::new().generator().is_err());
+    assert!(Random::new().generator().is_err());
 }
 
 #[test]

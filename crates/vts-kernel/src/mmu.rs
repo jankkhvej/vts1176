@@ -63,12 +63,12 @@ const PERIPHERAL_SIZE: u32 = 0x0100_0000;
 
 /// The unmapped guard below the main (supervisor) stack, start and end, for
 /// the fault test.
-pub fn svc_guard() -> (u32, u32) {
+pub(crate) fn svc_guard() -> (u32, u32) {
     (sym!(__svc_guard), sym!(__svc_stack_bottom))
 }
 
 /// Where the kernel and its stacks end.
-pub fn kernel_end() -> u32 {
+pub(crate) fn kernel_end() -> u32 {
     sym!(__kernel_end)
 }
 
@@ -122,11 +122,13 @@ fn regions(split: Option<&MemorySplit>) -> ([Region; 11], usize) {
 /// Build the map and turn on the MMU, the caches and branch prediction.
 /// Call once, early, with interrupts masked. Returns the number of coarse
 /// tables used.
-pub fn init(split: Option<&MemorySplit>) -> Result<usize, MapError> {
+pub(crate) fn init(split: Option<&MemorySplit>) -> Result<usize, MapError> {
     let (list, n) = regions(split);
     // SAFETY: init runs once at boot, before anything else uses the
     // tables, and nothing else ever takes references to them.
-    let (l1, l2) = unsafe { (&mut *addr_of_mut!(L1), &mut *addr_of_mut!(L2)) };
+    let l1 = unsafe { &mut *addr_of_mut!(L1) };
+    // SAFETY: as above.
+    let l2 = unsafe { &mut *addr_of_mut!(L2) };
     let l2_base = l2.as_ptr() as u32;
     let used = mmu::build(l1, l2, l2_base, &list[..n])?;
     // SAFETY: the map covers this code, its stack and its data with the
@@ -139,16 +141,16 @@ pub fn init(split: Option<&MemorySplit>) -> Result<usize, MapError> {
 
 /// System Control Register bits (TRM 3.2.7, Table 3-39).
 mod sctlr {
-    pub const M: u32 = 1 << 0; // MMU
-    pub const C: u32 = 1 << 2; // data cache
-    pub const S: u32 = 1 << 8; // deprecated protection bits
-    pub const R: u32 = 1 << 9;
-    pub const Z: u32 = 1 << 11; // branch prediction
-    pub const I: u32 = 1 << 12; // instruction cache
-    pub const V: u32 = 1 << 13; // high vectors (we use VBAR instead)
-    pub const XP: u32 = 1 << 23; // ARMv6 page tables, subpages off
-    pub const TR: u32 = 1 << 28; // TEX remap
-    pub const FA: u32 = 1 << 29; // force AP / access bit
+    pub(super) const M: u32 = 1 << 0; // MMU
+    pub(super) const C: u32 = 1 << 2; // data cache
+    pub(super) const S: u32 = 1 << 8; // deprecated protection bits
+    pub(super) const R: u32 = 1 << 9;
+    pub(super) const Z: u32 = 1 << 11; // branch prediction
+    pub(super) const I: u32 = 1 << 12; // instruction cache
+    pub(super) const V: u32 = 1 << 13; // high vectors (we use VBAR instead)
+    pub(super) const XP: u32 = 1 << 23; // ARMv6 page tables, subpages off
+    pub(super) const TR: u32 = 1 << 28; // TEX remap
+    pub(super) const FA: u32 = 1 << 29; // force AP / access bit
 }
 
 /// TTBR0 walk attributes (TRM 3.2.13): inner cacheable (C) and outer
@@ -193,11 +195,11 @@ unsafe fn enable(l1: u32) {
 }
 
 /// The System Control Register, for the boot log.
-pub fn control_register() -> u32 {
+pub(crate) fn control_register() -> u32 {
     let v: u32;
     // SAFETY: reading CP15 c1 has no side effects.
     unsafe {
-        asm!("mrc p15, 0, {0}, c1, c0, 0", out(reg) v, options(nomem, nostack, preserves_flags))
+        asm!("mrc p15, 0, {0}, c1, c0, 0", out(reg) v, options(nomem, nostack, preserves_flags));
     };
     v
 }

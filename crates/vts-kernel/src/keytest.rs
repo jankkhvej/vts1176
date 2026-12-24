@@ -26,7 +26,7 @@ const LATE_US: u32 = 17_000;
 
 /// What the next ten seconds are like.
 #[derive(Clone, Copy)]
-pub struct Turn {
+pub(crate) struct Turn {
     /// Text as fast as it can, not a line at a time.
     pub fast: bool,
     /// Work on a key.
@@ -52,7 +52,7 @@ const TURNS: [Turn; 4] = [
     },
 ];
 
-pub struct KeyTest {
+pub(crate) struct KeyTest {
     work: Box<Bcrypt<64>>,
     working: bool,
     /// Turns begun so far, and when the next one comes.
@@ -70,7 +70,7 @@ pub struct KeyTest {
 
 impl KeyTest {
     /// The demo page is there first, for `wait` us.
-    pub fn new(now: u64, wait: u64) -> Self {
+    pub(crate) fn new(now: u64, wait: u64) -> Self {
         KeyTest {
             work: Box::new(Bcrypt::idle()),
             working: false,
@@ -86,13 +86,13 @@ impl KeyTest {
         }
     }
 
-    pub fn turn(&self) -> Option<Turn> {
+    pub(crate) fn turn(&self) -> Option<Turn> {
         let begun = self.turns.checked_sub(1)?;
         Some(TURNS[begun % TURNS.len()])
     }
 
     /// At the start of a frame. `Some` when a new turn begins.
-    pub fn frame(&mut self, now: u64) -> Option<Turn> {
+    pub(crate) fn frame(&mut self, now: u64) -> Option<Turn> {
         if let Some(last) = self.last_frame.replace(now) {
             let us = (now - last) as u32;
             self.frames.record(us, LATE_US);
@@ -114,14 +114,14 @@ impl KeyTest {
     }
 
     /// A new picture is on the display.
-    pub fn picture(&mut self, now: u64) {
+    pub(crate) fn picture(&mut self, now: u64) {
         if let Some(last) = self.last_picture.replace(now) {
             self.pictures.record((now - last) as u32, u32::MAX);
         }
     }
 
     /// The part of the work that comes in one frame.
-    pub fn work(&mut self, clock: fn() -> u64) {
+    pub(crate) fn work(&mut self, clock: fn() -> u64) {
         if !self.turn().is_some_and(|t| t.key) {
             return;
         }
@@ -158,27 +158,25 @@ impl KeyTest {
     }
 
     /// The numbers of the last turn, once.
-    pub fn event_line(&mut self) -> Option<Line> {
+    pub(crate) fn event_line(&mut self) -> Option<Line> {
         self.line.take()
     }
 }
 
 fn speed(turn: Turn) -> &'static str {
-    match turn.fast {
-        true => "fast text",
-        false => "slow text",
-    }
+    if turn.fast { "fast text" } else { "slow text" }
 }
 
 fn work(turn: Turn) -> &'static str {
-    match turn.key {
-        true => "WITH key work",
-        false => "without key work",
+    if turn.key {
+        "WITH key work"
+    } else {
+        "without key work"
     }
 }
 
 /// For the status line.
-pub fn name(turn: Turn) -> &'static str {
+pub(crate) fn name(turn: Turn) -> &'static str {
     match (turn.fast, turn.key) {
         (false, false) => "slow, no key",
         (false, true) => "slow + KEY WORK",

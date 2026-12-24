@@ -62,7 +62,7 @@ const FAIL_HOLD_MS: u32 = 20_000;
 /// Run the test. With `once`, go through each speed one time, release the
 /// framebuffer and return (`vts.run=all`); otherwise run until reset. A
 /// failure is shown on the screen, for 20 s with `once`, else for good.
-pub fn run(fb: Option<Framebuffer>, once: bool) {
+pub(crate) fn run(fb: Option<Framebuffer>, once: bool) {
     let size = fb::display_size().unwrap_or(fb::FALLBACK_SIZE);
     if let Err(why) = test(fb, size, once) {
         fail(size, why.as_str(), once);
@@ -111,11 +111,10 @@ fn test(fb: Option<Framebuffer>, (pw, ph): (u32, u32), once: bool) -> Result<(),
             console::Log,
             "pan: test virtual size {w}x{h} -> {got:?}\r\n"
         );
-        match got {
+        let _ = match got {
             Some((gw, gh)) => write!(sizes, " {w}x{h}->{gw}x{gh}"),
             None => write!(sizes, " {w}x{h}->failed"),
-        }
-        .ok();
+        };
     }
     let fbuf = match fb::init_virtual((pw, ph), (virt_w, ph)) {
         Ok((f, window)) if window == (pw, ph) => f,
@@ -208,11 +207,10 @@ fn test(fb: Option<Framebuffer>, (pw, ph): (u32, u32), once: bool) -> Result<(),
     ] {
         let got = fb::test_offset(x, y);
         let _ = write!(console::Log, "pan: test offset ({x}, {y}) -> {got:?}\r\n");
-        match got {
+        let _ = match got {
             Some((gx, gy)) => write!(summary[1], " ({x},{y})->({gx},{gy})"),
             None => write!(summary[1], " ({x},{y})->failed"),
-        }
-        .ok();
+        };
     }
 
     // Back-to-back calls: if each waits for the next frame, they take

@@ -21,6 +21,7 @@
 //! crypto).
 
 #![no_std]
+#![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
 
 pub mod bcrypt;
 #[doc(hidden)]
@@ -162,6 +163,7 @@ pub fn scrubbed<R>(f: impl FnOnce() -> R) -> R {
 
 /// HACL* takes lengths as `u32`. Nothing here is near that long; on the Pi
 /// it cannot be.
+#[expect(clippy::expect_used, reason = "see above")]
 fn len32(bytes: &[u8]) -> u32 {
     u32::try_from(bytes.len()).expect("under 4 GB")
 }
@@ -213,6 +215,7 @@ impl SigningKey {
         SigningKey { expanded }
     }
 
+    #[expect(clippy::expect_used, reason = "the size is fixed")]
     pub fn public(&self) -> &[u8; 32] {
         self.expanded.0.first_chunk().expect("96 bytes")
     }
@@ -227,7 +230,7 @@ impl SigningKey {
                 self.expanded.0.as_ptr(),
                 len32(message),
                 message.as_ptr(),
-            )
+            );
         };
         wipe_stack::<DEEP>();
         signature
@@ -297,7 +300,7 @@ pub fn chacha20(key: &[u8; 32], nonce: &[u8; 12], counter: u32, data: &mut [u8])
     // SAFETY: `p` is `len` bytes for reading and writing; HACL* allows the
     // output to be the input. The key and nonce are 32 and 12 bytes.
     unsafe {
-        ffi::Hacl_Chacha20_chacha20_encrypt(len, p, p, key.as_ptr(), nonce.as_ptr(), counter)
+        ffi::Hacl_Chacha20_chacha20_encrypt(len, p, p, key.as_ptr(), nonce.as_ptr(), counter);
     };
     wipe_stack::<SHALLOW>();
 }
@@ -313,7 +316,7 @@ pub fn poly1305(key: &[u8; 32], message: &[u8]) -> [u8; 16] {
             message.as_ptr(),
             len32(message),
             key.as_ptr(),
-        )
+        );
     };
     wipe_stack::<SHALLOW>();
     tag

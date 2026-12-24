@@ -11,6 +11,7 @@
 //! Nothing waits: each call does a bounded piece of work.
 
 #![no_std]
+#![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
 #![forbid(unsafe_code)]
 
 extern crate alloc;
@@ -434,9 +435,10 @@ impl Session {
         if !self.is_open() || text.contains(|c: char| c.is_control()) {
             return false;
         }
-        let (before, after) = match bracketed {
-            true => ("\x1b[200~", "\x1b[201~"),
-            false => ("", ""),
+        let (before, after) = if bracketed {
+            ("\x1b[200~", "\x1b[201~")
+        } else {
+            ("", "")
         };
         let dropped = self.dropped;
         self.typed([before, text, after].concat().as_bytes());
@@ -557,9 +559,10 @@ impl Session {
                     });
                     return Step::Again;
                 }
-                let key = match self.key_offered {
-                    true => None,
-                    false => self.key.clone(),
+                let key = if self.key_offered {
+                    None
+                } else {
+                    self.key.clone()
                 };
                 self.offer_key(key);
             }
@@ -807,7 +810,7 @@ impl Session {
         match file {
             Ok(KeyFile::Open(key)) => {
                 self.log.push_str("key read\n");
-                self.key = Some(key.clone());
+                self.key = Some(Arc::clone(&key));
                 self.offer_key(Some(key));
             }
             Ok(KeyFile::Locked(locked)) => self.ask_passphrase(Box::new(locked)),
@@ -880,7 +883,7 @@ impl Session {
         match key {
             Ok(key) => {
                 self.log.push_str("key unlocked\n");
-                self.key = Some(key.clone());
+                self.key = Some(Arc::clone(&key));
                 self.offer_key(Some(key));
             }
             Err(Problem::WrongPassphrase) => {
@@ -1005,7 +1008,7 @@ enum Next {
 }
 
 impl From<Event<'_>> for Next {
-    fn from(event: Event) -> Self {
+    fn from(event: Event<'_>) -> Self {
         match event {
             Event::None => Next::Idle,
             Event::Again => Next::Again,
@@ -1085,6 +1088,7 @@ pub fn key_problem(s: &Strings, problem: Problem) -> &'static str {
 }
 
 /// As `ssh` and `ssh-keygen -l` show it.
+#[expect(clippy::expect_used, reason = "the size is fixed")]
 pub fn fingerprint(key: &[u8; 32]) -> String {
     let blob = encode(&PubKey::Ed25519(*key)).expect("a key fits");
     format!("SHA256:{}", STANDARD_NO_PAD.encode(sha256(&blob)))

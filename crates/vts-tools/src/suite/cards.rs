@@ -12,7 +12,7 @@ use crate::temp::TempDir;
 use crate::{Result, at, card, fat32, release, root};
 
 /// A card made by macOS with this `terminal.toml`, a `config.txt` and more files.
-pub fn with(dir: &TempDir, settings: &str, more: &[(&str, &[u8])]) -> Result<PathBuf> {
+pub(super) fn with(dir: &TempDir, settings: &str, more: &[(&str, &[u8])]) -> Result<PathBuf> {
     make(
         dir,
         &[&[("terminal.toml", settings.as_bytes())], more].concat(),
@@ -20,7 +20,7 @@ pub fn with(dir: &TempDir, settings: &str, more: &[(&str, &[u8])]) -> Result<Pat
 }
 
 /// A card made by macOS with a `config.txt`.
-pub fn with_config(dir: &TempDir) -> Result<PathBuf> {
+pub(super) fn with_config(dir: &TempDir) -> Result<PathBuf> {
     make(dir, &[])
 }
 
@@ -36,19 +36,19 @@ fn make(dir: &TempDir, contents: &[(&str, &[u8])]) -> Result<PathBuf> {
 }
 
 /// A file on a card; empty if it is not there.
-pub fn file(card: &Path, name: &str) -> Result<Vec<u8>> {
+pub(super) fn file(card: &Path, name: &str) -> Result<Vec<u8>> {
     let files = card::read(card, &[name])?;
     Ok(files.into_iter().flatten().next().unwrap_or_default())
 }
 
 /// The value of QEMU's `-drive`.
-pub fn drive(card: &Path) -> String {
+pub(super) fn drive(card: &Path) -> String {
     format!("if=sd,format=raw,file={}", card.display())
 }
 
 /// What is wrong in `terminal.toml` is reported, the rest of it counts, and the command line
 /// goes first.
-pub fn settings_wrong(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn settings_wrong(t: &mut Test<'_>) -> Result<()> {
     let settings = r#"[host]
 nmae = "host.example"
 user = "user"
@@ -79,15 +79,15 @@ layouts = ["us"]
     must(!text.contains("setup: open"), "no menu over the mistakes")
 }
 
-pub fn sdhc(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn sdhc(t: &mut Test<'_>) -> Result<()> {
     raw(t, 4096, "SDHC/SDXC", false)
 }
 
-pub fn sdsc(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn sdsc(t: &mut Test<'_>) -> Result<()> {
     raw(t, 1024, "SDSC", false)
 }
 
-pub fn pulled(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn pulled(t: &mut Test<'_>) -> Result<()> {
     raw(t, 4096, "SDHC/SDXC", true)
 }
 
@@ -147,7 +147,7 @@ fn random(seed: u32) -> Vec<u8> {
 
 /// A card made by macOS, with files as on a boot card: the kernel lists them and reads its own
 /// file, whose checksum must be right.
-pub fn sd_files(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn sd_files(t: &mut Test<'_>) -> Result<()> {
     let long_name = "a file with a long name, żółw 🔑.toml";
     let dir = TempDir::new()?;
     let (files, card) = (dir.join("files"), dir.join("card.img"));
@@ -247,7 +247,7 @@ fn harmless(line: &str) -> bool {
 
 /// The card of a release (`release.rs`, without the firmware): macOS finds nothing wrong with it,
 /// the kernel reads it, the menu opens by itself and saves a host on it.
-pub fn release_card(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn release_card(t: &mut Test<'_>) -> Result<()> {
     let files = release::contents(fs::read(t.image)?, vec![], release::licences()?)?;
     let made = fat32::card(&files)?;
     must(fat32::card(&files)? == made, "the same image twice")?;
@@ -303,7 +303,7 @@ const SAVED: &str = r"sd-write-test: at save \d+, [1-9]\d* saves, \d+ ms each, l
 /// Files are saved over and over while the main loop runs. QEMU is stopped in the middle, twice:
 /// the next boot must find a whole file, and macOS nothing worse than clusters that no file uses.
 /// The last time keys are typed meanwhile.
-pub fn sd_write(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn sd_write(t: &mut Test<'_>) -> Result<()> {
     let dir = TempDir::new()?;
     let card = with_config(&dir)?;
     let at = "sd-write-test: at save";
@@ -354,7 +354,7 @@ pub fn sd_write(t: &mut Test<'_>) -> Result<()> {
 
 /// The card is taken out while files are saved: that ends with an error, again and again, and the
 /// terminal goes on.
-pub fn sd_write_pulled(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn sd_write_pulled(t: &mut Test<'_>) -> Result<()> {
     let dir = TempDir::new()?;
     let card = with_config(&dir)?;
     let boot = Boot::new(

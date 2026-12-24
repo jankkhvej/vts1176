@@ -97,39 +97,41 @@ impl Store {
 /// `dst..dst + len` is writable memory that nothing else uses.
 unsafe fn store(kind: Store, dst: usize, len: usize) {
     let src = addr_of!(SOURCE).cast::<u8>();
-    // SAFETY: in all arms, writes stay inside dst..dst + len (the caller's
-    // contract), reads inside SOURCE (offsets are taken modulo HOT and
-    // chunks never pass its end); all addresses are aligned for their
-    // access size.
-    unsafe {
-        match kind {
-            Store::U16 => {
-                for i in (0..len).step_by(2) {
-                    write_volatile((dst + i) as *mut u16, i as u16);
-                }
+    // In all arms, writes stay inside dst..dst + len (the caller's contract),
+    // reads inside SOURCE (offsets are taken modulo HOT and chunks never pass
+    // its end); all addresses are aligned for their access size.
+    match kind {
+        Store::U16 => {
+            for i in (0..len).step_by(2) {
+                // SAFETY: see above.
+                unsafe { write_volatile((dst + i) as *mut u16, i as u16) };
             }
-            Store::U32 => {
-                for i in (0..len).step_by(4) {
-                    write_volatile((dst + i) as *mut u32, i as u32);
-                }
+        }
+        Store::U32 => {
+            for i in (0..len).step_by(4) {
+                // SAFETY: see above.
+                unsafe { write_volatile((dst + i) as *mut u32, i as u32) };
             }
-            Store::Bursts => {
-                let mut i = 0;
-                while i < len {
-                    let n = (len - i).min(HOT);
-                    cpu::copy_bursts((dst + i) as *mut u8, src, n);
-                    i += n;
-                }
+        }
+        Store::Bursts => {
+            let mut i = 0;
+            while i < len {
+                let n = (len - i).min(HOT);
+                // SAFETY: see above.
+                unsafe { cpu::copy_bursts((dst + i) as *mut u8, src, n) };
+                i += n;
             }
-            Store::SpansMemcpy | Store::SpansBursts => {
-                let copy = if matches!(kind, Store::SpansMemcpy) {
-                    FbCopy::Memcpy
-                } else {
-                    FbCopy::Bursts
-                };
-                for i in (0..len).step_by(64) {
-                    copy_span(copy, (dst + i) as *mut u8, src.add(i % HOT), 64);
-                }
+        }
+        Store::SpansMemcpy | Store::SpansBursts => {
+            let copy = if matches!(kind, Store::SpansMemcpy) {
+                FbCopy::Memcpy
+            } else {
+                FbCopy::Bursts
+            };
+            for i in (0..len).step_by(64) {
+                let src = src.wrapping_add(i % HOT);
+                // SAFETY: see above.
+                unsafe { copy_span(copy, (dst + i) as *mut u8, src, 64) };
             }
         }
     }
@@ -227,12 +229,11 @@ impl Display for RamDisplay {
             return;
         }
         let n = pixels.len().min((self.size.0 - x) as usize);
+        let offset = (y * self.pitch) as usize + x as usize * 2;
+        let at = self.base.wrapping_add(offset);
         // SAFETY: inside the buffer of size.1 rows of `pitch` bytes that
         // `base` points to (clipped above), which only this display uses.
-        unsafe {
-            let at = self.base.add((y * self.pitch) as usize + x as usize * 2);
-            core::ptr::copy_nonoverlapping(pixels.as_ptr().cast(), at, n * 2);
-        }
+        unsafe { core::ptr::copy_nonoverlapping(pixels.as_ptr().cast(), at, n * 2) };
     }
     fn present(&mut self) {}
 }
@@ -319,7 +320,7 @@ fn scroll_line(fonts: Fonts<'_>, rotation: Rotation, size: (u32, u32)) -> Line {
 
 /// Run the bench. With `hold_s`, keep the results on the screen that long
 /// and return the framebuffer; without, keep them until reset.
-pub fn run(fb: Option<Framebuffer>, hold_s: Option<u32>) -> Option<Framebuffer> {
+pub(crate) fn run(fb: Option<Framebuffer>, hold_s: Option<u32>) -> Option<Framebuffer> {
     note::set(Reason::Running(Phase::DisplayTest));
     watchdog::set_timeout(WATCHDOG_MS);
     let fbuf = match fb.map(Ok).unwrap_or_else(|| {

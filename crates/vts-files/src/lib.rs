@@ -18,6 +18,7 @@
 //! If it is taken out during one, that job ends with an error.
 
 #![no_std]
+#![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
 #![forbid(unsafe_code)]
 
 extern crate alloc;
@@ -78,7 +79,7 @@ impl Drop for Contents {
 }
 
 impl fmt::Debug for Contents {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{} bytes", self.0.len())
     }
 }
@@ -239,7 +240,7 @@ struct Disk<R>(Rc<RefCell<Shared<R>>>);
 
 impl<R> Clone for Disk<R> {
     fn clone(&self) -> Self {
-        Disk(self.0.clone())
+        Disk(Rc::clone(&self.0))
     }
 }
 

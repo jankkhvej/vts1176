@@ -15,6 +15,7 @@
 //! Try it in any terminal: `cargo run -p vts-setup --example menu -- DIRECTORY`.
 
 #![no_std]
+#![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
 #![forbid(unsafe_code)]
 
 extern crate alloc;

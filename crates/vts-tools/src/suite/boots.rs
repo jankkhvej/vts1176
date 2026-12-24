@@ -9,7 +9,7 @@ use crate::temp::TempDir;
 /// The boot gets past the MMU, a timed sleep wakes up through the timer interrupt, the check
 /// of the terminal engine fills the scrollback, trims it and frees it all, and the main loop
 /// draws on two pages and logs its times.
-pub fn normal(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn normal(t: &mut Test<'_>) -> Result<()> {
     let text = t.boot(
         &Boot::new("vts.run=demo vts.mode=hello", REPORT)
             .seconds(30)
@@ -43,7 +43,7 @@ pub fn normal(t: &mut Test<'_>) -> Result<()> {
 
 /// With nothing connected the self-test names what is missing, each cause once, and only then
 /// the menu opens.
-pub fn self_test(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn self_test(t: &mut Test<'_>) -> Result<()> {
     let text = t.boot(&Boot::new("vts.mode=hello", "setup: open by itself").seconds(30))?;
     check(
         &text,
@@ -55,7 +55,7 @@ pub fn self_test(t: &mut Test<'_>) -> Result<()> {
     )
 }
 
-pub fn one_page(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn one_page(t: &mut Test<'_>) -> Result<()> {
     let boot = Boot::new("vts.pages=1 vts.run=demo vts.mode=hello", REPORT)
         .seconds(30)
         .with(&COUNTED);
@@ -63,14 +63,14 @@ pub fn one_page(t: &mut Test<'_>) -> Result<()> {
     check(&text, &["main loop: one page, drawn in sight", IN_TIME])
 }
 
-pub fn display_test(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn display_test(t: &mut Test<'_>) -> Result<()> {
     let text = t.boot(&Boot::new("vts.run=display-test vts.mode=hello", "step 1:").seconds(30))?;
     check(&text, &["Last reset: power-on", "step 1:"])
 }
 
 /// All the RAM is filled, and after the restart it is found as it was. In QEMU nothing else
 /// uses it; what the firmware does with it only the board can show.
-pub fn ram_test(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn ram_test(t: &mut Test<'_>) -> Result<()> {
     let dir = TempDir::new()?;
     let card = cards::with_config(&dir)?;
     let boot = Boot::new("vts.run=ram-test vts.mode=hello", "no end of its own")
@@ -113,7 +113,7 @@ fn check_ram_test(text: &str) -> Result<()> {
 }
 
 /// The main loop looks after 128 MB of the RAM; the first pass finds it in order.
-pub fn ram_watch(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn ram_watch(t: &mut Test<'_>) -> Result<()> {
     let text = t.boot(&Boot::new("vts.run=ram-watch vts.mode=hello", " so far").seconds(90))?;
     check(
         &text,
@@ -126,7 +126,7 @@ pub fn ram_watch(t: &mut Test<'_>) -> Result<()> {
 }
 
 /// The memory and drawing bench runs to the end. QEMU's times say nothing about the board.
-pub fn fb_bench(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn fb_bench(t: &mut Test<'_>) -> Result<()> {
     let text =
         t.boot(&Boot::new("vts.run=fb-bench vts.mode=hello", "fb-bench: done").seconds(60))?;
     check(
@@ -145,7 +145,7 @@ pub fn fb_bench(t: &mut Test<'_>) -> Result<()> {
 
 /// The ARM code of the cryptography gives the value that the tests on the Mac have computed
 /// with two implementations, and wipes its stack.
-pub fn crypto_bench(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn crypto_bench(t: &mut Test<'_>) -> Result<()> {
     let text = t.boot(&Boot::new("vts.run=crypto-bench", "crypto-bench: done").seconds(60))?;
     check(
         &text,
@@ -177,7 +177,7 @@ pub fn crypto_bench(t: &mut Test<'_>) -> Result<()> {
 
 /// The test for the eye runs through its first two turns. With a line every 50 ms no picture
 /// comes 100 ms or more after the last one. How smooth it is only the board can show.
-pub fn key_test(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn key_test(t: &mut Test<'_>) -> Result<()> {
     let text = t.boot(
         &Boot::new("vts.run=key-test", "slow text, WITH key work")
             .seconds(90)
@@ -194,7 +194,7 @@ pub fn key_test(t: &mut Test<'_>) -> Result<()> {
 
 /// One boot for a whole board test: the bench, one pass of the pan test (three speeds of 15 s),
 /// then the main loop.
-pub fn whole_board_test(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn whole_board_test(t: &mut Test<'_>) -> Result<()> {
     let text = t.boot(&Boot::new("vts.run=all vts.hold=1 vts.mode=hello", REPORT).seconds(120))?;
     check(
         &text,

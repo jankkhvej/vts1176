@@ -25,7 +25,7 @@ unsafe extern "C" {
 }
 
 /// Point the Vector Base Address Register at our table (TRM 3.2.43).
-pub fn init() {
+pub(crate) fn init() {
     let table = core::ptr::addr_of!(__vectors) as u32;
     // SAFETY: the table is 32-byte aligned code in .text (vectors.s) that
     // stays mapped and unchanged; SCTLR.V is clear, so VBAR is used.
@@ -36,13 +36,13 @@ pub fn init() {
             in(reg) table,
             in(reg) 0u32,
             options(nostack, preserves_flags),
-        )
+        );
     };
 }
 
 /// The interrupted state as saved by vectors.s.
 #[repr(C)]
-pub struct Frame {
+pub(crate) struct Frame {
     r: [u32; 13],
     pc: u32,
     spsr: u32,
@@ -160,7 +160,7 @@ fn data_fault_registers() -> (u32, u32) {
             out(reg) fsr,
             out(reg) far,
             options(nomem, nostack, preserves_flags),
-        )
+        );
     };
     (fsr, far)
 }
@@ -176,7 +176,7 @@ fn instruction_fault_registers() -> (u32, u32) {
             out(reg) fsr,
             out(reg) far,
             options(nomem, nostack, preserves_flags),
-        )
+        );
     };
     (fsr, far)
 }

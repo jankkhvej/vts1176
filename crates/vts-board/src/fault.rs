@@ -45,7 +45,7 @@ impl Exception {
     }
 }
 
-/// The fault status field, FSR[10] and FSR[3:0], in words.
+/// The fault status field, `FSR[10]` and `FSR[3:0]`, in words.
 pub fn status(fsr: u32) -> &'static str {
     match (fsr >> 6) & 0b1_0000 | fsr & 0b1111 {
         0b00001 => "alignment fault",

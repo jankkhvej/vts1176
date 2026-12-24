@@ -15,7 +15,7 @@ use crate::display::Mode;
 use crate::edit::{list, quoted};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Item {
+pub(crate) enum Item {
     Save,
     Back,
     Name,
@@ -49,21 +49,21 @@ pub enum Item {
     Color(usize),
 }
 
-pub enum Row {
+pub(crate) enum Row {
     Gap,
     Heading(&'static str),
     Item(Item),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Page {
+pub(crate) enum Page {
     Main,
     Colors,
     Display,
 }
 
 impl Page {
-    pub fn rows(self, s: &Setup) -> Vec<Row> {
+    pub(crate) fn rows(self, s: &Setup) -> Vec<Row> {
         use Item::*;
         let part = |heading, items: &[Item]| {
             let items = items.iter().map(|i| Row::Item(*i));
@@ -148,7 +148,7 @@ fn hex(c: Rgb) -> String {
 
 impl Item {
     /// Section and key in the file. `None` for what is not a setting.
-    pub fn place(self) -> Option<(&'static str, &'static str)> {
+    pub(crate) fn place(self) -> Option<(&'static str, &'static str)> {
         Some(match self {
             Item::Save
             | Item::Back
@@ -179,7 +179,7 @@ impl Item {
         })
     }
 
-    pub fn label(self, s: &Setup) -> String {
+    pub(crate) fn label(self, s: &Setup) -> String {
         match self {
             Item::Save => s.save,
             Item::Back => s.back,
@@ -213,7 +213,7 @@ impl Item {
         .to_owned()
     }
 
-    pub fn hint(self, s: &Setup) -> &'static str {
+    pub(crate) fn hint(self, s: &Setup) -> &'static str {
         match self {
             Item::Name | Item::User => s.hint_host,
             Item::Port => s.hint_port,
@@ -236,11 +236,14 @@ impl Item {
     }
 
     /// The value as the user sees it.
-    pub fn shown(self, v: &Settings, s: &Setup) -> String {
+    pub(crate) fn shown(self, v: &Settings<'_>, s: &Setup) -> String {
         let yes_no = |b| if b { s.yes } else { s.no }.to_owned();
-        let or = |text: String, other: &str| match text.is_empty() {
-            true => other.to_owned(),
-            false => text,
+        let or = |text: String, other: &str| {
+            if text.is_empty() {
+                other.to_owned()
+            } else {
+                text
+            }
         };
         match self {
             Item::Language => match v.locale {
@@ -284,7 +287,7 @@ impl Item {
     }
 
     /// The colour that belongs to the line.
-    pub fn color(self, v: &Settings) -> Option<Rgb> {
+    pub(crate) fn color(self, v: &Settings<'_>) -> Option<Rgb> {
         match self {
             Item::Foreground => Some(v.theme.foreground),
             Item::Background => Some(v.theme.background),
@@ -294,7 +297,7 @@ impl Item {
     }
 
     /// Whether the value is typed. The others are chosen, or are no settings.
-    pub fn is_typed(self) -> bool {
+    pub(crate) fn is_typed(self) -> bool {
         matches!(
             self,
             Item::Name
@@ -311,7 +314,7 @@ impl Item {
     }
 
     /// The value as the user types it.
-    pub fn typed(self, v: &Settings) -> String {
+    pub(crate) fn typed(self, v: &Settings<'_>) -> String {
         match self {
             Item::Name => v.host.name.unwrap_or_default().to_owned(),
             Item::User => v.host.user.unwrap_or_default().to_owned(),
@@ -335,7 +338,7 @@ impl Item {
 
     /// What was typed, as a value for the file. `None` if there is no way to write it.
     /// Whether it is possible the parser says.
-    pub fn to_value(self, text: &str) -> Option<String> {
+    pub(crate) fn to_value(self, text: &str) -> Option<String> {
         match self {
             // Not a number with a comment behind it.
             Item::Port => text
@@ -352,7 +355,7 @@ impl Item {
 
     /// The next possible value, or the one before, for the file. `None` where there is
     /// nothing to choose from.
-    pub fn next(self, v: &Settings, back: bool) -> Option<String> {
+    pub(crate) fn next(self, v: &Settings<'_>, back: bool) -> Option<String> {
         Some(match self {
             Item::Language => format!("\"{}\"", next(Locale::ALL, v.locale, back).code()),
             Item::Font => next_name(FONTS, v.font, back),

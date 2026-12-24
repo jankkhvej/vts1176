@@ -18,7 +18,7 @@ use crate::{Result, root};
 /// Make a key in the setup menu, with a passphrase. The next connection offers it without
 /// asking, ssh-keygen can open it, the next boot logs in with it, and neither the secret key nor
 /// the passphrase is left in the memory.
-pub fn new_key(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn new_key(t: &mut Test<'_>) -> Result<()> {
     let phrase = "kwz7hdqv";
     let typed = keys(&format!("{} ret", letters(phrase)));
     let sshd = Sshd::new(SCRIPT)?;
@@ -76,7 +76,7 @@ pub fn new_key(t: &mut Test<'_>) -> Result<()> {
 
 /// The menu types the public key into the session: the line, marked as pasted because the host
 /// asks for it, and a command that adds it. The host runs that one, with another home.
-pub fn type_key(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn type_key(t: &mut Test<'_>) -> Result<()> {
     let script = r#"#!/bin/sh
 stty -echo
 printf '\033[?2004h'
@@ -126,7 +126,7 @@ mv "{out}.new" "{out}"
 /// Without a host the menu opens by itself, the host is typed there and saved, and the terminal
 /// connects at once. Opened again during the session, the menu keeps its keys to itself, and the
 /// session goes on in it.
-pub fn menu(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn menu(t: &mut Test<'_>) -> Result<()> {
     let old = "# Mine.\n[terminal]\nrotation = 270 # as it stands\n";
     let sshd = Sshd::new(SCRIPT)?;
     let dir = TempDir::new()?;
@@ -173,7 +173,7 @@ pub fn menu(t: &mut Test<'_>) -> Result<()> {
 /// The menu opens when there is no network for 10 s, and closes when there is one, but not if
 /// the user has begun to work in it. It opens again when the host does not answer, and with the
 /// right port in it the terminal connects at once.
-pub fn by_itself(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn by_itself(t: &mut Test<'_>) -> Result<()> {
     let sshd = Sshd::new(SCRIPT)?;
     // Nobody answers there once it is closed.
     let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?
@@ -234,7 +234,7 @@ pub fn by_itself(t: &mut Test<'_>) -> Result<()> {
 
 /// Rotation, font and network change in the menu without a restart: the shell learns the new
 /// size, and after the loss of the old address the next login comes from the new one.
-pub fn live(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn live(t: &mut Test<'_>) -> Result<()> {
     let script = r#"#!/bin/sh
 stty -echo
 read line
@@ -294,7 +294,7 @@ read line
 
 /// Another display mode goes to `config.txt`, and the terminal restarts by itself, without
 /// holding the boot log.
-pub fn display(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn display(t: &mut Test<'_>) -> Result<()> {
     let dir = TempDir::new()?;
     let card = cards::with(&dir, "[terminal]\nfont = \"8x16\"\n", &[])?;
     let boot = Boot::new("", "nothing")
@@ -328,7 +328,7 @@ pub fn display(t: &mut Test<'_>) -> Result<()> {
 
 /// After a minute without a key the screen goes off. The key that turns it on does nothing
 /// else, also when it is held; the next one closes the menu. QEMU only answers the call.
-pub fn screen_off(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn screen_off(t: &mut Test<'_>) -> Result<()> {
     let dir = TempDir::new()?;
     let card = cards::with(&dir, "[terminal]\nscreen_off = 1\n", &[])?;
     let boot = Boot::new("", "setup: closed\r\n")

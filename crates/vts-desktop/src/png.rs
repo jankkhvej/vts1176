@@ -4,7 +4,7 @@
 //! W3C PNG spec; zlib: RFC 1950; deflate stored blocks: RFC 1951 3.2.4).
 
 /// Encode 0RGB pixels (`width` x `height`) as a PNG file.
-pub fn encode(pixels: &[u32], width: usize, height: usize) -> Vec<u8> {
+pub(crate) fn encode(pixels: &[u32], width: usize, height: usize) -> Vec<u8> {
     assert_eq!(pixels.len(), width * height);
     // Raw image data: each line starts with filter type 0 (None).
     let mut raw = Vec::with_capacity(height * (1 + width * 3));
@@ -48,7 +48,7 @@ fn zlib_stored(data: &[u8]) -> Vec<u8> {
     while let Some(block) = blocks.next() {
         let last = blocks.peek().is_none();
         let len = block.len() as u16;
-        out.push(last as u8); // BFINAL, BTYPE 00 (stored)
+        out.push(u8::from(last)); // BFINAL, BTYPE 00 (stored)
         out.extend_from_slice(&len.to_le_bytes());
         out.extend_from_slice(&(!len).to_le_bytes());
         out.extend_from_slice(block);
@@ -60,7 +60,7 @@ fn zlib_stored(data: &[u8]) -> Vec<u8> {
 fn crc32(data: &[u8]) -> u32 {
     let mut crc = 0xffff_ffffu32;
     for &b in data {
-        crc ^= b as u32;
+        crc ^= u32::from(b);
         for _ in 0..8 {
             crc = if crc & 1 != 0 {
                 (crc >> 1) ^ 0xedb8_8320
@@ -76,7 +76,7 @@ fn adler32(data: &[u8]) -> u32 {
     let (mut a, mut b) = (1u32, 0u32);
     for chunk in data.chunks(5552) {
         for &x in chunk {
-            a += x as u32;
+            a += u32::from(x);
             b += a;
         }
         a %= 65521;

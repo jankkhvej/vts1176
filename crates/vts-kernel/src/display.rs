@@ -15,7 +15,7 @@ const MOVE_US: u64 = 34_000;
 
 /// How spans are copied into the framebuffer (`vts.fbcopy=`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FbCopy {
+pub(crate) enum FbCopy {
     /// Load and store multiples of 8 words where source, target and
     /// length allow ([`cpu::copy_bursts`]), the rest with `memcpy`.
     Bursts,
@@ -24,7 +24,7 @@ pub enum FbCopy {
 }
 
 impl FbCopy {
-    pub fn from_arg(s: &str) -> Option<FbCopy> {
+    pub(crate) fn from_arg(s: &str) -> Option<FbCopy> {
         match s {
             "bursts" => Some(FbCopy::Bursts),
             "memcpy" => Some(FbCopy::Memcpy),
@@ -32,7 +32,7 @@ impl FbCopy {
         }
     }
 
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             FbCopy::Bursts => "bursts",
             FbCopy::Memcpy => "memcpy",
@@ -40,7 +40,7 @@ impl FbCopy {
     }
 }
 
-pub struct FbDisplay {
+pub(crate) struct FbDisplay {
     pub fb: Framebuffer,
     pub copy: FbCopy,
     /// Set if the display shows only a window of `fb`.
@@ -49,7 +49,7 @@ pub struct FbDisplay {
 
 /// What the display shows of a larger framebuffer.
 #[derive(Clone, Copy)]
-pub struct Window {
+pub(crate) struct Window {
     pub size: (u32, u32),
     /// The rotation the terminal is drawn with, for fault reports.
     pub rotation: Rotation,
@@ -117,7 +117,7 @@ impl Display for FbDisplay {
 /// # Safety
 ///
 /// As for `core::ptr::copy_nonoverlapping`.
-pub unsafe fn copy_span(copy: FbCopy, dst: *mut u8, src: *const u8, len: usize) {
+pub(crate) unsafe fn copy_span(copy: FbCopy, dst: *mut u8, src: *const u8, len: usize) {
     let bursts = if copy == FbCopy::Bursts && dst as usize % 4 == 0 && src as usize % 4 == 0 {
         len & !(cpu::BURST - 1)
     } else {
@@ -125,10 +125,10 @@ pub unsafe fn copy_span(copy: FbCopy, dst: *mut u8, src: *const u8, len: usize) 
     };
     // SAFETY: the caller's contract; `bursts` is a multiple of BURST no
     // larger than len, with both pointers word aligned.
-    unsafe {
-        cpu::copy_bursts(dst, src, bursts);
-        if bursts < len {
-            core::ptr::copy_nonoverlapping(src.add(bursts), dst.add(bursts), len - bursts);
-        }
+    unsafe { cpu::copy_bursts(dst, src, bursts) };
+    if bursts < len {
+        let (src, dst) = (src.wrapping_add(bursts), dst.wrapping_add(bursts));
+        // SAFETY: the caller's contract, for the rest of the `len` bytes.
+        unsafe { core::ptr::copy_nonoverlapping(src, dst, len - bursts) };
     }
 }

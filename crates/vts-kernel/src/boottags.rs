@@ -12,10 +12,10 @@ const ATAGS_LIMIT: usize = 0x8000;
 
 /// Only RAM below this is accepted (256 MB board). The heap ends here at
 /// the latest, so a device tree is always where [`tree`] can see it.
-pub const RAM_END: usize = 0x1000_0000;
+pub(crate) const RAM_END: usize = 0x1000_0000;
 
 /// What kind of thing there is at `addr` (r2), and the command line in it.
-pub fn cmdline(addr: usize) -> (&'static str, Option<&'static str>) {
+pub(crate) fn cmdline(addr: usize) -> (&'static str, Option<&'static str>) {
     if let Some(tree) = tree(addr) {
         return ("device tree", fdt::bootargs(tree));
     }
@@ -31,7 +31,7 @@ pub fn cmdline(addr: usize) -> (&'static str, Option<&'static str>) {
 
 /// The memory a device tree at `addr` occupies (start, end), if there is
 /// one there, so the heap can stay clear of it.
-pub fn reserved(addr: usize) -> Option<(usize, usize)> {
+pub(crate) fn reserved(addr: usize) -> Option<(usize, usize)> {
     tree(addr).map(|tree| (addr, addr + tree.len()))
 }
 

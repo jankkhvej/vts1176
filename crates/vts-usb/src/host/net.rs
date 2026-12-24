@@ -649,7 +649,7 @@ impl Host {
         let chip = self.chip()?;
         match chip.advance() {
             lan95xx::Next::Read(r) => {
-                self.request(now, lan95xx::READ_REGISTER, 0, r, 4, Step::ChipRead)
+                self.request(now, lan95xx::READ_REGISTER, 0, r, 4, Step::ChipRead);
             }
             lan95xx::Next::Write(r, value) => {
                 self.request(now, lan95xx::WRITE_REGISTER, 0, r, 4, Step::ChipWritten);

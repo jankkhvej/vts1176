@@ -31,7 +31,7 @@ impl Name {
 
 /// For messages: control characters, which do not belong in a name, become `?`.
 impl fmt::Display for Name {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.chars()
             .map(|c| if c.is_control() { '?' } else { c })
             .try_for_each(|c| f.write_char(c))
@@ -39,7 +39,7 @@ impl fmt::Display for Name {
 }
 
 impl fmt::Debug for Name {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "\"{self}\"")
     }
 }
@@ -55,7 +55,7 @@ pub(crate) struct Long {
 }
 
 impl Long {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Long {
             units: [0; PER_ENTRY * MAX_PARTS],
             parts: 0,
@@ -65,11 +65,11 @@ impl Long {
     }
 
     /// The parts so far belong to nothing.
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.parts = 0;
     }
 
-    pub fn add(&mut self, raw: &[u8; 32]) {
+    pub(crate) fn add(&mut self, raw: &[u8; 32]) {
         let number = usize::from(raw[0] & 0x3f);
         if starts_long(raw) {
             self.parts = number;
@@ -93,7 +93,7 @@ impl Long {
 
     /// The name for the short entry that has come: the long one if all of it
     /// was there and is about this entry. Also returns how many parts that one has.
-    pub fn finish(&self, raw: &[u8; 32]) -> (Name, usize) {
+    pub(crate) fn finish(&self, raw: &[u8; 32]) -> (Name, usize) {
         let all = &self.units[..self.parts * PER_ENTRY];
         let len = all.iter().position(|u| *u == 0).unwrap_or(all.len());
         let ours = self.parts != 0 && self.part == 1 && self.checksum == checksum(raw);

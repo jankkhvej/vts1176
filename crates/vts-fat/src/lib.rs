@@ -27,12 +27,13 @@
 //! Written from Microsoft's "FAT32 File System Specification", version 1.03.
 
 #![no_std]
+#![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
 #![forbid(unsafe_code)]
 
 mod name;
 mod write;
 
-use core::future::{Future, poll_fn};
+use core::future::poll_fn;
 use core::ops::Range;
 use core::task::Poll;
 
@@ -457,9 +458,12 @@ impl<B: Blocks> Volume<B> {
 /// Give the caller a turn: not ready the first time it is polled.
 async fn pause() {
     let mut polled = false;
-    poll_fn(|_| match core::mem::replace(&mut polled, true) {
-        true => Poll::Ready(()),
-        false => Poll::Pending,
+    poll_fn(|_| {
+        if core::mem::replace(&mut polled, true) {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
     })
     .await;
 }

@@ -23,6 +23,10 @@ log = { version = "=0.4.35", default-features = false, optional = true }
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }
 
+[lints.rustdoc]
+# Upstream's comments.
+all = "allow"
+
 [lints.clippy]
 # Upstream code, linted upstream with upstream's clippy. Newer clippy lints
 # are not fixed here, so the diff against upstream stays small.

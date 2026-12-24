@@ -15,7 +15,7 @@ use crate::cpu;
 
 /// Where the copies are: above the kernel and its stacks, below the heap (link.ld and
 /// heap.rs keep both away).
-pub const COPIES: [usize; 2] = [8 << 20, 12 << 20];
+pub(crate) const COPIES: [usize; 2] = [8 << 20, 12 << 20];
 /// Whether they are mapped RAM (set by [`init`]).
 static MAPPED: AtomicBool = AtomicBool::new(false);
 
@@ -32,7 +32,7 @@ static BOOT: AtomicU32 = AtomicU32::new(1);
 
 /// Call once after the memory map is on. `arm_ram_end`: end of the ARM's
 /// RAM, if known. Returns the last run's note and which of the [`COPIES`] held it.
-pub fn init(arm_ram_end: Option<u32>) -> (Option<Record>, [bool; 2]) {
+pub(crate) fn init(arm_ram_end: Option<u32>) -> (Option<Record>, [bool; 2]) {
     let mapped = arm_ram_end.is_some_and(|end| end as usize >= crate::heap::START);
     MAPPED.store(mapped, Ordering::Relaxed);
     let copies = COPIES.map(|at| {
@@ -53,44 +53,43 @@ pub fn init(arm_ram_end: Option<u32>) -> (Option<Record>, [bool; 2]) {
 
 /// This boot's number: 1 when no valid note was found, else one more
 /// than the last run's.
-pub fn boot() -> u32 {
+pub(crate) fn boot() -> u32 {
     BOOT.load(Ordering::Relaxed)
 }
 
 /// Whether a fault test has run since the last power-on.
-pub fn fault_test_done() -> bool {
+pub(crate) fn fault_test_done() -> bool {
     FAULT_TEST_DONE.load(Ordering::Relaxed)
 }
 
 /// Note that a fault test runs now: until the next power-on, boots skip
 /// fault tests.
-pub fn mark_fault_test_done() {
+pub(crate) fn mark_fault_test_done() {
     FAULT_TEST_DONE.store(true, Ordering::Relaxed);
     set(Reason::Running(Phase::FaultTest));
 }
 
-/// Record where in the current phase the run is (see
-/// [`Progress`](vts_board::resetnote::Progress)).
-pub fn set_progress(step: u8, stage: u8) {
+/// Record where in the current phase the run is (see [`Progress`]).
+pub(crate) fn set_progress(step: u8, stage: u8) {
     STEP.store(step, Ordering::Relaxed);
     STAGE.store(stage, Ordering::Relaxed);
     write(Reason::Running(phase()));
 }
 
 /// Step and stage, as last set.
-pub fn progress() -> (u8, u8) {
+pub(crate) fn progress() -> (u8, u8) {
     (STEP.load(Ordering::Relaxed), STAGE.load(Ordering::Relaxed))
 }
 
 /// The phase of this run.
-pub fn phase() -> Phase {
+pub(crate) fn phase() -> Phase {
     Phase::from_u32(PHASE.load(Ordering::Relaxed)).unwrap_or(Phase::Boot)
 }
 
 /// Record `reason` in both copies, written through to RAM at once (data
 /// cache cleaned), so it survives a reset that comes right after. A new
 /// running phase starts with step and stage 0.
-pub fn set(reason: Reason) {
+pub(crate) fn set(reason: Reason) {
     if let Reason::Running(phase) = reason
         && PHASE.load(Ordering::Relaxed) != phase as u32
     {

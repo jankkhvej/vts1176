@@ -7,7 +7,7 @@ use crate::pattern::{check, find};
 use crate::qemu::Boot;
 
 /// The names for `vts.fault=` and what each report must have, in order.
-pub const REPORTS: [(&str, &[&str]); 11] = [
+pub(super) const REPORTS: [(&str, &[&str]); 11] = [
     (
         "text-write",
         &[r"\*\*\* data abort", "write to 0x", "permission fault"],
@@ -69,7 +69,7 @@ pub const REPORTS: [(&str, &[&str]); 11] = [
     ),
 ];
 
-pub fn report(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn report(t: &mut Test<'_>) -> Result<()> {
     let name = t.name;
     let text =
         t.boot(&Boot::new(format!("vts.fault={name} vts.mode=hello"), "stopped.").seconds(30))?;
@@ -123,7 +123,7 @@ fn address(text: &str, pattern: &str) -> Result<Option<u32>> {
 /// (the reset note has survived), and that a value which the test left in the heap's RAM and on
 /// the stack is gone; it holds the boot log for 8 s, skips the test (one per power-on) and goes
 /// on to the main loop.
-pub fn hang(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn hang(t: &mut Test<'_>) -> Result<()> {
     let text =
         t.boot(&Boot::new("vts.fault=hang vts.run=demo vts.mode=hello", REPORT).seconds(40))?;
     check(

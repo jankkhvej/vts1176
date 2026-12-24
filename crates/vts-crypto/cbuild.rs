@@ -30,7 +30,7 @@ const FLAGS: &[&str] = &[
     "-fno-asynchronous-unwind-tables",
 ];
 
-pub struct Library<'a> {
+pub(crate) struct Library<'a> {
     pub name: &'a str,
     /// clang runs here, so no local path gets into the objects.
     pub dir: &'a Path,
@@ -93,7 +93,7 @@ fn llvm_ar() -> PathBuf {
         .join("bin/llvm-ar")
 }
 
-pub fn build(lib: &Library) {
+pub(crate) fn build(lib: &Library<'_>) {
     let out = PathBuf::from(env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
     let target = env::var("TARGET").expect("cargo sets TARGET");
     println!("cargo:rerun-if-changed={}", lib.dir.display());

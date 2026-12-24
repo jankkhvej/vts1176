@@ -21,7 +21,7 @@ use crate::new_key::NewKey;
 
 /// A key press, from the bytes that a host would get.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Key<'a> {
+pub(crate) enum Key<'a> {
     Up,
     Down,
     Left,
@@ -344,7 +344,7 @@ impl Menu {
         }
     }
 
-    fn choose(&mut self, key: Key) {
+    fn choose(&mut self, key: Key<'_>) {
         match key {
             Key::Up => self.move_by(-1),
             Key::Down => self.move_by(1),

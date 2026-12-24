@@ -111,6 +111,11 @@ errors, and held keys may slow only themselves.
 Keep code simple and readable. Prefer plain, obvious code over clever
 abstractions; keep `unsafe` small, local and commented with its invariant.
 
+Lints are warnings in the source and errors in `make quick`. In code that goes
+into the kernel, `expect`, `panic!` and cutting strings by index need a reason
+(`#[expect(..., reason = "...")]`), because a panic restarts the board; in the
+kernel itself, each unsafe operation has a block and a reason of its own.
+
 ## Locales and text
 
 - UTF-8 end to end, from day one.

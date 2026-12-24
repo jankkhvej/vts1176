@@ -96,7 +96,7 @@ const MAX_FB_SIDE: u32 = 4096;
 
 /// All zeros, so the shadow sits in .bss and adds nothing to kernel.img;
 /// the renderer marks every cell stale before its first drawing.
-pub const ZERO_CELL: Cell = Cell {
+pub(crate) const ZERO_CELL: Cell = Cell {
     ch: '\0',
     fg: Rgb { r: 0, g: 0, b: 0 },
     bg: Rgb { r: 0, g: 0, b: 0 },
@@ -113,8 +113,11 @@ fn take_buffers() -> Option<Buffers> {
     if BUFFERS_TAKEN.swap(true, Ordering::Relaxed) {
         return None;
     }
-    // SAFETY: the flag above hands out the only references, once.
-    Some(unsafe { (&mut *addr_of_mut!(SHADOW), &mut *addr_of_mut!(GLYPHS)) })
+    // SAFETY: the flag above hands out the only reference, once.
+    let shadow = unsafe { &mut *addr_of_mut!(SHADOW) };
+    // SAFETY: as above.
+    let glyphs = unsafe { &mut *addr_of_mut!(GLYPHS) };
+    Some((shadow, glyphs))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -400,20 +403,21 @@ impl Picture {
 /// Run the loop with the boot log's framebuffer (or a new one). Never
 /// returns.
 #[expect(clippy::too_many_arguments, reason = "called once")]
-pub fn run(
+pub(crate) fn run(
     fb: Option<Framebuffer>,
     copy: FbCopy,
     two_pages: bool,
     mut input: Input,
     mut files: Option<Files>,
-    settings: &Settings,
-    problems: &Problems,
+    settings: &Settings<'_>,
+    problems: &Problems<'_>,
     mut setup: Setup,
     key_test: bool,
     mut ram_watch: Option<Watch>,
     demo: bool,
     self_test: SelfTest,
 ) -> ! {
+    #[expect(clippy::expect_used, reason = "main calls this once")]
     let buffers = take_buffers().expect("main loop runs once");
     let mut picture = Picture::new(
         fb,
@@ -501,7 +505,7 @@ pub fn run(
             screen.key_modes()
         };
         let pressed = input.keys(modes, in_menu, &mut idle, &mut serial, &mut |b| {
-            typed.push(b.as_bytes())
+            typed.push(b.as_bytes());
         });
         if setup.is_open() {
             typed.give(|key| setup.typed(key));
@@ -969,7 +973,7 @@ pub fn run(
 }
 
 /// Say what is wrong in `terminal.toml`. False: nothing.
-fn tell_problems(screen: &mut Alacritty, problems: &Problems, strings: &Strings) -> bool {
+fn tell_problems(screen: &mut Alacritty, problems: &Problems<'_>, strings: &Strings) -> bool {
     for problem in problems.iter() {
         let mut line = Line::new();
         let _ = problem.describe(strings, &mut line);
@@ -1170,7 +1174,7 @@ fn status_line(
     let shown = text
         .char_indices()
         .nth(usize::from(cols))
-        .map_or(text, |(i, _)| &text[..i]);
+        .map_or(text, |(i, _)| text.split_at(i).0);
     screen.feed(shown.as_bytes());
     for _ in shown.chars().count()..usize::from(cols) {
         screen.feed(b" ");
@@ -1239,7 +1243,7 @@ fn log_files(out: &mut SerialLine, files: &PhaseStats) {
 }
 
 /// The same rotation as the console's type, for fault reports.
-pub fn surface_rotation(r: Rotation) -> surface::Rotation {
+pub(crate) fn surface_rotation(r: Rotation) -> surface::Rotation {
     match r {
         Rotation::R0 => surface::Rotation::R0,
         Rotation::R90 => surface::Rotation::R90,

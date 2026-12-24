@@ -17,6 +17,7 @@
 //! was copied.
 
 #![no_std]
+#![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
 #![forbid(unsafe_code)]
 
 mod csd;
@@ -436,10 +437,11 @@ impl<R: Regs> Sd<R> {
             Step::Transfer => {
                 let r = self.transfer;
                 self.set(BLKSIZECNT, (r.count as u32) << 16 | BLOCK as u32);
-                let at = match self.info.high_capacity {
-                    true => r.first,
+                let at = if self.info.high_capacity {
+                    r.first
+                } else {
                     // Such a card has at most 4 GB.
-                    false => r.first.wrapping_mul(BLOCK as u32),
+                    r.first.wrapping_mul(BLOCK as u32)
                 };
                 let data = PLAIN | CMD_IS_DATA;
                 match r.count {

@@ -15,7 +15,7 @@ pub fn set(text: &mut String, section: &str, key: &str, value: &str) {
         Place::Here { value: old, .. } => text.replace_range(old, value),
         Place::Section(at) => {
             // The last line of a file may have no end.
-            let open = !text[..at].ends_with('\n');
+            let open = !text.split_at(at).0.ends_with('\n');
             let before = if open { end } else { "" };
             text.insert_str(at, &format!("{before}{line}"));
         }

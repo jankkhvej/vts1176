@@ -77,7 +77,7 @@ fn piece(r: &mut Random, out: &mut Vec<u8>) {
             }
         }
         6 | 7 => {
-            out.extend((0..=r.below(4)).map(|_| r.of(b"\r\n\n\n\x08\t\x07\x0b\x0c\x0e\x0f\0\x7f")))
+            out.extend((0..=r.below(4)).map(|_| r.of(b"\r\n\n\n\x08\t\x07\x0b\x0c\x0e\x0f\0\x7f")));
         }
         8..=12 => {
             out.extend(b"\x1b[");
