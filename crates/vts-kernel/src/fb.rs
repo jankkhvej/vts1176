@@ -87,7 +87,11 @@ pub fn init_virtual(
     }
     let m = &msg.0;
     let (width, height, depth, bus, pitch) = (m[10], m[11], m[15], m[19], m[24]);
-    if depth != DEPTH || bus == 0 || width == 0 || height == 0 || pitch < width * 2 {
+    if depth != DEPTH || bus == 0 || width == 0 || height == 0 || pitch / 2 < width {
+        return Err(Error::Rejected);
+    }
+    // The safe functions below rely on it. The firmware gives the size (m[20]) in bytes.
+    if pitch.checked_mul(height).is_none_or(|bytes| bytes > m[20]) {
         return Err(Error::Rejected);
     }
     if virt != phys && m[9] & TAG_RESPONSE == 0 {

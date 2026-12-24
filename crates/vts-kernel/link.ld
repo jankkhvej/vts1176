@@ -8,14 +8,17 @@
  * Each part with different access rights starts on a 4 KB page, so the MMU
  * (mmu.rs) can map code read-only and executable, constants read-only and
  * everything else execute-never. The stacks come last; below each one is a
- * 4 KB guard page that stays unmapped, so an overflow faults instead of
- * overwriting what lies below.
+ * guard that stays unmapped, so an overflow faults instead of overwriting
+ * what lies below. A function moves the stack pointer by its whole frame at
+ * once, and nothing touches the memory in between, so the guard must be
+ * larger than any frame: scripts/check-frames.py looks at that.
  */
 
 ENTRY(_start)
 
 PAGE_SIZE = 4K;
 GUARD_SIZE = 4K;
+SVC_GUARD_SIZE = 32K;
 UND_STACK_SIZE = 4K;    /* undefined instruction (and FIQ, see start.s) */
 ABT_STACK_SIZE = 4K;    /* prefetch and data aborts */
 IRQ_STACK_SIZE = 8K;
@@ -72,7 +75,8 @@ SECTIONS
         __irq_stack_bottom = .;
         . += IRQ_STACK_SIZE;
         __irq_stack_top = .;
-        . += GUARD_SIZE;
+        __svc_guard = .;
+        . += SVC_GUARD_SIZE;
         __svc_stack_bottom = .;
         . += SVC_STACK_SIZE;
         __stack_top = .;
