@@ -309,6 +309,10 @@ impl Report {
         watchdog::set_timeout(watchdog::MAX_TIMEOUT_MS);
         let first = !REPORTING.load(Ordering::Relaxed);
         REPORTING.store(true, Ordering::Relaxed);
+        if first && fb::is_off() {
+            // Without an answer the report still goes to the serial console.
+            let _ = fb::set_off(false);
+        }
         let base = TARGET_BASE.load(Ordering::Relaxed) as usize;
         let fb = (first && base != 0).then(|| Framebuffer {
             base,

@@ -7,6 +7,7 @@ use alloc::sync::Arc;
 use core::fmt::Write;
 
 use vts_core::KeyEvent;
+use vts_core::idle::Idle;
 use vts_core::keyboard::{Autorepeat, KeyBytes, KeyEncoder, KeyModes, Layout, is_setup_key};
 use vts_core::layoutbar::{LayoutBar, Overlay};
 use vts_core::screen::Screen;
@@ -343,10 +344,12 @@ impl Input {
         self.host.next_deadline().into_iter().chain(network).min()
     }
 
-    /// Turn waiting key events and a due repeat into bytes for the host.
+    /// Turn waiting key events and a due repeat into bytes for the host. A key that only
+    /// turns the screen on is not among them.
     pub fn keys(
         &mut self,
         modes: KeyModes,
+        idle: &mut Idle,
         log: &mut impl Write,
         send: &mut impl FnMut(&KeyBytes),
     ) -> Pressed {
@@ -362,6 +365,9 @@ impl Input {
                 let mut line = Line::new();
                 let _ = log_key(&mut line, &ev);
                 let _ = log.write_str(line.as_str());
+            }
+            if !idle.key(&ev, now) {
+                continue;
             }
             self.repeat.on_event(&ev, now);
             if ev.pressed {
@@ -380,6 +386,7 @@ impl Input {
             }
         }
         if let Some(ev) = self.repeat.poll(now) {
+            idle.active(now);
             let bytes = self.encoder.encode_repeat(&ev, modes);
             if !bytes.is_empty() {
                 send(&bytes);

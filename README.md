@@ -136,6 +136,9 @@ has ended, Enter connects again. The setup menu also makes such an SSH key and s
 for the host. The menu opens by itself when there is no host, no network,
 or no answer.
 
+After ten minutes without a key press or output from the host the screen goes off (`screen_off` in
+`terminal.toml`, also in the menu). Any key turns it on again and is not sent.
+
 The menu can also change the display mode: automatic (what the screen asks for), 1536x2048
 at 30 Hz or 768x1024 at 60 Hz. It changes the display lines in `config.txt` and restarts the
 terminal. If the screen stays black after that, put the SD card into a computer and replace

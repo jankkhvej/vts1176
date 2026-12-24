@@ -150,7 +150,7 @@ fn the_first_look() {
     Rotation                       270°
     Cursor                         block
     Cursor blinks                  yes
-    Colours                                                                   ↓
+    Screen off after               10 min                                     ↓
 
 
 
@@ -205,6 +205,7 @@ fn all_texts_have_room_on_80_columns() {
             s.hint_language,
             s.hint_font,
             s.hint_cursor,
+            s.hint_screen_off,
             s.hint_display,
             s.hint_mode,
             s.hint_layouts,
@@ -401,6 +402,7 @@ fn choices_go_round_both_ways() {
         s().rotation,
         s().cursor,
         s().cursor_blink,
+        s().screen_off,
         s().switch,
         s().setup_f3,
         s().ipv6,
@@ -426,6 +428,16 @@ fn choices_go_round_both_ways() {
             }
         }
     }
+}
+
+#[test]
+fn the_screen_can_stay_on() {
+    let mut t = Test::open("[terminal]\nscreen_off = 7\n");
+    t.go_to(s().screen_off);
+    assert!(t.sees(" 7 min"));
+    // Not one of the choices: go on from the first.
+    t.keys(&[LEFT]);
+    assert!(t.sees(" never"));
 }
 
 #[test]

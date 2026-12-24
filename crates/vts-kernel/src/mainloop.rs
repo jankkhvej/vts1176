@@ -33,6 +33,7 @@ use vts_board::phases::PhaseStats;
 use vts_board::resetnote::{Phase, Reason};
 use vts_board::timerq::TimerQueue;
 use vts_core::bell::Bell;
+use vts_core::idle::Idle;
 use vts_core::keyboard::KeyModes;
 use vts_core::render::{self, Fonts, GLYPH_SLOTS, Glyph, Renderer, Rotation};
 use vts_core::screen::Screen;
@@ -467,6 +468,7 @@ pub fn run(
     // When the session began to wait for the network, and whether the menu is open for that.
     let mut offline: Option<u64> = None;
     let mut open_offline = false;
+    let mut idle = Idle::new(settings.screen_off, start);
 
     loop {
         let frame_start = timer::now();
@@ -484,7 +486,9 @@ pub fn run(
         } else {
             screen.key_modes()
         };
-        let pressed = input.keys(modes, &mut serial, &mut |b| typed.push(b.as_bytes()));
+        let pressed = input.keys(modes, &mut idle, &mut serial, &mut |b| {
+            typed.push(b.as_bytes())
+        });
         if setup.is_open() {
             typed.give(|key| setup.typed(key));
             if pressed.setup {
@@ -507,8 +511,23 @@ pub fn run(
         win.input
             .record((timer::now() - frame_start) as u32, INPUT_BUDGET_US);
 
-        // 2. Render: at most once per panel frame, then until done.
-        if !render_done || frame_start >= next_render {
+        // 2. Render: at most once per panel frame, then until done. Not while the screen is
+        // off; before that the last state is finished.
+        if matches!(part, Part::Page | Part::Lines | Part::Scroll) {
+            // The demo is a host.
+            idle.active(frame_start);
+        }
+        let off = idle.is_off(frame_start);
+        if off != fb::is_off() && (render_done || !off) {
+            let start = timer::now();
+            let answer = if fb::set_off(off) { "" } else { ", no answer" };
+            let state = if off { "off" } else { "on" };
+            let took = timer::now() - start;
+            let mut line = Line::new();
+            let _ = write!(line, "screen: {state} after {took} us{answer}\r\n");
+            let _ = serial.write_str(line.as_str());
+        }
+        if !fb::is_off() && (!render_done || frame_start >= next_render) {
             note::set(Reason::Running(Phase::Render));
             if render_done {
                 next_render = frame_start + RENDER_PERIOD_US;
@@ -632,6 +651,7 @@ pub fn run(
             if len == 0 {
                 break;
             }
+            idle.active(parse_start);
         }
         while parse && part == Part::Scroll && timer::now() < parse_end {
             let mut len = 0;
@@ -700,6 +720,7 @@ pub fn run(
             let settings = setup.words.settings(text.as_bytes());
             screen.set_theme(settings.theme);
             screen.set_cursor(settings.cursor);
+            idle.set_minutes(settings.screen_off);
             let host = ssh::Config::new(&setup.words, &settings);
             input.use_settings(&settings, host, &mut serial);
             if (settings.font, settings.rotation) != (picture.font, picture.rotation) {
