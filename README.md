@@ -168,8 +168,9 @@ make qemu                      # the kernel in QEMU: boot checks (MMU, timer int
                                # computer's /usr/sbin/sshd
 make qemu TESTS="hang sd-files"  # only some of them; `cargo run -p vts-tools -- test --list` has the names
 make release FIRMWARE=DIR      # the files of a release: SD card image, kernel.img, licences
-scripts/board-ssh.py           # an SSH host that examines the terminal on a real board
-                               # (see its --help)
+cargo run -p vts-tools -- board --address 192.168.2.1 --key test.key --out result.json
+                               # an SSH host that examines the terminal on a real board; without
+                               # a command vts-tools explains this and the others
 ```
 
 `make release` makes the files of a release, with the Raspberry Pi firmware from the directory

@@ -8,9 +8,11 @@ use super::{
 use crate::Result;
 use crate::command::{run, text};
 use crate::pattern::{check, escape, find, find_all};
+use crate::probe;
 use crate::qemu::Boot;
-use crate::sshd::{SCRIPT, Sshd, make_key, secret_of};
+use crate::sshd::{SCRIPT, Sshd, hex, make_key, secret_of, test_key};
 use crate::temp::TempDir;
+use crate::value::json;
 
 /// The end of the line has to be there, too.
 pub const CLOSED: &str = "ssh: session closed\r\n";
@@ -44,14 +46,6 @@ fn boot(cmdline: &str, until: &str) -> Boot {
     Boot::new(format!("{cmdline} vts.keylog=on"), until)
         .seconds(40)
         .with(&NETWORK)
-}
-
-pub fn test_key(seed: &[u8; 32]) -> String {
-    format!("vts.testkey={}", hex(seed))
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Say yes to the host key. The question comes before or after the keyboard is found; both are
@@ -110,6 +104,24 @@ fn whole_session(
     let want = format!("{lang}.UTF-8 xterm-256color {rows} {columns} ok");
     same("text from the shell", &sshd.result(), &want)?;
     Ok(text)
+}
+
+/// The probe for the real board (`probe.rs`) examines the terminal in QEMU, without a pause and
+/// without typing.
+pub fn probe(t: &mut Test<'_>) -> Result<()> {
+    let tool = std::env::current_exe()?;
+    let script = format!(
+        "#!/bin/sh\nexec '{}' probe '{{out}}' --idle 0 --typing 0\n",
+        tool.display()
+    );
+    let sshd = Sshd::new(&script)?;
+    let text = t.boot(&accept(without_card(&sshd, &sshd.seed, CLOSED)))?;
+    check(&text, &[r"ssh: shell ended, status 0\n"])?;
+    let results = json(&sshd.result())?;
+    must(
+        probe::is_done(&sshd.file("out")) && results.get("failed").list().is_empty(),
+        &format!("a probe without failures, got {}", results.to_json()),
+    )
 }
 
 /// Everything the session needs comes from `terminal.toml`: the host, a fixed address (DHCP

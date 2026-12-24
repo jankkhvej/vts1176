@@ -67,7 +67,7 @@ pub struct Case {
 
 /// All tests, the longest first.
 pub fn all() -> Vec<Case> {
-    let cases: [(&str, &str, Run); 39] = [
+    let cases: [(&str, &str, Run); 40] = [
         (
             "whole-board-test",
             "whole board test (vts.run=all)",
@@ -154,6 +154,7 @@ pub fn all() -> Vec<Case> {
             usb::network,
         ),
         ("ssh-session", "SSH session with sshd", ssh::session),
+        ("board-probe", "probe for the real board", ssh::probe),
         (
             "settings-wrong",
             "mistakes in terminal.toml",
@@ -348,7 +349,7 @@ mod tests {
         let mut names: Vec<_> = all().iter().map(|case| case.name).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 50);
+        assert_eq!(names.len(), 51);
     }
 
     #[test]

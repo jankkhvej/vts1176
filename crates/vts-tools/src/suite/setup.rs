@@ -4,14 +4,14 @@ use std::fs;
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::Path;
 
-use super::ssh::{CLOSED, accept, host, host_at, test_key, with_card};
+use super::ssh::{CLOSED, accept, host, host_at, with_card};
 use super::{
     MAIN_LOOP, REPORT, Test, cards, cells, dump, keys, left_in_memory, letters, must, same,
 };
 use crate::command::{run, text};
 use crate::pattern::{check, escape};
 use crate::qemu::Boot;
-use crate::sshd::{SCRIPT, Sshd, private, secret_of};
+use crate::sshd::{SCRIPT, Sshd, private, secret_of, test_key};
 use crate::temp::TempDir;
 use crate::{Result, root};
 

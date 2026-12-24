@@ -10,11 +10,13 @@ use std::io;
 use std::path::Path;
 
 pub mod advisories;
+pub mod board;
 pub mod card;
 pub mod command;
 pub mod fat32;
 pub mod lan;
 pub mod pattern;
+pub mod probe;
 pub mod qemu;
 pub mod release;
 pub mod sshd;

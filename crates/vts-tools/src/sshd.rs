@@ -49,6 +49,20 @@ pub struct Sshd {
     dir: TempDir,
 }
 
+/// Takes a connection; the directory has the server's files.
+type Connected = Box<dyn Fn(TcpStream, &Path) -> Result<Option<Child>> + Send>;
+
+pub struct Setup<'a> {
+    /// A shell script for whoever logs in; `{out}` in it is the file for `Sshd::result`.
+    pub script: &'a str,
+    pub address: SocketAddr,
+    /// The key file that may log in; a new key if there is none.
+    pub key: Option<&'a Path>,
+    /// More lines for `sshd_config`.
+    pub config: &'a str,
+    pub connected: Connected,
+}
+
 impl Sshd {
     /// On a free port of the loopback interface.
     pub fn new(script: &str) -> Result<Sshd> {
@@ -56,6 +70,16 @@ impl Sshd {
     }
 
     pub fn on(script: &str, port: u16) -> Result<Sshd> {
+        Sshd::with(Setup {
+            script,
+            address: (Ipv4Addr::LOCALHOST, port).into(),
+            key: None,
+            config: "",
+            connected: Box::new(|connection, dir| start(connection, dir).map(Some)),
+        })
+    }
+
+    pub fn with(setup: Setup<'_>) -> Result<Sshd> {
         let dir = TempDir::new()?;
         let host_key = dir.join("host_key");
         make_key(&host_key)?;
@@ -65,13 +89,18 @@ impl Sshd {
             .nth(1)
             .ok_or("ssh-keygen shows no fingerprint")?;
 
-        let key = dir.join("key");
-        make_key(&key)?;
-        fs::copy(dir.join("key.pub"), dir.join("keys"))?;
-        let (seed, _) = secret_of(&key)?;
+        let new = dir.join("key");
+        let key = setup.key.unwrap_or(&new);
+        if setup.key.is_none() {
+            make_key(&new)?;
+        }
+        let (seed, _) = secret_of(key)?;
+        fs::write(dir.join("keys"), public_of(key)? + "\n")?;
 
         let session = dir.join("session.sh");
-        let script = script.replace("{out}", &dir.join("out").display().to_string());
+        let script = setup
+            .script
+            .replace("{out}", &dir.join("out").display().to_string());
         private(&session, 0o700, script.as_bytes())?;
         let config = format!(
             r#"
@@ -85,20 +114,21 @@ PidFile none
 AcceptEnv LANG
 AllowTcpForwarding no
 ForceCommand "{}"
-"#,
+{}"#,
             host_key.display(),
             dir.join("keys").display(),
             session.display(),
+            setup.config,
         );
         fs::write(dir.join("config"), config)?;
 
-        let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))?;
+        let listener = TcpListener::bind(setup.address)?;
         listener.set_nonblocking(true)?;
         let port = listener.local_addr()?.port();
         let stop = Arc::new(AtomicBool::new(false));
         let thread = {
             let (stop, dir) = (Arc::clone(&stop), dir.path().to_path_buf());
-            thread::spawn(move || serve(&listener, &dir, &stop))
+            thread::spawn(move || serve(&listener, &dir, &stop, &setup.connected))
         };
         Ok(Sshd {
             user: text("id", &["-un"])?,
@@ -137,15 +167,15 @@ impl Drop for Sshd {
     }
 }
 
-/// Start `sshd` for each connection until the end.
-fn serve(listener: &TcpListener, dir: &Path, stop: &AtomicBool) {
+/// Take connections until the end.
+fn serve(listener: &TcpListener, dir: &Path, stop: &AtomicBool, connected: &Connected) {
     let mut children = vec![];
     while !stop.load(Ordering::Relaxed) {
         match listener
             .accept()
             .map(|(connection, _)| connected(connection, dir))
         {
-            Ok(Ok(child)) => children.push(child),
+            Ok(Ok(child)) => children.extend(child),
             Ok(Err(Failed(why))) => eprintln!("sshd: {why}"),
             // Nobody there.
             Err(_) => thread::sleep(Duration::from_millis(20)),
@@ -158,7 +188,8 @@ fn serve(listener: &TcpListener, dir: &Path, stop: &AtomicBool) {
     }
 }
 
-fn connected(connection: TcpStream, dir: &Path) -> Result<Child> {
+/// Start `sshd` for a connection.
+pub fn start(connection: TcpStream, dir: &Path) -> Result<Child> {
     connection.set_nonblocking(false)?;
     let connection = OwnedFd::from(connection);
     let mut command = Command::new("/usr/sbin/sshd");
@@ -181,6 +212,21 @@ pub fn make_key(path: &Path) -> Result<()> {
     run("ssh-keygen", &[&options[..], &[path]].concat()).map(drop)
 }
 
+/// The public half of a key file without a passphrase, as in `id_ed25519.pub`.
+fn public_of(key: &Path) -> Result<String> {
+    let options = ["-y", "-P", "", "-f"].map(Path::new);
+    text("ssh-keygen", &[&options[..], &[key]].concat())
+}
+
+/// For the kernel's command line: the key that logs in.
+pub fn test_key(seed: &[u8; 32]) -> String {
+    format!("vts.testkey={}", hex(seed))
+}
+
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// The 32 secret bytes in a key file without a passphrase, and the longest piece of the file's
 /// text that is made of nothing but them.
 pub fn secret_of(key: &Path) -> Result<([u8; 32], Vec<u8>)> {
@@ -190,8 +236,7 @@ pub fn secret_of(key: &Path) -> Result<([u8; 32], Vec<u8>)> {
         .filter(|line| !line.starts_with("-----"))
         .collect();
     let plain = base64(&lines.concat()).ok_or("a key file that is not base64")?;
-    let options = ["-y", "-P", "", "-f"].map(Path::new);
-    let public = text("ssh-keygen", &[&options[..], &[key]].concat())?;
+    let public = public_of(key)?;
     let public = public
         .split(' ')
         .nth(1)

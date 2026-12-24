@@ -35,4 +35,3 @@ random.seed
 *.pcapng
 captures/
 logs/
-__pycache__/

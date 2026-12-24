@@ -1,11 +1,13 @@
 //! The commands, see `USAGE`.
 
 use std::env;
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use vts_tools::vendor::Repository;
-use vts_tools::{Failed, Result, advisories, card, qemu, release, root, suite};
+use vts_tools::{Failed, Result, advisories, board, card, probe, qemu, release, root, suite};
 
 const USAGE: &str = "\
 usage: cargo run -p vts-tools -- COMMAND
@@ -28,7 +30,16 @@ usage: cargo run -p vts-tools -- COMMAND
       (both offline). See `make vendor`
   advisories [--offline]
       Look for our dependencies and forks in today's RustSec advisories and the
-      crates.io index. Offline only in the last copy of the advisories";
+      crates.io index. Offline only in the last copy of the advisories
+  board --address ADDRESS[:PORT] --key FILE --out RESULTS [--minutes N] [-- PROBE OPTIONS]
+      An SSH host that examines the terminal on a real board, for an hour on port
+      2276 of this address. FILE is a key for the test, made if it is not there:
+      put the line that is printed into cmdline.txt and throw the key away after
+      it. Once the results are complete, connections go to this computer's own
+      SSH server
+  probe RESULTS [--idle SECONDS] [--typing SECONDS]
+      What the host starts in the session: examine the terminal it runs in, with a
+      pause (25 s) and two lines to type (90 s each, 0 for none)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -43,6 +54,8 @@ fn main() -> ExitCode {
         "release" => release(args),
         "vendor" => vendor(args),
         "advisories" => advisories(args),
+        "board" => board(args),
+        "probe" => probe(args),
         _ => Err(USAGE.into()),
     };
     result.unwrap_or_else(|Failed(why)| {
@@ -168,5 +181,67 @@ fn advisories(args: &[String]) -> Result<ExitCode> {
         _ => return Err(USAGE.into()),
     };
     advisories::check(root(), offline)?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn board(args: &[String]) -> Result<ExitCode> {
+    let end = args.iter().position(|arg| arg == "--");
+    let (args, probe) = args.split_at(end.unwrap_or(args.len()));
+    let (mut address, mut key, mut out, mut minutes) = (None, None, None, 60);
+    for pair in args.chunks(2) {
+        let [name, value] = pair else {
+            return Err(USAGE.into());
+        };
+        match name.as_str() {
+            "--address" => address = Some(address_of(value)?),
+            "--key" => key = Some(PathBuf::from(value)),
+            "--out" => out = Some(PathBuf::from(value)),
+            "--minutes" => minutes = value.parse().map_err(|_| USAGE)?,
+            _ => return Err(USAGE.into()),
+        }
+    }
+    let (Some(address), Some(key), Some(out)) = (address, key, out) else {
+        return Err(USAGE.into());
+    };
+    let probed = board::host(&board::Options {
+        address,
+        key,
+        out,
+        time: Duration::from_secs(minutes * 60),
+        probe: probe.iter().skip(1).cloned().collect(),
+    })?;
+    Ok(if probed {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+/// With or without a port.
+fn address_of(text: &str) -> Result<SocketAddr> {
+    let address = text.parse().or_else(|_| {
+        let address = text.parse::<IpAddr>();
+        address.map(|address| SocketAddr::from((address, 2276)))
+    });
+    address.map_err(|_| format!("{text} is no address such as 192.0.2.1 or 192.0.2.1:2276").into())
+}
+
+fn probe(args: &[String]) -> Result<ExitCode> {
+    let Some((out, args)) = args.split_first() else {
+        return Err(USAGE.into());
+    };
+    let (mut idle, mut typing) = (25, 90);
+    for pair in args.chunks(2) {
+        match pair {
+            [name, value] if name == "--idle" => idle = value.parse().map_err(|_| USAGE)?,
+            [name, value] if name == "--typing" => typing = value.parse().map_err(|_| USAGE)?,
+            _ => return Err(USAGE.into()),
+        }
+    }
+    probe::run(&probe::Options {
+        out: PathBuf::from(out),
+        idle: Duration::from_secs(idle),
+        typing: Duration::from_secs(typing),
+    })?;
     Ok(ExitCode::SUCCESS)
 }
