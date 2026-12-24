@@ -16,9 +16,13 @@ pub enum Reason {
     /// at `pc` while in `phase`; `address` is the fault address for
     /// aborts, else 0.
     Exception {
+        /// What the system was doing.
         phase: Phase,
+        /// The number of the exception.
         vector: u32,
+        /// The address of the instruction.
         pc: u32,
+        /// The address that could not be accessed.
         address: u32,
     },
     /// Stopped by a Rust panic while in this phase.
@@ -28,6 +32,7 @@ pub enum Reason {
 }
 
 impl Reason {
+    /// What the system was doing.
     pub fn phase(self) -> Phase {
         match self {
             Reason::Running(phase) | Reason::Panic(phase) | Reason::Restart(phase) => phase,
@@ -40,22 +45,30 @@ impl Reason {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Phase {
+    /// From the start of the kernel to the main loop.
     Boot = 1,
+    /// Tests of the display.
     DisplayTest = 2,
+    /// A deliberate fault, for the tests.
     FaultTest = 3,
+    /// The check of the terminal engine.
     EngineCheck = 4,
     /// Main loop phases (brief, Event loop and robustness).
     Render = 5,
+    /// The host's output goes through the terminal engine.
     Parser = 6,
     /// Timers, the watchdog kick and the sleep until the next frame.
     Timers = 7,
     /// USB and the keyboard.
     Usb = 8,
+    /// Frames, connections and the SSH session.
     Network = 9,
+    /// Files on the SD card.
     SdCard = 10,
 }
 
 impl Phase {
+    /// The phase with this number, as it was kept over the restart.
     pub fn from_u32(n: u32) -> Option<Phase> {
         [
             Phase::Boot,
@@ -73,6 +86,7 @@ impl Phase {
         .find(|p| *p as u32 == n)
     }
 
+    /// Its name for the log.
     pub fn name(self) -> &'static str {
         match self {
             Phase::Boot => "starting up",
@@ -109,7 +123,9 @@ pub struct Progress {
 /// What the last run left: the reason and its progress.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Record {
+    /// Why it ended.
     pub reason: Reason,
+    /// How far it got.
     pub progress: Progress,
 }
 

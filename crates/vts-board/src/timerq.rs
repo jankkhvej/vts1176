@@ -29,6 +29,7 @@ impl<T: Copy + Eq, const N: usize> Default for TimerQueue<T, N> {
 }
 
 impl<T: Copy + Eq, const N: usize> TimerQueue<T, N> {
+    /// No timer is pending.
     pub const fn new() -> Self {
         TimerQueue { entries: [None; N] }
     }
@@ -54,6 +55,7 @@ impl<T: Copy + Eq, const N: usize> TimerQueue<T, N> {
         }
     }
 
+    /// Whether `id` is waiting for its time.
     pub fn is_pending(&self, id: T) -> bool {
         self.position(id).is_some()
     }
@@ -77,10 +79,12 @@ impl<T: Copy + Eq, const N: usize> TimerQueue<T, N> {
         Some(e.id)
     }
 
+    /// How many timers are pending.
     pub fn len(&self) -> usize {
         self.entries.iter().flatten().count()
     }
 
+    /// No timer is pending.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }

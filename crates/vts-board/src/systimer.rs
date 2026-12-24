@@ -23,6 +23,7 @@ pub enum Arm {
     Compare(u32),
 }
 
+/// Decide between sleeping until `deadline` and not sleeping at all.
 pub fn compare(deadline: u64, now: u64) -> Arm {
     if deadline < now + MIN_WAIT_US {
         Arm::Expired

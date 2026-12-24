@@ -20,6 +20,7 @@ pub enum Irq {
 }
 
 /// Register offsets from the controller base (bus 0x7E00_B000).
+#[expect(missing_docs, reason = "the datasheet's names")]
 pub mod reg {
     pub const PENDING_BASIC: usize = 0x200;
     pub const PENDING_1: usize = 0x204;

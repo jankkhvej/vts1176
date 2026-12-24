@@ -32,6 +32,7 @@ pub struct L1Table(pub [u32; L1_ENTRIES]);
 pub struct L2Table(pub [u32; L2_ENTRIES]);
 
 impl L1Table {
+    /// Nothing is mapped.
     pub const fn new() -> Self {
         L1Table([0; L1_ENTRIES])
     }
@@ -44,6 +45,7 @@ impl Default for L1Table {
 }
 
 impl L2Table {
+    /// Nothing is mapped.
     pub const fn new() -> Self {
         L2Table([0; L2_ENTRIES])
     }
@@ -155,12 +157,16 @@ pub const fn small_page(base: u32, memory: Memory) -> u32 {
 /// exclusive, both 4 KB aligned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Region {
+    /// The first address.
     pub start: u32,
+    /// The first address behind it.
     pub end: u32,
+    /// What kind of memory it is.
     pub memory: Memory,
 }
 
 impl Region {
+    /// The range from `start` to `end`.
     pub const fn new(start: u32, end: u32, memory: Memory) -> Self {
         Region { start, end, memory }
     }
@@ -181,7 +187,10 @@ pub enum MapError {
     /// Two regions share an address.
     Overlap(usize, usize),
     /// More coarse tables needed than given.
-    TooFewL2Tables { needed: usize },
+    TooFewL2Tables {
+        /// How many it takes.
+        needed: usize,
+    },
 }
 
 /// Fill `l1` (and the start of `l2`) with the identity map of `regions`.
