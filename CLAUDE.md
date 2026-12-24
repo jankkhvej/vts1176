@@ -120,6 +120,22 @@ Code that reads data from outside (files, network, USB, display) turns on
 `first_chunk`, slice patterns or `try_from` where such data decide, and give a
 reason where our own code sets the limit.
 
+When code may panic:
+
+- Never because of something from outside: the host, the network, a file, a USB
+  device, the display, the user. Such input ends in an error, a message, a default or
+  a counted drop.
+- Never because hardware is missing or fails, except when the RAM itself is faulty:
+  the terminal goes on without that part and says so.
+- Only for a mistake of our own, when an invariant that the code relies on is broken
+  and going on could do harm. The report stays on the screen for a while, then the
+  watchdog restarts the board. A sum that overflows and an index outside its slice are
+  such mistakes, too.
+- Where a value is enough, prefer it to a panic: a skipped frame is better than a
+  restart. An `#[expect]` says why the panic cannot happen or why it is wanted.
+- Memory that runs out also panics, so everything that can grow has a limit of its own.
+- Tests may panic, and so may the tools for the developer's computer.
+
 After a change to unsafe code in a fork, run `make miri`. The build scripts of
 `vts-crypto` and `vts-crypto-check` compare the Rust declarations of C functions
 with the C headers; a new C interface gets the same check.

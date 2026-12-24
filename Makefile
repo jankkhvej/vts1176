@@ -7,6 +7,7 @@
 #                       also Miri, the slow tests and the dependencies (needs network)
 #   make miri           the unsafe code of the forks in an interpreter that notices
 #                       wrong use of memory; also after a change there
+#   make coverage       which code the tests on this computer never run
 #   make qemu TESTS="NAME..."
 #                       only the kernel in QEMU, all tests or some of them
 #   make release FIRMWARE=DIRECTORY
@@ -26,7 +27,7 @@ export CARGO_BUILD_WARNINGS = deny
 
 TOOLS = cargo run --quiet --locked --package vts-tools --
 
-.PHONY: quick check release-check release fmt lint doc test kernel qemu miri slow-tests dependencies \
+.PHONY: quick check release-check release fmt lint doc test kernel qemu miri coverage slow-tests dependencies \
 	vendor tree vendor-check advisories
 .NOTPARALLEL:
 
@@ -59,6 +60,9 @@ qemu: kernel
 
 miri:
 	scripts/miri.sh
+
+coverage:
+	scripts/coverage.sh
 
 # Attach disk images and start sshd, so `cargo test` leaves them out.
 slow-tests:
