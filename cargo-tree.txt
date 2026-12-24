@@ -87,6 +87,8 @@ vts-sunset v0.6.0 (./crates/vts-sunset) (*)
 
 vts-term v0.1.1 (./crates/vts-term) (*)
 
+vts-tools v0.1.1 (./crates/vts-tools)
+
 vts-usb v0.1.1 (./crates/vts-usb) (*)
 
 vts-vte v0.15.0 (./crates/vts-vte) (*)
@@ -157,6 +159,8 @@ vts-setup v0.1.1 (./crates/vts-setup)
 vts-sunset v0.6.0 (./crates/vts-sunset) (*)
 
 vts-term v0.1.1 (./crates/vts-term) (*)
+
+vts-tools v0.1.1 (./crates/vts-tools)
 
 vts-usb v0.1.1 (./crates/vts-usb)
 └── vts-core v0.1.1 (./crates/vts-core)

@@ -118,6 +118,8 @@ crates/vts-session/  an SSH session as the user sees it (no_std): questions, mes
 crates/vts-setup/    the setup menu (no_std); runs in any terminal, too
 crates/vts-sunset/   SSH client: cut-down fork of sunset (0BSD)
 crates/vts-desktop/  macOS test harness: minifb window + local shell on a PTY
+crates/vts-tools/    for the developer's computer, never in the kernel: starts it in QEMU, makes SD
+                     cards with macOS's tools
 crates/vts-kernel/   bare-metal kernel.img for the Pi: startup, MMU and caches, exception
                      report, interrupts, wake-up timer, UART, mailbox, framebuffer, USB,
                      heap, boot check of the terminal engine
