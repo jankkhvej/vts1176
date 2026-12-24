@@ -32,3 +32,5 @@ all = "allow"
 all = { level = "allow", priority = -2 }
 correctness = { level = "deny", priority = -1 }
 suspicious = { level = "warn", priority = -1 }
+# Each unsafe block says why it is right.
+undocumented_unsafe_blocks = "warn"

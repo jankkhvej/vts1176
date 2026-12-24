@@ -7,7 +7,7 @@ use crate::pattern::{check, find};
 use crate::qemu::Boot;
 
 /// The names for `vts.fault=` and what each report must have, in order.
-pub(super) const REPORTS: [(&str, &[&str]); 11] = [
+pub(super) const REPORTS: [(&str, &[&str]); 12] = [
     (
         "text-write",
         &[r"\*\*\* data abort", "write to 0x", "permission fault"],
@@ -58,6 +58,14 @@ pub(super) const REPORTS: [(&str, &[&str]); 11] = [
             "r0-r12 not shown, they may hold secrets",
         ],
     ),
+    (
+        "crypto-panic",
+        &[
+            r"\*\*\* panic while running a fault test",
+            "message not shown, it may hold a secret",
+            r"heap: \d+ of \d+ bytes in use",
+        ],
+    ),
     ("svc", &[r"\*\*\* supervisor call"]),
     (
         "out-of-memory",
@@ -105,10 +113,11 @@ fn check_report(name: &str, wanted: &[&str], text: &str) -> Result<()> {
         }
         _ => {}
     }
-    // Registers are shown except in the cryptography.
+    must(!text.contains("the key is"), "no secret in the report")?;
+    // Registers are shown except in the cryptography; a panic has none.
     let registers = text.contains("r12 0x");
     must(
-        name == "out-of-memory" || registers != (name == "crypto-abort"),
+        matches!(name, "out-of-memory" | "crypto-panic") || registers != (name == "crypto-abort"),
         "registers (none in crypto-abort)",
     )
 }

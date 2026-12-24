@@ -576,6 +576,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
     /// The aliasing is needed here for multiple slices into self.osc_raw
     #[inline]
     fn osc_dispatch<P: Perform>(&self, performer: &mut P, byte: u8) {
+        // SAFETY: an array of `MaybeUninit` needs no initialization itself.
         let mut slices: [MaybeUninit<&[u8]>; MAX_OSC_PARAMS] =
             unsafe { MaybeUninit::uninit().assume_init() };
 
@@ -584,6 +585,8 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
             *slice = MaybeUninit::new(&self.osc_raw[indices.0..indices.1]);
         }
 
+        // SAFETY: the loop above has written the first `osc_num_params` slices (more than
+        // `MAX_OSC_PARAMS` would panic here), and `MaybeUninit<T>` has the layout of `T`.
         unsafe {
             let num_params = self.osc_num_params;
             let params = &slices[..num_params] as *const [MaybeUninit<&[u8]>] as *const [&[u8]];
@@ -627,6 +630,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
             Err(err) => {
                 // Dispatch all the valid bytes.
                 let valid_bytes = err.valid_up_to();
+                // SAFETY: `from_utf8` has found the bytes up to `valid_up_to` to be valid.
                 let parsed = unsafe { str::from_utf8_unchecked(&bytes[..valid_bytes]) };
                 Self::ground_dispatch(performer, parsed);
 
@@ -692,6 +696,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
                 // utf8 character into `partial_utf8`. Since we only care about the
                 // first character, we just ignore the rest.
                 if valid_bytes > 0 {
+                    // SAFETY: `from_utf8` has found the bytes up to `valid_up_to` to be valid.
                     let parsed =
                         unsafe { str::from_utf8_unchecked(&self.partial_utf8[..valid_bytes]) };
                     let len = Self::first_dispatch(performer, parsed);

@@ -34,5 +34,23 @@ fn main() {
             // HACL* passes some unused parameters and variables around.
             "-Wno-unused",
         ],
+        declarations: &cbuild::Declarations {
+            rust: &here.join("src/ffi.rs"),
+            headers: &[
+                "Hacl_Chacha20.h",
+                "Hacl_Curve25519_51.h",
+                "Hacl_Ed25519.h",
+                "Hacl_Hash_SHA2.h",
+                "Hacl_MAC_Poly1305.h",
+                "internal/Hacl_Hash_SHA2.h",
+                "internal/Hacl_Streaming_Types.h",
+            ],
+            types: &[
+                ("HashState<u32>", "Hacl_Streaming_MD_state_32"),
+                ("HashState<u64>", "Hacl_Streaming_MD_state_64"),
+            ],
+            // HACL* has no `const` on its inputs.
+            keep_const: false,
+        },
     });
 }

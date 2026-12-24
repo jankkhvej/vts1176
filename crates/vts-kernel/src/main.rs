@@ -649,7 +649,11 @@ fn panic(info: &PanicInfo<'_>) -> ! {
     let _ = write!(out, "\r\n*** panic while {}", note::phase().name());
     let (step, stage) = note::progress();
     let _ = progress(&mut out, note::phase(), step, stage);
-    let _ = write!(out, "\r\n    {}\r\n", info.message());
+    if vts_crypto::secrets_in_use() {
+        let _ = write!(out, "\r\n    message not shown, it may hold a secret\r\n");
+    } else {
+        let _ = write!(out, "\r\n    {}\r\n", info.message());
+    }
     if let Some(s) = heap::stats() {
         let _ = write!(
             out,

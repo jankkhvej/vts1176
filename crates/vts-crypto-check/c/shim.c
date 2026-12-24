@@ -1,6 +1,7 @@
 /* ChaCha20 as one function; OpenBSD has it as static functions in a header. */
 #include <stdint.h>
 #include "sys/crypto/chacha_private.h"
+#include "shim.h"
 
 /* The nonce and counter as in RFC 8439. Here the counter has 64 bits, and its
  * upper half is where the RFC has the first word of the nonce. */

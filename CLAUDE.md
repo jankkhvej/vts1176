@@ -116,6 +116,10 @@ into the kernel, `expect`, `panic!` and cutting strings by index need a reason
 (`#[expect(..., reason = "...")]`), because a panic restarts the board; in the
 kernel itself, each unsafe operation has a block and a reason of its own.
 
+After a change to unsafe code in a fork, run `make miri`. The build scripts of
+`vts-crypto` and `vts-crypto-check` compare the Rust declarations of C functions
+with the C headers; a new C interface gets the same check.
+
 ## Locales and text
 
 - UTF-8 end to end, from day one.

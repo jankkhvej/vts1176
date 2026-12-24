@@ -58,6 +58,7 @@ pub struct DriverBuf {
 // SAFETY: a `DriverBuf` is the unique owner of its `RawDriverBuf` and storage, like a
 // `Box` of them. Its `free` can be called from any thread (see `from_raw`).
 unsafe impl Send for DriverBuf {}
+// SAFETY: a shared `DriverBuf` can only be read.
 unsafe impl Sync for DriverBuf {}
 
 impl DriverBuf {
@@ -299,27 +300,32 @@ mod tests {
     impl TestPool {
         fn alloc(&'static self) -> Option<DriverBuf> {
             *self.out.lock().unwrap() += 1;
-            let buf = Box::leak(Box::new(TestBuf {
+            // Modified for VTS1176: with raw pointers, as in the pools. Miri: a reference to
+            // `raw` alone may not free the whole buffer.
+            let buf = Box::into_raw(Box::new(TestBuf {
                 raw: MaybeUninit::uninit(),
                 data: [0xa5; SIZE],
             }));
-            let raw = buf.raw.write(RawDriverBuf {
-                free,
-                pool: (self as *const TestPool).cast(),
-                data: NonNull::from(&mut buf.data).cast(),
-                capacity: SIZE,
-                headroom: 0,
-                len: 0,
-                meta: PacketMeta::default(),
-            });
             // SAFETY: the allocation is fresh and only given to this buffer.
             // `free` gets back the `RawDriverBuf` of a `TestBuf`.
-            Some(unsafe { DriverBuf::from_raw(NonNull::from(raw)) })
+            unsafe {
+                let raw = (&raw mut (*buf).raw).cast::<RawDriverBuf>();
+                raw.write(RawDriverBuf {
+                    free,
+                    pool: (self as *const TestPool).cast(),
+                    data: NonNull::new_unchecked((&raw mut (*buf).data).cast()),
+                    capacity: SIZE,
+                    headroom: 0,
+                    len: 0,
+                    meta: PacketMeta::default(),
+                });
+                Some(DriverBuf::from_raw(NonNull::new_unchecked(raw)))
+            }
         }
     }
 
     unsafe fn free(raw: NonNull<RawDriverBuf>) {
-        // SAFETY: the `RawDriverBuf` is the first field of a `TestBuf` from `Box::leak`,
+        // SAFETY: the `RawDriverBuf` is the first field of a `TestBuf` from `Box::into_raw`,
         // and its pool is a `&'static TestPool`.
         unsafe {
             let pool = &*raw.as_ref().pool.cast::<TestPool>();

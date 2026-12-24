@@ -146,7 +146,8 @@ Command Line Tools: `minifb` compiles a few Objective-C files.
 ```sh
 make quick                     # while working: formatting, Clippy, links in comments, tests
 make check                     # before a merge: also the kernel in QEMU
-make release-check             # before a release: also slow tests and dependencies (needs network)
+make release-check             # before a release: also Miri, slow tests and dependencies (needs network)
+make miri                      # unsafe code of the forks in Miri, which notices wrong use of memory
 cargo build                    # core and desktop harness (host)
 cargo test
 cargo run -p vts-desktop       # harness: your $SHELL in a window (macOS)

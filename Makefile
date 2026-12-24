@@ -4,7 +4,9 @@
 #   make quick          while working: formatting, Clippy, links in comments, tests
 #   make check          before a merge: also the kernel in QEMU
 #   make release-check  before a release and after a change of a dependency:
-#                       also the slow tests and the dependencies (needs network)
+#                       also Miri, the slow tests and the dependencies (needs network)
+#   make miri           the unsafe code of the forks in an interpreter that notices
+#                       wrong use of memory; also after a change there
 #   make qemu TESTS="NAME..."
 #                       only the kernel in QEMU, all tests or some of them
 #   make release FIRMWARE=DIRECTORY
@@ -24,13 +26,13 @@ export CARGO_BUILD_WARNINGS = deny
 
 TOOLS = cargo run --quiet --locked --package vts-tools --
 
-.PHONY: quick check release-check release fmt lint doc test kernel qemu slow-tests dependencies \
+.PHONY: quick check release-check release fmt lint doc test kernel qemu miri slow-tests dependencies \
 	vendor tree vendor-check advisories
 .NOTPARALLEL:
 
 quick: fmt lint doc test
 check: quick qemu
-release-check: check slow-tests dependencies
+release-check: check miri slow-tests dependencies
 
 fmt:
 	cargo fmt --all --check
@@ -54,6 +56,9 @@ kernel:
 
 qemu: kernel
 	$(TOOLS) test $(TESTS)
+
+miri:
+	scripts/miri.sh
 
 # Attach disk images and start sshd, so `cargo test` leaves them out.
 slow-tests:

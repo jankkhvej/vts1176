@@ -160,6 +160,14 @@ pub(crate) fn run(name: &str) {
             };
             black_box(vts_crypto::poly1305(&[0x42; 32], nothing));
         }
+        "crypto-panic" => {
+            let _ = write!(out, "expect a panic without its message\r\n");
+            let _quiet = vts_crypto::quiet();
+            #[expect(clippy::panic, reason = "the panic is the test")]
+            {
+                panic!("the key is {LEFT:#x}");
+            }
+        }
         "svc" => {
             let _ = write!(out, "expect a supervisor call\r\n");
             // SAFETY: meant to fault, so it never completes: the handler stops the CPU.

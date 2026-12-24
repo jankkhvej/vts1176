@@ -51,5 +51,20 @@ fn main() {
             // bcrypt_pbkdf.c hashes a `char *`.
             "-Wno-pointer-sign",
         ],
+        declarations: &cbuild::Declarations {
+            rust: &here.join("src/lib.rs"),
+            headers: &[
+                "sys/systm.h",
+                "sys/crypto/curve25519.h",
+                "sys/crypto/poly1305.h",
+                "sha2.h",
+                "util.h",
+                "lib/libcrypto/curve25519/curve25519.h",
+                "lib/libcrypto/curve25519/curve25519_internal.h",
+                "shim.h",
+            ],
+            types: &[("Poly1305", "poly1305_state"), ("Sha2", "SHA2_CTX")],
+            keep_const: true,
+        },
     });
 }
