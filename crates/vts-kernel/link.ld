@@ -11,7 +11,7 @@
  * guard that stays unmapped, so an overflow faults instead of overwriting
  * what lies below. A function moves the stack pointer by its whole frame at
  * once, and nothing touches the memory in between, so the guard must be
- * larger than any frame: scripts/check-frames.py looks at that.
+ * larger than any frame: scripts/check-frames.sh looks at that.
  */
 
 ENTRY(_start)

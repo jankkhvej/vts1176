@@ -14,6 +14,6 @@ img=target/kernel.img
 host=$(rustc -vV | sed -n 's/^host: //p')
 tools="$(rustc --print sysroot)/lib/rustlib/$host/bin"
 
-scripts/check-frames.py "$elf" "$tools/llvm-objdump"
+scripts/check-frames.sh "$elf" "$tools/llvm-objdump"
 "$tools/llvm-objcopy" -O binary "$elf" "$img"
 echo "$img: $(wc -c < "$img" | tr -d ' ') bytes, sha256 $(shasum -a 256 "$img" | cut -d' ' -f1)"
