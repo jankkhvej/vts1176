@@ -4,7 +4,7 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use vts_tools::{Failed, Result, card, qemu};
+use vts_tools::{Failed, Result, card, qemu, release, root};
 
 const USAGE: &str = "\
 usage: cargo run -p vts-tools -- COMMAND
@@ -15,7 +15,9 @@ usage: cargo run -p vts-tools -- COMMAND
       -d int,guest_errors
   card IMAGE DIRECTORY [MEGABYTES]
       Make the image of an SD card with macOS's own tools: a partition table and
-      a FAT32 volume with the contents of a directory (512 MB)";
+      a FAT32 volume with the contents of a directory (512 MB)
+  release FIRMWARE [OUT]
+      Make the files of a release from target/kernel.img, see `make release`";
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -26,6 +28,7 @@ fn main() -> ExitCode {
     let result = match command.as_str() {
         "boot" => boot(args),
         "card" => make_card(args),
+        "release" => release(args),
         _ => Err(USAGE.into()),
     };
     result.unwrap_or_else(|Failed(why)| {
@@ -71,5 +74,18 @@ fn make_card(args: &[String]) -> Result<ExitCode> {
     };
     let megabytes = megabytes.map_err(|_| USAGE)?;
     card::make(Path::new(image), Path::new(directory), megabytes)?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn release(args: &[String]) -> Result<ExitCode> {
+    let (firmware, out) = match args {
+        [firmware] => (firmware, root().join("target/release-files")),
+        [firmware, out] => (firmware, PathBuf::from(out)),
+        _ => return Err(USAGE.into()),
+    };
+    print!("{}", release::make(Path::new(firmware), &out)?);
+    if release::changed()? {
+        println!("Not for a release: there are changes that are not committed.");
+    }
     Ok(ExitCode::SUCCESS)
 }

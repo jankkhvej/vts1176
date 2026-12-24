@@ -2,6 +2,7 @@
 
 use std::ffi::OsStr;
 use std::io::Write;
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 use crate::{Failed, Result};
@@ -37,6 +38,12 @@ pub fn text_from(input: &[u8], program: &str, args: &[&str]) -> Result<String> {
     let out = finish(&command, child.wait_with_output()?)?;
     written.transpose()?;
     printed(program, out)
+}
+
+/// The SHA-256 sum of a file, in hexadecimal.
+pub fn sha256(path: &Path) -> Result<String> {
+    let said = text("shasum", &[Path::new("-a"), Path::new("256"), path])?;
+    Ok(said.split(' ').next().unwrap_or("").into())
 }
 
 fn finish(command: &Command, done: Output) -> Result<Vec<u8>> {

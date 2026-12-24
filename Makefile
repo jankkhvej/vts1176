@@ -5,13 +5,18 @@
 #   make check          before a merge: also the kernel in QEMU
 #   make release-check  before a release and after a change of a dependency:
 #                       also the slow tests and the dependencies (needs network)
+#   make release FIRMWARE=DIRECTORY
+#                       the files of a release, in target/release-files: an SD card
+#                       image, kernel.img, the licences and the SHA-256 sums
 #
 # Works with macOS's make (GNU make 3.81).
 
 # Warnings are errors here, but not in a plain `cargo build`.
 export CARGO_BUILD_WARNINGS = deny
 
-.PHONY: quick check release-check fmt lint test kernel qemu slow-tests dependencies
+TOOLS = cargo run --quiet --locked --package vts-tools --
+
+.PHONY: quick check release-check release fmt lint test kernel qemu slow-tests dependencies
 .NOTPARALLEL:
 
 quick: fmt lint test
@@ -44,3 +49,8 @@ dependencies:
 	cargo deny check
 	scripts/vendor.py --check
 	scripts/advisories.py
+
+# FIRMWARE has bootcode.bin, start.elf, fixup.dat and LICENCE.broadcom of the
+# Raspberry Pi firmware; the tool says which release and checks their sums.
+release: kernel
+	$(TOOLS) release $(FIRMWARE)

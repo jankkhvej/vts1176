@@ -119,7 +119,7 @@ crates/vts-setup/    the setup menu (no_std); runs in any terminal, too
 crates/vts-sunset/   SSH client: cut-down fork of sunset (0BSD)
 crates/vts-desktop/  macOS test harness: minifb window + local shell on a PTY
 crates/vts-tools/    for the developer's computer, never in the kernel: starts it in QEMU, makes SD
-                     cards with macOS's tools
+                     cards with macOS's tools and the files of a release
 crates/vts-kernel/   bare-metal kernel.img for the Pi: startup, MMU and caches, exception
                      report, interrupts, wake-up timer, UART, mailbox, framebuffer, USB,
                      heap, boot check of the terminal engine
@@ -166,14 +166,14 @@ scripts/qemu-faults.py         # boot checks (MMU, timer interrupt), then one bo
                                # deliberate fault, checking each report, the
                                # watchdog reset note, USB, network, and SSH with
                                # this computer's /usr/sbin/sshd
-scripts/sd_image.py FIRMWARE   # the files of a release: SD card image, kernel.img, licences
+make release FIRMWARE=DIR      # the files of a release: SD card image, kernel.img, licences
 scripts/board-ssh.py           # an SSH host that examines the terminal on a real board
                                # (see its --help)
 ```
 
-`scripts/sd_image.py FIRMWARE` makes the files of a release, with the Raspberry Pi firmware from the
-directory FIRMWARE (the script says which release). For the same source and firmware the image is
-the same, byte for byte.
+`make release` makes the files of a release, with the Raspberry Pi firmware from the directory
+`FIRMWARE` (the tool says which release) and with `xz` (`brew install xz`). For the same source and
+firmware the image is the same, byte for byte.
 
 On a real Pi 1, copy `target/kernel.img` and `boot/config.txt` to the FAT boot
 partition next to the Raspberry Pi firmware (`bootcode.bin`, `start.elf`,

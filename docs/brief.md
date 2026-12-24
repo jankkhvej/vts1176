@@ -399,14 +399,14 @@ The project is published under MIT OR Apache-2.0 (the Rust norm, decided 18 Dec 
 
 ### Releases
 
-Decided 24 Dec 2026 (`scripts/sd_image.py`): a release is an image of an SD card and `kernel.img` alone, to update a card and keep its settings and keys.
+Decided 24 Dec 2026 (`make release`): a release is an image of an SD card and `kernel.img` alone, to update a card and keep its settings and keys.
 
 - No installer: it would have to write raw disks as root. Raspberry Pi Imager and `dd` do that.
 - The image has a partition table and one FAT32 partition with the firmware, `kernel.img`, `config.txt`, the example of `terminal.toml` and the licence texts. No `terminal.toml`, so the setup menu opens at the first start, and no keys or seed file.
-- The script writes FAT32 itself, with fixed times and serial numbers, so the same input gives the same image. The tools of macOS put the time into it. `SHA256SUMS` has the sum of the unpacked image too, because the packed one depends on the version of `xz`.
+- The tool (`vts_tools::release`) writes FAT32 itself, with fixed times and serial numbers, so the same input gives the same image. The tools of macOS put the time into it. `SHA256SUMS` has the sum of the unpacked image too, because the packed one depends on the version of `xz`.
 - 256 MB with clusters of 2 KB: FAT32 needs at least 65,525 clusters, and QEMU takes only cards whose size is a power of two.
-- The firmware (release 1.20260915) is not in the repository. The script checks its SHA-256 sums. Its licence allows passing it on unmodified, with the licence text, for use with a Raspberry Pi.
-- `LICENSES.txt` has the texts for all that is linked into `kernel.img`. The script takes the crates from `cargo-tree.txt` and stops if one has no licence text.
+- The firmware (release 1.20260915) is not in the repository. The tool checks its SHA-256 sums. Its licence allows passing it on unmodified, with the licence text, for use with a Raspberry Pi.
+- `LICENSES.txt` has the texts for all that is linked into `kernel.img`. The tool takes the crates from `cargo-tree.txt` and stops if one has no licence text.
 - It also stops if `kernel.img` has a path of the computer in it.
 - Tested in QEMU: `fsck_msdos` finds nothing wrong, the kernel reads all files, and the menu saves a host on the card.
 
