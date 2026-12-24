@@ -22,6 +22,7 @@ pub const MAX_FRAME: usize = 1514;
 
 /// Room for the longest frame and the LAN9512's 8 bytes in front of it.
 const TX_BUFFER: usize = 1536;
+const _: () = assert!(TX_BUFFER >= 8 + MAX_FRAME);
 const _: () = assert!(TX_BUFFER >= MAX_FRAME + 8);
 /// An ECM transfer is one frame; whole packets at any speed.
 const ECM_READ: usize = 2048;
@@ -186,7 +187,7 @@ impl Net {
 
     fn start_sending(&mut self, now: u64, ctl: &mut impl Controller) {
         let (ep, pid) = (self.tx.ep, self.tx.pid);
-        let rest = &self.buffer[self.out..self.len];
+        let rest = self.buffer.get(self.out..self.len).unwrap_or(&[]);
         if ctl.start(TX_CHANNEL, &ep, Dir::Out, pid, rest, 0) {
             self.tx.running = true;
             self.tx.deadline = Some(now + SEND_TIMEOUT_US);
@@ -305,17 +306,19 @@ fn find(config: &[u8], vendor: u16, product: u16) -> Option<Found> {
     let mut data = None;
     let mut bulk = [None; 2];
     for d in super::descriptors(config) {
-        match (d[1], d.len()) {
-            (INTERFACE, 9..) => {
+        match *d {
+            [_, INTERFACE, number, setting, _, class, subclass, _, _, ..] => {
                 bulk = [None; 2];
-                data = (d[5] == DATA).then_some((d[2], d[3]));
-                if d[5..7] == ECM {
-                    control = Some(d[2]);
+                data = (class == DATA).then_some((number, setting));
+                if [class, subclass] == ECM {
+                    control = Some(number);
                 }
             }
-            (ENDPOINT, 7..) if d[3] & 3 == 2 => {
-                let max = u16::from_le_bytes([d[4], d[5]]) & 0x7ff;
-                bulk[usize::from(d[2] & 0x80 == 0)] = Some((d[2] & 0xf, max));
+            [_, ENDPOINT, address, kind, m0, m1, _, ..] if kind & 3 == 2 => {
+                let max = u16::from_le_bytes([m0, m1]) & 0x7ff;
+                let [input, output] = &mut bulk;
+                let pipe = if address & 0x80 != 0 { input } else { output };
+                *pipe = Some((address & 0xf, max));
             }
             _ => {}
         }
@@ -378,11 +381,15 @@ impl Host {
 
     /// The next frame that came in, without its checksum. Take them all:
     /// more are read only then.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a frame has at most `MAX_FRAME` bytes"
+    )]
     pub fn receive<'a>(&mut self, ctl: &'a impl Controller) -> Option<&'a [u8]> {
         let n = self.net.as_mut()?;
         let stats = &mut self.net_stats;
         let data = ctl.data(RX_CHANNEL);
-        let burst = &data[..n.held.min(data.len())];
+        let burst = data.get(..n.held).unwrap_or(data);
         while n.held > 0 {
             let frame = match n.adapter {
                 Adapter::Lan95xx(_) => match lan95xx::next_frame(burst, &mut n.pos) {
@@ -428,6 +435,14 @@ impl Host {
 
     /// Send a frame, without its checksum. False if there is no link, the
     /// last frame is still on its way, or the length is wrong.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "the buffer has room for a header and the longest frame"
+    )]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a frame has at most `MAX_FRAME` bytes"
+    )]
     pub fn send(&mut self, now: u64, frame: &[u8], ctl: &mut impl Controller) -> bool {
         if !self.can_send() || !(MIN_FRAME..=MAX_FRAME).contains(&frame.len()) {
             return false;
@@ -454,14 +469,14 @@ impl Host {
     }
 
     fn net_failed(&self, n: &Net) -> bool {
-        self.devices[n.device].is_none_or(|d| !d.ready || d.failed.is_some())
+        super::device(&self.devices, n.device).is_none_or(|d| !d.ready || d.failed.is_some())
     }
 
     pub(super) fn poll_net(&mut self, now: u64, ctl: &mut impl Controller) {
         let Some(n) = &mut self.net else {
             return;
         };
-        let Some(device) = &mut self.devices[n.device] else {
+        let Some(Some(device)) = self.devices.get_mut(n.device) else {
             return;
         };
         if !device.ready || device.failed.is_some() {
@@ -478,7 +493,11 @@ impl Host {
     /// There is one at a time, and not behind a transaction translator,
     /// which would need its own way of moving frames.
     fn add_net(&mut self, now: u64, found: &Found) -> bool {
-        let (Some(mac), None, Some(d)) = (self.mac, &self.net, self.devices[self.current]) else {
+        let (Some(mac), None, Some(d)) = (
+            self.mac,
+            &self.net,
+            super::device(&self.devices, self.current),
+        ) else {
             return false;
         };
         if d.tt.is_some() || self.net_at.is_some_and(|at| at != d.at) {
@@ -527,13 +546,13 @@ impl Host {
         }) = self.net
             && device == self.current
         {
-            self.net_at = self.devices[device].map(|d| d.at);
+            self.net_at = super::device(&self.devices, device).map(|d| d.at);
         }
     }
 
     /// Forget the adapter if its device is gone.
     pub(super) fn drop_net(&mut self, gone: &[bool], ctl: &mut impl Controller) {
-        if let Some(n) = self.net.take_if(|n| gone[n.device]) {
+        if let Some(n) = self.net.take_if(|n| gone.get(n.device) == Some(&true)) {
             for (pipe, channel) in [(&n.rx, RX_CHANNEL), (&n.tx, TX_CHANNEL)] {
                 if pipe.running {
                     ctl.cancel(channel);
@@ -603,7 +622,7 @@ impl Host {
         let Adapter::Lan95xx(chip) = &mut n.adapter else {
             return false;
         };
-        let Some(d) = self.devices[n.device] else {
+        let Some(d) = super::device(&self.devices, n.device) else {
             return false;
         };
         if !d.ready || now < n.check_at {
@@ -673,8 +692,8 @@ impl Host {
     /// The role of the device being enumerated, if its configuration (the
     /// first `len` bytes of the buffer) is a network adapter's.
     pub(super) fn net_role(&mut self, now: u64, len: usize) -> Option<Role> {
-        let d = self.devices[self.current]?;
-        let found = find(&self.buffer[..len], d.vendor, d.product)?;
+        let d = super::device(&self.devices, self.current)?;
+        let found = find(self.buffer.get(..len)?, d.vendor, d.product)?;
         self.add_net(now, &found).then_some(Role::Network)
     }
 }

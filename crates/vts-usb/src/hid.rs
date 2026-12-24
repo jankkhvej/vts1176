@@ -36,8 +36,10 @@ impl BootKeyboard {
         let mut keys = [0; KEYS];
         for (i, &r) in rest.iter().skip(1).take(KEYS).enumerate() {
             // A key listed twice is one key.
-            if !keys.contains(&r) {
-                keys[i] = r;
+            if !keys.contains(&r)
+                && let Some(key) = keys.get_mut(i)
+            {
+                *key = r;
             }
         }
         if keys.contains(&ROLL_OVER) {
