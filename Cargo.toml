@@ -91,6 +91,10 @@ unused_dependencies = "warn"
 unused_workspace_dependencies = "warn"
 unused_workspace_package_fields = "warn"
 
+[workspace.lints.rustdoc]
+# The documentation is for ourselves and has private items in it.
+private_intra_doc_links = "allow"
+
 [workspace.lints.clippy]
 alloc_instead_of_core = "warn"
 allow_attributes = "warn"

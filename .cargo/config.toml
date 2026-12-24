@@ -21,6 +21,18 @@ kernel-clippy = [
     "-Zbuild-std=core,alloc",
     "-Zbuild-std-features=compiler-builtins-mem",
 ]
+# The documentation of the kernel, to check its links.
+kernel-doc = [
+    "doc",
+    "--package", "vts-kernel",
+    "--target", "armv6-none-eabihf",
+    "--release",
+    "--locked",
+    "-Zbuild-std=core,alloc",
+    "-Zbuild-std-features=compiler-builtins-mem",
+    "--no-deps",
+    "--document-private-items",
+]
 
 [target.armv6-none-eabihf]
 rustflags = [

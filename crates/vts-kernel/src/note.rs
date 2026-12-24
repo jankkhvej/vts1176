@@ -69,8 +69,7 @@ pub(crate) fn mark_fault_test_done() {
     set(Reason::Running(Phase::FaultTest));
 }
 
-/// Record where in the current phase the run is (see
-/// [`Progress`](vts_board::resetnote::Progress)).
+/// Record where in the current phase the run is (see [`Progress`]).
 pub(crate) fn set_progress(step: u8, stage: u8) {
     STEP.store(step, Ordering::Relaxed);
     STAGE.store(stage, Ordering::Relaxed);

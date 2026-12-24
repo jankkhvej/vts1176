@@ -77,17 +77,17 @@ pub enum Memory {
 /// The descriptor fields that a [`Memory`] kind sets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Attributes {
-    /// TEX[2:0], C and B (Table 6-2).
+    /// `TEX[2:0]`, C and B (Table 6-2).
     tex: u32,
     c: u32,
     b: u32,
-    /// APX and AP[1:0] (Table 6-1).
+    /// APX and `AP[1:0]` (Table 6-1).
     apx: u32,
     ap: u32,
     xn: u32,
 }
 
-/// AP[1:0] = 0b01: privileged access only. With APX = 0 that is
+/// `AP[1:0]` = 0b01: privileged access only. With APX = 0 that is
 /// read-write, with APX = 1 read-only.
 const AP_PRIVILEGED: u32 = 0b01;
 

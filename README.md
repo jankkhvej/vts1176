@@ -144,7 +144,7 @@ set `VTS_CLANG` to its path). The desktop harness also needs the Xcode
 Command Line Tools: `minifb` compiles a few Objective-C files.
 
 ```sh
-make quick                     # while working: formatting, Clippy, tests
+make quick                     # while working: formatting, Clippy, links in comments, tests
 make check                     # before a merge: also the kernel in QEMU
 make release-check             # before a release: also slow tests and dependencies (needs network)
 cargo build                    # core and desktop harness (host)

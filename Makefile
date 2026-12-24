@@ -1,7 +1,7 @@
 # All checks of the project. They run on the developer's Mac (docs/brief.md,
 # Supply chain); nothing here changes the source.
 #
-#   make quick          while working: formatting, Clippy, tests
+#   make quick          while working: formatting, Clippy, links in comments, tests
 #   make check          before a merge: also the kernel in QEMU
 #   make release-check  before a release and after a change of a dependency:
 #                       also the slow tests and the dependencies (needs network)
@@ -24,11 +24,11 @@ export CARGO_BUILD_WARNINGS = deny
 
 TOOLS = cargo run --quiet --locked --package vts-tools --
 
-.PHONY: quick check release-check release fmt lint test kernel qemu slow-tests dependencies \
+.PHONY: quick check release-check release fmt lint doc test kernel qemu slow-tests dependencies \
 	vendor tree vendor-check advisories
 .NOTPARALLEL:
 
-quick: fmt lint test
+quick: fmt lint doc test
 check: quick qemu
 release-check: check slow-tests dependencies
 
@@ -39,6 +39,12 @@ fmt:
 lint:
 	cargo clippy --locked --all-targets
 	cargo kernel-clippy
+
+# A comment that names something that is not there is a warning. For ourselves, so private
+# items are in it, too.
+doc:
+	cargo doc --locked --no-deps --document-private-items
+	cargo kernel-doc
 
 test:
 	cargo test --locked
