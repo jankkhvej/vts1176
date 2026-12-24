@@ -19,6 +19,23 @@ pub trait Screen {
     /// sequence.
     fn feed(&mut self, bytes: &[u8]);
 
+    /// Like [`Screen::feed`], but stops where a synchronized update ends (mode 2026), so that
+    /// the whole update can be drawn before the next one begins. Returns how many bytes it
+    /// took, and whether an update ended after them.
+    fn feed_to_update_end(&mut self, bytes: &[u8]) -> (usize, bool) {
+        self.feed(bytes);
+        (bytes.len(), false)
+    }
+
+    /// The host is in the middle of a synchronized update: what is on the screen now is not
+    /// meant to be seen (see [`crate::hold`]).
+    fn is_updating(&self) -> bool {
+        false
+    }
+
+    /// Do not wait for the end of the update any longer.
+    fn end_update(&mut self) {}
+
     /// Grid size in cells: (columns, rows).
     fn size(&self) -> (u16, u16);
 

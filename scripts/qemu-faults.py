@@ -833,6 +833,43 @@ screen_off = 1
         return missing, text
 
 
+def synchronized_updates(image: pathlib.Path) -> tuple[str | None, str]:
+    """The picture waits for the end of an update (mode 2026), also when the updates come
+    without a pause. Only one that never ends is shown unfinished."""
+    script = r"""#!/bin/sh
+stty -echo
+i=0
+while [ $i -lt 100 ]; do
+    printf '\033[?2026h\033[2J'
+    sleep 0.04
+    printf '\033[Hmenu\033[?2026l'
+    i=$((i + 1))
+done
+page=$(printf '\033[?2026h\033[2J\033[H'; seq 1000 1400; printf '\033[?2026l')
+i=0
+while [ $i -lt 1500 ]; do
+    echo "$page"
+    i=$((i + 1))
+done
+printf '\033[?2026hno end'
+read line
+echo "$line" >> "{out}"
+"""
+    with Sshd(script) as sshd:
+        text = ssh_boot(image, sshd, sshd.seed, "ssh: session closed\r\n", (
+            ("ssh: host key SHA256", ""), ("timer overflows", keys("y")),
+            # By the third report all the output has been there for a while.
+            ("ssh: session open", ""), ("timer overflows", ""), ("timer overflows", ""),
+            ("timer overflows", keys("a", "ret")),
+        ))
+        missing = check(text, [r"ssh: session open\n", r"ssh: session closed\n"])
+        counts = re.findall(r"held in (\d+) frames, (\d+) cut", text)
+        held, cut = map(int, counts[-1]) if counts else (0, 0)
+        if missing is None and (held < 100 or cut != 1):
+            missing = f"held in 100 frames or more and 1 cut, got {held} and {cut}"
+        return missing, text
+
+
 def ssh_refused(image: pathlib.Path) -> tuple[str | None, str]:
     """A key that the host does not know, and no password asked for: the session
     ends with a message, and Enter tries again without asking about the host."""
@@ -1112,6 +1149,7 @@ def main() -> int:
         ("setup menu, display mode and restart", lambda: setup_display(image)),
         ("screen off without keys", lambda: screen_off(image)),
         ("screen off, and on by output of the host", lambda: screen_off_host(image)),
+        ("synchronized updates", lambda: synchronized_updates(image)),
         ("SSH login refused", lambda: ssh_refused(image)),
         ("USB keyboard on the root port", lambda: usb_keyboard_on_root(image)),
         ("SD card, files saved (vts.run=sd-write-test)", lambda: sd_write(image)),

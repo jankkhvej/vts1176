@@ -20,7 +20,9 @@
 //! Frames are coherent: while the renderer is still drawing a screen state
 //! (its budget ran out), host output waits, so the screen only ever shows
 //! whole states. During a fast scroll it jumps many lines at a time
-//! instead of showing rows from different moments. If the firmware gives a
+//! instead of showing rows from different moments. A host can mark where its own
+//! states begin and end; then the picture waits for the end (`vts_core::hold`).
+//! If the firmware gives a
 //! framebuffer of two screens, a new state is drawn on the part the display
 //! does not show and then the window moves there (`vts_core::render`).
 
@@ -33,6 +35,7 @@ use vts_board::phases::PhaseStats;
 use vts_board::resetnote::{Phase, Reason};
 use vts_board::timerq::TimerQueue;
 use vts_core::bell::Bell;
+use vts_core::hold::Hold;
 use vts_core::idle::Idle;
 use vts_core::keyboard::KeyModes;
 use vts_core::render::{self, Fonts, GLYPH_SLOTS, Glyph, Renderer, Rotation};
@@ -171,13 +174,17 @@ struct Window {
     complete: u32,
     /// Frames in which host output waited for the renderer.
     waits: u32,
+    /// Frames since boot in which a picture waited for the end of a synchronized update.
+    held: u32,
+    /// Updates since boot that were shown unfinished, because they took too long.
+    cut: u32,
     /// From when the screen changed first to when that was on the display.
     delay: PhaseStats,
 }
 
 impl Window {
-    /// The window so far; the next one starts empty, but overruns keep
-    /// counting from boot.
+    /// The window so far; the next one starts empty, but overruns and
+    /// the counts of synchronized updates go on from boot.
     fn take(&mut self) -> Window {
         Window {
             input: self.input.take_window(),
@@ -190,6 +197,8 @@ impl Window {
             bytes: core::mem::take(&mut self.bytes),
             complete: core::mem::take(&mut self.complete),
             waits: core::mem::take(&mut self.waits),
+            held: self.held,
+            cut: self.cut,
             delay: self.delay.take_window(),
         }
     }
@@ -463,6 +472,7 @@ pub fn run(
     let mut fed: Option<u64> = None;
     let mut next_render = start;
     let mut render_done = true;
+    let mut hold = Hold::default();
     let mut bell = Bell::default();
     let mut next_frame = start;
     // When the session began to wait for the network, and whether the menu is open for that.
@@ -527,7 +537,19 @@ pub fn run(
             let _ = write!(line, "screen: {state} after {took} us{answer}\r\n");
             let _ = serial.write_str(line.as_str());
         }
-        if !fb::is_off() && (!render_done || frame_start >= next_render) {
+        let mut draw = !fb::is_off() && (!render_done || frame_start >= next_render);
+        if draw && render_done {
+            // The menu has a screen of its own, which the host does not update.
+            let updating = screen.is_updating() && !setup.is_open();
+            if hold.wait(updating, frame_start) {
+                draw = false;
+                win.held += 1;
+            } else if updating {
+                screen.end_update();
+                win.cut += 1;
+            }
+        }
+        if draw {
             note::set(Reason::Running(Phase::Render));
             if render_done {
                 next_render = frame_start + RENDER_PERIOD_US;
@@ -644,14 +666,22 @@ pub fn run(
             }
         }
         while parse && session && self_test.is_none() && timer::now() < parse_end {
+            let mut ended = false;
             let len = input.from_host(SLICE, |text| {
-                dropped_lines += memory::feed(&mut screen, text, limit, in_use);
+                let used;
+                (used, ended) = screen.feed_to_update_end(text);
+                dropped_lines += memory::enforce(&mut screen, in_use(), limit);
+                used
             });
             win.bytes += len;
             if len == 0 {
                 break;
             }
             idle.active(parse_start);
+            if ended && timer::now() >= next_render {
+                // A whole update, and a picture is due: draw it before the next one begins.
+                break;
+            }
         }
         while parse && part == Part::Scroll && timer::now() < parse_end {
             let mut len = 0;
@@ -1150,7 +1180,7 @@ fn log(
     let log_drops = out.dropped;
     let _ = write!(
         out,
-        "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames); frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {keyboards} keyboard(s), {} usb interrupts; network avg {} max {} us ({} overruns); text on the display after avg {} max {} us; heap {} KB, {} lines trimmed, {flashes} flashes, {} timer overflows, {log_drops} log drops\r\n",
+        "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames), updates held in {} frames, {} cut; frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {keyboards} keyboard(s), {} usb interrupts; network avg {} max {} us ({} overruns); text on the display after avg {} max {} us; heap {} KB, {} lines trimmed, {flashes} flashes, {} timer overflows, {log_drops} log drops\r\n",
         r.average_us(),
         r.max_us,
         r.runs,
@@ -1164,6 +1194,8 @@ fn log(
         w.bytes >> 10,
         p.overruns,
         w.waits,
+        w.held,
+        w.cut,
         f.average_us(),
         f.max_us,
         f.overruns,

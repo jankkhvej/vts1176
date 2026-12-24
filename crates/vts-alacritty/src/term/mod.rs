@@ -87,6 +87,8 @@ bitflags! {
         const REPORT_ASSOCIATED_TEXT  = 1 << 22;
         /// Modified for VTS1176: DECSCNM (`CSI ? 5 h`), reverse video for the whole screen.
         const REVERSE_SCREEN          = 1 << 23;
+        /// Added for VTS1176: a synchronized update is open (mode 2026).
+        const SYNC_UPDATE             = 1 << 24;
         const MOUSE_MODE              = Self::MOUSE_REPORT_CLICK.bits() | Self::MOUSE_MOTION.bits() | Self::MOUSE_DRAG.bits();
         const KITTY_KEYBOARD_PROTOCOL = Self::DISAMBIGUATE_ESC_CODES.bits()
                                       | Self::REPORT_EVENT_TYPES.bits()
@@ -799,6 +801,13 @@ impl<T> Term<T> {
     /// Added for VTS1176.
     pub fn take_scrolled(&mut self) -> i32 {
         mem::take(&mut self.scrolled)
+    }
+
+    /// End a synchronized update that the host has left open.
+    ///
+    /// Added for VTS1176.
+    pub fn end_sync_update(&mut self) {
+        self.mode.remove(TermMode::SYNC_UPDATE);
     }
 
     /// Scroll screen down.
@@ -2096,7 +2105,7 @@ impl<T: EventListener> Handler for Term<T> {
                 style.blinking = true;
                 self.event_proxy.send_event(Event::CursorBlinkingChange);
             },
-            NamedPrivateMode::SyncUpdate => (),
+            NamedPrivateMode::SyncUpdate => self.mode.insert(TermMode::SYNC_UPDATE),
         }
     }
 
@@ -2152,7 +2161,7 @@ impl<T: EventListener> Handler for Term<T> {
                 style.blinking = false;
                 self.event_proxy.send_event(Event::CursorBlinkingChange);
             },
-            NamedPrivateMode::SyncUpdate => (),
+            NamedPrivateMode::SyncUpdate => self.end_sync_update(),
         }
     }
 
@@ -2195,7 +2204,8 @@ impl<T: EventListener> Handler for Term<T> {
                 NamedPrivateMode::BracketedPaste => {
                     self.mode.contains(TermMode::BRACKETED_PASTE).into()
                 },
-                NamedPrivateMode::SyncUpdate => ModeState::Reset,
+                // Modified for VTS1176: the mode is kept here, as nothing is buffered.
+                NamedPrivateMode::SyncUpdate => self.mode.contains(TermMode::SYNC_UPDATE).into(),
                 NamedPrivateMode::ColumnMode => ModeState::NotSupported,
             },
             // Modified for VTS1176: DECSCNM, which vte has no name for.

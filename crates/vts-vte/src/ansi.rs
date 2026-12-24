@@ -322,6 +322,19 @@ impl<T: Timeout> Processor<T> {
         }
     }
 
+    /// Like [`Self::advance`], but stops after a sequence that begins or ends a synchronized
+    /// update. Returns how many bytes were processed. Only for a [`Timeout`] that is never
+    /// pending: nothing is buffered.
+    ///
+    /// Added for VTS1176.
+    pub fn advance_to_sync<H>(&mut self, handler: &mut H, bytes: &[u8]) -> usize
+    where
+        H: Handler,
+    {
+        let mut performer = Performer::new(&mut self.state, handler);
+        self.parser.advance_until_terminated(&mut performer, bytes)
+    }
+
     /// End a synchronized update.
     pub fn stop_sync<H>(&mut self, handler: &mut H)
     where
@@ -1682,6 +1695,11 @@ where
             },
             ('l', [b'?']) => {
                 for param in params_iter.map(|param| param[0]) {
+                    // Modified for VTS1176: for `advance_to_sync`.
+                    if param == NamedPrivateMode::SyncUpdate as u16 {
+                        self.terminated = true;
+                    }
+
                     handler.unset_private_mode(PrivateMode::new(param))
                 }
             },
