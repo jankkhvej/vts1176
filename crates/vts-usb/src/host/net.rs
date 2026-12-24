@@ -13,11 +13,14 @@ use super::{Event, Failure, Host, Job, MAX_ERRORS, MS, Role, Step, address, requ
 use crate::lan95xx::{self, Chip, Groups, Link};
 use crate::{Controller, Dir, Endpoint, Kind, MAX_TRANSFER, Outcome, Pid};
 
+/// The channel for frames that go out.
 pub const TX_CHANNEL: usize = super::CHANNELS - 2;
+/// The channel for frames that come in.
 pub const RX_CHANNEL: usize = super::CHANNELS - 1;
 
 /// An Ethernet frame without its checksum: header and up to 1,500 bytes.
 pub const MIN_FRAME: usize = 14;
+/// The longest one.
 pub const MAX_FRAME: usize = 1514;
 
 /// Room for the longest frame and the LAN9512's 8 bytes in front of it.
@@ -55,11 +58,15 @@ const BROADCAST: [u8; 6] = [0xff; 6];
 /// Counted since boot.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct NetStats {
+    /// Frames that came in for us.
     pub received: u32,
+    /// Their bytes.
     pub received_bytes: u32,
     /// Damaged frames, and transfers lost to USB errors.
     pub bad: u32,
+    /// Frames that went out.
     pub sent: u32,
+    /// Their bytes.
     pub sent_bytes: u32,
     /// USB errors, most of them mended by trying again.
     pub errors: u32,
@@ -375,6 +382,7 @@ impl Host {
         self.net.as_ref().and_then(|n| n.link)
     }
 
+    /// What was counted since boot.
     pub fn net_stats(&self) -> NetStats {
         self.net_stats
     }

@@ -20,6 +20,7 @@
     warn(clippy::cast_possible_truncation, clippy::indexing_slicing)
 )]
 #![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
+#![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
 #[cfg(test)]
@@ -33,8 +34,11 @@ pub mod lan95xx;
 /// Bus speed of a device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Speed {
+    /// 480 Mbit/s.
     High,
+    /// 12 Mbit/s.
     Full,
+    /// 1.5 Mbit/s.
     Low,
 }
 
@@ -42,29 +46,40 @@ pub enum Speed {
 /// through: the address of the high-speed hub and the port on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tt {
+    /// The hub's address.
     pub hub: u8,
+    /// The port, from 1.
     pub port: u8,
 }
 
 /// Endpoint type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
+    /// For requests; every device has one.
     Control,
+    /// For a lot of data, when there is time for it.
     Bulk,
+    /// For a little data, asked for regularly.
     Interrupt,
 }
 
+/// The direction of a transfer, seen from the host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dir {
+    /// From the device.
     In,
+    /// To the device.
     Out,
 }
 
 /// Packet id of a transfer's first packet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pid {
+    /// The request at the start of a control transfer.
     Setup,
+    /// Data with the toggle at 0.
     Data0,
+    /// Data with the toggle at 1.
     Data1,
 }
 
@@ -84,10 +99,15 @@ impl Pid {
 /// Where a transfer goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Endpoint {
+    /// The device's address.
     pub address: u8,
+    /// The endpoint's number in the device.
     pub number: u8,
+    /// What kind of transfers it takes.
     pub kind: Kind,
+    /// The device's speed.
     pub speed: Speed,
+    /// The longest packet it takes.
     pub max_packet: u16,
     /// Set if the transfer needs split transactions.
     pub tt: Option<Tt>,
@@ -99,11 +119,14 @@ pub enum Outcome {
     /// All packets acknowledged, or a short one came in. `len` bytes moved;
     /// `next` is the data toggle for the next packet.
     Done {
+        /// Bytes that were moved.
         len: usize,
+        /// The data toggle for the next packet.
         next: Pid,
     },
     /// The device had nothing to say (or no room); try again later.
     Nak,
+    /// The device refuses.
     Stall,
     /// No answer, a damaged packet, or a bus error.
     Error,
@@ -112,8 +135,11 @@ pub enum Outcome {
 /// The root port.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RootPort {
+    /// There is a device.
     pub connected: bool,
+    /// The port is on, which it is only after a reset.
     pub enabled: bool,
+    /// The device's speed, once the port is on.
     pub speed: Speed,
     /// Something was plugged in or pulled out since the last call.
     pub changed: bool,

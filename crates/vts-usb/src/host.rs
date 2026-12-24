@@ -103,6 +103,7 @@ const BUFFER_BYTES: u16 = 256;
 /// Where a device is plugged in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum At {
+    /// At the controller itself.
     Root,
     /// Address of the hub and the port on it, from 1.
     Hub(u8, u8),
@@ -111,19 +112,27 @@ pub enum At {
 /// What a device turned out to be.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
+    /// A hub.
     Hub {
+        /// How many ports it has.
         ports: u8,
     },
+    /// A keyboard that can be typed on.
     Keyboard,
+    /// The network adapter in use.
     Network,
     /// Nothing we have a driver for.
     Unused,
 }
 
+/// Why a device does not work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure {
+    /// It refused a request.
     Stall,
+    /// No answer or damaged packets, again and again.
     Error,
+    /// It took too long.
     Timeout,
     /// A descriptor that makes no sense.
     BadDescriptor,
@@ -138,42 +147,64 @@ pub enum Failure {
 /// For the log.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
+    /// A device is ready.
     Attached {
+        /// Where it is.
         at: At,
+        /// The address it was given.
         address: u8,
+        /// Its vendor's number.
         vendor: u16,
+        /// Its product number.
         product: u16,
+        /// How fast it is.
         speed: Speed,
+        /// What it is.
         role: Role,
     },
+    /// A device was pulled out.
     Detached {
+        /// Where it was.
         at: At,
+        /// The address it had.
         address: u8,
     },
+    /// A device does not work.
     Failed {
+        /// Where it is.
         at: At,
+        /// What went wrong.
         why: Failure,
         /// Tries so far.
         failures: u8,
+        /// It is not tried again until it is replugged.
         given_up: bool,
     },
     /// A keyboard was told which lights to show.
     Lights {
+        /// Where the keyboard is.
         at: At,
+        /// Its address.
         address: u8,
+        /// The lights, as in [`Host::set_lights`].
         lights: u8,
         /// If not, it is not asked again until it is replugged.
         accepted: bool,
     },
     /// A hub was asked to clear a translator buffer.
     TtCleared {
+        /// The hub's address.
         hub: u8,
+        /// The address of the device behind it.
         address: u8,
+        /// The device's endpoint.
         endpoint: u8,
+        /// The hub has done it.
         accepted: bool,
     },
     /// A LAN9512's ID_REV register, just before it is attached.
     Chip {
+        /// The register's value.
         id: u32,
     },
     /// The network cable's link came, went or changed.
@@ -449,6 +480,7 @@ mod port {
     pub(super) const CHANGES: u16 = 0x1f;
 }
 
+/// The devices on the bus, and what is going on with them.
 pub struct Host {
     root: Port,
     devices: [Option<Device>; MAX_DEVICES],
@@ -493,6 +525,7 @@ impl Default for Host {
 }
 
 impl Host {
+    /// Nothing is known of the bus yet.
     pub const fn new() -> Self {
         Host {
             root: Port {

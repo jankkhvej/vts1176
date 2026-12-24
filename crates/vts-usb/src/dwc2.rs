@@ -44,6 +44,7 @@ use crate::{Dir, Endpoint, Kind, Pid, Speed};
 pub const OFFSET: usize = 0x98_0000;
 
 /// Register offsets.
+#[expect(missing_docs, reason = "the controller's own names")]
 pub mod reg {
     pub const GOTGCTL: usize = 0x000;
     pub const GAHBCFG: usize = 0x008;
@@ -88,12 +89,15 @@ pub mod reg {
 /// GAHBCFG. Bits 4:1 are the BCM2835's own (datasheet, 15.2): bit 4 waits
 /// for outstanding AXI writes before a DMA is reported complete, bits 2:1
 /// = 0 allow the longest AXI bursts.
+#[expect(missing_docs, reason = "the controller's own names")]
 pub mod gahbcfg {
     pub const GLOBAL_INTERRUPT: u32 = 1 << 0;
     pub const WAIT_AXI_WRITES: u32 = 1 << 4;
     pub const DMA: u32 = 1 << 5;
 }
 
+/// GUSBCFG.
+#[expect(missing_docs, reason = "the controller's own names")]
 pub mod gusbcfg {
     pub const FORCE_HOST: u32 = 1 << 29;
     pub const FORCE_DEVICE: u32 = 1 << 30;
@@ -102,6 +106,8 @@ pub mod gusbcfg {
     pub const HNP: u32 = 1 << 9;
 }
 
+/// GRSTCTL.
+#[expect(missing_docs, reason = "the controller's own names")]
 pub mod grstctl {
     pub const CORE_RESET: u32 = 1 << 0;
     pub const FLUSH_RX: u32 = 1 << 4;
@@ -112,11 +118,14 @@ pub mod grstctl {
 }
 
 /// GINTSTS and GINTMSK.
+#[expect(missing_docs, reason = "the controller's own names")]
 pub mod gint {
     pub const HOST_MODE: u32 = 1 << 0;
     pub const CHANNELS: u32 = 1 << 25;
 }
 
+/// HCFG.
+#[expect(missing_docs, reason = "the controller's own names")]
 pub mod hcfg {
     /// Clock select: 48 MHz (used at full and low speed).
     pub const CLOCK_48: u32 = 1;
@@ -127,6 +136,7 @@ pub mod hcfg {
 
 /// HPRT, the root port. Four bits clear when written as 1, so a write
 /// always starts from [`hprt::keep`].
+#[expect(missing_docs, reason = "the controller's own names")]
 pub mod hprt {
     pub const CONNECTED: u32 = 1 << 0;
     pub const CONNECT_CHANGED: u32 = 1 << 1;
@@ -143,6 +153,7 @@ pub mod hprt {
         value & !(CHANGES | ENABLED)
     }
 
+    /// The speed of the device at the port.
     pub const fn speed(value: u32) -> crate::Speed {
         match (value >> 17) & 3 {
             0 => crate::Speed::High,
@@ -181,6 +192,7 @@ pub const fn fifo_layout(words: u32) -> Option<[u32; 3]> {
 
 /// HCCHAR bits to start and stop a channel.
 pub const CHANNEL_ENABLE: u32 = 1 << 31;
+/// Stops the channel.
 pub const CHANNEL_DISABLE: u32 = 1 << 30;
 const ODD_FRAME: u32 = 1 << 29;
 
@@ -272,6 +284,7 @@ pub fn packets_left(hctsiz: u32) -> u32 {
 }
 
 /// HCINT: why a channel stopped.
+#[expect(missing_docs, reason = "the controller's own names")]
 pub mod hcint {
     pub const COMPLETE: u32 = 1 << 0;
     pub const HALTED: u32 = 1 << 1;
@@ -291,6 +304,7 @@ pub mod hcint {
 pub enum Part {
     /// No transaction translator.
     Whole,
+    /// The first half of a split transaction.
     StartSplit,
     /// The complete-split, asked for `u8` times without an answer so far.
     CompleteSplit(u8),
@@ -299,9 +313,13 @@ pub enum Part {
 /// What to do after a channel halted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Next {
+    /// The transfer is complete.
     Done,
+    /// The device has nothing to say now: try again later.
     Nak,
+    /// The device refuses.
     Stall,
+    /// No answer, or a damaged one.
     Error,
     /// Wait [`SPLIT_WAIT_US`], then send a complete-split.
     CompleteSplit(u8),
