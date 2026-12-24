@@ -262,8 +262,11 @@ impl Screen for Alacritty {
         while used < bytes.len() {
             let updating = self.is_updating();
             used += self.parser.advance_to_sync(&mut self.term, &bytes[used..]);
-            if updating && !self.is_updating() {
-                return (used, true);
+            match (updating, self.is_updating()) {
+                (true, false) => return (used, true),
+                (false, true) => {}
+                // After a sequence that was much work.
+                _ => return (used, false),
             }
         }
         (used, false)

@@ -219,7 +219,14 @@ impl Input {
         }
     }
 
-    /// Bytes for the host, one key or one answer of the terminal.
+    /// How many bytes of the terminal's answers the session takes now.
+    pub fn room_for_answers(&mut self) -> usize {
+        self.network
+            .ssh()
+            .map_or(usize::MAX, |ssh| ssh.session.room_for_answers())
+    }
+
+    /// Bytes for the host: one key, or answers of the terminal.
     pub fn to_host(&mut self, bytes: &[u8]) {
         if let Some(ssh) = self.network.ssh() {
             ssh.session.typed(bytes);

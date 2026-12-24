@@ -1234,6 +1234,14 @@ impl<T: EventListener> Handler for Term<T> {
         }
     }
 
+    /// More would only fill the scrollback with the same line.
+    ///
+    /// Added for VTS1176.
+    #[inline]
+    fn max_repeat(&self) -> usize {
+        self.columns() * self.screen_lines()
+    }
+
     #[inline]
     fn decaln(&mut self) {
         trace!("Decalnning");
@@ -1639,10 +1647,11 @@ impl<T: EventListener> Handler for Term<T> {
         let cursor = &self.grid.cursor;
         let bg = cursor.template.bg;
 
-        // Ensure deleting within terminal bounds.
-        let count = cmp::min(count, columns);
-
         let start = cursor.point.column.0;
+        // Ensure deleting within terminal bounds. Modified for VTS1176: upstream allows as
+        // many as there are columns, and then clears cells to the left of the cursor, too.
+        let count = cmp::min(count, columns - start);
+
         let end = cmp::min(start + count, columns - 1);
         let num_cells = columns - end;
 

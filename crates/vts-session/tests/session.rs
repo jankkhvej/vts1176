@@ -1070,3 +1070,24 @@ fn no_passphrase_is_left_in_memory() {
     }
     assert!(user.log.contains("key unlocked"));
 }
+
+/// A host that asks and asks and does not read.
+#[test]
+fn answers_leave_room_for_keys() {
+    let mut user = User::new(Locale::EnUs, None);
+    // Nobody is there who wants them.
+    assert!(user.session.room_for_answers() >= 4096);
+    user = at_the_shell();
+    let mut taken = 0;
+    while user.session.room_for_answers() >= 4 {
+        user.session.typed(b"\x1b[0n");
+        taken += 4;
+    }
+    assert!(taken >= 512);
+    assert_eq!(user.session.dropped(), 0);
+    user.session.typed(b"\x03");
+    assert_eq!(user.session.dropped(), 0);
+    user.run();
+    assert_eq!(user.server.typed.last(), Some(&3));
+    assert!(user.session.room_for_answers() >= taken);
+}

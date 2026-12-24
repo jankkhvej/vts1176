@@ -19,7 +19,7 @@ loop. `vts.run=ram-test` (ramtest.rs) must find the RAM after its restarts as it
 monitor, one of them behind a hub and with a keyboard unplugged and plugged
 in again. One run has a USB network adapter (net.rs) next to a keyboard and
 gets an address, a name and pings from a network of ours (qemu_lan.py), one looks at the
-screen while the bell rings, and two log in to an sshd on this computer (ssh.rs, qemu_ssh.py). Four have an
+screen while the bell rings, and some log in to an sshd on this computer (ssh.rs, qemu_ssh.py). Four have an
 SD card (sd.rs), one of them with a FAT32 volume made by macOS. Two more save files on
 such a card from the main loop (files.rs) while keys are typed; one is stopped
 while it does and the other loses its card. Two read their settings from one: a
@@ -913,6 +913,32 @@ echo "$line" >> "{out}"
         return missing, text
 
 
+def much_work(image: pathlib.Path) -> tuple[str | None, str]:
+    """A few KB from the host that are as much work as megabytes of text. The main loop goes
+    on between them, or the watchdog would restart the board (QEMU has none that waits)."""
+    script = r"""#!/bin/sh
+stty -echo
+while :; do
+    printf 'x\033[65535b\033#8\033[2J\033[99S\033[3J\033c'
+done &
+read line
+kill $!
+echo "$line" >> "{out}"
+"""
+    with Sshd(script) as sshd:
+        text = ssh_boot(image, sshd, sshd.seed, "ssh: session closed\r\n", (
+            ("ssh: host key SHA256", ""), ("timer overflows", keys("y")),
+            ("ssh: session open", ""), ("timer overflows", ""),
+            # The report is about the second before it.
+            ("timer overflows", keys("a", "ret")),
+        ))
+        missing = check(text, [r"ssh: session open\n", r"ssh: session closed\n"])
+        longest = max(map(int, re.findall(r"parser avg \d+ max (\d+) us", text)), default=0)
+        if missing is None and not 0 < longest < 200_000:
+            missing = f"a parser phase of 200 ms at most, got {longest} us"
+        return missing, text
+
+
 def ssh_refused(image: pathlib.Path) -> tuple[str | None, str]:
     """A key that the host does not know, and no password asked for: the session
     ends with a message, and Enter tries again without asking about the host."""
@@ -1237,6 +1263,7 @@ def main() -> int:
         ("screen off without keys", lambda: screen_off(image)),
         ("screen off, and on by output of the host", lambda: screen_off_host(image)),
         ("synchronized updates", lambda: synchronized_updates(image)),
+        ("output that is much work", lambda: much_work(image)),
         ("SSH login refused", lambda: ssh_refused(image)),
         ("USB keyboard on the root port", lambda: usb_keyboard_on_root(image)),
         ("SD card, files saved (vts.run=sd-write-test)", lambda: sd_write(image)),
