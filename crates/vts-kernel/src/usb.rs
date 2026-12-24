@@ -378,6 +378,8 @@ impl Controller for Usb {
         // For Out, the data must be in RAM; for In, no dirty line may be
         // written back over what arrives.
         cpu::clean_dcache(address, len.next_multiple_of(cpu::CACHE_LINE));
+        // Nothing to read until this transfer is over.
+        self.received[ch] = 0;
         self.started[ch] = Started {
             dir,
             pid,
@@ -419,10 +421,9 @@ impl Controller for Usb {
                         let len = s.len.saturating_sub(dwc2::bytes_left(hctsiz));
                         // The lines are clean (see `start`); drop them, so
                         // the CPU reads what the controller wrote.
-                        cpu::invalidate_dcache(
-                            buffer(ch) as usize,
-                            len.next_multiple_of(cpu::CACHE_LINE),
-                        );
+                        let room = len.next_multiple_of(cpu::CACHE_LINE);
+                        // SAFETY: whole lines of the channel's buffer.
+                        unsafe { cpu::invalidate_dcache(buffer(ch) as usize, room) };
                         (len, dwc2::packets_received(len, s.len, s.max_packet))
                     }
                 };
@@ -444,8 +445,9 @@ impl Controller for Usb {
 
     fn data(&self, ch: usize) -> &[u8] {
         let len = self.received[ch].min(capacity(ch));
-        // SAFETY: the borrow of `self` keeps `start` from being called, so
-        // the controller does not write to the buffer meanwhile. `len`
+        // SAFETY: after a `start` there is nothing to read until the transfer
+        // is over, and the borrow of `self` keeps `start` from being called,
+        // so the controller does not write to the buffer meanwhile. `len`
         // bytes are inside it.
         unsafe { core::slice::from_raw_parts(buffer(ch), len) }
     }

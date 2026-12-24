@@ -75,7 +75,7 @@ errors, and held keys may slow only themselves.
    handlers.
 2. Flat memory: one identity map set at boot (RAM cached, peripherals as device
    memory, framebuffer normal non-cacheable), never changed. Code is read-only,
-   everything else is execute-never, and each stack has an unmapped guard page
+   everything else is execute-never, and each stack has an unmapped guard
    below it.
 3. Interrupt handlers only acknowledge hardware and push a few bytes or an index
    into a fixed ring. No allocation, no unbounded loops, no waiting.

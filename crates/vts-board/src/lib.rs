@@ -7,7 +7,12 @@
 
 #![no_std]
 
+#[cfg(test)]
+extern crate std;
+
+pub mod atags;
 pub mod fault;
+pub mod fdt;
 pub mod heaprange;
 pub mod intc;
 pub mod mmu;

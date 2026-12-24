@@ -313,6 +313,8 @@ impl Report {
     /// Start a report. Gives the watchdog the longest time it has while
     /// the report is painted; [`Report::hold_then_stop`] ends it.
     pub fn start() -> Report {
+        // After a panic they are still on.
+        cpu::disable_irq();
         watchdog::set_timeout(watchdog::MAX_TIMEOUT_MS);
         let first = !REPORTING.load(Ordering::Relaxed);
         REPORTING.store(true, Ordering::Relaxed);

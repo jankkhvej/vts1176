@@ -32,7 +32,7 @@ use vts_setup::display::{self, Mode};
 use crate::files::{Files, Who};
 use crate::sd::Card;
 use crate::text::Line;
-use crate::{console, cpu, fdt, mmu, note, rng, timer, uart, watchdog};
+use crate::{boottags, console, cpu, mmu, note, rng, timer, uart, watchdog};
 
 /// How often the board is restarted after a power-on.
 pub const RESTARTS: u32 = 30;
@@ -77,7 +77,7 @@ fn blocks(ram_end: usize, reserved: Reserved) -> impl DoubleEndedIterator<Item =
 }
 
 fn ram_end(arm_ram_end: Option<u32>) -> Option<usize> {
-    Some((arm_ram_end? as usize).min(fdt::RAM_END))
+    Some((arm_ram_end? as usize).min(boottags::RAM_END))
 }
 
 /// The memory from here on, as words.
@@ -234,7 +234,8 @@ impl Examples {
         let read = || unsafe { core::ptr::read_volatile(line as *const [u32; LINE_WORDS]) };
         let found = read();
         cpu::clean_dcache(line, cpu::CACHE_LINE);
-        cpu::invalidate_dcache(line, cpu::CACHE_LINE);
+        // SAFETY: one whole line, just written back.
+        unsafe { cpu::invalidate_dcache(line, cpu::CACHE_LINE) };
         let now = read();
         let _ = write!(out, "; {line:#x}:");
         found.iter().for_each(|w| {
@@ -415,7 +416,7 @@ impl Watch {
             let (state, wrong) = judge(block, start, self.run);
             if state != State::Kept {
                 self.wrong += wrong;
-                let line = Examples::default().add(block, self.run, fdt::RAM_END);
+                let line = Examples::default().add(block, self.run, boottags::RAM_END);
                 self.line = self.line.take().or(line);
                 for (w, at) in block.iter_mut().zip((start..).step_by(4)) {
                     *w = word(self.run, at);

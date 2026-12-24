@@ -32,7 +32,7 @@
 
 extern crate alloc;
 
-mod atags;
+mod boottags;
 mod console;
 mod cpu;
 mod cryptobench;
@@ -44,7 +44,6 @@ mod exceptions;
 mod faulttest;
 mod fb;
 mod fbbench;
-mod fdt;
 mod files;
 mod heap;
 mod input;
@@ -74,6 +73,7 @@ use alloc::vec::Vec;
 use core::fmt::Write;
 use core::panic::PanicInfo;
 
+use vts_board::atags;
 use vts_board::fault::Exception;
 use vts_board::resetnote::{Phase, Reason, Record};
 use vts_board::wdog;
@@ -115,21 +115,8 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     note::set(Reason::Running(Phase::Boot));
     console::init_screen();
     // A device tree from the firmware stays out of the heap.
-    let reserved = fdt::extent(boot_tags);
-    // The firmware passes either an ATAG list or a device tree in r2.
-    let (kind, cmdline) = if fdt::is_fdt(boot_tags) {
-        ("device tree", fdt::bootargs(boot_tags))
-    } else {
-        match atags::cmdline(boot_tags) {
-            Some(c) => ("ATAGS", Some(c)),
-            // The firmware has been seen to pass r2 = 0; the ATAG list may
-            // still be at its standard place.
-            None => match atags::cmdline(atags::DEFAULT_ADDR) {
-                Some(c) => ("ATAGS found at 0x100", Some(c)),
-                None => ("no ATAGS or device tree", None),
-            },
-        }
-    };
+    let reserved = boottags::reserved(boot_tags);
+    let (kind, cmdline) = boottags::cmdline(boot_tags);
     let arg = |name| cmdline.and_then(|c| atags::arg(c, name));
     let ram_test = arg("vts.run") == Some("ram-test");
     if ram_test {

@@ -173,7 +173,7 @@ pub const START: usize = 16 << 20;
 /// [`init`], which must come later. Returns the number of bytes.
 pub fn clear(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> usize {
     let Some(end) = arm_ram_end else { return 0 };
-    let end = (end as usize).min(crate::fdt::RAM_END);
+    let end = (end as usize).min(crate::boottags::RAM_END);
     let mut cleared = 0;
     for (from, to) in around(START, end, PAGE as usize, reserved) {
         // SAFETY: whole pages of mapped RAM (see `init`), of which nothing is
@@ -190,7 +190,7 @@ pub fn clear(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> usiz
 /// Is the RAM that the heap gets in order? A quick look (`vts_board::ramsample`), after
 /// [`clear`] and before [`init`]. Returns how many samples were taken.
 pub fn sample(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> Result<usize, Bad> {
-    let ram_end = arm_ram_end.map_or(0, |end| (end as usize).min(crate::fdt::RAM_END));
+    let ram_end = arm_ram_end.map_or(0, |end| (end as usize).min(crate::boottags::RAM_END));
     let Some((start, end)) = heap_region(START, ram_end, PAGE as usize, reserved) else {
         return Ok(0);
     };
@@ -215,7 +215,7 @@ pub fn sample(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> Res
 pub fn init(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> Option<(usize, usize)> {
     // Not above the RAM the device-tree check covers (only QEMU's 512 MB
     // machine has more than the Pi 1's 256 MB).
-    let ram_end = (arm_ram_end? as usize).min(crate::fdt::RAM_END);
+    let ram_end = (arm_ram_end? as usize).min(crate::boottags::RAM_END);
     let (start, end) = heap_region(START, ram_end, PAGE as usize, reserved)?;
     HEAP.with(|h| {
         let block = core::ptr::slice_from_raw_parts_mut(start as *mut u8, end - start);

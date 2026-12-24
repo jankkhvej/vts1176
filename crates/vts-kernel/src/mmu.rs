@@ -9,7 +9,7 @@
 //! | `.text`                            | code      |
 //! | `.rodata`                          | read-only |
 //! | `.data`, `.bss`                    | data      |
-//! | each stack (guard page below it unmapped) | data |
+//! | each stack (guard below it unmapped) | data |
 //! | end of kernel .. end of ARM memory | data      |
 //! | GPU memory (framebuffer)           | uncached  |
 //! | peripherals                        | device    |
@@ -44,6 +44,7 @@ unsafe extern "C" {
     static __abt_stack_top: u8;
     static __irq_stack_bottom: u8;
     static __irq_stack_top: u8;
+    static __svc_guard: u8;
     static __svc_stack_bottom: u8;
     static __stack_top: u8;
     static __kernel_end: u8;
@@ -60,9 +61,10 @@ macro_rules! sym {
 /// addresses 0x7E00_0000 to 0x7EFF_FFFF).
 const PERIPHERAL_SIZE: u32 = 0x0100_0000;
 
-/// The guard page below the main (supervisor) stack, for the fault test.
-pub fn svc_guard_page() -> u32 {
-    sym!(__svc_stack_bottom) - mmu::PAGE
+/// The unmapped guard below the main (supervisor) stack, start and end, for
+/// the fault test.
+pub fn svc_guard() -> (u32, u32) {
+    (sym!(__svc_guard), sym!(__svc_stack_bottom))
 }
 
 /// Where the kernel and its stacks end.

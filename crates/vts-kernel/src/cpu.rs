@@ -40,10 +40,13 @@ pub fn clean_dcache(start: usize, len: usize) {
 }
 
 /// Drop the data cache lines holding `[start, start + len)`, so the CPU
-/// next reads what a DMA master wrote to RAM. Dirty data in those lines is
-/// lost: the range must cover whole lines that the CPU has not written to
-/// since the last [`clean_dcache`].
-pub fn invalidate_dcache(start: usize, len: usize) {
+/// next reads what a DMA master wrote to RAM.
+///
+/// # Safety
+///
+/// Dirty data in those lines is lost: the range must cover whole lines that
+/// the CPU has not written to since the last [`clean_dcache`].
+pub unsafe fn invalidate_dcache(start: usize, len: usize) {
     debug_assert!(start.is_multiple_of(CACHE_LINE) && len.is_multiple_of(CACHE_LINE));
     for line in lines(start, len) {
         // SAFETY: CP15 c7,c6,1 invalidates one line by address. The caller
