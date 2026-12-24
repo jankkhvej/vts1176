@@ -134,7 +134,7 @@ pub fn look(arm_ram_end: Option<u32>, reserved: Reserved) {
         console::Log,
         "ram-test: {} of {} KB kept, {} more ranges, looked for {} ms\r\n",
         survey.kept >> 10,
-        blocks(end, reserved).count() * (BLOCK * 4 >> 10),
+        blocks(end, reserved).count() * ((BLOCK * 4) >> 10),
         survey.more,
         (timer::now() - start) / 1000
     );
