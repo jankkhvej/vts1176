@@ -681,11 +681,10 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
         match str::from_utf8(&self.partial_utf8[..self.partial_utf8_len]) {
             // If the entire buffer is valid, use the first character and continue parsing.
             Ok(parsed) => {
-                let c = unsafe { parsed.chars().next().unwrap_unchecked() };
-                performer.print(c);
+                let len = Self::first_dispatch(performer, parsed);
 
                 self.partial_utf8_len = 0;
-                c.len_utf8() - old_bytes
+                len - old_bytes
             },
             Err(err) => {
                 let valid_bytes = err.valid_up_to();
@@ -693,15 +692,12 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
                 // utf8 character into `partial_utf8`. Since we only care about the
                 // first character, we just ignore the rest.
                 if valid_bytes > 0 {
-                    let c = unsafe {
-                        let parsed = str::from_utf8_unchecked(&self.partial_utf8[..valid_bytes]);
-                        parsed.chars().next().unwrap_unchecked()
-                    };
-
-                    performer.print(c);
+                    let parsed =
+                        unsafe { str::from_utf8_unchecked(&self.partial_utf8[..valid_bytes]) };
+                    let len = Self::first_dispatch(performer, parsed);
 
                     self.partial_utf8_len = 0;
-                    return valid_bytes - old_bytes;
+                    return len - old_bytes;
                 }
 
                 match err.error_len() {
@@ -718,6 +714,19 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
                 }
             },
         }
+    }
+
+    /// Handle only the first character, and return its length: the caller reads the others
+    /// again.
+    ///
+    /// Modified for VTS1176: upstream counted a second character that was complete in
+    /// `partial_utf8` as used, so it was lost (alacritty/vte issue 159), and it printed C1
+    /// controls that came in two parts (issue 156).
+    #[inline]
+    fn first_dispatch<P: Perform>(performer: &mut P, text: &str) -> usize {
+        let len = text.chars().next().map_or(0, char::len_utf8);
+        Self::ground_dispatch(performer, &text[..len]);
+        len
     }
 
     /// Handle ground dispatch of print/execute for all characters in a string.
@@ -1456,6 +1465,30 @@ mod tests {
         assert_eq!(dispatcher.dispatched.len(), 2);
         assert_eq!(dispatcher.dispatched[0], Sequence::Print('ĸ'));
         assert_eq!(dispatcher.dispatched[1], Sequence::Print('🎉'));
+    }
+
+    // VTS1176: new test.
+    #[test]
+    fn split_anywhere_is_the_same() {
+        // One-byte characters and line ends between longer ones, a C1 control (U+0085),
+        // a character of three bytes and one of four, and bytes that are no UTF-8.
+        const INPUT: &[u8] = "ń Щ ą\r\nż\u{85}ą €x🚀é\x1b[31mść!".as_bytes();
+        const BROKEN: &[u8] = b"\xC4\x85a\xFF \xE2\x82x\xC5\x84\xF0\x9F\n\xC5";
+
+        for input in [INPUT, BROKEN] {
+            let mut whole = Dispatcher::default();
+            Parser::new().advance(&mut whole, input);
+            for first in 0..=input.len() {
+                for second in first..=input.len() {
+                    let mut split = Dispatcher::default();
+                    let mut parser = Parser::new();
+                    for part in [&input[..first], &input[first..second], &input[second..]] {
+                        parser.advance(&mut split, part);
+                    }
+                    assert_eq!(split.dispatched, whole.dispatched, "{first} {second}");
+                }
+            }
+        }
     }
 
     #[test]
