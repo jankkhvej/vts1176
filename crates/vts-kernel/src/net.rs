@@ -250,22 +250,22 @@ impl Network {
         self.next_poll = 0;
     }
 
-    /// Start the stack once there is a random seed for its ports and sequence
-    /// numbers.
-    ///
-    /// The stack's own generator is a simple one: who sees enough of its
-    /// numbers can compute the seed. So the seed is made for this and used
-    /// for nothing else.
+    /// Start the stack once there are random numbers for its ports, ids and
+    /// sequence numbers. They come from a generator of its own.
     fn start(&mut self, random: &mut Random) {
-        let mut seed = [0; 8];
-        if random.fill(&mut seed).is_err() {
+        let Ok(mut generator) = random.generator() else {
             return;
-        }
+        };
+        let numbers = move || {
+            let mut number = [0; 4];
+            generator.fill(&mut number);
+            u32::from_le_bytes(number)
+        };
         let Some(pool) = take_packets() else {
             self.off = true;
             return;
         };
-        let mut stack = Stack::new(pool, u64::from_le_bytes(seed));
+        let mut stack = Stack::with_random(pool, Box::new(numbers));
         let port = Box::new(Port(self.queues.clone()));
         let Ok(iface) = stack.add_iface(port) else {
             let _ = write!(console::Log, "network: off, the stack refused it\r\n");

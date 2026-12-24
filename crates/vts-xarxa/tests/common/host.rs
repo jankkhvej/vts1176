@@ -59,6 +59,10 @@ pub struct Setup {
     pub seed: u64,
 }
 
+fn pool() -> &'static mut AllocPool<1514> {
+    Box::leak(Box::new(AllocPool::new(64)))
+}
+
 pub struct Host {
     pub s: Stack<'static>,
     pub i: IfaceHandle,
@@ -69,8 +73,22 @@ pub struct Host {
 }
 impl Host {
     pub fn new(c: Setup) -> Self {
+        Self::with_stack(c, Stack::new(pool(), c.seed))
+    }
+    /// With DHCP, and numbers from this source.
+    pub fn with_random(random: Box<dyn FnMut() -> u32>) -> Self {
+        let c = Setup {
+            mac: MAC,
+            host: 1,
+            auto: true,
+            rx: 16384,
+            tx: 16384,
+            seed: 0,
+        };
+        Self::with_stack(c, Stack::with_random(pool(), random))
+    }
+    fn with_stack(c: Setup, mut s: Stack<'static>) -> Self {
         let w = Wire::default();
-        let mut s = Stack::new(Box::leak(Box::new(AllocPool::<1514>::new(64))), c.seed);
         let i = s
             .add_iface(Box::new(Dev {
                 wire: w.clone(),

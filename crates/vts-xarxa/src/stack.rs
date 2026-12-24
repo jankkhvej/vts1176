@@ -538,11 +538,20 @@ impl<'d> Stack<'d> {
     /// [`StaticPool`](crate::StaticPool). The pool belongs to this stack alone.
     ///
     /// `random_seed` seeds the stack's PRNG, which picks TCP initial sequence
-    /// numbers and ephemeral ports. This should be random, or at least different
-    /// at every boot.
+    /// numbers and ephemeral ports. Its numbers can be predicted, so this is for
+    /// tests; see [`with_random`](Self::with_random).
     pub fn new<P: Pool + 'static>(pool: &'static mut P, random_seed: u64) -> Self {
         let pool: &'static P = pool;
-        Self::new_inner(Buffers::new(pool), pool.buf_capacity(), random_seed)
+        Self::new_inner(Buffers::new(pool), pool.buf_capacity(), Rand::new(random_seed))
+    }
+
+    /// Create a network stack that takes all its random numbers from `random`:
+    /// ports, sequence numbers and ids that others must not be able to predict.
+    ///
+    /// Added for VTS1176.
+    pub fn with_random<P: Pool + 'static>(pool: &'static mut P, random: alloc::boxed::Box<dyn FnMut() -> u32>) -> Self {
+        let pool: &'static P = pool;
+        Self::new_inner(Buffers::new(pool), pool.buf_capacity(), Rand::Source(random))
     }
 
     /// A buffer from the stack's own pool holding `bytes`, for tests that hand
@@ -561,13 +570,10 @@ impl<'d> Stack<'d> {
     #[cfg(test)]
     #[allow(dead_code)] // which builds use it depends on the features
     pub(crate) fn new_shared<P: Pool + 'static>(pool: &'static P, random_seed: u64) -> Self {
-        Self::new_inner(Buffers::new(pool), pool.buf_capacity(), random_seed)
+        Self::new_inner(Buffers::new(pool), pool.buf_capacity(), Rand::new(random_seed))
     }
 
-    fn new_inner(buffers: Buffers, buf_capacity: usize, random_seed: u64) -> Self {
-        #[allow(unused_mut)]
-        let mut rand = Rand::new(random_seed);
-
+    fn new_inner(buffers: Buffers, buf_capacity: usize, rand: Rand) -> Self {
         Self {
             inner: StackInner {
                 buffers,
@@ -2111,6 +2117,11 @@ impl StackInner {
 
         if let Some(lladdr) = lladdr {
             if !lladdr.is_unicast() || !target_addr.x_is_unicast() {
+                return;
+            }
+            // Modified for VTS1176: RFC 4861 §7.2.3, a question about somebody
+            // else's address must be ignored, so nothing is learned from it.
+            if !iface.has_ip_addr(target_addr.into()) {
                 return;
             }
             self.fill_neighbor(iface, IpAddr::V6(src_addr), lladdr, now);
