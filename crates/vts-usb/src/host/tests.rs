@@ -8,6 +8,8 @@ use std::collections::VecDeque;
 use std::vec;
 use std::vec::Vec;
 
+mod liar;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum What {
     Hub(u8),
@@ -48,6 +50,8 @@ struct Dev {
     naks: u32,
     resets: u32,
     net: Box<NetDev>,
+    /// Answers anything.
+    liar: Option<liar::Liar>,
 }
 
 /// The network side of an adapter.
@@ -132,6 +136,7 @@ impl Bus {
             naks: 0,
             resets: 0,
             net: Box::default(),
+            liar: None,
         });
         let i = self.devs.len() - 1;
         self.set_plugged(i, true);
@@ -174,6 +179,9 @@ impl Bus {
         d.net.regs.cable = cable;
         d.net.toggles = [None; 2];
         d.ports.fill((false, false, 0));
+        if let Some(l) = &mut d.liar {
+            l.addresses = vec![0];
+        }
     }
 
     fn child(&self, hub: Option<(usize, u8)>) -> Option<usize> {
@@ -356,7 +364,10 @@ impl Bus {
         in_len: usize,
     ) -> (Outcome, Vec<u8>) {
         let answering: Vec<usize> = (0..self.devs.len())
-            .filter(|&i| self.devs[i].address == ep.address && self.reachable(i))
+            .filter(|&i| {
+                let d = &self.devs[i];
+                d.address == ep.address && d.liar.is_none() && self.reachable(i)
+            })
             .collect();
         let [i] = answering[..] else {
             assert!(
@@ -585,6 +596,19 @@ impl Controller for Bus {
             }
             return true;
         }
+        // Where nobody else answers.
+        let taken = |d: &Dev| d.liar.is_none() && d.address == ep.address && d.plugged;
+        if !self.devs.iter().any(taken)
+            && let Some(i) = (0..self.devs.len()).find(|&i| {
+                let liar = self.devs[i].liar.as_ref();
+                liar.is_some_and(|l| l.addresses.contains(&ep.address)) && self.reachable(i)
+            })
+            && let Some(liar) = &mut self.devs[i].liar
+        {
+            (self.moved[ch], self.result[ch], self.data[ch]) =
+                liar.answer(ep, dir, pid, out, in_len);
+            return true;
+        }
         let (outcome, data) = self.transfer(ep, dir, pid, out, in_len);
         self.result[ch] = Some(outcome);
         self.data[ch] = data;
@@ -634,13 +658,17 @@ impl World {
 
     fn run_ms(&mut self, ms: u64) {
         for _ in 0..ms * 4 {
-            self.now += 250;
-            self.host.poll(self.now, &mut self.bus);
-            self.events
-                .extend(core::iter::from_fn(|| self.host.event()));
-            self.keys
-                .extend(core::iter::from_fn(|| self.host.key()).map(|k| (k.usage, k.pressed)));
+            self.poll();
         }
+    }
+
+    fn poll(&mut self) {
+        self.now += 250;
+        self.host.poll(self.now, &mut self.bus);
+        self.events
+            .extend(core::iter::from_fn(|| self.host.event()));
+        self.keys
+            .extend(core::iter::from_fn(|| self.host.key()).map(|k| (k.usage, k.pressed)));
     }
 
     fn attached(&self) -> Vec<(At, Role)> {
@@ -723,6 +751,39 @@ fn keyboard_behind_a_full_speed_hub_behind_the_board_hub() {
     w.run_ms(300);
     assert_eq!(w.host.keyboards(), 1);
     assert_eq!(w.failures(), 0);
+}
+
+/// The keyboard gets the lower address, which another device had before.
+#[test]
+fn pulling_a_hub_that_came_before_its_keyboard() {
+    // Whichever of the two is missed first.
+    for ms in 0..110 {
+        let (mut w, hub, k) = board();
+        let disk = 1;
+        let inner = w.bus.plug(What::Hub(4), Speed::High, Some((hub, 2)));
+        w.run_ms(1000);
+        w.bus.set_plugged(disk, false);
+        w.run_ms(300);
+        w.bus.plug(What::Keyboard, Speed::Low, Some((inner, 1)));
+        w.run_ms(1000 + ms);
+        let [.., (At::Hub(address, 1), Role::Keyboard)] = w.attached()[..] else {
+            panic!("{:?}", w.attached());
+        };
+        let on_it = |d: &Option<Device>| d.is_some_and(|d| d.at == At::Hub(address, 1));
+        let keyboard = w.host.devices.iter().position(on_it).unwrap();
+        assert!(keyboard < usize::from(address) - 1);
+        w.bus.set_plugged(inner, false);
+        w.run_ms(1000);
+        assert_eq!(w.host.keyboards(), 1, "pulled after {ms} ms");
+        // Others can still be plugged in, and the first one works.
+        w.bus.set_plugged(disk, true);
+        w.run_ms(1000);
+        assert_eq!(w.host.devices.iter().flatten().count(), 3);
+        a(&mut w.bus, k);
+        w.run_ms(50);
+        assert_eq!(w.keys, [(4, true), (4, false)]);
+        assert_eq!(w.failures(), 0, "pulled out, not failed");
+    }
 }
 
 #[test]
@@ -847,6 +908,23 @@ fn naks_only_slow_a_control_transfer_down() {
             ..
         }
     )));
+}
+
+#[test]
+fn a_hub_too_many_in_a_row_is_refused() {
+    let mut w = World::new();
+    let mut at = None;
+    for _ in 0..=MAX_DEPTH + 1 {
+        at = Some((w.bus.plug(What::Hub(1), Speed::High, at), 1));
+    }
+    w.run_ms(5000);
+    assert_eq!(w.attached().len(), MAX_DEPTH + 1);
+    let last = w.events.iter().rev().find_map(|e| match e {
+        Event::Failed { at, why, .. } => Some((*at, *why)),
+        _ => None,
+    });
+    let place = At::Hub(MAX_DEPTH as u8 + 1, 1);
+    assert_eq!(last, Some((place, Failure::NoRoom)));
 }
 
 #[test]
@@ -984,6 +1062,31 @@ fn keyboard_that_refuses_lights_still_types() {
     assert_eq!(w.events.iter().filter(asked).count(), 1, "asked once");
 }
 
+/// A hub that stops answering while it resets a port is asked twice: how it went, and to switch
+/// the port off. Both wait until the time for a request is over.
+#[test]
+fn keyboards_get_a_turn_between_requests_without_an_answer() {
+    let (mut w, hub, k) = board();
+    let inner = w.bus.plug(What::Hub(4), Speed::Full, Some((hub, 2)));
+    w.bus.plug(What::Disk, Speed::Full, Some((inner, 4)));
+    while !matches!(w.host.job, Job::Request(Step::ResetStatus))
+        || w.host.at != At::Hub(w.bus.devs[inner].address, 4)
+    {
+        w.poll();
+    }
+    w.bus.devs[inner].silent = true;
+    let mut since = w.now;
+    for _ in 0..3000 * 4 {
+        let reports = &mut w.bus.devs[k].reports;
+        if reports.is_empty() {
+            reports.push_back([0; 8]);
+            since = w.now;
+        }
+        w.poll();
+        assert!(w.now - since < CONTROL_TIMEOUT_US + 50 * MS);
+    }
+}
+
 #[test]
 fn translator_buffer_is_cleared_once_an_endpoint_is_given_up() {
     // Answers nothing, or its transfers never end.
@@ -993,7 +1096,7 @@ fn translator_buffer_is_cleared_once_an_endpoint_is_given_up() {
         w.bus.devs[k].silent = silent;
         w.bus.devs[k].dead = !silent;
         while w.failures() == 0 {
-            w.run_ms(1);
+            w.poll();
         }
         w.bus.devs[k].silent = false;
         w.bus.devs[k].dead = false;
