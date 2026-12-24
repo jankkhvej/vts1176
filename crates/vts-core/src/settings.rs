@@ -6,6 +6,11 @@
 //! a line that makes no sense is reported ([`Problem`]) and its setting keeps
 //! the default. The settings borrow from the file's text, so there is no
 //! heap in here. An example with every key is `boot/terminal.example.toml`.
+// The data come from outside: no index or number without a check, or a reason.
+#![cfg_attr(
+    not(test),
+    warn(clippy::cast_possible_truncation, clippy::indexing_slicing)
+)]
 
 use core::fmt::{self, Write};
 use core::net::{IpAddr, Ipv4Addr};
@@ -117,7 +122,8 @@ impl Layouts {
     }
 
     pub fn as_slice(&self) -> &[Layout] {
-        &self.list[..self.len]
+        // `len` is never larger.
+        self.list.get(..self.len).unwrap_or(&self.list)
     }
 }
 
@@ -291,7 +297,7 @@ pub fn parse(file: &[u8]) -> (Settings<'_>, Problems<'_>) {
             report(Kind::NotUnderstood, "", "");
             continue;
         };
-        if seen[..seen_len].contains(&(section, key)) {
+        if seen.iter().take(seen_len).any(|s| *s == (section, key)) {
             report(Kind::Twice, section, key);
             continue;
         }
@@ -310,7 +316,7 @@ pub fn parse(file: &[u8]) -> (Settings<'_>, Problems<'_>) {
     }
 
     // Not if the line is there and was reported already.
-    let absent = |key| !seen[..seen_len].contains(&("host", key));
+    let absent = |key| !seen.iter().take(seen_len).any(|s| *s == ("host", key));
     let host = &settings.host;
     let missing = match (host.name, host.user) {
         (Some(_), None) => "user",
@@ -422,7 +428,10 @@ impl<'a> Settings<'a> {
             ("terminal", "cursor_blink") => put(&mut self.cursor.blinking, value.boolean()),
             ("terminal", "screen_off") => {
                 let minutes = value.number().filter(|n| *n <= MAX_SCREEN_OFF);
-                put(&mut self.screen_off, minutes.map(|n| n as u16))
+                put(
+                    &mut self.screen_off,
+                    minutes.and_then(|n| n.try_into().ok()),
+                )
             }
             ("keyboard", "switch") => put(
                 &mut self.switch,
@@ -435,8 +444,8 @@ impl<'a> Settings<'a> {
             }
             ("colors", "foreground") => put(&mut self.theme.foreground, value.color()),
             ("colors", "background") => put(&mut self.theme.background, value.color()),
-            ("colors", key) => match ansi_index(key) {
-                Some(i) => put(&mut self.theme.ansi[i], value.color()),
+            ("colors", key) => match ansi_index(key).and_then(|i| self.theme.ansi.get_mut(i)) {
+                Some(color) => put(color, value.color()),
                 None => return Set::UnknownKey,
             },
             ("network", "address") => put_some(&mut self.network.address, value.cidr()),
@@ -469,7 +478,7 @@ fn put_some<T>(place: &mut Option<T>, value: Option<T>) -> bool {
 /// `color0` to `color15`, as kitty calls them.
 fn ansi_index(key: &str) -> Option<usize> {
     let digits = key.strip_prefix("color")?;
-    number(digits).map(|n| n as usize).filter(|n| *n < 16)
+    number(digits).map(|n| n as usize)
 }
 
 enum Value<'a> {
@@ -503,7 +512,7 @@ impl<'a> Value<'a> {
 
     fn list(&self) -> Option<&[&'a str]> {
         match self {
-            Value::List(items, len) => Some(&items[..*len]),
+            Value::List(items, len) => items.get(..*len),
             _ => None,
         }
     }
@@ -564,7 +573,7 @@ impl<'a> Value<'a> {
         let (address, prefix) = self.text()?.split_once('/')?;
         let prefix = number(prefix).filter(|n| (1..=32).contains(n))?;
         let address = Value::Text(address).ipv4()?;
-        Some((address, prefix as u8))
+        Some((address, prefix.try_into().ok()?))
     }
 
     fn dns(&self) -> Option<[Option<IpAddr>; MAX_DNS]> {

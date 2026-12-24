@@ -11,6 +11,10 @@ pub(crate) fn long_response(words: [u32; 4]) -> u128 {
     raw << 8
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the bits above are not wanted"
+)]
 fn bits(reg: u128, at: u32, len: u32) -> u32 {
     (reg >> at) as u32 & ((1 << len) - 1)
 }
@@ -39,10 +43,8 @@ pub(crate) fn blocks(csd: u128) -> Option<u32> {
 /// The product name in the CID register, five characters. Anything but
 /// printable ASCII becomes `?`.
 pub(crate) fn name(cid: u128) -> [u8; 5] {
-    core::array::from_fn(|i| {
-        let c = bits(cid, 96 - 8 * i as u32, 8) as u8;
-        if matches!(c, 0x20..0x7f) { c } else { b'?' }
-    })
+    let [_, _, _, name @ .., _, _, _, _, _, _, _, _] = cid.to_be_bytes();
+    name.map(|c| if matches!(c, 0x20..0x7f) { c } else { b'?' })
 }
 
 #[cfg(test)]

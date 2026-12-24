@@ -18,6 +18,11 @@
 //! If it is taken out during one, that job ends with an error.
 
 #![no_std]
+// The data come from outside: no index or number without a check, or a reason.
+#![cfg_attr(
+    not(test),
+    warn(clippy::cast_possible_truncation, clippy::indexing_slicing)
+)]
 #![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
 #![forbid(unsafe_code)]
 

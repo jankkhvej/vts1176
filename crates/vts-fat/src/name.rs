@@ -18,7 +18,7 @@ pub struct Name {
 
 impl Name {
     fn chars(&self) -> impl Iterator<Item = char> + '_ {
-        let units = self.units[..usize::from(self.len)].iter().copied();
+        let units = self.units.iter().take(self.len.into()).copied();
         char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
     }
 
@@ -46,7 +46,7 @@ impl fmt::Debug for Name {
 
 /// A long name while its entries are read, the last part first.
 pub(crate) struct Long {
-    units: [u16; PER_ENTRY * MAX_PARTS],
+    units: [[u16; PER_ENTRY]; MAX_PARTS],
     /// How many parts the name has; 0 when there is none, or a damaged one.
     parts: usize,
     /// The number of the part read last.
@@ -57,7 +57,7 @@ pub(crate) struct Long {
 impl Long {
     pub(crate) fn new() -> Self {
         Long {
-            units: [0; PER_ENTRY * MAX_PARTS],
+            units: [[0; PER_ENTRY]; MAX_PARTS],
             parts: 0,
             part: 0,
             checksum: 0,
@@ -78,35 +78,35 @@ impl Long {
             self.parts = 0;
         }
         // The type (12) is 0 for names.
-        if !(1..=MAX_PARTS).contains(&number) || raw[12] != 0 {
+        let part = number.checked_sub(1).and_then(|i| self.units.get_mut(i));
+        let Some(part) = part.filter(|_| self.parts != 0 && raw[12] == 0) else {
             self.parts = 0;
-        }
-        if self.parts == 0 {
             return;
-        }
+        };
         self.part = number;
-        let part = &mut self.units[(number - 1) * PER_ENTRY..][..PER_ENTRY];
-        for (unit, at) in part.iter_mut().zip(places()) {
-            *unit = u16::from_le_bytes([raw[at], raw[at + 1]]);
+        let bytes = [&raw[1..11], &raw[14..26], &raw[28..]];
+        let units = bytes.iter().flat_map(|b| b.as_chunks().0);
+        for (to, unit) in part.iter_mut().zip(units) {
+            *to = u16::from_le_bytes(*unit);
         }
     }
 
     /// The name for the short entry that has come: the long one if all of it
     /// was there and is about this entry. Also returns how many parts that one has.
     pub(crate) fn finish(&self, raw: &[u8; 32]) -> (Name, usize) {
-        let all = &self.units[..self.parts * PER_ENTRY];
-        let len = all.iter().position(|u| *u == 0).unwrap_or(all.len());
+        let all = self.units.get(..self.parts).unwrap_or(&[]).as_flattened();
+        let text = all.split(|u| *u == 0).next().unwrap_or(all);
+        // At most 255.
+        let len = u8::try_from(text.len()).unwrap_or(0);
         let ours = self.parts != 0 && self.part == 1 && self.checksum == checksum(raw);
-        if !ours || !(1..=MAX).contains(&len) {
+        if !ours || len == 0 {
             return (short_name(raw), 0);
         }
         let mut units = [0; MAX];
-        units[..len].copy_from_slice(&all[..len]);
-        let name = Name {
-            units,
-            len: len as u8,
-        };
-        (name, self.parts)
+        for (to, unit) in units.iter_mut().zip(text) {
+            *to = *unit;
+        }
+        (Name { units, len }, self.parts)
     }
 }
 
@@ -122,8 +122,8 @@ fn places() -> impl Iterator<Item = usize> {
 
 /// Of the short name, the first 11 bytes.
 fn checksum(raw: &[u8]) -> u8 {
-    raw[..11]
-        .iter()
+    raw.iter()
+        .take(11)
         .fold(0u8, |sum, b| sum.rotate_right(1).wrapping_add(*b))
 }
 
@@ -133,8 +133,10 @@ fn short_name(raw: &[u8; 32]) -> Name {
         len: 0,
     };
     let mut push = |c: u8| {
-        name.units[usize::from(name.len)] = u16::from(c);
-        name.len += 1;
+        if let Some(unit) = name.units.get_mut(usize::from(name.len)) {
+            *unit = u16::from(c);
+            name.len += 1;
+        }
     };
     // Windows notes in this byte that a part is all in lower case, instead of
     // writing a long name.
@@ -143,7 +145,7 @@ fn short_name(raw: &[u8; 32]) -> Name {
         if lower == 0x10 && len != 0 {
             push(b'.');
         }
-        for &b in &part[..len] {
+        for &b in part.iter().take(len) {
             push(match b {
                 // The code page is not known.
                 0x05 | 0x80.. => b'_',
@@ -175,6 +177,10 @@ fn is_short_char(b: u8) -> bool {
 
 /// The short name for a new file: number 0 is the name itself, if it
 /// has the form of a short one, the others are like `TERMIN~1.TOM`.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`room` is at most 8, and so is `len` in the rest"
+)]
 pub(crate) fn alias(name: &str, number: u32) -> Option<[u8; 11]> {
     let (stem, extension) = name.rsplit_once('.').unwrap_or((name, ""));
     let mut raw = [b' '; 11];
@@ -229,6 +235,11 @@ pub(crate) fn parts(name: &str, short: &[u8; 11]) -> usize {
 }
 
 /// Fill in the parts of a long name, in the order of the directory.
+#[expect(clippy::indexing_slicing, reason = "`places` are inside an entry")]
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a name has at most 20 parts"
+)]
 pub(crate) fn write_long(name: &str, alias: &[u8; 11], out: &mut [[u8; 32]]) {
     let count = out.len();
     for (i, raw) in out.iter_mut().rev().enumerate() {

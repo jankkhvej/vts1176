@@ -17,6 +17,11 @@
 //! was copied.
 
 #![no_std]
+// The data come from outside: no index or number without a check, or a reason.
+#![cfg_attr(
+    not(test),
+    warn(clippy::cast_possible_truncation, clippy::indexing_slicing)
+)]
 #![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
 #![forbid(unsafe_code)]
 
@@ -26,7 +31,8 @@ pub mod regs;
 use regs::*;
 
 /// Bytes in a block. Cards count in these, whatever their own block size.
-pub const BLOCK: usize = 512;
+pub const BLOCK: usize = BLOCK_BYTES as usize;
+const BLOCK_BYTES: u32 = 512;
 /// The most blocks that one read can fetch (the controller's counter).
 pub const MAX_BLOCKS: usize = 0xffff;
 
@@ -412,6 +418,10 @@ impl<R: Regs> Sd<R> {
         self.enter(State::Lines(next), now + CONTROLLER_US);
     }
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the controller counts at most 65535 blocks"
+    )]
     fn send(&mut self, step: Step) {
         const PLAIN: u32 = CMD_RESPONSE_48 | CMD_CHECK_CRC | CMD_CHECK_INDEX;
         const BUSY: u32 = CMD_RESPONSE_48_BUSY | CMD_CHECK_CRC | CMD_CHECK_INDEX;
@@ -433,15 +443,15 @@ impl<R: Regs> Sd<R> {
             Step::PullUpPrefix | Step::WidthPrefix => (55, card, PLAIN),
             Step::PullUp => (42, 0, PLAIN),
             Step::Width => (6, 2, PLAIN),
-            Step::BlockLength => (16, BLOCK as u32, PLAIN),
+            Step::BlockLength => (16, BLOCK_BYTES, PLAIN),
             Step::Transfer => {
                 let r = self.transfer;
-                self.set(BLKSIZECNT, (r.count as u32) << 16 | BLOCK as u32);
+                self.set(BLKSIZECNT, (r.count as u32) << 16 | BLOCK_BYTES);
                 let at = if self.info.high_capacity {
                     r.first
                 } else {
                     // Such a card has at most 4 GB.
-                    r.first.wrapping_mul(BLOCK as u32)
+                    r.first.wrapping_mul(BLOCK_BYTES)
                 };
                 let data = PLAIN | CMD_IS_DATA;
                 match r.count {
