@@ -2,8 +2,8 @@
 //!
 //! The reset note (note.rs) has to be where the start of the firmware does not destroy it.
 //! And on the BCM2835 the ARM's accesses go through the GPU's L2 cache of 128 KB by default
-//! (`disable_l2cache` in the documentation of `config.txt`), so what was written last might
-//! be lost, too. (It is not: board, 24 Dec 2026, see docs/brief.md.)
+//! (`disable_l2cache` in the documentation of `config.txt`): what is written to a line that
+//! this cache holds is lost at a reset (board, 24 Dec 2026, see docs/brief.md).
 //!
 //! So each boot looks at the RAM before anything is cleared (`look`), and at its end fills
 //! all of it with a pattern and restarts the board (`run`). After [`RESTARTS`] restarts,

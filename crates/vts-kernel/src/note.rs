@@ -3,8 +3,8 @@
 //!
 //! Kept in two copies at fixed addresses that the firmware leaves alone while it starts
 //! (measured on the board with `vts.run=ram-test`, see ramtest.rs). It does write to the
-//! RAM up to 4 MB, where the kernel is, and here and there from 16 MB to 20 MB. The boot
-//! log says which copies were found.
+//! RAM up to 4 MB, where the kernel is, and something writes here and there from 16 MB to
+//! 144 MB during a restart. The boot log says which copies were found.
 
 use core::ptr::{read_volatile, write_volatile};
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
