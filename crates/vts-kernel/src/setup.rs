@@ -99,7 +99,10 @@ impl Setup {
 
     /// The menu's screen, if that is what the user sees.
     pub fn screen(&mut self) -> Option<&mut dyn Screen> {
-        self.open.as_mut().map(|o| &mut o.screen as &mut dyn Screen)
+        match &mut self.open {
+            Some(open) => Some(&mut open.screen),
+            None => None,
+        }
     }
 
     /// The bytes of one key.
