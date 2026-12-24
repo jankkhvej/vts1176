@@ -68,6 +68,12 @@ cost is a larger crate tree and about twice the memory, both acceptable on a
 - Known difference kept as is: `vte` 0.15 reads SGR 21 as "not bold"; ECMA-48
   and xterm define it as double underline. `CSI 4:2 m` gives a double
   underline.
+- After a run of all vttest menus (24 Dec 2026, issue #169): soft reset
+  (DECSTR), the alternate screen modes 47, 1047 and 1048, and DECCOLM only
+  after mode 40 has allowed it, as in xterm. `tput init` for
+  `xterm-256color` sends `CSI ? 3 l`, which cleared the screen. When it is
+  allowed, DECCOLM still only clears the screen and resets the margins; the
+  width stays. Upstream does that without mode 40.
 
 ## Running vttest in the harness
 
@@ -75,7 +81,9 @@ The harness grid does not change width on DECCOLM, so vttest must be told
 the real geometry, `LINESxMIN.MAX` columns. For the default 128x48 window:
 `vttest 48x128.128`; with `--cols 80 --rows 24`: `vttest 24x80.80`. With
 vttest's default `24x80.132` the 132-column screens of menu 1 are drawn
-wrongly.
+wrongly, and the bottom `+` line of the 80-column frame lands too far to the
+right: vttest never asks for the size and counts on a right margin at column
+80. The same is true on the board.
 
 The harness can also run vttest without a window: `vts-desktop --script
 crates/vts-desktop/scripts/vttest-1-2.vts --out DIR` types the menu choices

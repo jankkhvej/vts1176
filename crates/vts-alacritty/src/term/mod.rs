@@ -1,7 +1,8 @@
 // Modified for VTS1176: builds without std (core and alloc only); CUU/CUD stop at the scroll
 // region margins; DECSCNM (reverse screen) is tracked as a mode; blinking text; scrollback can
 // be dropped to free memory; fixes from upstream master (keyboard mode stack, ED 1); CBT stops
-// when no tab stop is left. Changes are marked inline (the doc test's crate path too).
+// when no tab stop is left; DECSTR; DECCOLM only after mode 40; modes 47, 1047 and 1048. Changes
+// are marked inline (the doc test's crate path too).
 //! Exports the `Term` type which is a high-level API for the Grid.
 
 use alloc::borrow::ToOwned;
@@ -89,6 +90,8 @@ bitflags! {
         const REVERSE_SCREEN          = 1 << 23;
         /// Added for VTS1176: a synchronized update is open (mode 2026).
         const SYNC_UPDATE             = 1 << 24;
+        /// Added for VTS1176: the host may use DECCOLM (mode 40, off by default as in xterm).
+        const ALLOW_COLUMN_MODE       = 1 << 25;
         const MOUSE_MODE              = Self::MOUSE_REPORT_CLICK.bits() | Self::MOUSE_MOTION.bits() | Self::MOUSE_DRAG.bits();
         const KITTY_KEYBOARD_PROTOCOL = Self::DISAMBIGUATE_ESC_CODES.bits()
                                       | Self::REPORT_EVENT_TYPES.bits()
@@ -773,6 +776,22 @@ impl<T> Term<T> {
             self.inactive_grid.reset_region(..);
         }
 
+        self.swap_grids();
+    }
+
+    /// Show the alternate or the primary screen, for modes 47 and 1047: both screens share the
+    /// cursor, and nothing is saved or cleared.
+    ///
+    /// Added for VTS1176.
+    fn show_alt(&mut self, alt: bool) {
+        if self.mode.contains(TermMode::ALT_SCREEN) != alt {
+            self.inactive_grid.cursor = self.grid.cursor.clone();
+            self.swap_grids();
+        }
+    }
+
+    /// The part of [`Term::swap_alt`] that [`Term::show_alt`] needs, too.
+    fn swap_grids(&mut self) {
         mem::swap(&mut self.keyboard_mode_stack, &mut self.inactive_keyboard_mode_stack);
         let keyboard_mode =
             self.keyboard_mode_stack.last().copied().unwrap_or(KeyboardModes::NO_MODE).into();
@@ -890,6 +909,11 @@ impl<T> Term<T> {
     where
         T: EventListener,
     {
+        // Modified for VTS1176: `tput init` sends `CSI ? 3 l` and must not clear the screen.
+        if !self.mode.contains(TermMode::ALLOW_COLUMN_MODE) {
+            return;
+        }
+
         // Setting 132 column font makes no sense, but run the other side effects.
         // Clear scrolling region.
         self.set_scrolling_region(1, None);
@@ -1973,6 +1997,27 @@ impl<T: EventListener> Handler for Term<T> {
         self.mark_fully_damaged();
     }
 
+    /// DECSTR, as in the VT510 manual (table 5-9). As in xterm, autowrap goes on and the cursor
+    /// gets its default style. The text and the position of the cursor stay.
+    ///
+    /// Added for VTS1176.
+    fn soft_reset(&mut self) {
+        trace!("Soft reset");
+        self.mode.remove(
+            TermMode::INSERT | TermMode::ORIGIN | TermMode::APP_CURSOR | TermMode::APP_KEYPAD,
+        );
+        self.mode.insert(TermMode::SHOW_CURSOR | TermMode::LINE_WRAP);
+        self.scroll_region = Line(0)..Line(self.screen_lines() as i32);
+        self.active_charset = Default::default();
+        self.grid.cursor.charsets = Default::default();
+        self.terminal_attribute(Attr::Reset);
+        self.set_cursor_style(None);
+
+        self.grid.saved_cursor = self.grid.cursor.clone();
+        self.grid.saved_cursor.point = Point::default();
+        self.grid.saved_cursor.input_needs_wrap = false;
+    }
+
     #[inline]
     fn reverse_index(&mut self) {
         trace!("Reversing index");
@@ -2073,6 +2118,12 @@ impl<T: EventListener> Handler for Term<T> {
                     self.swap_alt();
                 }
             },
+            // Added for VTS1176: modes 40, 47, 1047 and 1048.
+            NamedPrivateMode::AllowColumnMode => self.mode.insert(TermMode::ALLOW_COLUMN_MODE),
+            NamedPrivateMode::AlternateScreen | NamedPrivateMode::AlternateScreenClear => {
+                self.show_alt(true);
+            },
+            NamedPrivateMode::SaveCursor => self.save_cursor_position(),
             NamedPrivateMode::ShowCursor => self.mode.insert(TermMode::SHOW_CURSOR),
             NamedPrivateMode::CursorKeys => self.mode.insert(TermMode::APP_CURSOR),
             // Mouse protocols are mutually exclusive.
@@ -2143,6 +2194,16 @@ impl<T: EventListener> Handler for Term<T> {
                     self.swap_alt();
                 }
             },
+            // Added for VTS1176: modes 40, 47, 1047 and 1048.
+            NamedPrivateMode::AllowColumnMode => self.mode.remove(TermMode::ALLOW_COLUMN_MODE),
+            NamedPrivateMode::AlternateScreen => self.show_alt(false),
+            NamedPrivateMode::AlternateScreenClear => {
+                if self.mode.contains(TermMode::ALT_SCREEN) {
+                    self.grid.reset_region(..);
+                }
+                self.show_alt(false);
+            },
+            NamedPrivateMode::SaveCursor => self.restore_cursor_position(),
             NamedPrivateMode::ShowCursor => self.mode.remove(TermMode::SHOW_CURSOR),
             NamedPrivateMode::CursorKeys => self.mode.remove(TermMode::APP_CURSOR),
             NamedPrivateMode::ReportMouseClicks => {
@@ -2207,7 +2268,9 @@ impl<T: EventListener> Handler for Term<T> {
                 NamedPrivateMode::UrgencyHints => {
                     self.mode.contains(TermMode::URGENCY_HINTS).into()
                 },
-                NamedPrivateMode::SwapScreenAndSetRestoreCursor => {
+                NamedPrivateMode::AlternateScreen
+                | NamedPrivateMode::AlternateScreenClear
+                | NamedPrivateMode::SwapScreenAndSetRestoreCursor => {
                     self.mode.contains(TermMode::ALT_SCREEN).into()
                 },
                 NamedPrivateMode::BracketedPaste => {
@@ -2215,7 +2278,13 @@ impl<T: EventListener> Handler for Term<T> {
                 },
                 // Modified for VTS1176: the mode is kept here, as nothing is buffered.
                 NamedPrivateMode::SyncUpdate => self.mode.contains(TermMode::SYNC_UPDATE).into(),
-                NamedPrivateMode::ColumnMode => ModeState::NotSupported,
+                NamedPrivateMode::AllowColumnMode => {
+                    self.mode.contains(TermMode::ALLOW_COLUMN_MODE).into()
+                },
+                // The width does not change, and 1048 has no state.
+                NamedPrivateMode::ColumnMode | NamedPrivateMode::SaveCursor => {
+                    ModeState::NotSupported
+                },
             },
             // Modified for VTS1176: DECSCNM, which vte has no name for.
             PrivateMode::Unknown(5) => self.mode.contains(TermMode::REVERSE_SCREEN).into(),
@@ -3348,6 +3417,8 @@ mod tests {
         assert!(term.damage.full);
         term.reset_damage();
 
+        // Modified for VTS1176: DECCOLM needs mode 40.
+        term.set_private_mode(NamedPrivateMode::AllowColumnMode.into());
         term.deccolm();
         assert!(term.damage.full);
         term.reset_damage();

@@ -387,6 +387,7 @@ impl Screen for Alacritty {
     fn key_modes(&self) -> KeyModes {
         KeyModes {
             app_cursor: self.term.mode().contains(TermMode::APP_CURSOR),
+            newline: self.term.mode().contains(TermMode::LINE_FEED_NEW_LINE),
         }
     }
 
