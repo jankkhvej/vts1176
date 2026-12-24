@@ -54,6 +54,28 @@ fn scroll_up() {
     assert_eq!(grid[Line(9)].occ, 0);
 }
 
+// Added for VTS1176, for the fix from upstream: the view stays on its lines, inside the history.
+#[test]
+fn scroll_up_with_the_view_in_the_history() {
+    let mut grid = Grid::<usize>::new(5, 1, 100);
+    grid.scroll_up::<usize>(&(Line(0)..Line(5)), 3);
+    grid.scroll_display(Scroll::Delta(2));
+    assert_eq!(grid.display_offset(), 2);
+
+    // Lines that go into the history move the view with them.
+    grid.scroll_up::<usize>(&(Line(0)..Line(5)), 1);
+    assert_eq!((grid.display_offset(), grid.history_size()), (3, 4));
+    grid.scroll_up::<usize>(&(Line(0)..Line(4)), 1);
+    assert_eq!((grid.display_offset(), grid.history_size()), (4, 5));
+
+    // Lines in a region below the first one do not.
+    for _ in 0..10 {
+        grid.scroll_up::<usize>(&(Line(1)..Line(5)), 1);
+    }
+    assert_eq!((grid.display_offset(), grid.history_size()), (4, 5));
+    assert_eq!(grid.display_iter().count(), 5);
+}
+
 // Scroll down moves lines downward.
 #[test]
 fn scroll_down() {

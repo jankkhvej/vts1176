@@ -60,8 +60,9 @@ impl EventListener for Listener {
             Event::ColorRequest(index, format) => {
                 let c = match index {
                     0..=255 => s.theme.palette(index as u8),
-                    256 => s.theme.foreground,
-                    _ => s.theme.background,
+                    257 => s.theme.background,
+                    // The text's colour, and the cursor's: a cell in inverse.
+                    _ => s.theme.foreground,
                 };
                 let text = format(ansi::Rgb {
                     r: c.r,

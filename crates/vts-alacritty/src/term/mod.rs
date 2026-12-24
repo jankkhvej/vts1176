@@ -1820,15 +1820,19 @@ impl<T: EventListener> Handler for Term<T> {
         trace!("Requested write of escape sequence for color code {prefix}: color[{index}]");
 
         let terminator = terminator.to_owned();
-        self.event_proxy.send_event(Event::ColorRequest(
-            index,
-            Arc::new(move |color| {
-                format!(
-                    "\x1b]{};rgb:{1:02x}{1:02x}/{2:02x}{2:02x}/{3:02x}{3:02x}{4}",
-                    prefix, color.r, color.g, color.b, terminator
-                )
-            }),
-        ));
+        let format = move |color: Rgb| {
+            format!(
+                "\x1b]{};rgb:{1:02x}{1:02x}/{2:02x}{2:02x}/{3:02x}{3:02x}{4}",
+                prefix, color.r, color.g, color.b, terminator
+            )
+        };
+
+        // Added for VTS1176: the listener does not know the colors that the host has set.
+        // Upstream's application looks them up before it asks for the configured ones.
+        match self.colors[index] {
+            Some(color) => self.event_proxy.send_event(Event::PtyWrite(format(color))),
+            None => self.event_proxy.send_event(Event::ColorRequest(index, Arc::new(format))),
+        }
     }
 
     /// Reset the indexed color to original value.
