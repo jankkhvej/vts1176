@@ -253,7 +253,7 @@ impl Menu {
     /// can take most of a frame ([`vts_session::BCRYPT_STEPS`]).
     pub fn work(&mut self, random: &mut Random) {
         if let Mode::Key(key) = &mut self.mode {
-            key.work(random);
+            self.dirty |= key.work(random);
         }
     }
 

@@ -12,6 +12,7 @@
 
 use alloc::boxed::Box;
 use alloc::vec;
+use alloc::vec::Vec;
 use core::fmt::Write;
 use core::hint::black_box;
 use core::ptr::{addr_of, read_volatile, write_volatile};
@@ -29,6 +30,9 @@ const WATCHDOG_MS: u32 = 10_000;
 /// Data for the ciphers and hashes: the size of a full SSH packet's payload.
 const BULK: usize = 32 * 1024;
 
+/// 16-byte pieces of secrets that are looked for on the stack.
+type Piece = [u32; 4];
+
 /// Stack looked at below the measuring function, out of 64 KB.
 const PAINTED: usize = 32 * 1024;
 /// Left out next to the measuring function's own frame.
@@ -40,14 +44,16 @@ struct Stack {
     /// How deep it went, in bytes.
     used: usize,
     /// Words deeper than 512 bytes that are not zero. The wrappers in
-    /// vts-crypto wipe what the C code used, their own small frames hold no
-    /// secrets.
+    /// vts-crypto wipe what the C code used. What is in their own small frames,
+    /// [`secrets`] looks for.
     left: usize,
+    /// How many of the pieces are anywhere on it.
+    found: usize,
 }
 
 /// Run `f` on a stack filled with a pattern and see what changed.
 #[inline(never)]
-fn stack_of(f: &mut dyn FnMut()) -> Stack {
+fn stack_of(pieces: &[Piece], f: &mut dyn FnMut()) -> Stack {
     let here = 0u32;
     let top = (addr_of!(here) as usize - NEAR) & !3;
     let word = |depth: usize| (top - depth) as *mut u32;
@@ -59,15 +65,22 @@ fn stack_of(f: &mut dyn FnMut()) -> Stack {
             write_volatile(word(depth), PATTERN);
         }
         f();
-        let (mut used, mut left) = (0, 0);
+        let (mut used, mut left, mut found) = (0, 0, 0);
+        // The last four words, the one with the lowest address first.
+        let mut near = [0; 4];
         for depth in (4..=PAINTED).step_by(4) {
             let v = read_volatile(word(depth));
+            near = [v, near[0], near[1], near[2]];
+            for piece in pieces {
+                let same = (0..4).all(|i| near[i] == piece[i]);
+                found += usize::from(same);
+            }
             if v != PATTERN {
                 used = depth;
                 left += usize::from(depth > 512 && v != 0);
             }
         }
-        Stack { used, left }
+        Stack { used, left, found }
     }
 }
 
@@ -82,7 +95,7 @@ fn measure(name: &str, runs: u32, bytes: usize, mut f: impl FnMut()) {
         max = max.max(us);
         watchdog::kick();
     }
-    let stack = stack_of(&mut f);
+    let stack = stack_of(&[], &mut f);
     watchdog::kick();
     let avg = total / runs;
     let _ = write!(console::Log, "crypto-bench: {name}: {avg} us, max {max} us");
@@ -96,6 +109,87 @@ fn measure(name: &str, runs: u32, bytes: usize, mut f: impl FnMut()) {
         stack.used,
         stack.left
     );
+}
+
+fn pieces(secret: &[u8]) -> Vec<Piece> {
+    let (pieces, _) = secret.as_chunks::<16>();
+    let word = |p: &[u8; 16], i| u32::from_le_bytes([p[i], p[i + 1], p[i + 2], p[i + 3]]);
+    pieces
+        .iter()
+        .map(|p| [0, 4, 8, 12].map(|i| word(p, i)))
+        .collect()
+}
+
+/// How random.rs replaces its key, for the first key.
+fn mixed(key: &[u8; 32], source: u8, data: &[u8]) -> [u8; 32] {
+    let mut hash = crypto::Sha512::new();
+    hash.update(b"VTS1176 random 1");
+    hash.update(key);
+    hash.update(&[source]);
+    hash.update(&(data.len() as u64).to_le_bytes());
+    hash.update(data);
+    let mut first = [0; 32];
+    first.copy_from_slice(&hash.digest()[..32]);
+    first
+}
+
+/// Whether secrets that we know here stay on the stack after a call.
+fn secrets() {
+    let look = |name: &str, secret: &[u8], f: &mut dyn FnMut()| {
+        let found = stack_of(&pieces(secret), f).found;
+        watchdog::kick();
+        let _ = write!(
+            console::Log,
+            "crypto-bench: {name}: {found} pieces of the secret on the stack\r\n"
+        );
+    };
+
+    let known: [u8; 32] = core::array::from_fn(|i| i as u8 * 7 + 1);
+    // To see that they would be found.
+    look("a careless function", &known, &mut || {
+        let mut copy = [0; 512];
+        copy[100..132].copy_from_slice(&known);
+        black_box(&mut copy);
+    });
+
+    let block: Vec<u32> = numbers().take(256).collect();
+    let bytes: Vec<u8> = block.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let hardware = mixed(&[0; 32], 1, &bytes);
+    let key = mixed(&hardware, 2, &crypto::Sha512::new().digest());
+    let mut random = Box::new(Random::new());
+    let mut words = block.iter().copied();
+    look("random block", &[hardware, key].concat(), &mut || {
+        while random.poll(0, || words.next()).is_none() {}
+    });
+    // The first output shows that this is the generator's key.
+    let (mut right, mut out) = ([0; 32], [0; 32]);
+    crypto::chacha20(&key, &[0; 12], 1, &mut right);
+    look("random output", &key, &mut || {
+        assert!(random.fill(&mut out).is_ok());
+    });
+    assert!(out == right);
+
+    let public = crypto::x25519_public(&[0x17; 32]);
+    let shared = Box::new(crypto::x25519(&known, &public));
+    let shared = shared.as_ref().as_ref().expect("a good key").expose();
+    look("shared secret", shared, &mut || {
+        crypto::scrubbed(|| black_box(crypto::x25519(&known, &public)).is_some());
+    });
+    let mut expanded = crypto::sha512(&known);
+    expanded[0] &= 248;
+    expanded[31] = expanded[31] & 127 | 64;
+    look("signing key", &expanded, &mut || {
+        crypto::scrubbed(|| *black_box(SigningKey::from_seed(&known)).public());
+    });
+}
+
+/// Stand-in for the hardware: Numerical Recipes' generator, bits mixed a little.
+fn numbers() -> impl Iterator<Item = u32> {
+    let mut word = 1u32;
+    core::iter::repeat_with(move || {
+        word = word.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        word ^ word >> 16
+    })
 }
 
 /// The first example of OpenBSD's own test of bcrypt_pbkdf. A key file needs
@@ -200,23 +294,17 @@ pub fn run() -> ! {
     // A block from the hardware (stand-in: a simple sequence), checked and
     // mixed in, and a key. Polled in 8 calls; the last does the work.
     let mut random = Random::new();
-    let mut word = 1u32;
+    let mut words = numbers();
     measure("random: new block and a key", 8, 0, || {
         random.refresh();
-        while random
-            .poll(0, || {
-                // Numerical Recipes' generator, bits mixed a little.
-                word = word.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-                Some(word ^ word >> 16)
-            })
-            .is_none()
-        {}
+        while random.poll(0, || words.next()).is_none() {}
         let mut key = Secret::<32>::zero();
         assert!(random.fill(key.expose_mut()).is_ok());
         black_box(key.expose());
     });
 
     passphrase();
+    secrets();
 
     let _ = write!(console::Log, "crypto-bench: done\r\n");
     led::init();

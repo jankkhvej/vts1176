@@ -142,6 +142,21 @@ impl User {
 }
 
 #[test]
+fn a_failed_generator_ends_it() {
+    let mut user = User::new();
+    let mut broken = Random::new();
+    assert!((0..100).any(|_| broken.poll(0, || Some(7)).is_some()));
+    assert!(broken.has_failed());
+    user.random = broken;
+    user.keys("\rword\rword\r");
+    assert_eq!(user.says(), s().key_making);
+    user.wait();
+    assert_eq!(user.says(), s().key_no_random);
+    assert!(user.menu.take_key().is_none());
+    assert_eq!(user.card.len(), 1);
+}
+
+#[test]
 fn with_a_passphrase() {
     let mut user = User::new();
     user.keys("\r");

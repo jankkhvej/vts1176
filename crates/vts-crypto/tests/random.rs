@@ -205,6 +205,22 @@ fn repeating_hardware_is_refused() {
     }
 }
 
+/// Every block is good by itself, but the hardware starts over after 256 or 300 words.
+#[test]
+fn hardware_that_starts_over_is_refused() {
+    for period in [256, 300] {
+        let mut next = good(1);
+        let words: Vec<_> = (0..period).filter_map(|_| next()).collect();
+        let mut again = words.iter().copied().cycle();
+        let mut random = Random::new();
+        assert_eq!(run(&mut random, || again.next()), Ok(()));
+        assert!(!random.has_failed());
+        random.refresh();
+        assert_eq!(run(&mut random, || again.next()), Err(Fault::Repeats));
+        assert!(random.has_failed());
+    }
+}
+
 #[test]
 fn one_pair_of_equal_words_is_chance() {
     let mut random = Random::new();
