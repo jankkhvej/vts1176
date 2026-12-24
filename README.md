@@ -7,17 +7,13 @@ DEC VT220, rebuilt for 2026, with kitty-compatible features as the long-term goa
 The name: **VT** for the DEC video terminals, **S** for Solianyk, and **1176**
 for the ARM1176JZF-S core inside the BCM2835.
 
-> **Status:** early. `kernel.img` boots on a real Pi 1 Model B, sets up the HDMI
-> framebuffer and draws the terminal with the built-in Terminus font, turned
-> in software to fit the panel. USB keyboards and the Ethernet port work on the board, with IPv4
-> (DHCP), IPv6 (SLAAC), DNS and answers to pings. An SSH session to one host
-> works on the board, with a password or a test key; the keys of known hosts are kept on the
-> SD card. Files on a FAT32 SD
-> card can be read, and small ones saved, also on the board and while the terminal is in
-> use. The settings come from a file on the card. The bell flashes the screen. A macOS
-> desktop harness runs a local shell in a window with the same keyboard code and
-> the chosen terminal engine (a no_std fork of `alacritty_terminal`,
-> `TERM=xterm-256color`). See the [project brief](docs/brief.md).
+> **Status:** early, but usable. The first pre-release,
+> [v0.1.0](https://github.com/jankkhvej/vts1176/releases/tag/v0.1.0) (24 Dec 2026), has a
+> ready image for an SD card. On a real Pi 1 Model B it logs in to one host over SSH, with a
+> password or with an Ed25519 key made in its setup menu. USB keyboards, the Ethernet port
+> with IPv4 and IPv6, and the SD card with the settings and the keys of known hosts work.
+> Tested on one board with one display so far. To try it, see [Install](#install); for the
+> plans and the reasons behind them, the [project brief](docs/brief.md).
 
 ## What it is
 
@@ -79,7 +75,7 @@ give the key a passphrase.
 
 ## MVP
 
-Cold boot lands in an SSH session on the host from `terminal.toml`, typed on a
+Done, and released as v0.1.0. Cold boot lands in an SSH session on the host from `terminal.toml`, typed on a
 USB keyboard and shown on the screen: VT100/xterm core with 256 colours, Terminus
 bitmap font, US / UK / Ukrainian / Polish layouts, DHCP, Ed25519 key auth with
 host-key pinning, and a setup menu. Later milestones are in the
@@ -176,8 +172,8 @@ hand as well: start from [boot/terminal.example.toml](boot/terminal.example.toml
 in it are reported on the screen. The terminal shows the fingerprint of the host's key, keeps the key in
 `known_hosts` (OpenSSH's format) once you accept it (the setup menu can forget it again), and logs in with the key in `id_ed25519` (OpenSSH's format, encrypted with
 `chacha20-poly1305@openssh.com` or not at all) or asks for the password. When a session
-has ended, Enter connects again. The setup menu also makes such an SSH key and shows the line
-for the host. The menu opens by itself when there is no host, no network,
+has ended, Enter connects again. The setup menu also makes such an SSH key, shows the line
+for the host and can type it into the session. The menu opens by itself when there is no host, no network,
 or no answer.
 
 After ten minutes without a key press or output from the host the screen goes off (`screen_off` in
