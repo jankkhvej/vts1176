@@ -643,6 +643,8 @@ struct World {
     now: u64,
     events: Vec<Event>,
     keys: Vec<(u8, bool)>,
+    /// Polls in a row that were due and did nothing.
+    idle_polls: u32,
 }
 
 impl World {
@@ -653,6 +655,7 @@ impl World {
             now: 1_000_000,
             events: Vec::new(),
             keys: Vec::new(),
+            idle_polls: 0,
         }
     }
 
@@ -663,12 +666,42 @@ impl World {
     }
 
     fn poll(&mut self) {
-        self.now += 250;
-        self.host.poll(self.now, &mut self.bus);
+        self.poll_host();
         self.events
             .extend(core::iter::from_fn(|| self.host.event()));
         self.keys
             .extend(core::iter::from_fn(|| self.host.key()).map(|k| (k.usage, k.pressed)));
+    }
+
+    /// Poll after 250 µs, and check `next_deadline`: the kernel sleeps until then.
+    fn poll_host(&mut self) {
+        self.now += 250;
+        let due = self.host.next_deadline().is_some_and(|t| t <= self.now);
+        // Changes at the root port and transfers that end wake the kernel up.
+        let asleep = !due
+            && self.bus.result.iter().all(Option::is_none)
+            && !self.bus.root_changed
+            && self.host.root.child.is_some();
+        let idle = matches!(self.host.job, Job::Idle);
+        let before = (self.bus.transfers, self.host.events.len);
+        self.host.poll(self.now, &mut self.bus);
+        // The link is looked at whenever there is time.
+        let link = idle
+            && matches!(
+                self.host.job,
+                Job::Request(Step::ChipRead | Step::ChipWritten)
+            );
+        let after = (self.bus.transfers, self.host.events.len);
+        if asleep && !link {
+            assert_eq!(after, before, "something was late");
+        }
+        // And it must not stay awake for nothing.
+        self.idle_polls = if due && after == before {
+            self.idle_polls + 1
+        } else {
+            0
+        };
+        assert!(self.idle_polls < 4, "due, but nothing is done");
     }
 
     fn attached(&self) -> Vec<(At, Role)> {

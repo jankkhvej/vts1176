@@ -1062,6 +1062,16 @@ mod tests {
                 .contains("terminal.toml, wiersz 2: nieznane ustawienie: host.nmae\n")
         );
         assert!(said(Locale::UkUa).contains("terminal.toml, рядок 3: невідомий розділ: [wifi]\n"));
+        let (_, problems) = parse(b"[host]\nname = 'a'\nport = 0\nname = 'b'");
+        let mut out = String::new();
+        for p in problems.iter() {
+            p.describe(Locale::EnUs.strings(), &mut out).unwrap();
+            out.push('\n');
+        }
+        assert!(out.starts_with(
+            "terminal.toml, line 3: this value is not possible, the default is used: host.port\n\
+             terminal.toml, line 4: set before, the first value counts: host.name\n"
+        ));
     }
 
     /// Any bytes give settings that the kernel can use, and names in the

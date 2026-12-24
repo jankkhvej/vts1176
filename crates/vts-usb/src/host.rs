@@ -609,28 +609,35 @@ impl Host {
     /// When [`Host::poll`] next has something to do, apart from transfers
     /// that end (they raise an interrupt) and the root port.
     pub fn next_deadline(&self) -> Option<u64> {
+        let failed = |d: &Device| d.failed.is_some();
+        let at_once = self.stuck.iter().any(Option::is_some)
+            || self.devices.iter().flatten().any(failed)
+            || self.dark().is_some();
         let job = match self.job {
-            Job::Idle if self.stuck.iter().any(Option::is_some) || self.dark().is_some() => Some(0),
+            Job::Idle if at_once => Some(0),
             Job::Idle => self.devices.iter().any(is_hub).then_some(self.scan_at),
             Job::Wait(until, _) => Some(until),
-            Job::Request(_) => self.control.as_ref().and_then(|c| {
-                if c.running {
-                    Some(c.deadline)
+            Job::Request(_) => self.control.as_ref().map(|c| {
+                if !c.running && self.may_start(&c.ep) {
+                    c.retry_at.min(c.deadline)
                 } else {
-                    self.may_start(&c.ep).then_some(c.retry_at)
+                    c.deadline
                 }
             }),
         };
         let room = self.room_for_report();
-        let keyboards = self.keyboards.iter().flatten().filter_map(|k| {
+        // A device that failed waits for `next_job`.
+        let works = |slot| device(&self.devices, slot).is_some_and(|d| d.ready && !failed(d));
+        let polled = self.keyboards.iter().flatten().filter(|k| works(k.device));
+        let keyboards = polled.filter_map(|k| {
             if k.running {
                 Some(k.next + POLL_TIMEOUT_US)
             } else {
-                let ready = device(&self.devices, k.device).is_some_and(|d| d.ready);
-                (ready && room && self.may_start(&k.ep)).then_some(k.next)
+                (room && self.may_start(&k.ep)).then_some(k.next)
             }
         });
-        let net = self.net.as_ref().and_then(net::Net::deadline);
+        let net = self.net.as_ref().filter(|n| works(n.device));
+        let net = net.and_then(net::Net::deadline);
         keyboards.chain(job).chain(net).min()
     }
 

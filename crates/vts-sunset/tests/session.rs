@@ -414,6 +414,36 @@ fn the_end_of_a_session() {
 }
 
 #[test]
+fn a_shell_ended_by_a_signal() {
+    let (mut client, mut server) = connected();
+    server.send(ChannelRequest {
+        num: 0,
+        want_reply: false,
+        req: ChannelReqType::ExitSignal(ExitSignal {
+            signal: "KILL",
+            core: false,
+            error: BinString(b"killed"),
+            lang: BinString(b""),
+        }),
+    });
+    server.send(ChannelClose { num: 0 });
+    run(&mut client, &mut server, usize::MAX).unwrap();
+    let events = ["SessionExit(Signal(\"KILL\"))", "SessionClosed"];
+    assert_eq!(client.events, events);
+}
+
+/// The server asks for a new password instead of letting the user in.
+#[test]
+fn an_expired_password() {
+    let (client, result) = connect(|p| match p[0] {
+        52 => vec![[&[60][..], &[0, 0, 0, 3], b"old", &[0; 4]].concat()],
+        _ => vec![p],
+    });
+    assert_eq!(result, Err(Error::PasswordExpired));
+    assert_eq!(client.events.last().unwrap(), "Password");
+}
+
+#[test]
 fn closing_from_our_side() {
     let (mut client, mut server) = connected();
     client.runner.close_session().unwrap();

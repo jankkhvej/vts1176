@@ -120,9 +120,11 @@ crates/vts-sunset/   SSH client: cut-down fork of sunset (0BSD)
 crates/vts-desktop/  macOS test harness: minifb window + local shell on a PTY
 crates/vts-tools/    for the developer's computer, never in the kernel: starts it in QEMU, makes SD
                      cards with macOS's tools and the files of a release
-crates/vts-kernel/   bare-metal kernel.img for the Pi: startup, MMU and caches, exception
-                     report, interrupts, wake-up timer, UART, mailbox, framebuffer, USB,
-                     heap, boot check of the terminal engine
+crates/vts-kernel/   bare-metal kernel.img for the Pi. The hardware: startup, MMU and caches,
+                     interrupts, timer, watchdog, UART, mailbox, framebuffer, USB, SD card,
+                     random numbers. The main loop, which gives each frame's time to keyboard,
+                     screen, network, SSH session, setup menu and files. The boot log, reports
+                     of faults and panics, and tests to run on the board or in QEMU
 assets/fonts/        bundled Terminus BDF files with their licence
 boot/                config.txt for the SD card boot partition, example of terminal.toml
 Makefile             all checks: `make quick`, `make check`, `make release-check`
@@ -167,6 +169,7 @@ make qemu                      # the kernel in QEMU: boot checks (MMU, timer int
                                # per deliberate fault, checking each report, the watchdog reset
                                # note, USB, network, SD card, setup menu, and SSH with this
                                # computer's /usr/sbin/sshd
+make coverage                  # which code the tests on this computer never run
 make qemu TESTS="hang sd-files"  # only some of them; `cargo run -p vts-tools -- test --list` has the names
 make release FIRMWARE=DIR      # the files of a release: SD card image, kernel.img, licences
 cargo run -p vts-tools -- board --address 192.168.2.1 --key test.key --out result.json

@@ -268,9 +268,8 @@ fn run(w: &mut World, honest: Option<usize>, ms: u64, seen: &mut Seen) -> u64 {
     let mut longest = 0;
     let (mut since, mut waiting) = (w.now, 0);
     for turn in 0..ms * 4 {
-        w.now += 250;
         let before = w.bus.transfers;
-        w.host.poll(w.now, &mut w.bus);
+        w.poll_host();
         assert!(
             w.bus.transfers - before <= 4 + CHANNELS as u32,
             "too much at once"
