@@ -37,6 +37,7 @@ struct Shared {
     size: (u16, u16),
     /// For hosts that ask for a colour.
     theme: Theme,
+    bell: bool,
 }
 
 struct Listener(Rc<RefCell<Shared>>);
@@ -68,7 +69,8 @@ impl EventListener for Listener {
                 });
                 s.replies.push(text.as_bytes());
             }
-            // Title, bell, clipboard and the rest are not used yet.
+            Event::Bell => s.bell = true,
+            // Title, clipboard and the rest are not used yet.
             _ => {}
         }
     }
@@ -153,6 +155,11 @@ impl Alacritty {
     pub fn set_theme(&mut self, theme: Theme) {
         self.theme = theme;
         self.shared.borrow_mut().theme = theme;
+    }
+
+    /// Has the host sent a bell since the last call?
+    pub fn take_bell(&mut self) -> bool {
+        core::mem::take(&mut self.shared.borrow_mut().bell)
     }
 
     /// The size of a cell in pixels has changed (another font).
