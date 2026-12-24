@@ -20,8 +20,15 @@ use crate::surface::{Rotation, Surface};
 use crate::text::{self, Line, Painter};
 use crate::{cpu, note, timer, uart, watchdog};
 
-/// The usual landscape mounting of the panel (brief, display plan).
-const ROTATION: Rotation = Rotation::R270;
+/// The boot log comes before the settings, so the rotation is a guess: a display that is
+/// higher than wide is the panel in its usual landscape mounting (brief, display plan).
+fn rotation_for(fb: &Framebuffer) -> Rotation {
+    match fb.height > fb.width {
+        true => Rotation::R270,
+        false => Rotation::R0,
+    }
+}
+
 /// Boot log lines kept for repainting.
 const KEPT: usize = 48;
 
@@ -97,7 +104,7 @@ impl BootLog {
     fn painter(fb: &Framebuffer) -> Painter<'_> {
         let surface = Surface {
             fb,
-            rotation: ROTATION,
+            rotation: rotation_for(fb),
         };
         Painter {
             surface,
@@ -166,7 +173,7 @@ pub fn init_screen() {
         uart::write_str("console: no framebuffer, boot log on serial only\r\n");
         return;
     };
-    show(&fbuf, ROTATION);
+    show(&fbuf, rotation_for(&fbuf));
     // SAFETY: as in `Log::write_str`.
     let log = unsafe { &mut *addr_of_mut!(BOOT_LOG) };
     log.fb = Some(fbuf);

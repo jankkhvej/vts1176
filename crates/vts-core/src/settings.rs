@@ -30,8 +30,8 @@ pub const SSH_PORT: u16 = 22;
 /// Minutes until the screen goes off; the longest time is a day.
 pub const SCREEN_OFF: u16 = 10;
 const MAX_SCREEN_OFF: u32 = 24 * 60;
-/// Without a setting: the panel's landscape mounting.
-pub const ROTATION: Rotation = Rotation::R270;
+/// Without a setting: an ordinary monitor.
+pub const ROTATION: Rotation = Rotation::R0;
 
 /// The longest name in DNS, and more than any user name.
 const MAX_NAME: usize = 253;

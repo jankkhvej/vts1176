@@ -10,7 +10,7 @@ pub const FILE: &str = "config.txt";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// No lines: the firmware asks the display (EDID).
+    /// No lines: the firmware asks the display (EDID). So is `boot/config.txt`.
     Auto,
     /// 1536x2048 at 30 Hz, for the 9.7" panel. The timing is explained in `boot/config.txt`.
     Native,

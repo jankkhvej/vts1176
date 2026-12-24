@@ -16,8 +16,8 @@ user = "user"
 language = "en_US"
 # 8x16 or 16x32 pixels, or auto: 16x32 on screens at least 1600 pixels wide.
 font = "auto"
-# Degrees clockwise: 0, 90, 180 or 270.
-rotation = 270
+# Degrees clockwise: 0, 90, 180 or 270, for a screen that is mounted turned.
+rotation = 0
 # block, underline or bar, until the host asks for another one.
 cursor = "block"
 cursor_blink = true

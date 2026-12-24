@@ -14,16 +14,24 @@ fn put(mode: Mode, file: &str) -> String {
 
 #[test]
 fn our_own_file() {
-    assert_eq!(Mode::of(CONFIG.as_bytes()), Some(Mode::Native));
-    assert_eq!(put(Mode::Native, CONFIG), CONFIG);
-    let native = "hdmi_timings=1536 0 48 32 80 2048 0 126 4 70 0 0 0 30 0 114378240 1\n";
+    assert_eq!(Mode::of(CONFIG.as_bytes()), Some(Mode::Auto));
+    assert_eq!(put(Mode::Auto, CONFIG), CONFIG);
     let rest = "hdmi_group=2\nhdmi_mode=87\n";
-    let block = format!("{native}{rest}");
-    assert_eq!(put(Mode::Auto, CONFIG), CONFIG.replacen(&block, "", 1));
+    let native =
+        format!("hdmi_timings=1536 0 48 32 80 2048 0 126 4 70 0 0 0 30 0 114378240 1\n{rest}");
     let half = format!("hdmi_cvt=768 1024 60 1 0 0 1\n{rest}");
-    assert_eq!(put(Mode::Half, CONFIG), CONFIG.replacen(&block, &half, 1));
-    // There and back, in the same place.
-    assert_eq!(put(Mode::Native, &put(Mode::Half, CONFIG)), CONFIG);
+    for (mode, block) in [(Mode::Native, native), (Mode::Half, half)] {
+        let file = put(mode, CONFIG);
+        assert_eq!(file, format!("{CONFIG}{block}"));
+        // The file shows the same lines as a comment.
+        let comment = format!("#{}\n", block.trim_end().replace('\n', "\n#"));
+        assert!(CONFIG.contains(&comment), "{comment}");
+        // There and back.
+        assert_eq!(put(Mode::Auto, &file), CONFIG);
+    }
+    // In the same place.
+    let file = format!("{}a=1\n", put(Mode::Native, CONFIG));
+    assert_eq!(put(Mode::Native, &put(Mode::Half, &file)), file);
 }
 
 #[test]

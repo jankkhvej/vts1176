@@ -154,7 +154,7 @@ def normal_boot(image: pathlib.Path) -> tuple[str | None, str]:
     # wake-up interrupt.
     sleep = r"timer: 10 ms sleep took 1\d{4} us, [1-9]\d* wake-up interrupt"
     return check(text, [
-        r"mmu: on", r"memory: \d+ MB cleared in \d+ ms", r"heap: \d+ MB at 0x1000000\.\.0x[0-9a-f]+, self-test ok",
+        r"VTS1176 \d+\.\d+\.\d+\n", r"mmu: on", r"memory: \d+ MB cleared in \d+ ms", r"heap: \d+ MB at 0x1000000\.\.0x[0-9a-f]+, self-test ok",
         r"Last reset: power-on", sleep, r"watchdog: off",
         # The terminal engine check: scrollback full, nothing dropped
         # below the heap limit, a trim halves it, and all memory comes back.
@@ -162,7 +162,7 @@ def normal_boot(image: pathlib.Path) -> tuple[str | None, str]:
         r"engine: parsed \d+ KB", r"heap limit \d+ MB, 0 lines dropped",
         r"engine: trim dropped 500 lines, \d+ -> \d+ KB in use; all freed", r"sd: no card",
         r"settings: no terminal.toml, using the defaults",
-        r"main loop: \d+x\d+ framebuffer, rotation 270, \d+x\d+ cells",
+        r"main loop: \d+x\d+ framebuffer, rotation 0, \d+x\d+ cells",
         r"main loop: two pages in a \d+x\d+ buffer", IN_TIME,
     ]), text
 
@@ -241,18 +241,18 @@ def visual_bell(image: pathlib.Path) -> tuple[str | None, str]:
             then=(
                 ("speed: keyboard", "sendkey ctrl-g 1\n" * 3),
                 *[("key: 0x0a down", "")] * 3,
-                (" flashes", f'pmemsave 0x1c100000 {3840 * 480 * 2} "{dump}"\nquit'),
+                (" flashes", f'pmemsave 0x1c100000 {640 * 2560 * 2} "{dump}"\nquit'),
             ),
         )
         missing = check(text, [
-            r"got 3840x480 at 0x1c100000, window 640x480", r"key: 0x0a down", r"main loop: .* 1 flashes",
+            r"got 640x2560 at 0x1c100000, window 640x480", r"key: 0x0a down", r"main loop: .* 1 flashes",
         ])
         if missing:
             return missing, text
         pixels = dump.read_bytes()
-    # The pages lie side by side.
-    line = 3840 * 2
-    pages = [b"".join(pixels[y + at:y + at + line // 2] for y in range(0, len(pixels), line)) for at in (0, line // 2)]
+    # The pages lie one below the other.
+    half = len(pixels) // 2
+    pages = [pixels[:half], pixels[half:]]
     bright = [page.count(b"\xff") / len(page) for page in pages]
     if not (min(bright) < 0.1 and max(bright) > 0.3):
         return f"a dark and a bright page, got {bright}", text
@@ -320,7 +320,7 @@ def ssh_boot(image: pathlib.Path, sshd: Sshd, seed: bytes | None, until: str,
 
 
 def ssh_session(image: pathlib.Path, card: pathlib.Path | None = None, sshd: Sshd | None = None,
-                shown: str = "rotation 270", lang: str = "pl_PL") -> tuple[str | None, str]:
+                shown: str = "rotation 0", lang: str = "pl_PL") -> tuple[str | None, str]:
     """Log in to OpenSSH's sshd with a key made for this run. Its shell is a
     script that writes down the terminal's size, `LANG` and `TERM`, sends more than a
     window of text, waits for a typed line and ends with status 7."""
@@ -376,7 +376,7 @@ user = '{sshd.user}'
 [terminal]
 language = "uk_UA"
 font = "8x16"
-rotation = 0
+rotation = 270
 [keyboard]
 layouts = ["us", "pl"]
 switch = "caps-lock"
@@ -386,10 +386,10 @@ router = "10.0.2.2"
 dns = ["10.0.2.3"]
 ipv6 = false
 """)
-        missing, text = ssh_session(image, card, sshd, "rotation 0", "uk_UA")
+        missing, text = ssh_session(image, card, sshd, "rotation 270", "uk_UA")
     missing = missing or check(text, [
         r"settings: terminal.toml, \d+ bytes, 0 problem\(s\)\n", r"keyboard: layouts us pl, caps-lock switches\n",
-        r"rotation 0, \d+x\d+ cells of 8x16", r"self-test: OK\n", MAIN_LOOP,
+        r"rotation 270, \d+x\d+ cells of 8x16", r"self-test: OK\n", MAIN_LOOP,
         r"network: link .*; address 10\.0\.2\.77/24",
     ]) or check(text, [
         r"network: IPv6 is off\n", r"network: fixed address 10\.0\.2\.77/24, router 10\.0\.2\.2\n",
@@ -738,7 +738,7 @@ user = "{sshd.user}"
         text = ssh_boot(image, sshd, sshd.seed, "nothing", (
             ("ssh: host key SHA256", ""), ("timer overflows", keys("y")), ("ssh: session open", ""),
             ("timer overflows", keys("print")),
-            # 8x16 comes after "automatic", and rotation 0 after 270.
+            # 8x16 comes after "automatic", and rotation 90 after 0.
             ("setup: open", keys(*["tab"] * 7, "spc", "tab", "spc", "esc", "y")),
             ("setup: closed", keys("a", "ret")),
             ("timer overflows", keys("print")),
@@ -746,11 +746,11 @@ user = "{sshd.user}"
             ("setup: closed", ""), ("ssh: Lost", keys("ret")), ("ssh: session open", "quit"),
         ), card, timeout_s=70)
         missing = check(text, [
-            r"rotation 270, \d+x\d+ cells", r"ssh: session open\n", r"rotation 0, \d+x\d+ cells of 8x16",
+            r"rotation 0, \d+x\d+ cells", r"ssh: session open\n", r"rotation 90, \d+x\d+ cells of 8x16",
             r"another picture after \d+ ms\n", MAIN_LOOP, r"network: fixed address 10\.0\.2\.77/24\n",
             r"ssh: Lost\n", r"ssh: logged in\n", r"ssh: session open\n",
         ])
-        size = re.search(r"rotation 0, (\d+)x(\d+) cells", text)
+        size = re.search(r"rotation 90, (\d+)x(\d+) cells", text)
         if missing is None and sshd.result().strip() != f"{size[2]} {size[1]} a [{size[2]};{size[1]}R":
             missing = f"the new size {size[0]!r} in the shell, got {sshd.result()!r}"
         return missing, text
@@ -776,8 +776,7 @@ def setup_display(image: pathlib.Path) -> tuple[str | None, str]:
     if missing is None and "holding this screen" in text:
         missing = "a start without a wait"
     old = (DEFAULT_IMAGE.parents[1] / "boot" / "config.txt").read_bytes()
-    before, rest = old.split(b"\nhdmi_timings=", 1)
-    new = before + b"\nhdmi_cvt=768 1024 60 1 0 0 1\n" + rest.split(b"\n", 1)[1]
+    new = old + b"hdmi_cvt=768 1024 60 1 0 0 1\nhdmi_group=2\nhdmi_mode=87\n"
     if missing is None and list(got) != [new, old]:
         missing = f"config.txt with the new mode and the old one as its backup, got {got}"
     return missing, text
@@ -1099,7 +1098,7 @@ def whole_board_test(image: pathlib.Path) -> tuple[str | None, str]:
     text = boot(image, "vts.run=all vts.hold=1 vts.mode=hello", "timer overflows", timeout_s=120)
     return check(text, [
         r"fb-bench: done", r"pan: test virtual size", r"pan: 64 px/frame for 15 s",
-        r"main loop: \d+x\d+ framebuffer, rotation 270, .*copy bursts",
+        r"main loop: \d+x\d+ framebuffer, rotation 0, .*copy bursts",
         r"main loop: two pages in a \d+x\d+ buffer", MAIN_LOOP,
     ]), text
 
