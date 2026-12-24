@@ -349,7 +349,7 @@ mod tests {
         let mut names: Vec<_> = all().iter().map(|case| case.name).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 51);
+        assert_eq!(names.len(), 52);
     }
 
     #[test]
