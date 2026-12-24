@@ -175,7 +175,9 @@ impl Runner {
             taken = self.version.consume(bytes)?;
         }
         if self.version.version().is_some() {
-            taken += self.traf_in.input(&mut self.keys, &bytes[taken..])?;
+            taken += self
+                .traf_in
+                .input(&mut self.keys, bytes.get(taken..).unwrap_or(&[]))?;
         }
         Ok(taken)
     }

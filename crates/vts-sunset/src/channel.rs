@@ -148,6 +148,11 @@ impl Channel {
     }
 
     /// Returns how much of `data` was sent.
+    #[expect(clippy::indexing_slicing, reason = "not more than there is")]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "at most the window, which is a u32"
+    )]
     pub fn send_data(&mut self, data: &[u8], s: &mut TrafSend) -> Result<usize> {
         let len = data.len().min(self.send_allowed(s));
         if len > 0 {
@@ -161,8 +166,11 @@ impl Channel {
     }
 
     /// The caller has read `len` bytes.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "never more than the window"
+    )]
     pub fn finished_read(&mut self, len: usize) {
-        // Never more than the window.
         self.consumed += len as u32;
     }
 

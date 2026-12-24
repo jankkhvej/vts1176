@@ -124,7 +124,7 @@ impl KeyState {
         if !blocks.is_multiple_of(BLOCK) {
             return Err(Error::SSHProto("packet length"));
         }
-        let padding = usize::from(packet[LENGTH]);
+        let padding = packet.get(LENGTH).map_or(0, |p| usize::from(*p));
         if padding < MIN_PADDING {
             return Err(Error::SSHProto("padding"));
         }
@@ -136,6 +136,14 @@ impl KeyState {
     /// Make a packet of the payload that is already in its place in `buf`,
     /// filled up to a multiple of `block`. Returns its length. After
     /// [`Error::NoRoom`] nothing has changed.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`packet` has `len` bytes at least, and padding is a part of them"
+    )]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "at most 35000 bytes, and less than two blocks of padding"
+    )]
     pub fn encrypt(
         &mut self,
         payload: usize,

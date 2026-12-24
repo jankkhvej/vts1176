@@ -11,6 +11,11 @@
 //! Nothing waits: each call does a bounded piece of work.
 
 #![no_std]
+// The data come from outside: no index or number without a check, or a reason.
+#![cfg_attr(
+    not(test),
+    warn(clippy::cast_possible_truncation, clippy::indexing_slicing)
+)]
 #![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
 #![forbid(unsafe_code)]
 
@@ -349,7 +354,7 @@ impl Session {
 
     /// Text for the screen.
     pub fn text(&self) -> &[u8] {
-        &self.text[self.text_read..]
+        self.text.get(self.text_read..).unwrap_or(&[])
     }
 
     pub fn consume_text(&mut self, len: usize) {
@@ -368,8 +373,10 @@ impl Session {
         let Some(runner) = &mut self.runner else {
             return false;
         };
-        let len = runner.data().len().min(room);
-        self.text.extend_from_slice(&runner.data()[..len]);
+        let data = runner.data();
+        let data = data.get(..room).unwrap_or(data);
+        self.text.extend_from_slice(data);
+        let len = data.len();
         runner.consume_data(len);
         len > 0
     }
@@ -1036,7 +1043,7 @@ impl From<Event<'_>> for Next {
 /// A text from outside the terminal session must not control the terminal. Shown with
 /// [`marked`], it cannot draw a question of ours.
 fn host_text(bytes: &[u8]) -> String {
-    let bytes = &bytes[..bytes.len().min(MAX_HOST_TEXT)];
+    let bytes = bytes.get(..MAX_HOST_TEXT).unwrap_or(bytes);
     clean(String::from_utf8_lossy(bytes).trim_end())
 }
 

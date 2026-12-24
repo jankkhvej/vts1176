@@ -115,6 +115,10 @@ Lints are warnings in the source and errors in `make quick`. In code that goes
 into the kernel, `expect`, `panic!` and cutting strings by index need a reason
 (`#[expect(..., reason = "...")]`), because a panic restarts the board; in the
 kernel itself, each unsafe operation has a block and a reason of its own.
+Code that reads data from outside (files, network, USB, display) turns on
+`indexing_slicing` and `cast_possible_truncation`, too: use `get`, `split_at_checked`,
+`first_chunk`, slice patterns or `try_from` where such data decide, and give a
+reason where our own code sets the limit.
 
 After a change to unsafe code in a fork, run `make miri`. The build scripts of
 `vts-crypto` and `vts-crypto-check` compare the Rust declarations of C functions

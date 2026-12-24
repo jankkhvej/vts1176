@@ -70,6 +70,10 @@ impl Bytes {
     }
 
     /// Bytes with their length in front.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "our own keys and the names of their kind"
+    )]
     fn put_string(&mut self, bytes: &[u8]) {
         self.put(&(bytes.len() as u32).to_be_bytes());
         self.put(bytes);
@@ -136,7 +140,7 @@ impl Locked {
 
     /// What to give to `Bcrypt::start` together with the passphrase.
     pub fn salt_and_rounds(&self) -> (&[u8], u32) {
-        (&self.salt[..self.salt_len], self.rounds)
+        (self.salt.get(..self.salt_len).unwrap_or(&[]), self.rounds)
     }
 
     /// `keys`: what bcrypt has made of the passphrase.
@@ -176,11 +180,12 @@ pub fn read(file: &[u8]) -> Result<KeyFile, Problem> {
         let mut options = Reader(options);
         let (from, rounds) = (options.string()?, options.number()?);
         options.end()?;
-        if from.is_empty() || from.len() > MAX_SALT || !(1..=MAX_ROUNDS).contains(&rounds) {
+        if from.is_empty() || !(1..=MAX_ROUNDS).contains(&rounds) {
             return Err(Problem::OtherCipher);
         }
         let mut salt = [0; MAX_SALT];
-        salt[..from.len()].copy_from_slice(from);
+        let place = salt.get_mut(..from.len()).ok_or(Problem::OtherCipher)?;
+        place.copy_from_slice(from);
         Ok(KeyFile::Locked(Locked {
             public: *public,
             salt,
@@ -311,7 +316,7 @@ pub fn write(seed: &[u8; 32], comment: &str, check: u32, lock: Option<Lock<'_>>)
         let mut text = Bytes::with_room(BEGIN.len() + END.len() + 3 + len + len / LINE + 1);
         text.put(BEGIN.as_bytes());
         text.put(b"\n");
-        for line in code.0[..len].chunks(LINE) {
+        for line in code.0.get(..len).unwrap_or(&code.0).chunks(LINE) {
             text.put(line);
             text.put(b"\n");
         }

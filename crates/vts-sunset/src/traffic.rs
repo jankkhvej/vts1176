@@ -48,6 +48,10 @@ impl TrafIn {
     }
 
     /// Take bytes up to the end of the packet; none while there is one.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`have` is below `expect`, which was compared with the size of `buf`"
+    )]
     pub fn input(&mut self, keys: &mut KeyState, input: &[u8]) -> Result<usize> {
         let mut taken = 0;
         let mut fill = |buf: &mut [u8]| {
@@ -82,6 +86,7 @@ impl TrafIn {
         Ok(taken)
     }
 
+    #[expect(clippy::indexing_slicing, reason = "`decrypt` has checked `len`")]
     pub fn payload(&self) -> Option<&[u8]> {
         match self.state {
             RxState::Payload { len } => Some(&self.buf[SSH_PAYLOAD_START..][..len]),
@@ -103,6 +108,10 @@ impl TrafIn {
         }
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "part of the payload, and only its start moves"
+    )]
     pub fn data(&self) -> &[u8] {
         match &self.state {
             RxState::Data(range) => &self.buf[range.clone()],
@@ -151,6 +160,7 @@ impl TrafOut {
         }
     }
 
+    #[expect(clippy::indexing_slicing, reason = "`write` keeps `pending` inside")]
     pub fn output(&self) -> &[u8] {
         &self.buf[self.pending.clone()]
     }
@@ -174,6 +184,7 @@ impl TrafOut {
         self.room().saturating_sub(RESERVE + OVERHEAD)
     }
 
+    #[expect(clippy::indexing_slicing, reason = "our own version is short")]
     pub fn send_version(&mut self) {
         let version = OUR_VERSION.as_bytes();
         let line = &mut self.buf[..version.len() + 2];
@@ -183,6 +194,10 @@ impl TrafOut {
     }
 
     /// Append one packet.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`pending` is inside, see `encrypt`"
+    )]
     fn write(&mut self, p: &dyn SSHEncode, block: usize, s: &mut Crypt<'_>) -> Result<()> {
         if self.pending.start > 0 {
             self.buf.copy_within(self.pending.clone(), 0);
