@@ -516,6 +516,7 @@ dependencies = [
  "vts-crypto",
  "vts-files",
  "vts-sunset",
+ "vts-term",
 ]
 
 [[package]]

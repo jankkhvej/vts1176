@@ -14,3 +14,7 @@ vts-core.workspace = true
 vts-crypto.workspace = true
 # The jobs for the SD card: the session only says what it needs.
 vts-files.workspace = true
+
+[dev-dependencies]
+# What our messages look like after a session.
+vts-term = { path = "../vts-term" }

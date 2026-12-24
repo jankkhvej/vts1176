@@ -24,12 +24,6 @@ impl Password {
         &self.0
     }
 
-    fn push(&mut self, b: u8) {
-        if self.0.len() < MAX_PASSWORD {
-            self.0.push(b);
-        }
-    }
-
     /// A key press other than Enter.
     pub fn edit(&mut self, bytes: &[u8]) {
         match bytes {
@@ -38,10 +32,11 @@ impl Password {
             b"\x15" => *self = Password::new(),
             // Not arrows and function keys.
             [0x1b, ..] => {}
-            _ => bytes
-                .iter()
-                .filter(|b| **b >= 0x20)
-                .for_each(|b| self.push(*b)),
+            // Whole or not at all, so that no part of a character is left at the end.
+            _ if self.0.len() + bytes.len() <= MAX_PASSWORD => {
+                self.0.extend(bytes.iter().filter(|b| **b >= 0x20));
+            }
+            _ => {}
         }
     }
 

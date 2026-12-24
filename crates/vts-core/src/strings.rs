@@ -94,7 +94,9 @@ pub struct Strings {
     pub key_other_type: &'static str,
     pub key_other_cipher: &'static str,
     pub no_session: &'static str,
-    /// Followed by what the host says.
+    /// The host has let the user in without a key or password.
+    pub no_login: &'static str,
+    /// Followed by what the host says, on lines of its own.
     pub host_says: &'static str,
     pub cancelled: &'static str,
     pub session_closed: &'static str,
@@ -285,6 +287,7 @@ const EN: Strings = Strings {
     key_other_type: "only Ed25519 keys can be used.",
     key_other_cipher: "the key is encrypted in a way that is not supported. On a computer, run: ssh-keygen -p -Z chacha20-poly1305@openssh.com -f id_ed25519",
     no_session: "The host refused to open a session.",
+    no_login: "The host let you in without a key or password. If it asks for one now, the question is not from this terminal.",
     host_says: "The host says:",
     cancelled: "Cancelled.",
     session_closed: "The session has ended.",
@@ -440,6 +443,7 @@ const UK: Strings = Strings {
     key_other_type: "можна використовувати лише ключі Ed25519.",
     key_other_cipher: "ключ зашифровано способом, який не підтримується. На комп'ютері виконайте: ssh-keygen -p -Z chacha20-poly1305@openssh.com -f id_ed25519",
     no_session: "Хост відмовився відкрити сеанс.",
+    no_login: "Хост впустив вас без ключа й пароля. Якщо він тепер про них запитає, це запитує не цей термінал.",
     host_says: "Повідомлення хоста:",
     cancelled: "Скасовано.",
     session_closed: "Сеанс завершено.",
@@ -595,6 +599,7 @@ const PL: Strings = Strings {
     key_other_type: "można używać tylko kluczy Ed25519.",
     key_other_cipher: "klucz jest zaszyfrowany w sposób, który nie jest obsługiwany. Na komputerze uruchom: ssh-keygen -p -Z chacha20-poly1305@openssh.com -f id_ed25519",
     no_session: "Host odmówił otwarcia sesji.",
+    no_login: "Host wpuścił cię bez klucza i hasła. Jeśli teraz o nie zapyta, to nie jest pytanie tego terminala.",
     host_says: "Komunikat hosta:",
     cancelled: "Anulowano.",
     session_closed: "Sesja zakończona.",
