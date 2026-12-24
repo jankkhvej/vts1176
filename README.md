@@ -30,6 +30,44 @@ for the ARM1176JZF-S core inside the BCM2835.
 - Keyboard layouts and UI in English, Ukrainian and Polish from the first
   release; UTF-8 throughout.
 
+## Install
+
+You need a Raspberry Pi 1 Model B with its power supply, an SD card of 512 MB or more, an
+HDMI display, a USB keyboard, a network cable, and a host with an SSH server. The terminal
+knows chacha20-poly1305, curve25519 and Ed25519 host keys only, which every current OpenSSH
+offers.
+
+1. Download `vts1176-VERSION.img.xz` from the
+   [releases](https://github.com/jankkhvej/vts1176/releases).
+2. Write it to the card. **Everything on the card is lost.** With
+   [Raspberry Pi Imager](https://www.raspberrypi.com/software/): choose "Use custom" at the end
+   of the list of operating systems, then the file, then the card. It takes the `.xz` file as it
+   is. Imager's customisation does not apply here. Or on the command line, where `/dev/DISK` is
+   the whole card and not a partition (`diskutil list` on macOS, `lsblk` on Linux; the wrong disk
+   is erased just as well):
+
+   ```sh
+   xz -dc vts1176-VERSION.img.xz | sudo dd of=/dev/DISK bs=1048576
+   ```
+
+3. Put the card into the Pi, connect everything and switch it on. The terminal checks its parts
+   and opens the setup menu, because no host is set.
+4. Choose with the arrow keys, Enter types a value. Set the host's name or address and the user,
+   and the language and the keyboard layouts if you like. "Save and close" connects.
+5. Compare the fingerprint of the host's key, accept it with Y and type the password. For a login
+   without one, make an SSH key in the menu and add the line it shows to
+   `~/.ssh/authorized_keys` on the host.
+
+To update a card, replace `kernel.img` on it with the one from the new release. Settings and keys
+stay. `SHA256SUMS` has the sums of all files and of the unpacked image.
+
+If the picture is turned or too small, change rotation, font or display mode in the menu. If there
+is no picture at all, the boot log on the serial console helps (see [Building](#building)).
+
+Limits of this version: one host, no truecolor, no mouse, no clipboard, characters of Latin, Greek
+and Cyrillic only. The settings and the SSH key are on the card, so whoever has the card has them;
+give the key a passphrase.
+
 ## Hardware
 
 - Raspberry Pi 1 Model B (rev 1, BCM2835, 256 MB). No other Pi models are targeted.
@@ -114,9 +152,14 @@ scripts/qemu-faults.py         # boot checks (MMU, timer interrupt), then one bo
                                # deliberate fault, checking each report, the
                                # watchdog reset note, USB, network, and SSH with
                                # this computer's /usr/sbin/sshd
+scripts/sd_image.py FIRMWARE   # the files of a release: SD card image, kernel.img, licences
 scripts/board-ssh.py           # an SSH host that examines the terminal on a real board
                                # (see its --help)
 ```
+
+`scripts/sd_image.py FIRMWARE` makes the files of a release, with the Raspberry Pi firmware from the
+directory FIRMWARE (the script says which release). For the same source and firmware the image is
+the same, byte for byte.
 
 On a real Pi 1, copy `target/kernel.img` and `boot/config.txt` to the FAT boot
 partition next to the Raspberry Pi firmware (`bootcode.bin`, `start.elf`,

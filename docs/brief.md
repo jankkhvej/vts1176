@@ -386,6 +386,19 @@ The project is published under MIT OR Apache-2.0 (the Rust norm, decided 18 Dec 
 - `cargo-deny` enforces the license allowlist in CI. C code pulled in via FFI is listed by hand.
 - New dependencies need the maintainer’s sign-off before they are merged.
 
+### Releases
+
+Decided 24 Dec 2026 (`scripts/sd_image.py`): a release is an image of an SD card and `kernel.img` alone, to update a card and keep its settings and keys.
+
+- No installer: it would have to write raw disks as root. Raspberry Pi Imager and `dd` do that.
+- The image has a partition table and one FAT32 partition with the firmware, `kernel.img`, `config.txt`, the example of `terminal.toml` and the licence texts. No `terminal.toml`, so the setup menu opens at the first start, and no keys or seed file.
+- The script writes FAT32 itself, with fixed times and serial numbers, so the same input gives the same image. The tools of macOS put the time into it. `SHA256SUMS` has the sum of the unpacked image too, because the packed one depends on the version of `xz`.
+- 256 MB with clusters of 2 KB: FAT32 needs at least 65,525 clusters, and QEMU takes only cards whose size is a power of two.
+- The firmware (release 1.20260915) is not in the repository. The script checks its SHA-256 sums. Its licence allows passing it on unmodified, with the licence text, for use with a Raspberry Pi.
+- `LICENSES.txt` has the texts for all that is linked into `kernel.img`. The script takes the crates from `cargo-tree.txt` and stops if one has no licence text.
+- It also stops if `kernel.img` has a path of the computer in it.
+- Tested in QEMU: `fsck_msdos` finds nothing wrong, the kernel reads all files, and the menu saves a host on the card.
+
 ### Supply-chain hardening
 
 Every line that ends up in `kernel.img` is code someone on the project has read, and nothing is fetched from the internet at build time. This matters more for a device that holds SSH keys: in August 2026 a hijacked crates.io account published poisoned versions of `arrayref` and two other crates with a malicious dependency, `proc-macro1`, whose build script downloaded malware ([RUSTSEC-2026-0260](https://rustsec.org/advisories/RUSTSEC-2026-0260); press reports attribute it to a North Korean group).
