@@ -147,7 +147,7 @@ fn the_first_look() {
   Terminal
     Language                       English (US)
     Font                           automatic
-    Rotation                       270°
+    Rotation                       0°
     Cursor                         block
     Cursor blinks                  yes
     Screen off after               10 min                                     ↓
@@ -187,7 +187,7 @@ fn all_texts_have_room_on_80_columns() {
                 t.keys(&["\r"]);
                 seen.extend(t.look());
                 t.keys(&[ESC, ESC]);
-                display_page(&mut t, s, CONFIG);
+                display_page(&mut t, s, &panel_config());
             }
         }
         t.keys(&["\r"]);
@@ -269,7 +269,7 @@ name = \"192.0.2.7\" # in the cellar
 user = \"you\"
 
 [terminal]
-rotation = 0
+rotation = 90
 ";
     assert_eq!(saved, expected);
     assert!(!t.menu.is_closed());
@@ -806,8 +806,11 @@ fn texts_about_a_forgotten_host_have_room() {
     }
 }
 
-/// The real one.
-const CONFIG: &str = include_str!("../../../boot/config.txt");
+/// The real one, with the mode of the panel.
+fn panel_config() -> String {
+    let file = include_bytes!("../../../boot/config.txt");
+    String::from_utf8(display::Mode::Native.put(file)).unwrap()
+}
 
 fn config(t: &mut Test, outcome: Outcome) {
     let path = display::FILE.into();
@@ -823,8 +826,9 @@ fn display_page(t: &mut Test, s: &Setup, file: &str) {
 
 #[test]
 fn another_display_mode_is_saved_for_the_restart() {
+    let file = panel_config();
     let mut t = Test::open(FILE);
-    display_page(&mut t, s(), CONFIG);
+    display_page(&mut t, s(), &file);
     let row = |t: &mut Test, label| {
         let rows = t.look();
         rows.into_iter().find(|r| r.contains(label)).unwrap()
@@ -835,7 +839,7 @@ fn another_display_mode_is_saved_for_the_restart() {
     t.go_to("1536x2048, 30 Hz");
     t.keys(&["\r"]);
     assert_eq!(t.chosen().trim(), s().display);
-    display_page(&mut t, s(), CONFIG);
+    display_page(&mut t, s(), &file);
     t.go_to("768x1024, 60 Hz");
     for no in ["n", ESC] {
         t.keys(&["\r"]);
@@ -846,7 +850,7 @@ fn another_display_mode_is_saved_for_the_restart() {
     }
     t.keys(&["\r", "y"]);
     // Changed on a computer since.
-    let newer = format!("{CONFIG}gpu_mem=64\n");
+    let newer = format!("{file}gpu_mem=64\n");
     config(&mut t, text(&newer));
     let Some(Job::Save {
         path,

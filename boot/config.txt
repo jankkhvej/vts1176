@@ -26,30 +26,28 @@ disable_overscan=1
 # the HDMI signal off, too, so that the display goes to standby.
 hdmi_blanking=1
 
-# Display: the 9.7" iPad panel (1536x2048 portrait) at its native resolution,
-# 30 Hz. The panel's own 60 Hz mode needs a 213.7 MHz pixel clock, above what
-# the Pi 1 can output. The timing is written out because the vertical blanking
-# must be long (126 + 4 + 70 = 200 lines): with the 29 lines of CVT reduced
-# blanking (hdmi_cvt=1536 2048 30 1 0 0 1) the first lines the panel scans
-# showed each new picture one panel refresh before the rest, a visible tear
-# at the edge while scrolling. Tested on the board; see "Display plan" in
-# docs/brief.md.
-hdmi_timings=1536 0 48 32 80 2048 0 126 4 70 0 0 0 30 0 114378240 1
-hdmi_group=2
-hdmi_mode=87
-# The largest framebuffer the firmware hands out. Wider than the display,
-# because the terminal draws on two pages next to each other, each with a
-# few spare rows, and shows one of them (docs/brief.md, Renderer): with
-# 1536 the firmware capped the width at 3072.
-# With rotation 0 or 180 the pages lie one below the other.
+# Display: without further lines the firmware asks the display (EDID) for its
+# preferred mode. The setup menu can put one of the two modes below here.
+#
+# The largest framebuffer the firmware hands out. Larger than the display,
+# because the terminal draws on two pages, each with a few spare rows, and shows
+# one of them (docs/brief.md, Two pages). With rotation 0 or 180 the pages lie one
+# below the other, with 90 or 270 next to each other.
 max_framebuffer_width=4096
 max_framebuffer_height=4096
 
-# Fallback: 768x1024 at 60 Hz, which the panel's driver board scales up
-# exactly 2x. Use these three lines instead of the block above.
-#hdmi_cvt=768 1024 60 1 0 0 1
+# The 9.7" iPad panel (1536x2048 portrait) at its native resolution, 30 Hz. Its
+# own 60 Hz mode needs a 213.7 MHz pixel clock, above what the Pi 1 can output.
+# The timing is written out because the vertical blanking must be long
+# (126 + 4 + 70 = 200 lines): with the 29 lines of CVT reduced blanking
+# (hdmi_cvt=1536 2048 30 1 0 0 1) the first lines the panel scans showed each new
+# picture one panel refresh before the rest, a visible tear at the edge while
+# scrolling. Tested on the board; see "Display plan" in docs/brief.md.
+#hdmi_timings=1536 0 48 32 80 2048 0 126 4 70 0 0 0 30 0 114378240 1
 #hdmi_group=2
 #hdmi_mode=87
 
-# Any other HDMI display: delete the display lines above and the firmware
-# picks the display's preferred mode from its EDID.
+# The same panel at 768x1024, 60 Hz, which its driver board scales up exactly 2x.
+#hdmi_cvt=768 1024 60 1 0 0 1
+#hdmi_group=2
+#hdmi_mode=87

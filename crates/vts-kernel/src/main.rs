@@ -99,7 +99,12 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     uart::init();
     // Serial console output is a developer log, not user-facing UI, so it is
     // English-only and does not go through the string table.
-    let _ = write!(console::Log, "{}\r\n", vts_core::NAME);
+    let _ = write!(
+        console::Log,
+        "{} {}\r\n",
+        vts_core::NAME,
+        env!("CARGO_PKG_VERSION")
+    );
     exceptions::init();
     // It warms up while the rest starts.
     rng::start();
