@@ -390,36 +390,36 @@ struct Control {
 /// Standard, hub, HID and ECM requests (USB 2.0, 9.4 and 11.24; HID 1.11,
 /// 7.2; ECM 1.2, 6.2).
 mod request {
-    pub const GET_STATUS: u8 = 0;
-    pub const CLEAR_FEATURE: u8 = 1;
-    pub const SET_FEATURE: u8 = 3;
-    pub const SET_ADDRESS: u8 = 5;
-    pub const GET_DESCRIPTOR: u8 = 6;
-    pub const SET_CONFIGURATION: u8 = 9;
-    pub const SET_INTERFACE: u8 = 11;
-    pub const CLEAR_TT_BUFFER: u8 = 8;
-    pub const HID_SET_REPORT: u8 = 9;
-    pub const HID_SET_IDLE: u8 = 0x0a;
-    pub const HID_SET_PROTOCOL: u8 = 0x0b;
-    pub const ECM_SET_FILTER: u8 = 0x43;
+    pub(super) const GET_STATUS: u8 = 0;
+    pub(super) const CLEAR_FEATURE: u8 = 1;
+    pub(super) const SET_FEATURE: u8 = 3;
+    pub(super) const SET_ADDRESS: u8 = 5;
+    pub(super) const GET_DESCRIPTOR: u8 = 6;
+    pub(super) const SET_CONFIGURATION: u8 = 9;
+    pub(super) const SET_INTERFACE: u8 = 11;
+    pub(super) const CLEAR_TT_BUFFER: u8 = 8;
+    pub(super) const HID_SET_REPORT: u8 = 9;
+    pub(super) const HID_SET_IDLE: u8 = 0x0a;
+    pub(super) const HID_SET_PROTOCOL: u8 = 0x0b;
+    pub(super) const ECM_SET_FILTER: u8 = 0x43;
 
     /// bmRequestType.
-    pub const TO_DEVICE: u8 = 0x00;
-    pub const TO_INTERFACE: u8 = 0x01;
-    pub const FROM_DEVICE: u8 = 0x80;
+    pub(super) const TO_DEVICE: u8 = 0x00;
+    pub(super) const TO_INTERFACE: u8 = 0x01;
+    pub(super) const FROM_DEVICE: u8 = 0x80;
     /// A class request to an interface.
-    pub const TO_CLASS: u8 = 0x21;
-    pub const FROM_HUB: u8 = 0xa0;
-    pub const TO_PORT: u8 = 0x23;
-    pub const FROM_PORT: u8 = 0xa3;
+    pub(super) const TO_CLASS: u8 = 0x21;
+    pub(super) const FROM_HUB: u8 = 0xa0;
+    pub(super) const TO_PORT: u8 = 0x23;
+    pub(super) const FROM_PORT: u8 = 0xa3;
 }
 
 mod descriptor {
-    pub const DEVICE: u8 = 1;
-    pub const CONFIGURATION: u8 = 2;
-    pub const INTERFACE: u8 = 4;
-    pub const ENDPOINT: u8 = 5;
-    pub const HUB: u8 = 0x29;
+    pub(super) const DEVICE: u8 = 1;
+    pub(super) const CONFIGURATION: u8 = 2;
+    pub(super) const INTERFACE: u8 = 4;
+    pub(super) const ENDPOINT: u8 = 5;
+    pub(super) const HUB: u8 = 0x29;
 }
 
 const CLASS_HUB: u8 = 9;
@@ -429,20 +429,20 @@ const OUTPUT_REPORT: u16 = 2 << 8;
 /// Port feature selectors and status bits (USB 2.0, tables 11-17, 11-21
 /// and 11-22).
 mod port {
-    pub const FEATURE_ENABLE: u16 = 1;
-    pub const FEATURE_RESET: u16 = 4;
-    pub const FEATURE_POWER: u16 = 8;
+    pub(super) const FEATURE_ENABLE: u16 = 1;
+    pub(super) const FEATURE_RESET: u16 = 4;
+    pub(super) const FEATURE_POWER: u16 = 8;
     /// Change bit n is cleared with feature 16 + n.
-    pub const FEATURE_CHANGE: u16 = 16;
+    pub(super) const FEATURE_CHANGE: u16 = 16;
 
-    pub const CONNECTED: u16 = 1 << 0;
-    pub const ENABLED: u16 = 1 << 1;
-    pub const LOW_SPEED: u16 = 1 << 9;
-    pub const HIGH_SPEED: u16 = 1 << 10;
+    pub(super) const CONNECTED: u16 = 1 << 0;
+    pub(super) const ENABLED: u16 = 1 << 1;
+    pub(super) const LOW_SPEED: u16 = 1 << 9;
+    pub(super) const HIGH_SPEED: u16 = 1 << 10;
 
-    pub const C_CONNECTION: u16 = 1 << 0;
-    pub const C_RESET: u16 = 1 << 4;
-    pub const CHANGES: u16 = 0x1f;
+    pub(super) const C_CONNECTION: u16 = 1 << 0;
+    pub(super) const C_RESET: u16 = 1 << 4;
+    pub(super) const CHANGES: u16 = 0x1f;
 }
 
 pub struct Host {

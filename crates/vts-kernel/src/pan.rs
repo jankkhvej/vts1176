@@ -62,7 +62,7 @@ const FAIL_HOLD_MS: u32 = 20_000;
 /// Run the test. With `once`, go through each speed one time, release the
 /// framebuffer and return (`vts.run=all`); otherwise run until reset. A
 /// failure is shown on the screen, for 20 s with `once`, else for good.
-pub fn run(fb: Option<Framebuffer>, once: bool) {
+pub(crate) fn run(fb: Option<Framebuffer>, once: bool) {
     let size = fb::display_size().unwrap_or(fb::FALLBACK_SIZE);
     if let Err(why) = test(fb, size, once) {
         fail(size, why.as_str(), once);

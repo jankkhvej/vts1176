@@ -43,7 +43,7 @@ enum State {
     Over,
 }
 
-pub struct NewKey {
+pub(crate) struct NewKey {
     strings: &'static Strings,
     state: State,
     /// For the user, with line ends between its parts.
@@ -53,7 +53,7 @@ pub struct NewKey {
 }
 
 impl NewKey {
-    pub fn new(strings: &'static Strings) -> Self {
+    pub(crate) fn new(strings: &'static Strings) -> Self {
         NewKey {
             strings,
             state: State::Look,
@@ -62,11 +62,11 @@ impl NewKey {
         }
     }
 
-    pub fn text(&self) -> &str {
+    pub(crate) fn text(&self) -> &str {
         &self.text
     }
 
-    pub fn line(&self) -> &str {
+    pub(crate) fn line(&self) -> &str {
         &self.line
     }
 
@@ -76,7 +76,7 @@ impl NewKey {
     ///
     /// The command goes to `sh`, so it does not matter which shell reads it. The empty line
     /// keeps the key apart from a last line without an end, and sshd passes over it.
-    pub fn to_type(&self, bytes: &[u8]) -> Option<String> {
+    pub(crate) fn to_type(&self, bytes: &[u8]) -> Option<String> {
         match bytes {
             _ if self.line.is_empty() => None,
             b"1" => Some(self.line.clone()),
@@ -89,7 +89,7 @@ impl NewKey {
     }
 
     /// Whether the user is to type something behind the text.
-    pub fn asks(&self) -> bool {
+    pub(crate) fn asks(&self) -> bool {
         matches!(
             self.state,
             State::Passphrase(_) | State::Again(..) | State::Without
@@ -97,7 +97,7 @@ impl NewKey {
     }
 
     /// A key press, as the bytes that a host would get. True: the user wants to go back.
-    pub fn typed(&mut self, bytes: &[u8]) -> bool {
+    pub(crate) fn typed(&mut self, bytes: &[u8]) -> bool {
         let s = self.strings;
         let cancel = matches!(bytes, b"\x03" | b"\x04" | b"\x1b");
         match &mut self.state {
@@ -152,7 +152,7 @@ impl NewKey {
 
     /// Do a part of the work. Without random numbers now, later; if there will be none, this
     /// is the end. True: there is a new text.
-    pub fn work(&mut self, random: &mut Random) -> bool {
+    pub(crate) fn work(&mut self, random: &mut Random) -> bool {
         let waits = matches!(
             self.state,
             State::Start(_) | State::Working(..) | State::Make
@@ -200,7 +200,7 @@ impl NewKey {
         }
     }
 
-    pub fn take_job(&mut self) -> Option<Job> {
+    pub(crate) fn take_job(&mut self) -> Option<Job> {
         let (state, job) = match core::mem::replace(&mut self.state, State::Look) {
             State::Look => (State::Looking, Job::Read { path: FILE.into() }),
             // If the card was changed since the look, the key on it stays
@@ -232,7 +232,7 @@ impl NewKey {
     }
 
     /// Returns the new key, once it is on the card.
-    pub fn job_done(&mut self, outcome: Outcome) -> Option<Arc<SigningKey>> {
+    pub(crate) fn job_done(&mut self, outcome: Outcome) -> Option<Arc<SigningKey>> {
         let s = self.strings;
         match core::mem::replace(&mut self.state, State::Over) {
             State::Looking => {

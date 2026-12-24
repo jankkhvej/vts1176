@@ -23,7 +23,7 @@ use crate::mmio::{self, PERIPHERAL_BASE};
 use crate::{cpu, irq, mailbox, timer};
 
 /// USB controller interrupt (BCM2835 ARM Peripherals, 7.5).
-pub const IRQ: Irq = Irq::Gpu(9);
+pub(crate) const IRQ: Irq = Irq::Gpu(9);
 
 const BASE: usize = PERIPHERAL_BASE + dwc2::OFFSET;
 const ALL_CHANNELS: u32 = (1 << CHANNELS) - 1;
@@ -33,20 +33,20 @@ const SETUP_US: u64 = 100_000;
 
 /// What a channel is doing.
 mod state {
-    pub const IDLE: u32 = 0;
-    pub const RUNNING: u32 = 1;
+    pub(super) const IDLE: u32 = 0;
+    pub(super) const RUNNING: u32 = 1;
     /// `RESULT` and `LEFT` are valid.
-    pub const FINISHED: u32 = 2;
+    pub(super) const FINISHED: u32 = 2;
     /// Told to stop, not halted yet.
-    pub const STOPPING: u32 = 3;
+    pub(super) const STOPPING: u32 = 3;
 }
 
 /// Results, as numbers.
 mod code {
-    pub const DONE: u32 = 0;
-    pub const NAK: u32 = 1;
-    pub const STALL: u32 = 2;
-    pub const ERROR: u32 = 3;
+    pub(super) const DONE: u32 = 0;
+    pub(super) const NAK: u32 = 1;
+    pub(super) const STALL: u32 = 2;
+    pub(super) const ERROR: u32 = 3;
 }
 
 // Shared with the interrupt handler. One core, and the handler runs with
@@ -61,9 +61,9 @@ static LEFT: [AtomicU32; CHANNELS] = [const { AtomicU32::new(0) }; CHANNELS];
 /// Channels whose complete-split is due at the next alarm.
 static SPLITS_DUE: AtomicU32 = AtomicU32::new(0);
 /// Interrupts taken, for the log.
-pub static INTERRUPTS: AtomicU32 = AtomicU32::new(0);
+pub(crate) static INTERRUPTS: AtomicU32 = AtomicU32::new(0);
 /// Why transfers failed: HCINT of the last error, for the log.
-pub static LAST_ERROR: AtomicU32 = AtomicU32::new(0);
+pub(crate) static LAST_ERROR: AtomicU32 = AtomicU32::new(0);
 
 /// DMA buffers, whole cache lines each.
 #[repr(C, align(32))]
@@ -113,7 +113,7 @@ fn wait(mut done: impl FnMut() -> bool) -> bool {
 }
 
 #[derive(Debug)]
-pub enum InitError {
+pub(crate) enum InitError {
     /// The firmware did not switch the controller on.
     NoPower,
     /// No DWC2 answers (the value of its id register).
@@ -128,7 +128,7 @@ pub enum InitError {
 }
 
 /// What the controller says about itself.
-pub struct Info {
+pub(crate) struct Info {
     pub id: u32,
     pub channels: u32,
     pub fifo_words: u32,
@@ -143,7 +143,7 @@ struct Started {
     len: usize,
 }
 
-pub struct Usb {
+pub(crate) struct Usb {
     started: [Started; CHANNELS],
     received: [usize; CHANNELS],
     moved: [u32; CHANNELS],
@@ -151,7 +151,7 @@ pub struct Usb {
 
 /// Switch the controller on, reset it and put it into host mode with power
 /// on the root port. Takes about 60 ms; boot only.
-pub fn init() -> Result<(Usb, Info), InitError> {
+pub(crate) fn init() -> Result<(Usb, Info), InitError> {
     if TAKEN.swap(true, Ordering::Relaxed) {
         return Err(InitError::Taken);
     }
@@ -251,14 +251,14 @@ fn part(n: u32) -> Part {
 
 /// Whether a transfer has ended that [`Controller::poll`] was not asked
 /// about yet.
-pub fn finished() -> bool {
+pub(crate) fn finished() -> bool {
     STATE
         .iter()
         .any(|s| s.load(Ordering::Relaxed) == state::FINISHED)
 }
 
 /// Called by the IRQ handler: channels have halted.
-pub fn on_interrupt() {
+pub(crate) fn on_interrupt() {
     INTERRUPTS.store(
         INTERRUPTS.load(Ordering::Relaxed).wrapping_add(1),
         Ordering::Relaxed,
@@ -303,7 +303,7 @@ pub fn on_interrupt() {
 
 /// Called by the IRQ handler when the alarm goes off: send the
 /// complete-splits that are due.
-pub fn on_alarm() {
+pub(crate) fn on_alarm() {
     let due = SPLITS_DUE.load(Ordering::Relaxed);
     SPLITS_DUE.store(0, Ordering::Relaxed);
     cpu::dmb();
@@ -477,7 +477,7 @@ impl Controller for Usb {
     }
 }
 
-pub fn speed_name(speed: Speed) -> &'static str {
+pub(crate) fn speed_name(speed: Speed) -> &'static str {
     match speed {
         Speed::High => "high",
         Speed::Full => "full",

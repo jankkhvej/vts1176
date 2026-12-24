@@ -12,16 +12,16 @@ use sunset::{Error, Event, NameList, Runner};
 use vts_crypto::ssh::PacketCipher;
 use vts_crypto::{Secret, SigningKey, ed25519_verify, sha256, x25519, x25519_public};
 
-pub const KEXINIT: u8 = 20;
-pub const NEWKEYS: u8 = 21;
-pub const KEXREPLY: u8 = 31;
+pub(crate) const KEXINIT: u8 = 20;
+pub(crate) const NEWKEYS: u8 = 21;
+pub(crate) const KEXREPLY: u8 = 31;
 
 /// Sees every payload the server sends and says what is sent instead.
-pub type Tamper = Box<dyn FnMut(Vec<u8>) -> Vec<Vec<u8>>>;
+pub(crate) type Tamper = Box<dyn FnMut(Vec<u8>) -> Vec<Vec<u8>>>;
 
 type Once = Box<dyn FnOnce(&mut Server)>;
 
-pub struct Server {
+pub(crate) struct Server {
     pub version: &'static str,
     client_version: Option<Vec<u8>>,
     received: Vec<u8>,
@@ -75,7 +75,7 @@ fn mpint(number: &[u8]) -> Vec<u8> {
 }
 
 impl Server {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Server {
             version: "SSH-2.0-test server",
             client_version: None,
@@ -111,17 +111,17 @@ impl Server {
     }
 
     /// Call `f` once, just before the first packet of this kind is sent.
-    pub fn sent_before(&mut self, kind: u8, f: impl FnOnce(&mut Server) + 'static) {
+    pub(crate) fn sent_before(&mut self, kind: u8, f: impl FnOnce(&mut Server) + 'static) {
         self.before = Some((kind, Box::new(f)));
     }
 
-    pub fn start(&mut self) {
+    pub(crate) fn start(&mut self) {
         self.out.extend(self.version.as_bytes());
         self.out.extend(b"\r\n");
         self.start_kex();
     }
 
-    pub fn start_kex(&mut self) {
+    pub(crate) fn start_kex(&mut self) {
         let init = encode(&Packet::KexInit(KexInit {
             cookie: [9; 16],
             kex: NameList("other,curve25519-sha256,kex-strict-s-v00@openssh.com"),
@@ -143,11 +143,11 @@ impl Server {
         self.send_payload(init);
     }
 
-    pub fn send<'a>(&mut self, p: impl Into<Packet<'a>>) {
+    pub(crate) fn send<'a>(&mut self, p: impl Into<Packet<'a>>) {
         self.send_payload(encode(&p.into()).unwrap());
     }
 
-    pub fn send_payload(&mut self, payload: Vec<u8>) {
+    pub(crate) fn send_payload(&mut self, payload: Vec<u8>) {
         if self.sending_kex && payload[0] >= 50 {
             self.waiting.push(payload);
             return;
@@ -162,7 +162,7 @@ impl Server {
     }
 
     /// Without tampering.
-    pub fn send_raw(&mut self, payload: &[u8]) {
+    pub(crate) fn send_raw(&mut self, payload: &[u8]) {
         let skip = if self.enc.is_some() { 4 } else { 0 };
         let mut padding = 4;
         while (5 - skip + payload.len() + padding) % 8 != 0 {
@@ -182,7 +182,7 @@ impl Server {
         self.out.extend(packet);
     }
 
-    pub fn send_text(&mut self, text: &[u8]) {
+    pub(crate) fn send_text(&mut self, text: &[u8]) {
         self.window = self.window.checked_sub(text.len()).expect("window");
         self.send(ChannelData {
             num: 0,
@@ -190,7 +190,7 @@ impl Server {
         });
     }
 
-    pub fn input(&mut self, bytes: &[u8]) {
+    pub(crate) fn input(&mut self, bytes: &[u8]) {
         self.received.extend(bytes);
         if self.client_version.is_none() {
             let Some(end) = self.received.windows(2).position(|w| w == b"\r\n") else {
@@ -372,7 +372,7 @@ impl Server {
 }
 
 /// The client with a caller that answers its questions.
-pub struct Client {
+pub(crate) struct Client {
     pub runner: Runner,
     /// Names of the events, without `Again`, and with texts where they have one.
     pub events: Vec<String>,
@@ -385,7 +385,7 @@ pub struct Client {
 }
 
 impl Client {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Client {
             runner: Runner::from_seed(&[3; 32]),
             events: vec![],
@@ -399,7 +399,7 @@ impl Client {
     }
 
     /// One step. Returns whether there may be more to do.
-    pub fn step(&mut self) -> Result<bool, Error> {
+    pub(crate) fn step(&mut self) -> Result<bool, Error> {
         let event = self.runner.progress()?;
         let name = match event {
             Event::HostKey(key) => {
@@ -448,7 +448,7 @@ impl Client {
 }
 
 /// Carry bytes until both sides are at rest. `chunk`: at most so many at a time.
-pub fn run(client: &mut Client, server: &mut Server, chunk: usize) -> Result<(), Error> {
+pub(crate) fn run(client: &mut Client, server: &mut Server, chunk: usize) -> Result<(), Error> {
     loop {
         let mut moved = client.step()?;
         let output = client.runner.output();
@@ -468,7 +468,7 @@ pub fn run(client: &mut Client, server: &mut Server, chunk: usize) -> Result<(),
 }
 
 /// Logged in with the password, with a shell.
-pub fn connected() -> (Client, Server) {
+pub(crate) fn connected() -> (Client, Server) {
     let (mut client, mut server) = (Client::new(), Server::new());
     server.start();
     run(&mut client, &mut server, usize::MAX).unwrap();

@@ -24,13 +24,13 @@ const MATCH_1: u32 = 1 << 1;
 const MATCH_3: u32 = 1 << 3;
 
 /// System timer match 3 is GPU interrupt 3.
-pub const IRQ: Irq = Irq::Gpu(3);
+pub(crate) const IRQ: Irq = Irq::Gpu(3);
 
 /// System timer match 1. Enabled by its user, usb.rs.
-pub const ALARM_IRQ: Irq = Irq::Gpu(1);
+pub(crate) const ALARM_IRQ: Irq = Irq::Gpu(1);
 
 /// Wake-up interrupts taken.
-pub static WAKEUPS: AtomicU32 = AtomicU32::new(0);
+pub(crate) static WAKEUPS: AtomicU32 = AtomicU32::new(0);
 
 /// Set once the boot check has seen the wake-up interrupt arrive. Until
 /// then `sleep_until` never waits in `wfi`, so a missing interrupt cannot
@@ -39,7 +39,7 @@ static WAKEUP_WORKS: AtomicBool = AtomicBool::new(false);
 
 /// Why the wake-up interrupt does not work.
 #[derive(Debug)]
-pub enum WakeupError {
+pub(crate) enum WakeupError {
     /// The compare channel never matched.
     NoMatch,
     /// It matched, but the interrupt controller did not show it pending.
@@ -52,7 +52,7 @@ const CHECK_US: u64 = 20_000;
 /// Clear a stale match, enable the interrupt, and check with IRQs still
 /// masked on the CPU that a match 1 ms ahead reaches the interrupt
 /// controller (bounded poll). On failure `delay_ms` busy-waits instead.
-pub fn init() -> Result<(), WakeupError> {
+pub(crate) fn init() -> Result<(), WakeupError> {
     write(CS, MATCH_3);
     irq::enable(IRQ);
     let start = now();
@@ -76,7 +76,7 @@ pub fn init() -> Result<(), WakeupError> {
 }
 
 /// Microseconds since boot, 64 bits (does not wrap).
-pub fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     // The high word is read before and after the low word; if it changed,
     // the low word wrapped in between and the pair is read again. Two
     // carries within three reads are impossible (the low word wraps every
@@ -92,12 +92,12 @@ pub fn now() -> u64 {
 
 /// Microseconds since some point; wraps every 71 minutes. For short
 /// measurements.
-pub fn now_us() -> u32 {
+pub(crate) fn now_us() -> u32 {
     read(CLO)
 }
 
 /// Called by the IRQ handler: acknowledge the match.
-pub fn on_interrupt() {
+pub(crate) fn on_interrupt() {
     write(CS, MATCH_3);
     WAKEUPS.store(
         WAKEUPS.load(Ordering::Relaxed).wrapping_add(1),
@@ -108,12 +108,12 @@ pub fn on_interrupt() {
 /// Raise [`ALARM_IRQ`] in `us` microseconds (well above the few it takes
 /// to get here and back). Called from interrupt handlers, so nothing comes
 /// between reading the counter and writing the compare value.
-pub fn alarm(us: u32) {
+pub(crate) fn alarm(us: u32) {
     write(C1, read(CLO).wrapping_add(us));
 }
 
 /// Called by the IRQ handler: acknowledge the alarm.
-pub fn on_alarm() {
+pub(crate) fn on_alarm() {
     write(CS, MATCH_1);
 }
 
@@ -121,14 +121,14 @@ pub fn on_alarm() {
 /// at most `MAX_SLEEP_US`, whichever comes first. May return early;
 /// callers check the time. Leaves the IRQ mask as it found it. Returns at
 /// once if the boot check failed.
-pub fn sleep_until(deadline: u64) {
+pub(crate) fn sleep_until(deadline: u64) {
     sleep_unless(deadline, || false);
 }
 
 /// The same, but do not sleep if `ready`. It is asked with IRQs masked, so
 /// what an interrupt handler did since the caller last looked is not slept
 /// over.
-pub fn sleep_unless(deadline: u64, ready: impl FnOnce() -> bool) {
+pub(crate) fn sleep_unless(deadline: u64, ready: impl FnOnce() -> bool) {
     if !WAKEUP_WORKS.load(Ordering::Relaxed) {
         return;
     }
@@ -159,7 +159,7 @@ pub fn sleep_unless(deadline: u64, ready: impl FnOnce() -> bool) {
 /// Wait `ms` milliseconds, sleeping between interrupts (or busy-waiting
 /// if the wake-up interrupt does not work). For the boot-time display
 /// test; the main loop will use timer-queue entries instead.
-pub fn delay_ms(ms: u32) {
+pub(crate) fn delay_ms(ms: u32) {
     let end = now() + u64::from(ms) * 1000;
     while now() < end {
         sleep_until(end);

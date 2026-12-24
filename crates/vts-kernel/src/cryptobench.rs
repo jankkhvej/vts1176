@@ -222,7 +222,7 @@ fn passphrase() {
     });
 }
 
-pub fn run() -> ! {
+pub(crate) fn run() -> ! {
     note::set(Reason::Running(Phase::DisplayTest));
     watchdog::set_timeout(WATCHDOG_MS);
 

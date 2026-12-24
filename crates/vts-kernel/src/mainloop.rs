@@ -96,7 +96,7 @@ const MAX_FB_SIDE: u32 = 4096;
 
 /// All zeros, so the shadow sits in .bss and adds nothing to kernel.img;
 /// the renderer marks every cell stale before its first drawing.
-pub const ZERO_CELL: Cell = Cell {
+pub(crate) const ZERO_CELL: Cell = Cell {
     ch: '\0',
     fg: Rgb { r: 0, g: 0, b: 0 },
     bg: Rgb { r: 0, g: 0, b: 0 },
@@ -403,7 +403,7 @@ impl Picture {
 /// Run the loop with the boot log's framebuffer (or a new one). Never
 /// returns.
 #[expect(clippy::too_many_arguments, reason = "called once")]
-pub fn run(
+pub(crate) fn run(
     fb: Option<Framebuffer>,
     copy: FbCopy,
     two_pages: bool,
@@ -1243,7 +1243,7 @@ fn log_files(out: &mut SerialLine, files: &PhaseStats) {
 }
 
 /// The same rotation as the console's type, for fault reports.
-pub fn surface_rotation(r: Rotation) -> surface::Rotation {
+pub(crate) fn surface_rotation(r: Rotation) -> surface::Rotation {
     match r {
         Rotation::R0 => surface::Rotation::R0,
         Rotation::R90 => surface::Rotation::R90,

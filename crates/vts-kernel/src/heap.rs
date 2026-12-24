@@ -36,7 +36,7 @@ type Pool = Tlsf<'static, u32, u16, 24, 16>;
 /// What the heap has done so far, in bytes as requested (TLSF adds a
 /// header of 8 bytes and rounds each block up to 16).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Stats {
+pub(crate) struct Stats {
     /// Size of the region.
     pub size: usize,
     /// Bytes requested by the blocks now in use.
@@ -90,7 +90,7 @@ static HEAP: KernelHeap = KernelHeap {
 };
 
 /// Nested calls refused (should stay 0).
-pub static NESTED: AtomicU32 = AtomicU32::new(0);
+pub(crate) static NESTED: AtomicU32 = AtomicU32::new(0);
 
 impl KernelHeap {
     /// Run `f` on the heap, or return `None` if it is already in use.
@@ -166,12 +166,12 @@ unsafe impl GlobalAlloc for KernelHeap {
 
 /// Where the heap starts. The kernel and the reset note's copies are below (link.ld,
 /// note.rs).
-pub const START: usize = 16 << 20;
+pub(crate) const START: usize = 16 << 20;
 
 /// Overwrite all RAM that the heap of an earlier run can have used: RAM
 /// survives a reset, and the heap may have held keys. Arguments as in
 /// [`init`], which must come later. Returns the number of bytes.
-pub fn clear(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> usize {
+pub(crate) fn clear(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> usize {
     let Some(end) = arm_ram_end else { return 0 };
     let end = (end as usize).min(crate::boottags::RAM_END);
     let mut cleared = 0;
@@ -189,7 +189,10 @@ pub fn clear(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> usiz
 
 /// Is the RAM that the heap gets in order? A quick look (`vts_board::ramsample`), after
 /// [`clear`] and before [`init`]. Returns how many samples were taken.
-pub fn sample(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> Result<usize, Bad> {
+pub(crate) fn sample(
+    arm_ram_end: Option<u32>,
+    reserved: Option<(usize, usize)>,
+) -> Result<usize, Bad> {
     let ram_end = arm_ram_end.map_or(0, |end| (end as usize).min(crate::boottags::RAM_END));
     let Some((start, end)) = heap_region(START, ram_end, PAGE as usize, reserved) else {
         return Ok(0);
@@ -213,7 +216,10 @@ pub fn sample(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> Res
 /// firmware and is mapped as RAM by mmu.rs. Without it the heap stays
 /// empty and every allocation fails. Returns the region, if any. Call once
 /// at boot, before anything allocates.
-pub fn init(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> Option<(usize, usize)> {
+pub(crate) fn init(
+    arm_ram_end: Option<u32>,
+    reserved: Option<(usize, usize)>,
+) -> Option<(usize, usize)> {
     // Not above the RAM the device-tree check covers (only QEMU's 512 MB
     // machine has more than the Pi 1's 256 MB).
     let ram_end = (arm_ram_end? as usize).min(crate::boottags::RAM_END);
@@ -232,6 +238,6 @@ pub fn init(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> Optio
 
 /// The heap's counters, unless the heap is in use right now (a fault or
 /// panic inside the allocator).
-pub fn stats() -> Option<Stats> {
+pub(crate) fn stats() -> Option<Stats> {
     HEAP.with(|h| h.stats)
 }

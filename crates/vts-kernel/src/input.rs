@@ -35,13 +35,13 @@ const KEYS_PER_FRAME: usize = 16;
 
 /// What happened on the keyboard.
 #[derive(Default)]
-pub struct Pressed {
+pub(crate) struct Pressed {
     pub any: bool,
     /// The setup key. What was typed after it comes with the next call.
     pub setup: bool,
 }
 
-pub struct Input {
+pub(crate) struct Input {
     usb: Option<Usb>,
     host: Host,
     encoder: KeyEncoder,
@@ -68,7 +68,7 @@ pub struct Input {
 impl Input {
     /// Set the USB controller up and say how it went. Without one the
     /// terminal runs on, just without a keyboard.
-    pub fn new(keylog: bool, settings: &Settings<'_>, lookup: Option<&'static str>) -> Self {
+    pub(crate) fn new(keylog: bool, settings: &Settings<'_>, lookup: Option<&'static str>) -> Self {
         let layouts = settings.layouts.as_slice();
         let usb = match usb::init() {
             Ok((usb, info)) => {
@@ -114,18 +114,18 @@ impl Input {
     }
 
     /// The contents of the seed file, before the first random number is made.
-    pub fn set_seed(&mut self, seed: &[u8; seed_file::BYTES]) {
+    pub(crate) fn set_seed(&mut self, seed: &[u8; seed_file::BYTES]) {
         self.random.seed_file(seed);
         self.seed = SeedFile::new(true);
     }
 
-    pub fn set_ssh(&mut self, config: Option<ssh::Config>) {
+    pub(crate) fn set_ssh(&mut self, config: Option<ssh::Config>) {
         self.ssh = config;
     }
 
     /// Start the SSH session for a terminal of this size. False: there is no
     /// host, and the demo runs instead.
-    pub fn start_session(&mut self, size: (u16, u16), locale: Locale, demo: bool) -> bool {
+    pub(crate) fn start_session(&mut self, size: (u16, u16), locale: Locale, demo: bool) -> bool {
         let config = self.ssh.take();
         if demo && config.is_none() {
             return false;
@@ -138,17 +138,17 @@ impl Input {
     }
 
     /// Why the session has no connection, if that is for the setup menu. Once.
-    pub fn take_trouble(&mut self) -> Option<(Trouble, String)> {
+    pub(crate) fn take_trouble(&mut self) -> Option<(Trouble, String)> {
         self.network.ssh()?.take_trouble()
     }
 
     /// The session waits for the network.
-    pub fn is_offline(&mut self) -> bool {
+    pub(crate) fn is_offline(&mut self) -> bool {
         self.network.ssh().is_some_and(|ssh| ssh.is_offline())
     }
 
     /// Work with other settings. `host` is for the next connection.
-    pub fn use_settings(
+    pub(crate) fn use_settings(
         &mut self,
         settings: &Settings<'_>,
         host: Option<ssh::Config>,
@@ -171,27 +171,27 @@ impl Input {
     }
 
     /// Go on with a new SSH key, if the user makes one in the menu. Once per frame.
-    pub fn work_on_key(&mut self, setup: &mut Setup) {
+    pub(crate) fn work_on_key(&mut self, setup: &mut Setup) {
         setup.work(&mut self.random);
     }
 
     /// Log in with this key from the next connection on. Without a session the key is read
     /// from the card when there is one, and its passphrase is asked for.
-    pub fn use_key(&mut self, key: Arc<SigningKey>) {
+    pub(crate) fn use_key(&mut self, key: Arc<SigningKey>) {
         if let Some(ssh) = self.network.ssh() {
             ssh.session.use_key(key);
         }
     }
 
     /// Ask about the host's key again.
-    pub fn forget_host_key(&mut self) {
+    pub(crate) fn forget_host_key(&mut self) {
         if let Some(ssh) = self.network.ssh() {
             ssh.session.forget_host_key();
         }
     }
 
     /// The terminal has another size: the host must know.
-    pub fn resize(&mut self, (cols, rows): (u16, u16)) {
+    pub(crate) fn resize(&mut self, (cols, rows): (u16, u16)) {
         if let Some(ssh) = self.network.ssh() {
             ssh.session.resize(cols, rows);
             self.network.wake();
@@ -200,19 +200,19 @@ impl Input {
 
     /// A new frame of the main loop: the session may do its next slow
     /// calculation.
-    pub fn new_frame(&mut self) {
+    pub(crate) fn new_frame(&mut self) {
         if self.network.ssh().is_some_and(Ssh::new_frame) {
             self.network.wake();
         }
     }
 
     /// The host reads what is typed.
-    pub fn is_session_open(&mut self) -> bool {
+    pub(crate) fn is_session_open(&mut self) -> bool {
         self.network.ssh().is_some_and(|ssh| ssh.session.is_open())
     }
 
     /// Text that the terminal types for the user (see `Session::paste`).
-    pub fn paste(&mut self, text: &str, bracketed: bool) {
+    pub(crate) fn paste(&mut self, text: &str, bracketed: bool) {
         if let Some(ssh) = self.network.ssh() {
             ssh.session.paste(text, bracketed);
             self.network.wake();
@@ -220,14 +220,14 @@ impl Input {
     }
 
     /// How many bytes of the terminal's answers the session takes now.
-    pub fn room_for_answers(&mut self) -> usize {
+    pub(crate) fn room_for_answers(&mut self) -> usize {
         self.network
             .ssh()
             .map_or(usize::MAX, |ssh| ssh.session.room_for_answers())
     }
 
     /// Bytes for the host: one key, or answers of the terminal.
-    pub fn send_to_host(&mut self, bytes: &[u8]) {
+    pub(crate) fn send_to_host(&mut self, bytes: &[u8]) {
         if let Some(ssh) = self.network.ssh() {
             ssh.session.typed(bytes);
             self.network.wake();
@@ -236,7 +236,7 @@ impl Input {
 
     /// Carry jobs and their outcomes between the session, the setup menu, the seed file
     /// and the SD card. `None`: there is no controller for it.
-    pub fn serve_files(
+    pub(crate) fn serve_files(
         &mut self,
         files: Option<&mut Files>,
         setup: &mut Setup,
@@ -297,7 +297,11 @@ impl Input {
 
     /// Give `feed` up to `max` bytes of the session's output. Returns how many
     /// there were.
-    pub fn feed_from_host(&mut self, max: usize, feed: impl FnOnce(&[u8]) -> usize) -> usize {
+    pub(crate) fn feed_from_host(
+        &mut self,
+        max: usize,
+        feed: impl FnOnce(&[u8]) -> usize,
+    ) -> usize {
         let Some(ssh) = self.network.ssh() else {
             return 0;
         };
@@ -314,7 +318,7 @@ impl Input {
 
     /// Handle network frames until `end` at most. The network waits for
     /// random numbers and stays off without them.
-    pub fn network(&mut self, end: u64, log: &mut impl Write) {
+    pub(crate) fn network(&mut self, end: u64, log: &mut impl Write) {
         let now = timer::now();
         if let Some(result) = self.random.poll(now, rng::next) {
             self.random_ok = Some(result.is_ok());
@@ -341,12 +345,12 @@ impl Input {
         }
     }
 
-    pub fn log_network(&self, log: &mut impl Write) {
+    pub(crate) fn log_network(&self, log: &mut impl Write) {
         let _ = self.network.log(&self.host, log);
     }
 
     /// Let USB do what is due.
-    pub fn poll_usb(&mut self) {
+    pub(crate) fn poll_usb(&mut self) {
         if let Some(usb) = &mut self.usb {
             let waiting = self.host.waiting_keys();
             self.host.poll(timer::now(), usb);
@@ -359,7 +363,7 @@ impl Input {
     }
 
     /// When USB or the network next has something to do.
-    pub fn next_deadline(&self) -> Option<u64> {
+    pub(crate) fn next_deadline(&self) -> Option<u64> {
         self.usb.as_ref()?;
         let network = self.network.next_deadline();
         self.host.next_deadline().into_iter().chain(network).min()
@@ -367,7 +371,7 @@ impl Input {
 
     /// Turn waiting key events and a due repeat into bytes for the host. A key that only
     /// turns the screen on is not among them.
-    pub fn keys(
+    pub(crate) fn keys(
         &mut self,
         modes: KeyModes,
         in_menu: bool,
@@ -430,12 +434,12 @@ impl Input {
     }
 
     /// The screen with what a layout switch shows over it.
-    pub fn over<'a>(&'a mut self, screen: &'a mut dyn Screen) -> Overlay<'a> {
+    pub(crate) fn over<'a>(&'a mut self, screen: &'a mut dyn Screen) -> Overlay<'a> {
         self.bar.over(screen)
     }
 
     /// What the self-test wants to know. A device that is not there may still come.
-    pub fn self_test(&self, test: &mut SelfTest) {
+    pub(crate) fn self_test(&self, test: &mut SelfTest) {
         test.set(Part::Usb, self.usb.is_some());
         if let Some(ok) = self.random_ok {
             test.set(Part::Random, ok);
@@ -451,20 +455,20 @@ impl Input {
         }
     }
 
-    pub fn keyboards(&self) -> usize {
+    pub(crate) fn keyboards(&self) -> usize {
         self.host.keyboards()
     }
 
-    pub fn dropped_keys(&self) -> u32 {
+    pub(crate) fn dropped_keys(&self) -> u32 {
         self.host.dropped_keys()
     }
 
-    pub fn layout(&self) -> Layout {
+    pub(crate) fn layout(&self) -> Layout {
         self.encoder.layout()
     }
 
     /// The next USB event as a line for the serial log.
-    pub fn event_line(&mut self) -> Option<Line> {
+    pub(crate) fn event_line(&mut self) -> Option<Line> {
         let mut l = Line::new();
         let _ = match self.host.event()? {
             Event::Attached {

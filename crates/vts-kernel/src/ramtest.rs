@@ -35,7 +35,7 @@ use crate::text::Line;
 use crate::{boottags, console, cpu, mmu, note, rng, timer, uart, watchdog};
 
 /// How often the board is restarted after a power-on.
-pub const RESTARTS: u32 = 30;
+pub(crate) const RESTARTS: u32 = 30;
 
 const LINE_WORDS: usize = cpu::CACHE_LINE / 4;
 /// Lines that are written over and over just before the restart. The kernel ends below 3 MB
@@ -91,7 +91,7 @@ unsafe fn words(at: usize, len: usize) -> &'static mut [u32] {
 }
 
 /// What is left of the last run? Call before the heap is cleared and used.
-pub fn look(arm_ram_end: Option<u32>, reserved: Reserved) {
+pub(crate) fn look(arm_ram_end: Option<u32>, reserved: Reserved) {
     let Some(end) = ram_end(arm_ram_end) else {
         return;
     };
@@ -252,7 +252,7 @@ impl Examples {
 }
 
 /// Fill the RAM and restart the board.
-pub fn run(card: Option<Card>, arm_ram_end: Option<u32>, reserved: Reserved) -> ! {
+pub(crate) fn run(card: Option<Card>, arm_ram_end: Option<u32>, reserved: Reserved) -> ! {
     let Some(end) = ram_end(arm_ram_end) else {
         let _ = write!(console::Log, "ram-test: size of the RAM not known\r\n");
         cpu::halt()
@@ -366,7 +366,7 @@ fn other_mode(card: Card) -> &'static str {
 }
 
 /// Does the RAM keep what is in it while the terminal runs (`vts.run=ram-watch`)?
-pub struct Watch {
+pub(crate) struct Watch {
     words: Vec<u32>,
     run: u32,
     /// The next word to look at.
@@ -382,7 +382,7 @@ const WATCH_BLOCKS: usize = 16;
 
 impl Watch {
     /// Takes the memory from the heap and fills it. `None` if there is not enough.
-    pub fn new() -> Option<Self> {
+    pub(crate) fn new() -> Option<Self> {
         let run = rng::next().unwrap_or(1);
         let mut words = Vec::new();
         words.try_reserve_exact(WATCHED).ok()?;
@@ -409,7 +409,7 @@ impl Watch {
     }
 
     /// The part that comes in one frame. Damage is repaired, so it counts once.
-    pub fn frame(&mut self) {
+    pub(crate) fn frame(&mut self) {
         for _ in 0..WATCH_BLOCKS {
             let block = &mut self.words[self.next..][..BLOCK];
             let start = block.as_ptr() as u32;
@@ -439,7 +439,7 @@ impl Watch {
         }
     }
 
-    pub fn event_line(&mut self) -> Option<Line> {
+    pub(crate) fn event_line(&mut self) -> Option<Line> {
         self.line.take()
     }
 }

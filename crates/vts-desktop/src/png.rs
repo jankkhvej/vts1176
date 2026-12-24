@@ -4,7 +4,7 @@
 //! W3C PNG spec; zlib: RFC 1950; deflate stored blocks: RFC 1951 3.2.4).
 
 /// Encode 0RGB pixels (`width` x `height`) as a PNG file.
-pub fn encode(pixels: &[u32], width: usize, height: usize) -> Vec<u8> {
+pub(crate) fn encode(pixels: &[u32], width: usize, height: usize) -> Vec<u8> {
     assert_eq!(pixels.len(), width * height);
     // Raw image data: each line starts with filter type 0 (None).
     let mut raw = Vec::with_capacity(height * (1 + width * 3));

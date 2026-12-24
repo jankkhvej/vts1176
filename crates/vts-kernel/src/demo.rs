@@ -101,7 +101,7 @@ const STAGE_DRAWING: u8 = 2;
 const STAGE_WAITING: u8 = 3;
 
 /// What a stage number in the reset note means.
-pub fn stage_name(stage: u8) -> Option<&'static str> {
+pub(crate) fn stage_name(stage: u8) -> Option<&'static str> {
     match stage {
         STAGE_FRAMEBUFFER => Some("getting a framebuffer from the firmware"),
         STAGE_DRAWING => Some("drawing"),
@@ -112,7 +112,7 @@ pub fn stage_name(stage: u8) -> Option<&'static str> {
 
 /// Run the test forever. `fb`: a framebuffer to start with (the boot
 /// log's), if any.
-pub fn run(
+pub(crate) fn run(
     mode_label: &str,
     boot_tags: usize,
     boot_kind: &str,

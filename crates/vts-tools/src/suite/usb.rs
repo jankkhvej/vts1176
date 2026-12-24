@@ -12,7 +12,7 @@ use crate::temp::TempDir;
 /// A keyboard behind a hub: typing (with Shift and autorepeat), Caps Lock and its light, pulled
 /// out, and plugged into another port, where the light comes on again. QEMU's hub is a
 /// full-speed one, so split transactions are not part of this.
-pub fn keyboard(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn keyboard(t: &mut Test<'_>) -> Result<()> {
     let boot = Boot::new("vts.keylog=on vts.run=demo vts.mode=hello", "key: 0x06 up")
         .seconds(30)
         .with(&[
@@ -51,7 +51,7 @@ pub fn keyboard(t: &mut Test<'_>) -> Result<()> {
 /// A high-speed keyboard without a hub, and a layout switch; the main loop keeps its times. They
 /// are counted in instructions: otherwise the first key press runs over its budget while QEMU
 /// translates the code for it.
-pub fn keyboard_on_root(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn keyboard_on_root(t: &mut Test<'_>) -> Result<()> {
     let boot = Boot::new(
         "vts.keylog=on vts.layouts=pl,ua vts.run=demo vts.mode=hello",
         "0 log drops",
@@ -77,7 +77,7 @@ pub fn keyboard_on_root(t: &mut Test<'_>) -> Result<()> {
 /// Ctrl+G rings the bell when there is no host. Three in a row are one flash. After it the page
 /// on the screen is dark again, and the other one still has the bright picture. (QEMU's own
 /// pictures of the screen come too late to show the flash.)
-pub fn visual_bell(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn visual_bell(t: &mut Test<'_>) -> Result<()> {
     let dir = TempDir::new()?;
     let dump = dir.join("pages");
     let size = 640 * 2560 * 2;
@@ -118,7 +118,7 @@ pub fn visual_bell(t: &mut Test<'_>) -> Result<()> {
 /// own (`lan.rs`): addresses from DHCP and an IPv6 router, names from DNS, answers to pings of
 /// all sizes, and typing meanwhile. The adapter is not pulled out here: QEMU 11.2 stops with an
 /// assertion when the kernel asks a device that is gone (the tests of vts-usb cover that).
-pub fn network(t: &mut Test<'_>) -> Result<()> {
+pub(super) fn network(t: &mut Test<'_>) -> Result<()> {
     let mut lan = Lan::new()?;
     let boot = Boot::new(
         format!("vts.dns={NAME} vts.keylog=on vts.run=demo vts.mode=hello"),

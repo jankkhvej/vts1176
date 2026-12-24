@@ -148,7 +148,7 @@ struct Running {
     addresses: Vec<(IpCidr, bool)>,
 }
 
-pub struct Network {
+pub(crate) struct Network {
     queues: Rc<RefCell<Queues>>,
     /// Not before there is a random seed.
     running: Option<Running>,
@@ -168,7 +168,7 @@ fn instant(now: u64) -> Instant {
 }
 
 impl Network {
-    pub fn new(
+    pub(crate) fn new(
         mac: Option<[u8; 6]>,
         settings: settings::Network,
         lookup: Option<&'static str>,
@@ -191,7 +191,7 @@ impl Network {
         }
     }
 
-    pub fn set_ssh(&mut self, ssh: Ssh) {
+    pub(crate) fn set_ssh(&mut self, ssh: Ssh) {
         self.ssh = Some(ssh);
         if self.off {
             self.turn_off();
@@ -199,7 +199,7 @@ impl Network {
     }
 
     /// Work with other settings. A connection that is there ends if its address is gone.
-    pub fn set_settings(&mut self, settings: settings::Network) {
+    pub(crate) fn set_settings(&mut self, settings: settings::Network) {
         if settings == self.settings {
             return;
         }
@@ -241,12 +241,12 @@ impl Network {
 
     /// The SSH session, if there is a host. After typing into it or reading
     /// from it call [`wake`](Self::wake).
-    pub fn ssh(&mut self) -> Option<&mut Ssh> {
+    pub(crate) fn ssh(&mut self) -> Option<&mut Ssh> {
         self.ssh.as_mut()
     }
 
     /// The session has something to do.
-    pub fn wake(&mut self) {
+    pub(crate) fn wake(&mut self) {
         self.next_poll = 0;
     }
 
@@ -286,7 +286,7 @@ impl Network {
         });
     }
 
-    pub fn turn_off(&mut self) {
+    pub(crate) fn turn_off(&mut self) {
         self.off = true;
         if let Some(ssh) = &mut self.ssh {
             ssh.session.trouble(vts_session::Trouble::NoRandom);
@@ -295,7 +295,7 @@ impl Network {
 
     /// Take the frames that came in, until `end` at most, let the stack work
     /// and send what it has.
-    pub fn run(
+    pub(crate) fn run(
         &mut self,
         end: u64,
         host: &mut Host,
@@ -371,12 +371,12 @@ impl Network {
     }
 
     /// When the stack next wants to work, apart from USB transfers that end.
-    pub fn next_deadline(&self) -> Option<u64> {
+    pub(crate) fn next_deadline(&self) -> Option<u64> {
         self.running.as_ref().map(|_| self.next_poll)
     }
 
     /// The counters since boot, for the serial log.
-    pub fn log(&self, host: &Host, log: &mut impl Write) -> core::fmt::Result {
+    pub(crate) fn log(&self, host: &Host, log: &mut impl Write) -> core::fmt::Result {
         let s = host.net_stats();
         write!(
             log,
@@ -593,7 +593,7 @@ fn log_lease(lease: Option<&DhcpLease>, log: &mut impl Write) {
     let _ = write!(log, "{}\r\n", line.as_str());
 }
 
-pub struct LinkText(pub Option<Link>);
+pub(crate) struct LinkText(pub Option<Link>);
 
 impl core::fmt::Display for LinkText {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {

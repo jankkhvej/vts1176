@@ -19,7 +19,7 @@ use crate::text::Line;
 
 /// Words of `cmdline.txt` that go before the settings file, also after a change in the menu.
 #[derive(Default)]
-pub struct Words {
+pub(crate) struct Words {
     pub rotation: Option<Rotation>,
     pub locale: Option<Locale>,
     pub layouts: Option<Layouts>,
@@ -30,7 +30,7 @@ pub struct Words {
 }
 
 impl Words {
-    pub fn settings<'a>(&self, file: &'a [u8]) -> Settings<'a> {
+    pub(crate) fn settings<'a>(&self, file: &'a [u8]) -> Settings<'a> {
         let mut settings = parse(file).0;
         settings.rotation = self.rotation.unwrap_or(settings.rotation);
         settings.locale = self.locale.unwrap_or(settings.locale);
@@ -48,7 +48,7 @@ struct Open {
     touched: bool,
 }
 
-pub struct Setup {
+pub(crate) struct Setup {
     pub words: Words,
     /// While the menu is closed.
     draft: Draft,
@@ -58,7 +58,7 @@ pub struct Setup {
 
 impl Setup {
     /// `file` is the settings file as it was read at the start.
-    pub fn new(file: &str, words: Words) -> Self {
+    pub(crate) fn new(file: &str, words: Words) -> Self {
         Setup {
             words,
             draft: Draft::new(file),
@@ -67,12 +67,12 @@ impl Setup {
         }
     }
 
-    pub fn is_open(&self) -> bool {
+    pub(crate) fn is_open(&self) -> bool {
         self.open.is_some()
     }
 
     /// `why` is for the user, if the menu opens by itself.
-    pub fn open(&mut self, (cols, rows): (u16, u16), cell_px: (u16, u16), why: &str) {
+    pub(crate) fn open(&mut self, (cols, rows): (u16, u16), cell_px: (u16, u16), why: &str) {
         let draft = core::mem::take(&mut self.draft);
         self.open = Some(Open {
             menu: Menu::open(draft, (cols, rows), why),
@@ -89,7 +89,7 @@ impl Setup {
     }
 
     /// The terminal has another size.
-    pub fn resize(&mut self, (cols, rows): (u16, u16), cell_px: (u16, u16)) {
+    pub(crate) fn resize(&mut self, (cols, rows): (u16, u16), cell_px: (u16, u16)) {
         if let Some(open) = &mut self.open {
             open.menu.resize((cols, rows));
             open.screen.resize(cols, rows);
@@ -98,7 +98,7 @@ impl Setup {
     }
 
     /// The menu's screen, if that is what the user sees.
-    pub fn screen(&mut self) -> Option<&mut dyn Screen> {
+    pub(crate) fn screen(&mut self) -> Option<&mut dyn Screen> {
         match &mut self.open {
             Some(open) => Some(&mut open.screen),
             None => None,
@@ -106,7 +106,7 @@ impl Setup {
     }
 
     /// The bytes of one key.
-    pub fn typed(&mut self, bytes: &[u8]) {
+    pub(crate) fn typed(&mut self, bytes: &[u8]) {
         if let Some(open) = &mut self.open {
             open.menu.typed(bytes);
             open.touched = true;
@@ -114,14 +114,14 @@ impl Setup {
     }
 
     /// The reason for opening is gone: close the menu, unless the user is at work in it.
-    pub fn close_untouched(&mut self) {
+    pub(crate) fn close_untouched(&mut self) {
         if let Some(open) = self.open.as_mut().filter(|o| !o.touched) {
             open.menu.typed(b"\x1b");
         }
     }
 
     /// Texts in the language that is in use.
-    pub fn strings(&self) -> &'static Strings {
+    pub(crate) fn strings(&self) -> &'static Strings {
         let draft = &self.draft;
         self.words
             .settings(draft.in_use().as_bytes())
@@ -130,7 +130,7 @@ impl Setup {
     }
 
     /// Bring the screen up to date.
-    pub fn draw(&mut self) {
+    pub(crate) fn draw(&mut self) {
         if let Some(open) = &mut self.open
             && let Some(text) = open.menu.take_text()
         {
@@ -138,14 +138,14 @@ impl Setup {
         }
     }
 
-    pub fn take_job(&mut self) -> Option<Job> {
+    pub(crate) fn take_job(&mut self) -> Option<Job> {
         let open = self.open.as_mut()?;
         let job = open.menu.take_job()?;
         open.waiting = true;
         Some(job)
     }
 
-    pub fn job_done(&mut self, outcome: Outcome) {
+    pub(crate) fn job_done(&mut self, outcome: Outcome) {
         if let Some(open) = &mut self.open
             && core::mem::take(&mut open.waiting)
         {
@@ -162,12 +162,12 @@ impl Setup {
     }
 
     /// There is a new display mode: restart, once nothing else is being saved.
-    pub fn wants_restart(&self) -> bool {
+    pub(crate) fn wants_restart(&self) -> bool {
         self.open.as_ref().is_some_and(|o| o.menu.wants_restart())
     }
 
     /// The text of the settings, if others are in use from now on. Said once.
-    pub fn take_settings(&mut self) -> Option<String> {
+    pub(crate) fn take_settings(&mut self) -> Option<String> {
         let settings = self.open.as_mut()?.menu.take_settings().map(String::from);
         if settings.is_some() {
             self.say("other settings in use");
@@ -176,35 +176,35 @@ impl Setup {
     }
 
     /// Go on with a new SSH key, if one is being made. Once per frame.
-    pub fn work(&mut self, random: &mut Random) {
+    pub(crate) fn work(&mut self, random: &mut Random) {
         if let Some(open) = &mut self.open {
             open.menu.work(random);
         }
     }
 
     /// The SSH key that the user has made, once.
-    pub fn take_key(&mut self) -> Option<Arc<SigningKey>> {
+    pub(crate) fn take_key(&mut self) -> Option<Arc<SigningKey>> {
         let key = self.open.as_mut()?.menu.take_key()?;
         self.say("ssh key saved");
         Some(key)
     }
 
     /// Whether there is a session that text can be typed into. Once per frame.
-    pub fn set_session(&mut self, session: bool) {
+    pub(crate) fn set_session(&mut self, session: bool) {
         if let Some(open) = &mut self.open {
             open.menu.set_session(session);
         }
     }
 
     /// Text to be typed into the session, once. Ask before [`take_closed`](Self::take_closed).
-    pub fn take_typing(&mut self) -> Option<String> {
+    pub(crate) fn take_typing(&mut self) -> Option<String> {
         let text = self.open.as_mut()?.menu.take_typing()?;
         self.say("the public key is typed");
         Some(text)
     }
 
     /// True once if the host's key is to be forgotten.
-    pub fn take_forgotten(&mut self) -> bool {
+    pub(crate) fn take_forgotten(&mut self) -> bool {
         let forgotten = self.open.as_mut().is_some_and(|o| o.menu.take_forgotten());
         if forgotten {
             self.say("the host's key is forgotten");
@@ -213,7 +213,7 @@ impl Setup {
     }
 
     /// True once when the user has closed the menu.
-    pub fn take_closed(&mut self) -> bool {
+    pub(crate) fn take_closed(&mut self) -> bool {
         match self.open.take_if(|o| o.menu.is_closed()) {
             Some(open) => {
                 self.draft = open.menu.into_draft();
@@ -230,7 +230,7 @@ impl Setup {
     }
 
     /// For the serial log.
-    pub fn event_line(&mut self) -> Option<Line> {
+    pub(crate) fn event_line(&mut self) -> Option<Line> {
         self.line.take()
     }
 }

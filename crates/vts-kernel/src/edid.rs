@@ -1,6 +1,6 @@
 //! The display's EDID, read through the firmware's "Get EDID block" mailbox tag.
 
-pub use vts_board::edid::{Edid, Source};
+pub(crate) use vts_board::edid::{Edid, Source};
 
 use vts_board::edid::BLOCK;
 
@@ -9,7 +9,7 @@ use crate::mailbox::{self, Message};
 const TAG_GET_EDID_BLOCK: u32 = 0x0003_0020;
 
 /// None if the firmware has none (no display, or an emulator) or it makes no sense.
-pub fn read() -> Option<Edid> {
+pub(crate) fn read() -> Option<Edid> {
     vts_board::edid::read(read_block)
 }
 

@@ -97,10 +97,10 @@ pub struct Card {
     pub log: Vec<u32>,
 }
 
-pub const SIZE: u32 = 4096;
+pub(crate) const SIZE: u32 = 4096;
 const NOWHERE: u32 = u32::MAX;
 
-pub fn content(block: u32, word: u32) -> u32 {
+pub(crate) fn content(block: u32, word: u32) -> u32 {
     block.wrapping_mul(0x9e37_79b9) ^ word.wrapping_mul(0x0101_0101)
 }
 

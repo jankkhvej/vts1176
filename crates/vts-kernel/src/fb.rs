@@ -22,12 +22,12 @@ const TAG_SET_VIRTUAL_OFFSET: u32 = 0x0004_8009;
 const TAG_BLANK_SCREEN: u32 = 0x0004_0002;
 
 /// Used when the firmware reports no display size (no EDID, emulator).
-pub const FALLBACK_SIZE: (u32, u32) = (1024, 768);
+pub(crate) const FALLBACK_SIZE: (u32, u32) = (1024, 768);
 
 /// 16 bits per pixel, RGB565 (see docs/brief.md, display plan).
 const DEPTH: u32 = 16;
 
-pub struct Framebuffer {
+pub(crate) struct Framebuffer {
     pub base: usize,
     pub width: u32,
     pub height: u32,
@@ -36,7 +36,7 @@ pub struct Framebuffer {
 }
 
 #[derive(Debug)]
-pub enum Error {
+pub(crate) enum Error {
     /// The mailbox call failed or timed out.
     Mailbox,
     /// The firmware answered but did not give us what we asked for.
@@ -44,7 +44,7 @@ pub enum Error {
 }
 
 /// The display size as the firmware sees it (the HDMI mode), if known.
-pub fn display_size() -> Option<(u32, u32)> {
+pub(crate) fn display_size() -> Option<(u32, u32)> {
     let mut msg = Message([0, 0, TAG_GET_PHYSICAL_SIZE, 8, 0, 0, 0, 0]);
     if !mailbox::call(&mut msg) {
         return None;
@@ -54,7 +54,7 @@ pub fn display_size() -> Option<(u32, u32)> {
 }
 
 /// Ask the firmware for a 16-bit framebuffer of the given size.
-pub fn init(width: u32, height: u32) -> Result<Framebuffer, Error> {
+pub(crate) fn init(width: u32, height: u32) -> Result<Framebuffer, Error> {
     init_virtual((width, height), (width, height)).map(|(fb, _)| fb)
 }
 
@@ -66,7 +66,7 @@ const TAG_RESPONSE: u32 = 1 << 31;
 /// whole virtual buffer; next to it, the window size the firmware
 /// answered. A virtual size other than `phys` must be answered by the
 /// firmware, or the call fails.
-pub fn init_virtual(
+pub(crate) fn init_virtual(
     phys: (u32, u32),
     virt: (u32, u32),
 ) -> Result<(Framebuffer, (u32, u32)), Error> {
@@ -110,7 +110,7 @@ pub fn init_virtual(
 /// accepted, without changing anything. Returns its answer: the size it
 /// would give (mailbox property interface: "response is the same as the
 /// request (or modified)").
-pub fn test_virtual_size(w: u32, h: u32) -> Option<(u32, u32)> {
+pub(crate) fn test_virtual_size(w: u32, h: u32) -> Option<(u32, u32)> {
     let mut msg = Message([0, 0, TAG_TEST_VIRTUAL_SIZE, 8, 0, w, h, 0]);
     (mailbox::call(&mut msg) && msg.0[4] & TAG_RESPONSE != 0).then_some((msg.0[5], msg.0[6]))
 }
@@ -119,19 +119,19 @@ pub fn test_virtual_size(w: u32, h: u32) -> Option<(u32, u32)> {
 /// the virtual buffer, without moving it. Returns its answer, which is
 /// the offset it would use (mailbox property interface: the response may
 /// differ from the request).
-pub fn test_offset(x: u32, y: u32) -> Option<(u32, u32)> {
+pub(crate) fn test_offset(x: u32, y: u32) -> Option<(u32, u32)> {
     offset_call(TAG_TEST_VIRTUAL_OFFSET, x, y)
 }
 
 /// Move the display window to (x, y) of the virtual buffer. Returns the
 /// offset the firmware reports back, which may differ (the old offset, or
 /// 0 if not supported).
-pub fn set_offset(x: u32, y: u32) -> Option<(u32, u32)> {
+pub(crate) fn set_offset(x: u32, y: u32) -> Option<(u32, u32)> {
     offset_call(TAG_SET_VIRTUAL_OFFSET, x, y)
 }
 
 /// Where the display window starts now, as the firmware reports it.
-pub fn get_offset() -> Option<(u32, u32)> {
+pub(crate) fn get_offset() -> Option<(u32, u32)> {
     offset_call(TAG_GET_VIRTUAL_OFFSET, 0, 0)
 }
 
@@ -140,13 +140,13 @@ static OFF: AtomicBool = AtomicBool::new(false);
 
 /// Turn the screen off or on: with `hdmi_blanking=1` in config.txt the HDMI signal, otherwise
 /// only the picture. The framebuffer stays as it is. False: the firmware has not answered.
-pub fn set_off(off: bool) -> bool {
+pub(crate) fn set_off(off: bool) -> bool {
     OFF.store(off, Ordering::Relaxed);
     let mut msg = Message([0, 0, TAG_BLANK_SCREEN, 4, 0, u32::from(off), 0, 0]);
     mailbox::call(&mut msg) && msg.0[4] & TAG_RESPONSE != 0
 }
 
-pub fn is_off() -> bool {
+pub(crate) fn is_off() -> bool {
     OFF.load(Ordering::Relaxed)
 }
 
@@ -158,14 +158,14 @@ fn offset_call(tag: u32, x: u32, y: u32) -> Option<(u32, u32)> {
 }
 
 /// Give the framebuffer back to the firmware (before allocating another).
-pub fn release(_fb: Framebuffer) {
+pub(crate) fn release(_fb: Framebuffer) {
     let mut msg = Message([0, 0, TAG_RELEASE_BUFFER, 0, 0, 0, 0, 0]);
     let _ = mailbox::call(&mut msg);
 }
 
 impl Framebuffer {
     /// The part of `size` pixels at (x, y), cut to the buffer.
-    pub fn part(&self, x: u32, y: u32, size: (u32, u32)) -> Framebuffer {
+    pub(crate) fn part(&self, x: u32, y: u32, size: (u32, u32)) -> Framebuffer {
         let (x, y) = (x.min(self.width), y.min(self.height));
         Framebuffer {
             base: self.base + (y * self.pitch) as usize + x as usize * 2,
@@ -177,7 +177,7 @@ impl Framebuffer {
 
     /// Set one pixel; out-of-range positions are ignored.
     #[inline]
-    pub fn put(&self, x: u32, y: u32, colour: u16) {
+    pub(crate) fn put(&self, x: u32, y: u32, colour: u16) {
         if x < self.width && y < self.height {
             let addr = self.base + (y * self.pitch) as usize + x as usize * 2;
             // SAFETY: x < width and y < height, and init checked that
@@ -188,7 +188,7 @@ impl Framebuffer {
     }
 
     /// Fill a rectangle, clipped to the framebuffer.
-    pub fn fill_rect(&self, x: u32, y: u32, w: u32, h: u32, colour: u16) {
+    pub(crate) fn fill_rect(&self, x: u32, y: u32, w: u32, h: u32, colour: u16) {
         let x_end = x.saturating_add(w).min(self.width);
         let y_end = y.saturating_add(h).min(self.height);
         for yy in y..y_end {
@@ -198,7 +198,7 @@ impl Framebuffer {
         }
     }
 
-    pub fn clear(&self, colour: u16) {
+    pub(crate) fn clear(&self, colour: u16) {
         if self.pitch % 4 != 0 || self.base % 4 != 0 || self.width % 2 != 0 {
             // Rows not whole aligned words: fall back to 16-bit writes.
             self.fill_rect(0, 0, self.width, self.height, colour);

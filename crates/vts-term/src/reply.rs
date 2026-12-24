@@ -5,7 +5,7 @@ use alloc::collections::VecDeque;
 use crate::REPLY_LIMIT;
 
 #[derive(Default)]
-pub struct Replies {
+pub(crate) struct Replies {
     queue: VecDeque<u8>,
     /// The length of each answer in the queue.
     lens: VecDeque<usize>,
@@ -16,7 +16,7 @@ pub struct Replies {
 impl Replies {
     /// Queue one complete answer, or drop it whole if it does not fit: a
     /// partial escape sequence would confuse the host.
-    pub fn push(&mut self, bytes: &[u8]) {
+    pub(crate) fn push(&mut self, bytes: &[u8]) {
         if self.queue.len() + bytes.len() > REPLY_LIMIT {
             self.dropped += 1;
             return;
@@ -26,7 +26,7 @@ impl Replies {
     }
 
     /// As many whole answers as there is room for.
-    pub fn take(&mut self, buf: &mut [u8]) -> usize {
+    pub(crate) fn take(&mut self, buf: &mut [u8]) -> usize {
         let mut n = 0;
         while let Some(len) = self.lens.pop_front_if(|len| n + *len <= buf.len()) {
             n += len;

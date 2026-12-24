@@ -1,7 +1,7 @@
 use vts_crypto::random::Random;
 
 /// A generator that is ready, always with the same numbers.
-pub fn random(start: u32) -> Random {
+pub(crate) fn random(start: u32) -> Random {
     let mut random = Random::new();
     let mut n = start;
     let mut word = || {

@@ -47,7 +47,7 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 const KEEP_ALIVE: Duration = Duration::from_secs(10);
 
 /// The host and how to log in there.
-pub struct Config {
+pub(crate) struct Config {
     user: String,
     host: String,
     port: u16,
@@ -57,7 +57,7 @@ pub struct Config {
 impl Config {
     /// The words of `cmdline.txt` go first. `None` without a host, or with
     /// one there that makes no sense.
-    pub fn new(words: &Words, settings: &Settings<'_>) -> Option<Self> {
+    pub(crate) fn new(words: &Words, settings: &Settings<'_>) -> Option<Self> {
         let (user, host, port) = match words.host {
             Some(target) => {
                 let parsed = parse_target(target);
@@ -129,7 +129,7 @@ enum State {
     Ended,
 }
 
-pub struct Ssh {
+pub(crate) struct Ssh {
     /// `None`: no host is set.
     config: Option<Config>,
     /// For the next connection.
@@ -145,7 +145,7 @@ pub struct Ssh {
 }
 
 /// What a call needs from the network phase.
-pub struct Net<'a> {
+pub(crate) struct Net<'a> {
     pub stack: &'a mut Stack<'static>,
     pub dns: Option<&'a mut DnsClient>,
     pub random: &'a mut Random,
@@ -154,7 +154,7 @@ pub struct Net<'a> {
 }
 
 impl Ssh {
-    pub fn new(config: Option<Config>, locale: Locale, size: (u16, u16)) -> Self {
+    pub(crate) fn new(config: Option<Config>, locale: Locale, size: (u16, u16)) -> Self {
         let session = match &config {
             Some(c) => Session::new(locale, &c.user, (&c.host, c.port), size, c.key.clone()),
             None => Session::new(locale, "", ("", SSH_PORT), size, None),
@@ -177,7 +177,7 @@ impl Ssh {
 
     /// Other settings, and this host from the next connection on. That comes at once if the
     /// last one failed. A key that is in use stays.
-    pub fn set_next(&mut self, config: Option<Config>) {
+    pub(crate) fn set_next(&mut self, config: Option<Config>) {
         if self.failed.is_some() && config.is_some() {
             self.session.reconnect();
         }
@@ -185,24 +185,24 @@ impl Ssh {
     }
 
     /// Why the user should see the setup menu, once for each failure.
-    pub fn take_trouble(&mut self) -> Option<(Trouble, String)> {
+    pub(crate) fn take_trouble(&mut self) -> Option<(Trouble, String)> {
         let failed = self.failed.filter(|_| core::mem::take(&mut self.tell))?;
         Some((failed, self.session.describe(failed)))
     }
 
     /// There is a host to connect to, but no network.
-    pub fn is_offline(&self) -> bool {
+    pub(crate) fn is_offline(&self) -> bool {
         matches!(self.state, State::Waiting) && !self.session.is_ended()
     }
 
     /// A new frame of the main loop: the next slow calculation may come.
-    pub fn new_frame(&mut self) -> bool {
+    pub(crate) fn new_frame(&mut self) -> bool {
         core::mem::take(&mut self.rest)
     }
 
     /// Do what is possible until `end`. True: there is more to do at once, or
     /// something for the stack to send.
-    pub fn run(&mut self, net: &mut Net<'_>, end: u64, log: &mut impl Write) -> bool {
+    pub(crate) fn run(&mut self, net: &mut Net<'_>, end: u64, log: &mut impl Write) -> bool {
         let mut busy = false;
         loop {
             let again = self.step(net);

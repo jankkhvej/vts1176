@@ -320,7 +320,7 @@ fn scroll_line(fonts: Fonts<'_>, rotation: Rotation, size: (u32, u32)) -> Line {
 
 /// Run the bench. With `hold_s`, keep the results on the screen that long
 /// and return the framebuffer; without, keep them until reset.
-pub fn run(fb: Option<Framebuffer>, hold_s: Option<u32>) -> Option<Framebuffer> {
+pub(crate) fn run(fb: Option<Framebuffer>, hold_s: Option<u32>) -> Option<Framebuffer> {
     note::set(Reason::Running(Phase::DisplayTest));
     watchdog::set_timeout(WATCHDOG_MS);
     let fbuf = match fb.map(Ok).unwrap_or_else(|| {

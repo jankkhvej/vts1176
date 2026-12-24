@@ -17,7 +17,7 @@ use crate::{cpu, timer};
 
 /// Who asked for a job.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Who {
+pub(crate) enum Who {
     Session,
     Setup,
     /// The seed file (`vts_session::seed_file`).
@@ -25,7 +25,7 @@ pub enum Who {
     Test,
 }
 
-pub struct Files {
+pub(crate) struct Files {
     files: vts_files::Files<Emmc, Who>,
     /// The next job of the session, the setup menu or for the seed file, and what has come of the last
     /// one.
@@ -37,7 +37,7 @@ pub struct Files {
 }
 
 impl Files {
-    pub fn new(card: Card, test: bool) -> Self {
+    pub(crate) fn new(card: Card, test: bool) -> Self {
         Files {
             files: vts_files::Files::new(card),
             job: None,
@@ -48,24 +48,24 @@ impl Files {
     }
 
     /// Whether the last outcome was fetched, so that `start` can come.
-    pub fn is_free(&self) -> bool {
+    pub(crate) fn is_free(&self) -> bool {
         !self.asked
     }
 
-    pub fn start(&mut self, who: Who, job: Job) {
+    pub(crate) fn start(&mut self, who: Who, job: Job) {
         self.asked = true;
         self.job = Some((who, job));
     }
 
     /// What has come of the job, once.
-    pub fn take_outcome(&mut self) -> Option<(Who, Outcome)> {
+    pub(crate) fn take_outcome(&mut self) -> Option<(Who, Outcome)> {
         let outcome = self.outcome.take()?;
         self.asked = false;
         Some(outcome)
     }
 
     /// Whether `poll` has something to do.
-    pub fn busy(&self) -> bool {
+    pub(crate) fn busy(&self) -> bool {
         self.files.busy()
             || self.job.is_some()
             || self.test.as_ref().is_some_and(|t| t.is_due(timer::now()))
@@ -73,7 +73,7 @@ impl Files {
 
     /// Go on with the job until this time. A step is a poll of the card's driver, at
     /// most the copying of one block, so it ends soon after.
-    pub fn poll(&mut self, end: u64) {
+    pub(crate) fn poll(&mut self, end: u64) {
         cpu::dmb();
         // The file may be a key.
         let _quiet = vts_crypto::quiet();
@@ -110,7 +110,7 @@ impl Files {
     }
 
     /// What the test has to say, for the serial log.
-    pub fn event_line(&mut self) -> Option<Line> {
+    pub(crate) fn event_line(&mut self) -> Option<Line> {
         self.test.as_mut()?.line.take()
     }
 }

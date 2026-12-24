@@ -6,7 +6,7 @@ use core::ffi::c_void;
 /// `Hacl_Streaming_MD_state_32` and `_64`: where the hash state and the
 /// buffer are, and how many bytes went in. Built for each call, never kept.
 #[repr(C)]
-pub struct HashState {
+pub(crate) struct HashState {
     /// Eight `u32` (SHA-256) or eight `u64` (SHA-512).
     pub state: *mut c_void,
     /// One block: 64 or 128 bytes.
@@ -15,24 +15,28 @@ pub struct HashState {
 }
 
 unsafe extern "C" {
-    pub fn Hacl_Curve25519_51_secret_to_public(public: *mut u8, secret: *const u8);
-    pub fn Hacl_Curve25519_51_ecdh(out: *mut u8, secret: *const u8, public: *const u8) -> bool;
+    pub(crate) fn Hacl_Curve25519_51_secret_to_public(public: *mut u8, secret: *const u8);
+    pub(crate) fn Hacl_Curve25519_51_ecdh(
+        out: *mut u8,
+        secret: *const u8,
+        public: *const u8,
+    ) -> bool;
 
-    pub fn Hacl_Ed25519_expand_keys(expanded: *mut u8, seed: *const u8);
-    pub fn Hacl_Ed25519_sign_expanded(
+    pub(crate) fn Hacl_Ed25519_expand_keys(expanded: *mut u8, seed: *const u8);
+    pub(crate) fn Hacl_Ed25519_sign_expanded(
         signature: *mut u8,
         expanded: *const u8,
         len: u32,
         message: *const u8,
     );
-    pub fn Hacl_Ed25519_verify(
+    pub(crate) fn Hacl_Ed25519_verify(
         public: *const u8,
         len: u32,
         message: *const u8,
         signature: *const u8,
     ) -> bool;
 
-    pub fn Hacl_Chacha20_chacha20_encrypt(
+    pub(crate) fn Hacl_Chacha20_chacha20_encrypt(
         len: u32,
         out: *mut u8,
         input: *const u8,
@@ -40,12 +44,20 @@ unsafe extern "C" {
         nonce: *const u8,
         counter: u32,
     );
-    pub fn Hacl_MAC_Poly1305_mac(out: *mut u8, input: *const u8, len: u32, key: *const u8);
+    pub(crate) fn Hacl_MAC_Poly1305_mac(out: *mut u8, input: *const u8, len: u32, key: *const u8);
 
-    pub fn Hacl_Hash_SHA2_sha256_init(state: *mut u32);
-    pub fn Hacl_Hash_SHA2_update_256(state: *mut HashState, input: *const u8, len: u32) -> u8;
-    pub fn Hacl_Hash_SHA2_digest_256(state: *mut HashState, out: *mut u8);
-    pub fn Hacl_Hash_SHA2_sha512_init(state: *mut u64);
-    pub fn Hacl_Hash_SHA2_update_512(state: *mut HashState, input: *const u8, len: u32) -> u8;
-    pub fn Hacl_Hash_SHA2_digest_512(state: *mut HashState, out: *mut u8);
+    pub(crate) fn Hacl_Hash_SHA2_sha256_init(state: *mut u32);
+    pub(crate) fn Hacl_Hash_SHA2_update_256(
+        state: *mut HashState,
+        input: *const u8,
+        len: u32,
+    ) -> u8;
+    pub(crate) fn Hacl_Hash_SHA2_digest_256(state: *mut HashState, out: *mut u8);
+    pub(crate) fn Hacl_Hash_SHA2_sha512_init(state: *mut u64);
+    pub(crate) fn Hacl_Hash_SHA2_update_512(
+        state: *mut HashState,
+        input: *const u8,
+        len: u32,
+    ) -> u8;
+    pub(crate) fn Hacl_Hash_SHA2_digest_512(state: *mut HashState, out: *mut u8);
 }

@@ -7,7 +7,7 @@
 use crate::fb::Framebuffer;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Rotation {
+pub(crate) enum Rotation {
     R0,
     R90,
     R180,
@@ -15,7 +15,7 @@ pub enum Rotation {
 }
 
 impl Rotation {
-    pub fn degrees(self) -> u32 {
+    pub(crate) fn degrees(self) -> u32 {
         match self {
             Rotation::R0 => 0,
             Rotation::R90 => 90,
@@ -26,14 +26,14 @@ impl Rotation {
 }
 
 #[derive(Clone, Copy)]
-pub struct Surface<'a> {
+pub(crate) struct Surface<'a> {
     pub fb: &'a Framebuffer,
     pub rotation: Rotation,
 }
 
 impl Surface<'_> {
     /// Logical width.
-    pub fn width(&self) -> u32 {
+    pub(crate) fn width(&self) -> u32 {
         match self.rotation {
             Rotation::R0 | Rotation::R180 => self.fb.width,
             Rotation::R90 | Rotation::R270 => self.fb.height,
@@ -41,7 +41,7 @@ impl Surface<'_> {
     }
 
     /// Logical height.
-    pub fn height(&self) -> u32 {
+    pub(crate) fn height(&self) -> u32 {
         match self.rotation {
             Rotation::R0 | Rotation::R180 => self.fb.height,
             Rotation::R90 | Rotation::R270 => self.fb.width,
@@ -50,7 +50,7 @@ impl Surface<'_> {
 
     /// Set a logical pixel; out-of-range positions are ignored.
     #[inline]
-    pub fn put(&self, x: u32, y: u32, colour: u16) {
+    pub(crate) fn put(&self, x: u32, y: u32, colour: u16) {
         if x >= self.width() || y >= self.height() {
             return;
         }
@@ -65,7 +65,7 @@ impl Surface<'_> {
     }
 
     /// Fill a logical rectangle, clipped.
-    pub fn fill_rect(&self, x: u32, y: u32, w: u32, h: u32, colour: u16) {
+    pub(crate) fn fill_rect(&self, x: u32, y: u32, w: u32, h: u32, colour: u16) {
         let x_end = x.saturating_add(w).min(self.width());
         let y_end = y.saturating_add(h).min(self.height());
         for yy in y..y_end {
@@ -75,7 +75,7 @@ impl Surface<'_> {
         }
     }
 
-    pub fn clear(&self, colour: u16) {
+    pub(crate) fn clear(&self, colour: u16) {
         self.fb.clear(colour);
     }
 }

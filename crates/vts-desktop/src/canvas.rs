@@ -3,14 +3,14 @@
 
 use vts_core::{Display, Rgb};
 
-pub struct Canvas {
+pub(crate) struct Canvas {
     pub pixels: Vec<u32>,
     pub width: usize,
     pub height: usize,
 }
 
 impl Canvas {
-    pub fn new(width: usize, height: usize) -> Self {
+    pub(crate) fn new(width: usize, height: usize) -> Self {
         Canvas {
             pixels: vec![0; width * height],
             width,

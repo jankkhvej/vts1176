@@ -32,7 +32,7 @@ fn left_at() -> [*mut u32; 3] {
 }
 
 /// After the reset of the hang test: is what it left in RAM gone?
-pub fn check_cleared(name: &str) {
+pub(crate) fn check_cleared(name: &str) {
     if name != "hang" {
         return;
     }
@@ -49,7 +49,7 @@ pub fn check_cleared(name: &str) {
     );
 }
 
-pub fn run(name: &str) {
+pub(crate) fn run(name: &str) {
     // Through the boot log, so the board shows on the screen what the test
     // expects (and "NO FAULT" if the access succeeds); the fault report
     // then turns the screen red.

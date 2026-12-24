@@ -49,7 +49,7 @@ fn wait_clear(mask: u32) -> bool {
 }
 
 /// Set up GPIO 14/15 and the PL011 for 115200 8N1 with FIFOs.
-pub fn init() {
+pub(crate) fn init() {
     dmb();
     write(CR, 0);
     wait_clear(FR_BUSY);
@@ -72,7 +72,7 @@ pub fn init() {
 }
 
 /// Send one byte. Dropped if the transmit FIFO stays full.
-pub fn write_byte(byte: u8) {
+pub(crate) fn write_byte(byte: u8) {
     if wait_clear(FR_TXFF) {
         write(DR, u32::from(byte));
     }
@@ -80,7 +80,7 @@ pub fn write_byte(byte: u8) {
 
 /// Send as much of `bytes` as the transmit FIFO takes now, without waiting.
 /// Returns how many bytes that was.
-pub fn write_ready(bytes: &[u8]) -> usize {
+pub(crate) fn write_ready(bytes: &[u8]) -> usize {
     for (i, &byte) in bytes.iter().enumerate() {
         if read(FR) & FR_TXFF != 0 {
             return i;
@@ -90,14 +90,14 @@ pub fn write_ready(bytes: &[u8]) -> usize {
     bytes.len()
 }
 
-pub fn write_str(s: &str) {
+pub(crate) fn write_str(s: &str) {
     for byte in s.bytes() {
         write_byte(byte);
     }
 }
 
 /// `core::fmt` sink for the serial console.
-pub struct Console;
+pub(crate) struct Console;
 
 impl core::fmt::Write for Console {
     fn write_str(&mut self, s: &str) -> core::fmt::Result {

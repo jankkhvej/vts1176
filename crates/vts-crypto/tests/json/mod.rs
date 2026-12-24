@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 #[derive(Debug)]
-pub enum Value {
+pub(crate) enum Value {
     Object(HashMap<String, Value>),
     List(Vec<Value>),
     /// Strings, and numbers and words as they are written.
@@ -12,28 +12,28 @@ pub enum Value {
 }
 
 impl Value {
-    pub fn get(&self, key: &str) -> &Value {
+    pub(crate) fn get(&self, key: &str) -> &Value {
         match self {
             Value::Object(o) => o.get(key).unwrap_or_else(|| panic!("no {key}")),
             _ => panic!("not an object"),
         }
     }
 
-    pub fn list(&self) -> &[Value] {
+    pub(crate) fn list(&self) -> &[Value] {
         match self {
             Value::List(l) => l,
             _ => panic!("not a list"),
         }
     }
 
-    pub fn text(&self) -> &str {
+    pub(crate) fn text(&self) -> &str {
         match self {
             Value::Text(s) => s,
             _ => panic!("not a string or number"),
         }
     }
 
-    pub fn hex(&self) -> Vec<u8> {
+    pub(crate) fn hex(&self) -> Vec<u8> {
         let s = self.text();
         assert!(s.len() % 2 == 0);
         (0..s.len())
@@ -43,7 +43,7 @@ impl Value {
     }
 }
 
-pub fn parse(text: &str) -> Value {
+pub(crate) fn parse(text: &str) -> Value {
     let mut p = Parser(text);
     let v = p.value();
     p.space();

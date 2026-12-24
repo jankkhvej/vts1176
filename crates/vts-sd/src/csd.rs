@@ -3,7 +3,7 @@
 /// A 136-bit response as the 128 bits that the card sent. The controller
 /// leaves out the checksum in the lowest byte, so everything sits 8 bits
 /// too low in RESP0 to RESP3.
-pub fn long_response(words: [u32; 4]) -> u128 {
+pub(crate) fn long_response(words: [u32; 4]) -> u128 {
     let raw = words
         .iter()
         .rev()
@@ -17,7 +17,7 @@ fn bits(reg: u128, at: u32, len: u32) -> u32 {
 
 /// The card's size in blocks of 512 bytes, from its CSD register. `None` if the
 /// register makes no sense or has a layout we do not know.
-pub fn blocks(csd: u128) -> Option<u32> {
+pub(crate) fn blocks(csd: u128) -> Option<u32> {
     match bits(csd, 126, 2) {
         // Standard capacity: (size + 1) * 2^(mult + 2) blocks of 2^len bytes.
         0 => {
@@ -38,7 +38,7 @@ pub fn blocks(csd: u128) -> Option<u32> {
 
 /// The product name in the CID register, five characters. Anything but
 /// printable ASCII becomes `?`.
-pub fn name(cid: u128) -> [u8; 5] {
+pub(crate) fn name(cid: u128) -> [u8; 5] {
     core::array::from_fn(|i| {
         let c = bits(cid, 96 - 8 * i as u32, 8) as u8;
         if matches!(c, 0x20..0x7f) { c } else { b'?' }

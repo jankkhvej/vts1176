@@ -14,7 +14,7 @@ use crate::canvas::Canvas;
 /// Key events waiting for the main loop. Same size as on the Pi.
 const KEY_QUEUE: usize = 64;
 
-pub struct Desktop {
+pub(crate) struct Desktop {
     window: Window,
     canvas: Canvas,
     dirty: bool,
@@ -31,7 +31,7 @@ pub struct Desktop {
 impl Desktop {
     /// A framebuffer of `width` x `height` pixels, shown in a window of
     /// `window` points (minifb stretches the picture to the window).
-    pub fn new(
+    pub(crate) fn new(
         title: &str,
         width: usize,
         height: usize,
@@ -67,18 +67,18 @@ impl Desktop {
         })
     }
 
-    pub fn set_title(&mut self, title: &str) {
+    pub(crate) fn set_title(&mut self, title: &str) {
         self.window.set_title(title);
     }
 
-    pub fn is_open(&self) -> bool {
+    pub(crate) fn is_open(&self) -> bool {
         self.window.is_open()
     }
 
     /// Show the latest frame (if anything changed), handle window events
     /// and collect key events. Waits until the next frame is due (60 per
     /// second), so it also paces the main loop.
-    pub fn pump(&mut self) {
+    pub(crate) fn pump(&mut self) {
         if self.dirty {
             // An error here means the window is gone; is_open() reports it.
             let c = &self.canvas;
@@ -194,7 +194,7 @@ impl Keyboard for Desktop {
 
 /// How big the window is, relative to the framebuffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WindowScale {
+pub(crate) enum WindowScale {
     /// As large as fits the screen, sharp where possible (see `window_size`).
     Fit,
     /// This many points per framebuffer pixel.
@@ -205,7 +205,7 @@ pub enum WindowScale {
 /// the menu bar and the Dock) in points, and screen pixels per point (2 on
 /// a Retina screen).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScreenInfo {
+pub(crate) struct ScreenInfo {
     pub points: (u32, u32),
     pub pixels_per_point: u32,
 }
@@ -225,7 +225,7 @@ struct NsRect {
 
 /// `[NSScreen mainScreen]`, the screen a new window opens on, as AppKit
 /// reports it, or `None` if there is none.
-pub fn main_screen() -> Option<ScreenInfo> {
+pub(crate) fn main_screen() -> Option<ScreenInfo> {
     type Id = *mut c_void;
     // SAFETY: Objective-C runtime calls with NUL-terminated names. Each
     // objc_msgSend is cast to the exact signature of the method it calls
@@ -268,7 +268,7 @@ pub fn main_screen() -> Option<ScreenInfo> {
 /// framebuffer pixel. Only if even that does not fit is the picture scaled
 /// down, keeping its aspect ratio. Without screen information the window
 /// has one point per framebuffer pixel.
-pub fn window_size(
+pub(crate) fn window_size(
     fb: (u32, u32),
     screen: Option<ScreenInfo>,
     scale: WindowScale,

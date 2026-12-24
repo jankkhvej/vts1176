@@ -20,9 +20,9 @@ const BASE: usize = PERIPHERAL_BASE + 0xb000;
 const MAX_PER_IRQ: u32 = 16;
 
 /// Interrupts taken (one count per source served).
-pub static SERVED: AtomicU32 = AtomicU32::new(0);
+pub(crate) static SERVED: AtomicU32 = AtomicU32::new(0);
 /// Sources that fired with no handler and were disabled.
-pub static STRAY: AtomicU32 = AtomicU32::new(0);
+pub(crate) static STRAY: AtomicU32 = AtomicU32::new(0);
 /// The first of them, as [`encode`]d, or `NO_STRAY`. ARM-local sources 6
 /// and 7 are the controller's "illegal access" reports: a bad peripheral
 /// access of ours, so this is worth showing.
@@ -37,7 +37,7 @@ fn encode(irq: Irq) -> u32 {
 }
 
 /// The first source disabled as stray, if any.
-pub fn first_stray() -> Option<Irq> {
+pub(crate) fn first_stray() -> Option<Irq> {
     match FIRST_STRAY.load(Ordering::Relaxed) {
         NO_STRAY => None,
         n if n >= 64 => Some(Irq::Arm((n - 64) as u8)),
@@ -47,7 +47,7 @@ pub fn first_stray() -> Option<Irq> {
 
 /// The next pending source, without serving it. For polling with IRQs
 /// masked (the boot check in timer.rs).
-pub fn pending() -> Option<Irq> {
+pub(crate) fn pending() -> Option<Irq> {
     let basic = read(BASE + reg::PENDING_BASIC);
     intc::next_pending(
         basic,
@@ -57,7 +57,7 @@ pub fn pending() -> Option<Irq> {
 }
 
 /// All sources off, FIQ off. Call before IRQs are unmasked on the CPU.
-pub fn init() {
+pub(crate) fn init() {
     write(BASE + reg::FIQ_CONTROL, 0);
     write(BASE + reg::DISABLE_1, u32::MAX);
     write(BASE + reg::DISABLE_2, u32::MAX);
@@ -65,13 +65,13 @@ pub fn init() {
     cpu::dmb();
 }
 
-pub fn enable(irq: Irq) {
+pub(crate) fn enable(irq: Irq) {
     let (offset, mask) = intc::control(irq, true);
     write(BASE + offset, mask);
     cpu::dmb();
 }
 
-pub fn disable(irq: Irq) {
+pub(crate) fn disable(irq: Irq) {
     let (offset, mask) = intc::control(irq, false);
     write(BASE + offset, mask);
     cpu::dmb();

@@ -59,7 +59,7 @@ impl Session {
     }
 }
 
-pub fn run(
+pub(crate) fn run(
     script: &Path,
     out: &Path,
     fonts: Fonts<'static>,

@@ -8,14 +8,14 @@ use crate::menu::Key;
 /// More than any setting may have.
 const MAX_CHARS: usize = 300;
 
-pub struct Field {
+pub(crate) struct Field {
     chars: Vec<char>,
     /// In front of this one.
     cursor: usize,
 }
 
 impl Field {
-    pub fn new(text: &str) -> Self {
+    pub(crate) fn new(text: &str) -> Self {
         let chars: Vec<char> = text.chars().take(MAX_CHARS).collect();
         Field {
             cursor: chars.len(),
@@ -23,11 +23,11 @@ impl Field {
         }
     }
 
-    pub fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         self.chars.iter().collect()
     }
 
-    pub fn key(&mut self, key: Key<'_>) {
+    pub(crate) fn key(&mut self, key: Key<'_>) {
         match key {
             Key::Text(text) => {
                 for c in text.chars().filter(|c| !c.is_control()) {
@@ -54,7 +54,7 @@ impl Field {
     }
 
     /// The part around the cursor that fits into `width`, and where the cursor is in it.
-    pub fn view(&self, width: usize) -> (String, usize) {
+    pub(crate) fn view(&self, width: usize) -> (String, usize) {
         let from = (self.cursor + 1).saturating_sub(width.max(1));
         let part = self.chars.iter().skip(from).take(width).collect();
         (part, self.cursor - from)

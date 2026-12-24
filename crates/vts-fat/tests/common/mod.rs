@@ -2,25 +2,25 @@
 
 #![allow(dead_code, reason = "each test uses a part of it")]
 
-pub mod volume;
+pub(crate) mod volume;
 
 use std::collections::HashMap;
 
 use vts_fat::{BLOCK, Blocks};
 
-pub use volume::Volume;
+pub(crate) use volume::Volume;
 
-pub const START: u32 = 63;
-pub const RESERVED: u32 = 32;
-pub const CLUSTERS: u32 = 70_000;
-pub const FAT_BLOCKS: u32 = (CLUSTERS + 2).div_ceil(128);
-pub const PER_CLUSTER: u32 = 2;
-pub const SIZE: u32 = RESERVED + 2 * FAT_BLOCKS + CLUSTERS * PER_CLUSTER;
-pub const CLUSTER: usize = PER_CLUSTER as usize * BLOCK;
-pub const END: u32 = 0x0fff_ffff;
+pub(crate) const START: u32 = 63;
+pub(crate) const RESERVED: u32 = 32;
+pub(crate) const CLUSTERS: u32 = 70_000;
+pub(crate) const FAT_BLOCKS: u32 = (CLUSTERS + 2).div_ceil(128);
+pub(crate) const PER_CLUSTER: u32 = 2;
+pub(crate) const SIZE: u32 = RESERVED + 2 * FAT_BLOCKS + CLUSTERS * PER_CLUSTER;
+pub(crate) const CLUSTER: usize = PER_CLUSTER as usize * BLOCK;
+pub(crate) const END: u32 = 0x0fff_ffff;
 
 #[derive(Clone)]
-pub struct Disk {
+pub(crate) struct Disk {
     pub blocks: HashMap<u32, [u8; BLOCK]>,
     pub count: u32,
     /// Blocks read, and the number at which reading fails (once).
@@ -52,18 +52,18 @@ impl Blocks for Disk {
 }
 
 impl Disk {
-    pub fn put(&mut self, block: u32, at: usize, bytes: &[u8]) {
+    pub(crate) fn put(&mut self, block: u32, at: usize, bytes: &[u8]) {
         self.blocks.entry(block).or_insert([0; BLOCK])[at..at + bytes.len()].copy_from_slice(bytes);
     }
 
     /// Change the boot sector.
-    pub fn boot(mut self, at: usize, bytes: &[u8]) -> Self {
+    pub(crate) fn boot(mut self, at: usize, bytes: &[u8]) -> Self {
         self.put(START, at, bytes);
         self
     }
 
     /// Set an entry in both FATs, with something in the bits that mean nothing.
-    pub fn link(&mut self, cluster: u32, next: u32) {
+    pub(crate) fn link(&mut self, cluster: u32, next: u32) {
         for fat in 0..2 {
             let block = START + RESERVED + fat * FAT_BLOCKS + cluster / 128;
             self.put(
@@ -74,7 +74,7 @@ impl Disk {
         }
     }
 
-    pub fn fill(&mut self, cluster: u32, bytes: &[u8]) {
+    pub(crate) fn fill(&mut self, cluster: u32, bytes: &[u8]) {
         let first = START + RESERVED + 2 * FAT_BLOCKS + (cluster - 2) * PER_CLUSTER;
         for (i, part) in bytes.chunks(BLOCK).enumerate() {
             self.put(first + i as u32, 0, part);
@@ -82,7 +82,7 @@ impl Disk {
     }
 
     /// Put bytes into these clusters and link them.
-    pub fn chain(&mut self, clusters: &[u32], bytes: &[u8]) {
+    pub(crate) fn chain(&mut self, clusters: &[u32], bytes: &[u8]) {
         for (i, part) in bytes.chunks(CLUSTER).enumerate() {
             self.fill(clusters[i], part);
         }
@@ -93,7 +93,7 @@ impl Disk {
     }
 }
 
-pub fn short(name: &[u8; 11], attributes: u8, cluster: u32, size: u32) -> [u8; 32] {
+pub(crate) fn short(name: &[u8; 11], attributes: u8, cluster: u32, size: u32) -> [u8; 32] {
     let mut e = [0; 32];
     e[..11].copy_from_slice(name);
     e[11] = attributes;
@@ -104,7 +104,7 @@ pub fn short(name: &[u8; 11], attributes: u8, cluster: u32, size: u32) -> [u8; 3
 }
 
 /// The entries of a long name, for this short one.
-pub fn long(name: &str, alias: &[u8; 11]) -> Vec<[u8; 32]> {
+pub(crate) fn long(name: &str, alias: &[u8; 11]) -> Vec<[u8; 32]> {
     let mut sum = 0u8;
     for b in alias {
         sum = (if sum & 1 != 0 { 0x80u8 } else { 0 })
@@ -131,17 +131,17 @@ pub fn long(name: &str, alias: &[u8; 11]) -> Vec<[u8; 32]> {
     units.chunks(13).enumerate().map(entry).rev().collect()
 }
 
-pub fn content(len: usize) -> Vec<u8> {
+pub(crate) fn content(len: usize) -> Vec<u8> {
     (0..len as u32)
         .map(|i| (i.wrapping_mul(0x9e37_79b9) >> 24) as u8)
         .collect()
 }
 
-pub const LONG: &str = "Ключ для сервера – 🔑 żółw.toml";
-pub const BIG: usize = 5 * CLUSTER + 700;
+pub(crate) const LONG: &str = "Ключ для сервера – 🔑 żółw.toml";
+pub(crate) const BIG: usize = 5 * CLUSTER + 700;
 
 /// The root directory: more than one cluster, its second one far away.
-pub fn root() -> Vec<[u8; 32]> {
+pub(crate) fn root() -> Vec<[u8; 32]> {
     let mut e = vec![short(b"VTS1176    ", 0x08, 0, 0)];
     e.push(short(b"CONFIG  TXT", 0x20, 10, 25));
     let mut lower = short(b"CMDLINE TXT", 0x20, 0, 0);
@@ -163,11 +163,11 @@ pub fn root() -> Vec<[u8; 32]> {
     e
 }
 
-pub fn disk() -> Disk {
+pub(crate) fn disk() -> Disk {
     disk_with(&root())
 }
 
-pub fn disk_with(root: &[[u8; 32]]) -> Disk {
+pub(crate) fn disk_with(root: &[[u8; 32]]) -> Disk {
     let mut d = Disk {
         blocks: HashMap::new(),
         count: START + SIZE,
@@ -204,10 +204,10 @@ pub fn disk_with(root: &[[u8; 32]]) -> Disk {
 }
 
 /// Random numbers that are the same every time.
-pub struct Rand(pub u64);
+pub(crate) struct Rand(pub u64);
 
 impl Rand {
-    pub fn below(&mut self, n: u32) -> u32 {
+    pub(crate) fn below(&mut self, n: u32) -> u32 {
         self.0 = self
             .0
             .wrapping_mul(0x5851_f42d_4c95_7f2d)

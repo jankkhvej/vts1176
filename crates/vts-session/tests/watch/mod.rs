@@ -40,7 +40,7 @@ unsafe impl GlobalAlloc for Watch {
 static WATCH: Watch = Watch;
 
 /// How many blocks with secrets were given back.
-pub fn left_by<T>(f: impl FnOnce() -> T) -> (T, usize) {
+pub(crate) fn left_by<T>(f: impl FnOnce() -> T) -> (T, usize) {
     LEFT.set(0);
     WATCHING.set(true);
     let result = f();
