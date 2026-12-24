@@ -1,6 +1,10 @@
 //! The same functions as `vts-crypto`, from OpenBSD and LibreSSL
 //! (third_party/openbsd-crypto), to compare results with. For tests on the
 //! Mac only: nothing here takes care of secrets.
+//!
+//! build.rs reads this file and compares its declarations with the C headers.
+
+use core::ffi::c_char;
 
 use vts_crypto::selftest::Suite;
 
@@ -40,7 +44,7 @@ unsafe extern "C" {
     fn SHA512Update(ctx: *mut Sha2, data: *const u8, len: usize);
     fn SHA512Final(out: *mut u8, ctx: *mut Sha2);
     fn bcrypt_pbkdf(
-        passphrase: *const u8,
+        passphrase: *const c_char,
         passphrase_len: usize,
         salt: *const u8,
         salt_len: usize,
@@ -56,7 +60,7 @@ pub fn bcrypt<const N: usize>(passphrase: &[u8], salt: &[u8], rounds: u32) -> [u
     // SAFETY: the sizes are those of the C prototype.
     let ok = unsafe {
         bcrypt_pbkdf(
-            passphrase.as_ptr(),
+            passphrase.as_ptr().cast(),
             passphrase.len(),
             salt.as_ptr(),
             salt.len(),

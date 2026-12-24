@@ -1,7 +1,5 @@
 //! SHA-256 and SHA-512, in one go or in pieces.
 
-use core::ffi::c_void;
-
 use crate::{SHALLOW, ffi, quiet, wipe, wipe_stack};
 
 macro_rules! hash {
@@ -28,9 +26,9 @@ macro_rules! hash {
             }
 
             /// HACL*'s view of the state; valid while `self` is borrowed.
-            fn view(&mut self) -> ffi::HashState {
+            fn view(&mut self) -> ffi::HashState<$word> {
                 ffi::HashState {
-                    state: self.state.as_mut_ptr().cast::<c_void>(),
+                    block_state: self.state.as_mut_ptr(),
                     buf: self.buf.as_mut_ptr(),
                     total_len: self.total_len,
                 }
