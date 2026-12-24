@@ -629,6 +629,49 @@ user = "{sshd.user}"
         return check(texts[-1], [r"ssh: key unlocked\n", r"ssh: logged in\n"]), "\n".join(texts)
 
 
+def type_key(image: pathlib.Path) -> tuple[str | None, str]:
+    """The menu types the public key into the session: the line, marked as pasted because the
+    host asks for it, and a command that adds it. The host runs that one, with another home."""
+    script = """#!/bin/sh
+stty -echo
+printf '\\033[?2004h'
+read -r pasted
+printf '\\033[?2004l'
+read -r command
+HOME="{out}.home" sh -c "$command"
+printf '%s' "$pasted" > "{out}.new"
+mv "{out}.new" "{out}"
+"""
+    with tempfile.TemporaryDirectory() as tmp, Sshd(script) as sshd:
+        home = sshd.dir / "out.home"
+        home.mkdir()
+        card = card_with(tmp, f"""
+[host]
+name = "10.0.2.2"
+port = {sshd.port}
+user = "{sshd.user}"
+""")
+        to_key = keys(*["tab"] * 4, "ret")
+        text = ssh_boot(image, sshd, sshd.seed, "ssh: session closed\r\n", (
+            ("ssh: host key SHA256", ""), ("timer overflows", keys("y")), ("ssh: session open", ""),
+            ("timer overflows", keys("print")), ("setup: open", to_key),
+            ("timer overflows", keys("ret", "y")), ("setup: ssh key saved", keys("1")),
+            ("setup: closed", keys("ret", "print")), ("setup: open", to_key),
+            ("timer overflows", keys("2")), ("setup: closed", keys("ret")),
+        ), card)
+        missing = check(text, [
+            r"setup: ssh key saved\n", *[r"setup: the public key is typed\nsetup: closed\n"] * 2,
+            r"ssh: shell ended, status 0\n",
+        ])
+        line = (read_card(card, "id_ed25519.pub")[0] or b"").decode().strip()
+        file = home / ".ssh" / "authorized_keys"
+        got = sshd.result(), file.read_text() if file.exists() else None
+    want = f"\x1b[200~{line}\x1b[201~", f"\n{line}\n"
+    if missing is None and got != want:
+        missing = f"{want} on the host, got {got}"
+    return missing, text
+
+
 def setup_menu(image: pathlib.Path) -> tuple[str | None, str]:
     """Without a host the menu opens by itself, the host is typed there and saved, and
     the terminal connects at once. Opened again during the session, the menu keeps its keys
@@ -1186,6 +1229,7 @@ def main() -> int:
         ("seed file on the SD card, and none of it in memory", lambda: seed_file(image)),
         ("key on the SD card, with and without a passphrase", lambda: key_login(image)),
         ("key made in the setup menu", lambda: new_key(image)),
+        ("public key typed into the session", lambda: type_key(image)),
         ("setup menu, with sshd", lambda: setup_menu(image)),
         ("setup menu, font, rotation and network", lambda: setup_live(image)),
         ("setup menu that opens by itself", lambda: setup_by_itself(image)),

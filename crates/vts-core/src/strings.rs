@@ -240,6 +240,8 @@ pub struct Setup {
     pub keys_list: &'static str,
     pub keys_edit: &'static str,
     pub keys_key: &'static str,
+    /// Under the key's line, during a session.
+    pub type_key: &'static str,
     pub wrong_value: &'static str,
     /// Y and N are the keys in every language.
     pub ask_save: &'static str,
@@ -397,6 +399,7 @@ const EN: Strings = Strings {
         keys_list: "↑↓: choose   ←→: change   Enter: open   Esc: close",
         keys_edit: "Enter: take over   Esc: cancel   Ctrl+U: clear",
         keys_key: "Enter: go on   Esc: back",
+        type_key: "1: type this line into the session. 2: type a shell command that adds it. You have to press Enter yourself.",
         wrong_value: "This value is not possible.",
         ask_save: "Save the changes? Y: yes, N: no, Esc: go on here",
         ask_forget_host: "Forget the key of this host? Y: yes, N: no.",
@@ -551,6 +554,7 @@ const UK: Strings = Strings {
         keys_list: "↑↓: вибір   ←→: зміна   Enter: відкрити   Esc: закрити",
         keys_edit: "Enter: прийняти   Esc: скасувати   Ctrl+U: стерти",
         keys_key: "Enter: далі   Esc: назад",
+        type_key: "1: ввести цей рядок у сеанс. 2: ввести команду оболонки, яка його додасть. Enter треба натиснути самостійно.",
         wrong_value: "Таке значення неможливе.",
         ask_save: "Зберегти зміни? Y: так, N: ні, Esc: продовжити тут",
         ask_forget_host: "Забути ключ цього хоста? Y: так, N: ні.",
@@ -705,6 +709,7 @@ const PL: Strings = Strings {
         keys_list: "↑↓: wybór   ←→: zmiana   Enter: otwórz   Esc: zamknij",
         keys_edit: "Enter: przyjmij   Esc: anuluj   Ctrl+U: wyczyść",
         keys_key: "Enter: dalej   Esc: wstecz",
+        type_key: "1: wpisz ten wiersz do sesji. 2: wpisz polecenie powłoki, które go doda. Enter trzeba nacisnąć samemu.",
         wrong_value: "Taka wartość jest niemożliwa.",
         ask_save: "Zapisać zmiany? Y: tak, N: nie, Esc: zostań tutaj",
         ask_forget_host: "Zapomnieć klucz tego hosta? Y: tak, N: nie.",

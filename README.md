@@ -55,8 +55,9 @@ offers.
 4. Choose with the arrow keys, Enter types a value. Set the host's name or address and the user,
    and the language and the keyboard layouts if you like. "Save and close" connects.
 5. Compare the fingerprint of the host's key, accept it with Y and type the password. For a login
-   without one, make an SSH key in the menu and add the line it shows to
-   `~/.ssh/authorized_keys` on the host.
+   without one, make an SSH key in the menu (Print Screen) during the session. On its page, 2 types
+   the command that adds the key to `~/.ssh/authorized_keys` on the host, and 1 types the key alone,
+   for an editor. Look where the text has gone, then press Enter yourself.
 
 To update a card, replace `kernel.img` on it with the one from the new release. Settings and keys
 stay. `SHA256SUMS` has the sums of all files and of the unpacked image.

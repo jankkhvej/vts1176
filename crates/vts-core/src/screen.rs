@@ -33,6 +33,11 @@ pub trait Screen {
         false
     }
 
+    /// The program on the host wants to know what is pasted and what is typed (mode 2004).
+    fn bracketed_paste(&self) -> bool {
+        false
+    }
+
     /// Do not wait for the end of the update any longer.
     fn end_update(&mut self) {}
 

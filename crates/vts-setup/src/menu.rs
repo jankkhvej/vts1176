@@ -172,6 +172,9 @@ pub struct Menu {
     /// The host's key is to be forgotten.
     forgotten: bool,
     new_key: Option<Arc<SigningKey>>,
+    /// There is a session that text can be typed into.
+    session: bool,
+    typing: Option<String>,
     dirty: bool,
 }
 
@@ -191,6 +194,8 @@ impl Menu {
             applied: false,
             forgotten: false,
             new_key: None,
+            session: false,
+            typing: None,
             dirty: true,
         }
     }
@@ -232,6 +237,18 @@ impl Menu {
         self.new_key.take()
     }
 
+    /// Whether there is a session that text can be typed into. It may end while the menu is
+    /// open.
+    pub fn set_session(&mut self, session: bool) {
+        self.dirty |= session != self.session;
+        self.session = session;
+    }
+
+    /// Text to be typed into the session, once. The menu is closed then.
+    pub fn take_typing(&mut self) -> Option<String> {
+        self.typing.take()
+    }
+
     /// Do a part of the work on a new key, if there is one. Call it once per frame: a part
     /// can take most of a frame ([`vts_session::BCRYPT_STEPS`]).
     pub fn work(&mut self, random: &mut Random) {
@@ -266,7 +283,15 @@ impl Menu {
         if let Mode::Key(new) = &mut self.mode {
             self.message.clear();
             self.dirty = true;
-            if new.typed(bytes) {
+            if let Some(text) = new.to_type(bytes).filter(|_| self.session) {
+                // The menu closes, and the changes would be lost.
+                if self.has_changes() {
+                    self.message = self.strings().save_first.into();
+                } else {
+                    self.typing = Some(text);
+                    self.close();
+                }
+            } else if new.typed(bytes) {
                 self.mode = Mode::Choose;
             }
             return;
@@ -418,13 +443,17 @@ impl Menu {
     }
 
     fn leave(&mut self) {
-        let Draft { changes, kept, .. } = &self.draft;
-        let same = changes == kept || kept.is_empty() && self.draft.text() == self.draft.file;
-        if same {
-            self.close();
-        } else {
+        if self.has_changes() {
             self.mode = Mode::Ask;
+        } else {
+            self.close();
         }
+    }
+
+    /// Changes that are neither saved nor in use.
+    fn has_changes(&self) -> bool {
+        let Draft { changes, kept, .. } = &self.draft;
+        changes != kept && !(kept.is_empty() && self.draft.text() == self.draft.file)
     }
 
     /// Without the changes that are new.
@@ -674,7 +703,8 @@ impl Menu {
         }
 
         let footer = rows.saturating_sub(5);
-        let hint = match self.mode {
+        let hint = match &self.mode {
+            Mode::Key(key) if self.session && !key.line().is_empty() => s.type_key,
             Mode::Key(_) => "",
             _ => self.at.hint(s),
         };
