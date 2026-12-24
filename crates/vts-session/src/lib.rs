@@ -40,6 +40,9 @@ pub use password::Password;
 
 /// Keys that wait for the connection, in bytes. More are dropped and counted.
 const TYPED: usize = 1024;
+/// Of these, so many are only for keys: the terminal's answers to a host that asks and does
+/// not read must not take the place of a Ctrl+C.
+const FOR_KEYS: usize = 256;
 /// Steps of bcrypt in one frame while a key is unlocked or made. There are 8,320 in all, so
 /// the user waits for 260 frames, about 4 s.
 pub const BCRYPT_STEPS: usize = 32;
@@ -359,6 +362,15 @@ impl Session {
         {
             // Without room for it the next change will tell.
             let _ = runner.window_change(cols.into(), rows.into());
+        }
+    }
+
+    /// How many bytes of the terminal's answers [`typed`](Self::typed) takes now. The others
+    /// have to wait. Outside a session they are of no use to anybody, and all are taken.
+    pub fn room_for_answers(&self) -> usize {
+        match self.state {
+            State::Shell => (TYPED - FOR_KEYS).saturating_sub(self.typed.len()),
+            _ => usize::MAX,
         }
     }
 
@@ -939,7 +951,10 @@ impl From<Event<'_>> for Next {
             Event::SessionRefused(text) => Next::Refused(host_text(text)),
             Event::ShellRefused => Next::Refused(String::new()),
             Event::SessionExit(Exit::Status(n)) => Next::Exit(format!("status {n}")),
-            Event::SessionExit(Exit::Signal(name)) => Next::Exit(format!("signal {name}")),
+            Event::SessionExit(Exit::Signal(name)) => {
+                // For the serial log, where somebody may read it in a terminal.
+                Next::Exit(format!("signal {}", name.escape_debug()))
+            }
             Event::SessionClosed => Next::Closed,
             Event::Disconnected(_, text) => Next::Disconnected(host_text(text)),
         }

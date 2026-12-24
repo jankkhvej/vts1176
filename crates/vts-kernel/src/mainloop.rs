@@ -704,7 +704,8 @@ pub fn run(
         }
         // Answers to the host's questions; the demo asks none.
         loop {
-            let len = screen.take_reply(&mut slice);
+            let room = input.room_for_answers().min(SLICE);
+            let len = screen.take_reply(&mut slice[..room]);
             if len == 0 {
                 break;
             }
@@ -863,6 +864,7 @@ pub fn run(
                             timer_overflows,
                             bell.flashes,
                             input.keyboards(),
+                            screen.dropped_replies(),
                         );
                         input.log_network(&mut serial);
                         if last.files.runs > 0 {
@@ -1179,12 +1181,13 @@ fn log(
     timer_overflows: u32,
     flashes: u32,
     keyboards: usize,
+    dropped_answers: u64,
 ) {
     let (r, p, f) = (&w.render, &w.parser, &w.frame);
     let log_drops = out.dropped;
     let _ = write!(
         out,
-        "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames), updates held in {} frames, {} cut; frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {keyboards} keyboard(s), {} usb interrupts; network avg {} max {} us ({} overruns); text on the display after avg {} max {} us; heap {} KB, {} lines trimmed, {flashes} flashes, {} timer overflows, {log_drops} log drops\r\n",
+        "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames), updates held in {} frames, {} cut; frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {keyboards} keyboard(s), {} usb interrupts; network avg {} max {} us ({} overruns); text on the display after avg {} max {} us; heap {} KB, {} lines trimmed, {flashes} flashes, {} timer overflows, {log_drops} log drops, {dropped_answers} answers dropped\r\n",
         r.average_us(),
         r.max_us,
         r.runs,

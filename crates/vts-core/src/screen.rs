@@ -20,8 +20,10 @@ pub trait Screen {
     fn feed(&mut self, bytes: &[u8]);
 
     /// Like [`Screen::feed`], but stops where a synchronized update ends (mode 2026), so that
-    /// the whole update can be drawn before the next one begins. Returns how many bytes it
-    /// took, and whether an update ended after them.
+    /// the whole update can be drawn before the next one begins. It may also stop after a
+    /// sequence that is much work (one that clears the screen, for example), so that the
+    /// caller can look at the clock. Returns how many bytes it took, at least one if there
+    /// are any, and whether an update ended after them.
     fn feed_to_update_end(&mut self, bytes: &[u8]) -> (usize, bool) {
         self.feed(bytes);
         (bytes.len(), false)
@@ -90,8 +92,8 @@ pub trait Screen {
     fn key_modes(&self) -> KeyModes;
 
     /// Move pending answers to host queries (device attributes, cursor
-    /// position reports...) into `buf`. Returns how many bytes were copied;
-    /// the rest stays queued for the next call.
+    /// position reports...) into `buf`, only whole ones. Returns how many bytes
+    /// were copied; the rest stays queued for the next call.
     fn take_reply(&mut self, buf: &mut [u8]) -> usize;
 
     /// Lines of scrollback kept above the screen. None by default.

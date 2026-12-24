@@ -517,18 +517,94 @@ fn bracketed_paste_is_on_while_the_host_wants_it() {
     assert!(!s.bracketed_paste());
 }
 
+/// It may stop before that, but gets on each time.
+fn to_update_end(s: &mut Alacritty, bytes: &[u8]) -> (usize, bool) {
+    let mut used = 0;
+    while used < bytes.len() {
+        let (n, ended) = s.feed_to_update_end(&bytes[used..]);
+        assert!(n > 0);
+        used += n;
+        if ended {
+            return (used, true);
+        }
+    }
+    (used, false)
+}
+
 #[test]
 fn feeding_stops_where_an_update_ends() {
     let mut s = Alacritty::new(10, 2, (8, 16));
     let text = b"a\x1b[?2026hb\x1b[?2026hc\x1b[?2026l\x1b[?2026hd\x1b[?2026l\x1b[?2026le";
-    assert_eq!(s.feed_to_update_end(text), (27, true));
+    assert_eq!(to_update_end(&mut s, text), (27, true));
     assert_eq!((s.cell(2, 0).ch, s.cell(3, 0).ch), ('c', ' '));
-    assert_eq!(s.feed_to_update_end(&text[27..]), (17, true));
+    assert_eq!(to_update_end(&mut s, &text[27..]), (17, true));
     assert_eq!((s.cell(3, 0).ch, s.cell(4, 0).ch), ('d', ' '));
     // An end without a beginning is nothing to stop for.
-    assert_eq!(s.feed_to_update_end(&text[44..]), (9, false));
+    assert_eq!(to_update_end(&mut s, &text[44..]), (9, false));
     assert_eq!(s.cell(4, 0).ch, 'e');
     // The sequence can come in two parts, and with another mode.
-    assert_eq!(s.feed_to_update_end(b"\x1b[?2026h\x1b[?20"), (13, false));
-    assert_eq!(s.feed_to_update_end(b"26;25lf"), (6, true));
+    assert_eq!(to_update_end(&mut s, b"\x1b[?2026h\x1b[?20"), (13, false));
+    assert_eq!(to_update_end(&mut s, b"26;25lf"), (6, true));
+}
+
+/// The caller looks at the clock after each of them. A few hundred bytes would otherwise be
+/// work for seconds, until the watchdog restarts the board.
+#[test]
+fn feeding_stops_after_much_work() {
+    for unit in [
+        &b"\x1b[65535b"[..],
+        b"\x1b#8",
+        b"\x1bc",
+        b"\x1b[J",
+        b"\x1b[3J",
+        b"\x1b[99S",
+        b"\x1b[99T",
+        b"\x1b[99L",
+        b"\x1b[99M",
+        b"\x1b[?1049h",
+        b"\x1b[?25;1049l",
+        b"\x1b[?3h",
+        b"\x1b[22t",
+        b"\x1b[23t",
+    ] {
+        let mut s = engine(80, 24);
+        s.feed(b"x");
+        let used = s.feed_to_update_end(&unit.repeat(3));
+        assert_eq!(used, (unit.len(), false), "{}", unit.escape_ascii());
+    }
+    // What programs send all the time does not stop it.
+    let mut s = engine(20, 5);
+    let text = b"\x1b[?25lx\x1b[10b\x1b[K\x1b[31m\x1b[5;1H\n\x1b[?25h\x1b[?1h";
+    assert_eq!(s.feed_to_update_end(text), (text.len(), false));
+}
+
+#[test]
+fn a_character_is_repeated_for_one_screen_at_most() {
+    let mut s = engine(20, 5);
+    s.feed(b"x\x1b[65535b");
+    let full = "x".repeat(20);
+    assert_eq!(text(&s), [&full, &full, &full, &full, "x"]);
+    assert_eq!(s.scrollback_lines(), 1);
+    check(6, 2, b"ab\x1b[3b\x1b[b", &["abbbbb", ""]);
+}
+
+#[test]
+fn deleting_more_than_there_is_keeps_what_is_left_of_the_cursor() {
+    check(8, 1, b"abcdefgh\x1b[1;5H\x1b[7P", &["abcd"]);
+    check(8, 1, b"abcdefgh\x1b[1;5H\x1b[2P", &["abcdgh"]);
+    check(8, 1, b"abcdefgh\x1b[1;8H\x1b[P", &["abcdefg"]);
+    check(8, 1, b"abcdefgh\x1b[1;1H\x1b[99P", &[""]);
+}
+
+/// Half of one would be worse than none.
+#[test]
+fn answers_are_taken_whole() {
+    let mut s = engine(20, 5);
+    s.feed(&b"\x1b[5n".repeat(3));
+    let mut buf = [0; 10];
+    assert_eq!(s.take_reply(&mut buf[..3]), 0);
+    assert_eq!(s.take_reply(&mut buf), 8);
+    assert_eq!(buf[..8], *b"\x1b[0n\x1b[0n");
+    assert_eq!(s.take_reply(&mut buf), 4);
+    assert_eq!(s.take_reply(&mut buf), 0);
 }

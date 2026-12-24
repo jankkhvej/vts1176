@@ -7,6 +7,8 @@ use crate::REPLY_LIMIT;
 #[derive(Default)]
 pub struct Replies {
     queue: VecDeque<u8>,
+    /// The length of each answer in the queue.
+    lens: VecDeque<usize>,
     /// Answers dropped whole because the queue was full.
     pub dropped: u64,
 }
@@ -20,10 +22,15 @@ impl Replies {
             return;
         }
         self.queue.extend(bytes);
+        self.lens.push_back(bytes.len());
     }
 
+    /// As many whole answers as there is room for.
     pub fn take(&mut self, buf: &mut [u8]) -> usize {
-        let n = buf.len().min(self.queue.len());
+        let mut n = 0;
+        while let Some(len) = self.lens.pop_front_if(|len| n + *len <= buf.len()) {
+            n += len;
+        }
         for (dst, src) in buf.iter_mut().zip(self.queue.drain(..n)) {
             *dst = src;
         }

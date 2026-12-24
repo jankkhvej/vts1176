@@ -323,8 +323,9 @@ impl<T: Timeout> Processor<T> {
     }
 
     /// Like [`Self::advance`], but stops after a sequence that begins or ends a synchronized
-    /// update. Returns how many bytes were processed. Only for a [`Timeout`] that is never
-    /// pending: nothing is buffered.
+    /// update, and after one that can be as much work as the whole screen: a few hundred
+    /// bytes of those would otherwise keep the caller busy for seconds. Returns how many bytes
+    /// were processed. Only for a [`Timeout`] that is never pending: nothing is buffered.
     ///
     /// Added for VTS1176.
     pub fn advance_to_sync<H>(&mut self, handler: &mut H, bytes: &[u8]) -> usize
@@ -441,6 +442,11 @@ impl<T: Timeout> Processor<T> {
         }
     }
 }
+
+/// A repeated character up to this often is no more work than other text.
+///
+/// Added for VTS1176.
+const SHORT_REPEAT: usize = 32;
 
 /// Helper type that implements `crate::Perform`.
 ///
@@ -705,6 +711,13 @@ pub trait Handler {
 
     /// Load data from clipboard.
     fn clipboard_load(&mut self, _: u8, _: &str) {}
+
+    /// The most times that REP repeats a character.
+    ///
+    /// Added for VTS1176.
+    fn max_repeat(&self) -> usize {
+        usize::MAX
+    }
 
     /// Run the decaln routine.
     fn decaln(&mut self) {}
@@ -1571,6 +1584,15 @@ where
             return;
         }
 
+        // Added for VTS1176: for `advance_to_sync`. These can change the whole screen, and the
+        // last two copy a title.
+        self.terminated |= match (action, intermediates) {
+            ('J' | 'L' | 'M' | 'S' | 'T', []) => true,
+            ('h' | 'l', [b'?']) => params.iter().any(|p| matches!(p[0], 3 | 47 | 1047 | 1049)),
+            ('t', []) => params.iter().next().is_some_and(|p| matches!(p[0], 22 | 23)),
+            _ => false,
+        };
+
         let mut params_iter = params.iter();
         let handler = &mut self.handler;
 
@@ -1585,7 +1607,10 @@ where
             ('B', []) | ('e', []) => handler.move_down(next_param_or(1) as usize),
             ('b', []) => {
                 if let Some(c) = self.state.preceding_char {
-                    for _ in 0..next_param_or(1) {
+                    // Modified for VTS1176: upstream has no limit.
+                    let count = usize::from(next_param_or(1)).min(handler.max_repeat());
+                    self.terminated = count > SHORT_REPEAT;
+                    for _ in 0..count {
                         handler.input(c);
                     }
                 } else {
@@ -1835,12 +1860,18 @@ where
             (b'H', []) => self.handler.set_horizontal_tabstop(),
             (b'M', []) => self.handler.reverse_index(),
             (b'Z', []) => self.handler.identify_terminal(None),
-            (b'c', []) => self.handler.reset_state(),
+            (b'c', []) => {
+                self.terminated = true;
+                self.handler.reset_state()
+            },
             (b'0', intermediates) => {
                 configure_charset!(StandardCharset::SpecialCharacterAndLineDrawing, intermediates)
             },
             (b'7', []) => self.handler.save_cursor_position(),
-            (b'8', [b'#']) => self.handler.decaln(),
+            (b'8', [b'#']) => {
+                self.terminated = true;
+                self.handler.decaln()
+            },
             (b'8', []) => self.handler.restore_cursor_position(),
             (b'=', []) => self.handler.set_keypad_application_mode(),
             (b'>', []) => self.handler.unset_keypad_application_mode(),
