@@ -22,6 +22,9 @@ init_uart_baud=115200
 # seen at power-on, and use the whole screen (no black overscan border).
 hdmi_force_hotplug=1
 disable_overscan=1
+# When the terminal turns the screen off (screen_off in terminal.toml), switch
+# the HDMI signal off, too, so that the display goes to standby.
+hdmi_blanking=1
 
 # Display: the 9.7" iPad panel (1536x2048 portrait) at its native resolution,
 # 30 Hz. The panel's own 60 Hz mode needs a 213.7 MHz pixel clock, above what

@@ -21,6 +21,9 @@ rotation = 270
 # block, underline or bar, until the host asks for another one.
 cursor = "block"
 cursor_blink = true
+# Minutes without a key or output from the host until the screen goes off, up to
+# 1440. 0: never.
+screen_off = 10
 
 [keyboard]
 # us, uk, ua and pl, in the order in which the next key switches. The first

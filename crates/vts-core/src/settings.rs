@@ -27,6 +27,9 @@ pub const MAX_PROBLEMS: usize = 8;
 pub const MAX_DNS: usize = 3;
 
 pub const SSH_PORT: u16 = 22;
+/// Minutes until the screen goes off; the longest time is a day.
+pub const SCREEN_OFF: u16 = 10;
+const MAX_SCREEN_OFF: u32 = 24 * 60;
 /// Without a setting: the panel's landscape mounting.
 pub const ROTATION: Rotation = Rotation::R270;
 
@@ -45,6 +48,8 @@ pub struct Settings<'a> {
     pub rotation: Rotation,
     /// Until the host asks for another one.
     pub cursor: CursorStyle,
+    /// The screen goes off after so many minutes without a key or output; 0: never.
+    pub screen_off: u16,
     pub layouts: Layouts,
     /// The key that switches between them.
     pub switch: SwitchKey,
@@ -139,6 +144,7 @@ impl Default for Settings<'_> {
             font: FontSize::default(),
             rotation: ROTATION,
             cursor: CursorStyle::default(),
+            screen_off: SCREEN_OFF,
             layouts: Layouts::default(),
             switch: SwitchKey::default(),
             setup_f3: true,
@@ -414,6 +420,10 @@ impl<'a> Settings<'a> {
             }
             ("terminal", "cursor") => put(&mut self.cursor.shape, value.cursor()),
             ("terminal", "cursor_blink") => put(&mut self.cursor.blinking, value.boolean()),
+            ("terminal", "screen_off") => {
+                let minutes = value.number().filter(|n| *n <= MAX_SCREEN_OFF);
+                put(&mut self.screen_off, minutes.map(|n| n as u16))
+            }
             ("keyboard", "switch") => put(
                 &mut self.switch,
                 value.text().and_then(SwitchKey::from_code),
@@ -710,6 +720,7 @@ mod tests {
              rotation = 0\n\
              cursor = \"underline\"\n\
              cursor_blink = false\n\
+             screen_off = 1440\n\
              [keyboard]\n\
              switch = \"caps-lock\"\n\
              setup_f3 = false\n\
@@ -733,6 +744,8 @@ mod tests {
         assert_eq!(s.rotation, Rotation::R0);
         assert_eq!(s.cursor.shape, CursorShape::Underline);
         assert!(!s.cursor.blinking);
+        assert_eq!(s.screen_off, 1440);
+        assert_eq!(good("[terminal]\nscreen_off = 0").screen_off, 0);
         let bar = good("[terminal]\ncursor = \"bar\"");
         assert_eq!(bar.cursor.shape, CursorShape::Bar);
         assert_eq!(s.layouts.as_slice(), [Layout::Ukrainian, Layout::Polish]);
@@ -854,6 +867,10 @@ mod tests {
             ("terminal", "cursor = \"beam\""),
             ("terminal", "cursor = 1"),
             ("terminal", "cursor_blink = \"yes\""),
+            ("terminal", "screen_off = 1441"),
+            ("terminal", "screen_off = 65536"),
+            ("terminal", "screen_off = \"10\""),
+            ("terminal", "screen_off = false"),
             ("keyboard", "switch = \"ctrl-space\""),
             ("keyboard", "setup_f3 = 1"),
             ("keyboard", "layouts = []"),

@@ -30,6 +30,7 @@ pub enum Item {
     Rotation,
     Cursor,
     CursorBlink,
+    ScreenOff,
     /// Opens the page with the colours.
     Colors,
     /// Opens the page with the display modes.
@@ -82,6 +83,7 @@ impl Page {
                     Rotation,
                     Cursor,
                     CursorBlink,
+                    ScreenOff,
                     Colors,
                     Display,
                 ];
@@ -119,6 +121,9 @@ const CURSORS: [(CursorShape, &str); 3] = [
     (CursorShape::Underline, "underline"),
     (CursorShape::Bar, "bar"),
 ];
+
+/// Minutes, 0 is never. The file can have others.
+const SCREEN_OFF: [u16; 5] = [5, 10, 30, 60, 0];
 
 /// The one after `now`, or before it.
 fn next<T: Copy + PartialEq, const N: usize>(all: [T; N], now: T, back: bool) -> T {
@@ -160,6 +165,7 @@ impl Item {
             Item::Rotation => ("terminal", "rotation"),
             Item::Cursor => ("terminal", "cursor"),
             Item::CursorBlink => ("terminal", "cursor_blink"),
+            Item::ScreenOff => ("terminal", "screen_off"),
             Item::Layouts => ("keyboard", "layouts"),
             Item::Switch => ("keyboard", "switch"),
             Item::SetupF3 => ("keyboard", "setup_f3"),
@@ -187,6 +193,7 @@ impl Item {
             Item::Rotation => s.rotation,
             Item::Cursor => s.cursor,
             Item::CursorBlink => s.cursor_blink,
+            Item::ScreenOff => s.screen_off,
             Item::Colors => s.colors,
             Item::Display => s.display,
             Item::Mode(Mode::Auto) => s.automatic,
@@ -215,6 +222,7 @@ impl Item {
             Item::Language => s.hint_language,
             Item::Font => s.hint_font,
             Item::Cursor | Item::CursorBlink => s.hint_cursor,
+            Item::ScreenOff => s.hint_screen_off,
             Item::Display => s.hint_display,
             Item::Mode(_) => s.hint_mode,
             Item::Layouts => s.hint_layouts,
@@ -256,6 +264,10 @@ impl Item {
             }
             .to_owned(),
             Item::CursorBlink => yes_no(v.cursor.blinking),
+            Item::ScreenOff => match v.screen_off {
+                0 => s.never.to_owned(),
+                n => format!("{n} {}", s.minutes),
+            },
             Item::Switch => match v.switch {
                 SwitchKey::GuiSpace => "GUI+Space",
                 SwitchKey::CtrlShift => "Ctrl+Shift",
@@ -347,6 +359,7 @@ impl Item {
             Item::Rotation => next(ROTATIONS, v.rotation, back).degrees().to_string(),
             Item::Cursor => next_name(CURSORS, v.cursor.shape, back),
             Item::CursorBlink => (!v.cursor.blinking).to_string(),
+            Item::ScreenOff => next(SCREEN_OFF, v.screen_off, back).to_string(),
             Item::Switch => format!("\"{}\"", next(SwitchKey::ALL, v.switch, back).code()),
             Item::SetupF3 => (!v.setup_f3).to_string(),
             Item::Ipv6 => (!v.network.ipv6).to_string(),

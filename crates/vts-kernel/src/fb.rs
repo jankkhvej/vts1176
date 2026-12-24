@@ -6,6 +6,7 @@
 
 use crate::mailbox::{self, Message};
 use core::ptr::write_volatile;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 const TAG_RELEASE_BUFFER: u32 = 0x0004_8001;
 const TAG_GET_PHYSICAL_SIZE: u32 = 0x0004_0003;
@@ -18,6 +19,7 @@ const TAG_TEST_VIRTUAL_SIZE: u32 = 0x0004_4004;
 const TAG_GET_VIRTUAL_OFFSET: u32 = 0x0004_0009;
 const TAG_TEST_VIRTUAL_OFFSET: u32 = 0x0004_4009;
 const TAG_SET_VIRTUAL_OFFSET: u32 = 0x0004_8009;
+const TAG_BLANK_SCREEN: u32 = 0x0004_0002;
 
 /// Used when the firmware reports no display size (no EDID, emulator).
 pub const FALLBACK_SIZE: (u32, u32) = (1024, 768);
@@ -127,6 +129,21 @@ pub fn set_offset(x: u32, y: u32) -> Option<(u32, u32)> {
 /// Where the display window starts now, as the firmware reports it.
 pub fn get_offset() -> Option<(u32, u32)> {
     offset_call(TAG_GET_VIRTUAL_OFFSET, 0, 0)
+}
+
+/// The last [`set_off`].
+static OFF: AtomicBool = AtomicBool::new(false);
+
+/// Turn the screen off or on: with `hdmi_blanking=1` in config.txt the HDMI signal, otherwise
+/// only the picture. The framebuffer stays as it is. False: the firmware has not answered.
+pub fn set_off(off: bool) -> bool {
+    OFF.store(off, Ordering::Relaxed);
+    let mut msg = Message([0, 0, TAG_BLANK_SCREEN, 4, 0, u32::from(off), 0, 0]);
+    mailbox::call(&mut msg) && msg.0[4] & TAG_RESPONSE != 0
+}
+
+pub fn is_off() -> bool {
+    OFF.load(Ordering::Relaxed)
 }
 
 fn offset_call(tag: u32, x: u32, y: u32) -> Option<(u32, u32)> {

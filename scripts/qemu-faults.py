@@ -732,7 +732,7 @@ def setup_display(image: pathlib.Path) -> tuple[str | None, str]:
         card = card_with(tmp, "[terminal]\nfont = \"8x16\"\n")
         text = boot(
             image, "", "nothing", timeout_s=60, then=(
-                ("setup: open by itself", ""), ("timer overflows", keys(*["tab"] * 12, "ret")),
+                ("setup: open by itself", ""), ("timer overflows", keys(*["tab"] * 13, "ret")),
                 ("timer overflows", keys("tab", "tab", "tab", "ret", "y")),
                 ("setup: display mode saved, restart", ""), ("setup: open by itself", "quit"),
             ),
@@ -750,6 +750,56 @@ def setup_display(image: pathlib.Path) -> tuple[str | None, str]:
     if missing is None and list(got) != [new, old]:
         missing = f"config.txt with the new mode and the old one as its backup, got {got}"
     return missing, text
+
+
+def screen_off(image: pathlib.Path) -> tuple[str | None, str]:
+    """After a minute without a key the screen goes off. The key that turns it on does nothing
+    else, also when it is held; the next one closes the menu. QEMU only answers the call."""
+    with tempfile.TemporaryDirectory() as tmp:
+        card = card_with(tmp, "[terminal]\nscreen_off = 1\n")
+        text = boot(
+            image, "", "setup: closed\r\n", timeout_s=100,
+            then=(("screen: off", "sendkey esc 1500"), ("timer overflows", ""), ("timer overflows", keys("esc"))),
+            options=("-device", "usb-kbd,port=1", "-drive", f"if=sd,format=raw,file={card}"),
+        )
+    missing = check(text, [
+        r"setup: open by itself\n", r"screen: off after \d+ us\n", r"screen: on after \d+ us\n",
+        r"timer overflows", r"timer overflows", r"setup: closed\n",
+    ])
+    if missing is None and text.count("screen: ") != 2:
+        missing = "the screen off and on once"
+    return missing, text
+
+
+def screen_off_host(image: pathlib.Path) -> tuple[str | None, str]:
+    """Output from the host turns the screen on, and a key is sent as always then."""
+    script = """#!/bin/sh
+stty -echo
+sleep 65
+echo here
+read line
+echo "$line" >> "{out}"
+"""
+    with tempfile.TemporaryDirectory() as tmp, Sshd(script) as sshd:
+        card = card_with(tmp, f"""
+[host]
+name = "10.0.2.2"
+port = {sshd.port}
+user = "{sshd.user}"
+[terminal]
+screen_off = 1
+""")
+        text = ssh_boot(image, sshd, sshd.seed, "ssh: session closed\r\n", (
+            ("ssh: host key SHA256", ""), ("timer overflows", keys("y")),
+            ("screen: on", keys("a", "ret")),
+        ), card, timeout_s=120)
+        missing = check(text, [
+            r"ssh: session open\n", r"screen: off after \d+ us\n", r"screen: on after \d+ us\n",
+            r"ssh: session closed\n",
+        ])
+        if missing is None and sshd.result().strip() != "a":
+            missing = f"'a' in the shell, got {sshd.result()!r}"
+        return missing, text
 
 
 def ssh_refused(image: pathlib.Path) -> tuple[str | None, str]:
@@ -1019,6 +1069,8 @@ def main() -> int:
         ("setup menu, font, rotation and network", lambda: setup_live(image)),
         ("setup menu that opens by itself", lambda: setup_by_itself(image)),
         ("setup menu, display mode and restart", lambda: setup_display(image)),
+        ("screen off without keys", lambda: screen_off(image)),
+        ("screen off, and on by output of the host", lambda: screen_off_host(image)),
         ("SSH login refused", lambda: ssh_refused(image)),
         ("USB keyboard on the root port", lambda: usb_keyboard_on_root(image)),
         ("SD card, files saved (vts.run=sd-write-test)", lambda: sd_write(image)),
