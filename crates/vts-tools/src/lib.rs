@@ -9,6 +9,7 @@ use std::fmt;
 use std::io;
 use std::path::Path;
 
+pub mod advisories;
 pub mod card;
 pub mod command;
 pub mod fat32;
@@ -19,6 +20,8 @@ pub mod release;
 pub mod sshd;
 pub mod suite;
 pub mod temp;
+pub mod value;
+pub mod vendor;
 
 /// Why something did not work, for the person at the keyboard.
 #[derive(Debug, PartialEq, Eq)]

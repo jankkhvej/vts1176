@@ -16,7 +16,7 @@ them as addresses. Linked into `kernel.img` through `crates/vts-crypto`.
 | `karamel/` | `dist/karamel/` |
 
 Unmodified: only the files that X25519, Ed25519, ChaCha20, Poly1305 and SHA-2
-need. `SHA256SUMS` lists them; `scripts/vendor.py --check` compares. Our
+need. `SHA256SUMS` lists them; `make vendor-check` compares. Our
 settings and the few C library headers they ask for are in
 `crates/vts-crypto/c/include/`.
 

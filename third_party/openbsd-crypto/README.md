@@ -18,4 +18,4 @@ build script refuses to compile it for the Pi.
 | `lib/libcrypto/curve25519/*` | Ed25519 and a second X25519 (LibreSSL) | ISC |
 
 Unmodified, at their upstream paths, each with its licence at the top.
-`SHA256SUMS` lists them; `scripts/vendor.py --check` compares.
+`SHA256SUMS` lists them; `make vendor-check` compares.

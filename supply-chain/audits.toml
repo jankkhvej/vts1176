@@ -1,5 +1,5 @@
 # Audit record for every vendored crate that is compiled (not a stub).
-# scripts/vendor.py checks that each one has an entry whose crate, version
+# `make vendor-check` checks that each one has an entry whose crate, version
 # and checksum match Cargo.lock, and that the files in vendor/ are the ones
 # that were read (`files`, a sum over all of them).
 #
