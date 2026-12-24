@@ -301,7 +301,9 @@ impl Probe {
     }
 
     fn colours(&mut self, _: &Options) -> Result<()> {
-        const PAGES: u32 = 30;
+        // How long a page takes depends on where in the terminal's frames it arrives, so a few
+        // pages say little.
+        const PAGES: u32 = 150;
         let page = |n: u32| {
             let mut page = String::new();
             for y in 0..self.rows {

@@ -61,7 +61,7 @@ use crate::{console, heap, led, note, ssh, surface, timer, uart, usb, watchdog};
 const FRAME_US: u64 = 16_000;
 /// Phase budgets per frame (brief, table of phases).
 const RENDER_BUDGET_US: u32 = 8_000;
-const PARSER_BUDGET_US: u32 = 4_000;
+const PARSER_BUDGET_US: u32 = 5_000;
 /// Keyboard (0.5 ms) and USB (1 ms) together.
 const INPUT_BUDGET_US: u32 = 1_500;
 const NETWORK_BUDGET_US: u32 = 3_000;
@@ -76,8 +76,10 @@ const FILES_SLICE_US: u64 = 100;
 const RENDER_PERIOD_US: u64 = 33_333;
 /// The setup menu opens when there has been no network for so long (brief, Network wait).
 const OFFLINE_US: u64 = 10_000_000;
-/// Host output is fed in slices of up to this many bytes.
-const SLICE: usize = 4096;
+/// Host output is fed in slices of up to this many bytes. The clock is read between them, so
+/// a large slice wastes the end of the parser's budget or goes far beyond it: 4 KB of coloured
+/// text take more than a millisecond.
+const SLICE: usize = 1024;
 /// How long each part of the demo runs.
 const DEMO_PART_US: u64 = 20_000_000;
 /// The demo goes on when no key was pressed for this long.

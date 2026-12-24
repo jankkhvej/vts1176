@@ -448,7 +448,9 @@ impl<T> Grid<T> {
         self.display_offset
     }
 
-    #[inline]
+    /// Changed for VTS1176: always inlined. With overflow checks the compiler made a call of it
+    /// for each character.
+    #[inline(always)]
     pub fn cursor_cell(&mut self) -> &mut T {
         let point = self.cursor.point;
         &mut self[point.line][point.column]

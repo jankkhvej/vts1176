@@ -255,7 +255,8 @@ impl<T> Storage<T> {
     fn compute_index(&self, requested: Line) -> usize {
         debug_assert!(requested.0 < self.visible_lines as i32);
 
-        let positive = -(requested - self.visible_lines).0 as usize - 1;
+        // Changed for VTS1176: the same sum with fewer steps, because each is checked for overflow.
+        let positive = (self.visible_lines as i32 - 1 - requested.0) as usize;
 
         debug_assert!(positive < self.len);
 
