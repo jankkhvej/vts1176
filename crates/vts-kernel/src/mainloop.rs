@@ -47,6 +47,7 @@ use crate::fb::{self, Framebuffer};
 use crate::files::Files;
 use crate::input::Input;
 use crate::keytest::{self, KeyTest};
+use crate::ramtest::Watch;
 use crate::setup::Setup;
 use crate::text::{self, Line};
 use crate::{console, heap, led, note, ssh, surface, timer, uart, usb, watchdog};
@@ -394,6 +395,7 @@ pub fn run(
     problems: &Problems,
     mut setup: Setup,
     key_test: bool,
+    mut ram_watch: Option<Watch>,
     demo: bool,
     self_test: SelfTest,
 ) -> ! {
@@ -651,6 +653,9 @@ pub fn run(
         }
         win.network
             .record((timer::now() - start) as u32, NETWORK_BUDGET_US);
+        if let Some(watch) = &mut ram_watch {
+            watch.frame();
+        }
 
         // 5. The SD card, if there is a job for it.
         input.serve_files(files.as_mut(), &mut setup, &mut serial);
@@ -835,6 +840,11 @@ pub fn run(
             && let Some(line) = key_test.as_mut().and_then(KeyTest::event_line)
         {
             let _ = serial.write_str(line.as_str());
+        }
+        if serial.is_empty()
+            && let Some(line) = ram_watch.as_mut().and_then(Watch::event_line)
+        {
+            let _ = write!(serial, "ram-watch: {}\r\n", line.as_str());
         }
         serial.send();
         win.frame

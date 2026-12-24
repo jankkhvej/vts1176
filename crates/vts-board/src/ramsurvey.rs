@@ -7,9 +7,56 @@
 /// Words that are judged together: 4 KB.
 pub const BLOCK: usize = 1024;
 
+const FACTOR: u32 = 0x9e37_79b1;
+
+/// `FACTOR * INVERSE` is 1 (each round of Newton's method doubles the right bits; an odd
+/// number is its own inverse in the lowest three).
+const INVERSE: u32 = {
+    let (mut x, mut round) = (FACTOR, 0);
+    while round < 4 {
+        x = x.wrapping_mul(2u32.wrapping_sub(FACTOR.wrapping_mul(x)));
+        round += 1;
+    }
+    x
+};
+
 /// The word for this address (of a whole word) in this run.
 pub fn word(run: u32, address: u32) -> u32 {
-    address.wrapping_mul(0x9e37_79b1) ^ run
+    address.wrapping_mul(FACTOR) ^ run
+}
+
+/// What a wrong word looks like.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wrong {
+    Zero,
+    /// A word of this run, but the one that belongs to another address below `end`.
+    Moved,
+    /// Only a few bits differ.
+    Bits,
+    /// More than a few, but all in one byte.
+    Byte,
+    Other,
+}
+
+impl Wrong {
+    pub const NAMES: [&str; 5] = ["zero", "from elsewhere", "few bits", "one byte", "other"];
+
+    /// `found` is not the word for this address. The RAM ends at `end`.
+    pub fn new(found: u32, run: u32, address: u32, end: u32) -> Self {
+        let from = (found ^ run).wrapping_mul(INVERSE);
+        let changed = found ^ word(run, address);
+        if found == 0 {
+            Wrong::Zero
+        } else if from < end && from.is_multiple_of(4) {
+            Wrong::Moved
+        } else if changed.count_ones() <= FADED_BITS {
+            Wrong::Bits
+        } else if changed.to_le_bytes().iter().filter(|b| **b != 0).count() == 1 {
+            Wrong::Byte
+        } else {
+            Wrong::Other
+        }
+    }
 }
 
 /// Up to this many different bits a word counts as faded, not as overwritten.
@@ -196,6 +243,20 @@ mod tests {
         let mut b = block(7);
         b[..100].fill(0);
         assert_eq!(run_of(&b, AT), Some(7));
+    }
+
+    #[test]
+    fn kinds_of_wrong_words() {
+        let end = 192 << 20;
+        let kind = |found| Wrong::new(found, 7, AT, end);
+        assert_eq!(kind(0), Wrong::Zero);
+        assert_eq!(kind(word(7, AT + 4)), Wrong::Moved);
+        assert_eq!(kind(word(7, end - 4)), Wrong::Moved);
+        assert_eq!(kind(word(7, end)), Wrong::Other);
+        assert_eq!(kind(word(7, AT + 1)), Wrong::Other);
+        assert_eq!(kind(word(7, AT) ^ 0x8000_0101), Wrong::Bits);
+        assert_eq!(kind(word(7, AT) ^ 0x00f0_0000), Wrong::Byte);
+        assert_eq!(kind(word(7, AT) ^ 0x0110_1100), Wrong::Other);
     }
 
     #[test]
