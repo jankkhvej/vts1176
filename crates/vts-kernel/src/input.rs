@@ -227,7 +227,7 @@ impl Input {
     }
 
     /// Bytes for the host: one key, or answers of the terminal.
-    pub fn to_host(&mut self, bytes: &[u8]) {
+    pub fn send_to_host(&mut self, bytes: &[u8]) {
         if let Some(ssh) = self.network.ssh() {
             ssh.session.typed(bytes);
             self.network.wake();
@@ -297,7 +297,7 @@ impl Input {
 
     /// Give `feed` up to `max` bytes of the session's output. Returns how many
     /// there were.
-    pub fn from_host(&mut self, max: usize, feed: impl FnOnce(&[u8]) -> usize) -> usize {
+    pub fn feed_from_host(&mut self, max: usize, feed: impl FnOnce(&[u8]) -> usize) -> usize {
         let Some(ssh) = self.network.ssh() else {
             return 0;
         };

@@ -197,11 +197,12 @@ pub fn sample(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> Res
     ramsample::test(
         start,
         end,
-        // SAFETY (both): mapped RAM that nothing uses yet (see `init`), word aligned.
         |at, word| {
+            // SAFETY: mapped RAM that nothing uses yet (see `init`), word aligned.
             unsafe { write_volatile(at as *mut u32, word) };
             cpu::clean_dcache(at, 4);
         },
+        // SAFETY: as above.
         |at| unsafe { read_volatile(at as *const u32) },
     )
 }

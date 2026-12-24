@@ -392,6 +392,7 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
 const SELF_TEST_US: u64 = 5_000_000;
 
 /// Read `terminal.toml`. Without a card or a file it is empty, which means the defaults.
+#[expect(clippy::result_large_err, reason = "called once")]
 fn load_settings(card: Option<&mut sd::Card>) -> Result<Vec<u8>, Problems<'static>> {
     let file = match card.map(sd::read_settings) {
         Some(Ok(Some(file))) => file,

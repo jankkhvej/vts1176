@@ -88,7 +88,7 @@ impl Suite for Bsd {
 
     fn x25519(secret: &[u8; 32], public: &[u8; 32]) -> Option<[u8; 32]> {
         let (mut a, mut b) = ([0; 32], [0; 32]);
-        // SAFETY (here and below): the sizes are those of the C prototypes.
+        // SAFETY: the sizes are those of the C prototypes.
         let ok = unsafe {
             [
                 curve25519(a.as_mut_ptr(), secret.as_ptr(), public.as_ptr()),
@@ -102,6 +102,7 @@ impl Suite for Bsd {
 
     fn sign(seed: &[u8; 32], message: &[u8]) -> ([u8; 32], [u8; 64]) {
         let (mut public, mut signature) = ([0; 32], [0; 64]);
+        // SAFETY: the sizes are those of the C prototypes, or are passed on.
         unsafe {
             ED25519_public_from_private(public.as_mut_ptr(), seed.as_ptr());
             let ok = ED25519_sign(
@@ -118,11 +119,13 @@ impl Suite for Bsd {
 
     fn verify(public: &[u8; 32], message: &[u8], signature: &[u8; 64]) -> bool {
         let (m, len) = (message.as_ptr(), message.len());
+        // SAFETY: the sizes are those of the C prototypes, or are passed on.
         unsafe { ED25519_verify(m, len, signature.as_ptr(), public.as_ptr()) == 1 }
     }
 
     fn chacha20(key: &[u8; 32], nonce: &[u8; 12], counter: u32, data: &mut [u8]) {
         let counter = counter.to_le_bytes();
+        // SAFETY: the sizes are those of the C prototypes, or are passed on.
         unsafe {
             check_chacha20(
                 key.as_ptr(),
@@ -137,10 +140,11 @@ impl Suite for Bsd {
     fn poly1305(key: &[u8; 32], message: &[u8]) -> [u8; 16] {
         let mut state = Poly1305([0; 256]);
         let mut tag = [0; 16];
+        // SAFETY: as above; the state is large enough (see its type).
         unsafe {
-            poly1305_init(&mut state, key.as_ptr());
-            poly1305_update(&mut state, message.as_ptr(), message.len());
-            poly1305_finish(&mut state, tag.as_mut_ptr());
+            poly1305_init(&raw mut state, key.as_ptr());
+            poly1305_update(&raw mut state, message.as_ptr(), message.len());
+            poly1305_finish(&raw mut state, tag.as_mut_ptr());
         }
         tag
     }
@@ -148,10 +152,11 @@ impl Suite for Bsd {
     fn sha256(data: &[u8]) -> [u8; 32] {
         let mut ctx = Sha2([0; 256]);
         let mut out = [0; 32];
+        // SAFETY: as above; the context is large enough (see its type).
         unsafe {
-            SHA256Init(&mut ctx);
-            SHA256Update(&mut ctx, data.as_ptr(), data.len());
-            SHA256Final(out.as_mut_ptr(), &mut ctx);
+            SHA256Init(&raw mut ctx);
+            SHA256Update(&raw mut ctx, data.as_ptr(), data.len());
+            SHA256Final(out.as_mut_ptr(), &raw mut ctx);
         }
         out
     }
@@ -159,10 +164,11 @@ impl Suite for Bsd {
     fn sha512(data: &[u8]) -> [u8; 64] {
         let mut ctx = Sha2([0; 256]);
         let mut out = [0; 64];
+        // SAFETY: as above; the context is large enough (see its type).
         unsafe {
-            SHA512Init(&mut ctx);
-            SHA512Update(&mut ctx, data.as_ptr(), data.len());
-            SHA512Final(out.as_mut_ptr(), &mut ctx);
+            SHA512Init(&raw mut ctx);
+            SHA512Update(&raw mut ctx, data.as_ptr(), data.len());
+            SHA512Final(out.as_mut_ptr(), &raw mut ctx);
         }
         out
     }

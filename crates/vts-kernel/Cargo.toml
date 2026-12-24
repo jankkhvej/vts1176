@@ -43,3 +43,6 @@ xarxa = { package = "vts-xarxa", path = "../vts-xarxa" }
 
 [build-dependencies]
 vts-core = { workspace = true, features = ["pack"] }
+
+[lints]
+workspace = true

@@ -12,3 +12,6 @@ vts-core.workspace = true
 vts-crypto.workspace = true
 vts-fat.workspace = true
 vts-sd.workspace = true
+
+[lints]
+workspace = true

@@ -12,3 +12,6 @@ name = "sunset"
 
 [dependencies]
 vts-crypto.workspace = true
+
+# Not those of the workspace: this is a fork.
+[lints]

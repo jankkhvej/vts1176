@@ -146,7 +146,7 @@ impl Pty {
     }
 
     /// Tell the shell the terminal has a new size (it gets SIGWINCH).
-    #[allow(dead_code)] // used once the window can change the grid size
+    #[expect(dead_code, reason = "for a window that can change the grid size")]
     pub fn resize(&self, size: Size) -> io::Result<()> {
         set_size(&self.master, size)
     }
@@ -165,7 +165,7 @@ fn set_size(master: &File, size: Size) -> io::Result<()> {
         ws_ypixel: size.height,
     };
     // SAFETY: `ws` matches `struct winsize` and lives across the call.
-    check(unsafe { ioctl(master.as_raw_fd(), TIOCSWINSZ, &ws as *const Winsize) })?;
+    check(unsafe { ioctl(master.as_raw_fd(), TIOCSWINSZ, &raw const ws) })?;
     Ok(())
 }
 

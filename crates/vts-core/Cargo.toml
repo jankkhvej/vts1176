@@ -11,3 +11,6 @@ publish.workspace = true
 pack = []
 
 [dependencies]
+
+[lints]
+workspace = true

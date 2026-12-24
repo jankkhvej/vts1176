@@ -392,7 +392,7 @@ The project is published under MIT OR Apache-2.0 (the Rust norm, decided 18 Dec 
 
 - Every dependency, including transitive ones, is reviewed before it is added: license, maintenance status, and fit for no\_std.
 - A `DEPENDENCIES.md` table in the repo lists each dependency, its license and where it is used.
-- `cargo-deny` enforces the license allowlist in CI. C code pulled in via FFI is listed by hand.
+- `cargo-deny` enforces the license allowlist. C code pulled in via FFI is listed by hand.
 - New dependencies need the maintainer’s sign-off before they are merged.
 
 ### Releases
@@ -414,11 +414,12 @@ Every line that ends up in `kernel.img` is code someone on the project has read,
 
 1. **Small dependency tree.** Prefer one well-understood crate over several; port small pieces (a register map, a driver) into our own source instead of pulling a crate for them. `cargo tree` output is checked into the repo, and any change to it shows up in review.
 2. **Vendored and pinned.** All Rust crates are vendored into `vendor/` and built with `--offline --locked`; `Cargo.lock` pins exact versions and checksums. `cargo vendor` copies dependencies for every platform and cannot filter them ([rust-lang/cargo#7058](https://github.com/rust-lang/cargo/issues/7058), open as of Dec 2026), so `scripts/vendor.py` (Python standard library only) replaces each crate that no build for `armv6-none-eabihf` or `aarch64-apple-darwin` uses with a stub: its manifest without build script or targets, an empty library and matching checksums. It also vendors the standard library's own dependencies as stubs, which `-Zbuild-std` needs to resolve `library/Cargo.lock` offline; `core` and `alloc` compile none of them. C code (HACL\*, and any FFI library) is copied into `third_party/` with its upstream commit hash and license file recorded, and compiled by our own build script with fixed flags.
-3. **Every import and update is reviewed.** `supply-chain/audits.toml` records an audit for each compiled crate version: its checksum, the date, how much of it was read (`full`, `partial` or `none`) and notes. `scripts/vendor.py` fails when a compiled crate has no matching entry, and crates linked into `kernel.img` must be read in full. Updating a crate means reviewing the diff before the audit entry changes. `cargo-vet` was not selected: it would bring far more build-time code onto the developer's machine than the product itself uses. `cargo-deny` checks licenses, bans unwanted crates and duplicate versions, and checks RustSec advisories in CI.
+3. **Every import and update is reviewed.** `supply-chain/audits.toml` records an audit for each compiled crate version: its checksum, the date, how much of it was read (`full`, `partial` or `none`) and notes. `scripts/vendor.py` fails when a compiled crate has no matching entry or its files in `vendor/` are not the ones that were read, and crates linked into `kernel.img` must be read in full. Updating a crate means reviewing the diff before the audit entry changes. `cargo-vet` was not selected: it would bring far more build-time code onto the developer's machine than the product itself uses. `cargo-deny` checks licenses, bans unwanted crates and duplicate versions, and checks RustSec advisories.
 4. **No unreviewed build-time code.** Build scripts (`build.rs`) and procedural macros run on the developer’s machine with full access, so a crate that has either is allowed only after its build-time code is read, and `cargo-deny` lists the allowed ones. Where a dependency’s derive macro is only a convenience, it is turned off.
-5. **Reproducible builds.** A pinned nightly toolchain (`rust-toolchain.toml`), fixed build flags and no timestamps in the image, so two clean builds produce a byte-identical `kernel.img`. CI publishes the image hash with each release.
-6. **Signed commits and protected history.** Commits and release tags are signed, the main branch blocks force-pushes and deletion, and CI actions are pinned by commit hash.
-7. **Secrets stay on the device.** The SSH private key is generated on the Pi and never leaves the SD card; the repo and CI never hold keys or host names.
+5. **Reproducible builds.** A pinned nightly toolchain (`rust-toolchain.toml`), fixed build flags and no timestamps in the image, so two clean builds produce a byte-identical `kernel.img`. Each release has the SHA-256 sum of `kernel.img`.
+6. **Signed commits and protected history.** Commits and release tags are signed, and the main branch blocks force-pushes and deletion.
+7. **Secrets stay on the device.** The SSH private key is generated on the Pi and never leaves the SD card; the repo never holds keys or host names.
+8. **Checks by hand.** There is no CI yet. Before a merge the tests, `cargo clippy` and `scripts/qemu-faults.py` run on the developer's Mac. Before a release, and after each change of a dependency, also `cargo deny fetch`, `cargo deny check` and `scripts/vendor.py --check`. CI would need macOS on ARM and exactly clang 23.1.8 for the whole build; its actions would be dependencies, pinned by commit hash.
 
 ## Boot flow and setup menu
 
