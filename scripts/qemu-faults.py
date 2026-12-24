@@ -137,11 +137,19 @@ def fault_test(image: pathlib.Path, name: str) -> tuple[str | None, str]:
     return missing, text
 
 
-MAIN_LOOP = r"main loop: render avg \d+ max \d+ us \(\d+ runs, 0 overruns\)"
+# QEMU's clock goes on while this computer does something else, so a few overruns say
+# nothing. The board tests check the budgets.
+FEW = r"\d overruns"
+MAIN_LOOP = rf"main loop: render avg \d+ max \d+ us \(\d+ runs, {FEW}\)"
+# With this option the clock counts instructions instead (1,000 are 1 us), so there must be
+# none. Not for tests with work on the SD card: the loop then asks the controller all the
+# time instead of sleeping, which takes minutes. Nor for the hang test, which gets no reset.
+COUNTED = ("-icount", "shift=0")
+IN_TIME = MAIN_LOOP.replace(FEW, "0 overruns")
 
 
 def normal_boot(image: pathlib.Path) -> tuple[str | None, str]:
-    text = boot(image, "vts.run=demo vts.mode=hello", "timer overflows", timeout_s=30)
+    text = boot(image, "vts.run=demo vts.mode=hello", "timer overflows", timeout_s=30, options=COUNTED)
     # A 10 ms sleep through the timer interrupt: 10-19 ms, at least one
     # wake-up interrupt.
     sleep = r"timer: 10 ms sleep took 1\d{4} us, [1-9]\d* wake-up interrupt"
@@ -155,7 +163,7 @@ def normal_boot(image: pathlib.Path) -> tuple[str | None, str]:
         r"engine: trim dropped 500 lines, \d+ -> \d+ KB in use; all freed", r"sd: no card",
         r"settings: no terminal.toml, using the defaults",
         r"main loop: \d+x\d+ framebuffer, rotation 270, \d+x\d+ cells",
-        r"main loop: two pages in a \d+x\d+ buffer", MAIN_LOOP,
+        r"main loop: two pages in a \d+x\d+ buffer", IN_TIME,
     ]), text
 
 
@@ -170,8 +178,8 @@ def self_test(image: pathlib.Path) -> tuple[str | None, str]:
 
 
 def one_page(image: pathlib.Path) -> tuple[str | None, str]:
-    text = boot(image, "vts.pages=1 vts.run=demo vts.mode=hello", "timer overflows", timeout_s=30)
-    return check(text, [r"main loop: one page, drawn in sight", MAIN_LOOP]), text
+    text = boot(image, "vts.pages=1 vts.run=demo vts.mode=hello", "timer overflows", timeout_s=30, options=COUNTED)
+    return check(text, [r"main loop: one page, drawn in sight", IN_TIME]), text
 
 
 def usb_keyboard(image: pathlib.Path) -> tuple[str | None, str]:
@@ -211,13 +219,13 @@ def usb_keyboard_on_root(image: pathlib.Path) -> tuple[str | None, str]:
     press runs over its budget while QEMU translates the code for it."""
     text = boot(
         image, "vts.keylog=on vts.layouts=pl,ua vts.run=demo vts.mode=hello", "0 log drops", timeout_s=30,
-        options=("-device", "usb-kbd,usb_version=2,port=1", "-icount", "shift=0"),
+        options=("-device", "usb-kbd,usb_version=2,port=1", *COUNTED),
         then=(("speed: keyboard", "sendkey a"), ("key: 0x04 up", "sendkey meta_l-spc")),
     )
     return check(text, [
         r"usb: root port device 1, .* high speed: keyboard", r"key: 0x04 down", r"key: 0x04 up",
         r"keyboard: layout ua",
-        MAIN_LOOP + r".*usb and keys .*\(0 overruns\), 1 keyboard\(s\)",
+        IN_TIME + r".*usb and keys .*\(0 overruns\), 1 keyboard\(s\)",
     ]), text
 
 
@@ -858,7 +866,7 @@ def sd_write(image: pathlib.Path) -> tuple[str | None, str]:
             ([found.format(some, some)], at, ()),
             ([found.format(some, some), SAVED, r"key: 0x04 down", r"key: 0x04 up", SAVED,
               r"key: 0x05 down", r"key: 0x05 up", SAVED, MAIN_LOOP,
-              r"main loop: sd card avg \d+ max \d+ us per frame \([1-9]\d* frames, 0 overruns\)\n"],
+              r"main loop: sd card avg \d+ max \d+ us per frame \([1-9]\d* frames, " + FEW + r"\)\n"],
              "sd-write-test: end",
              ((at, "sendkey a"), (at, "sendkey b"), (at, ""), ("main loop: sd card", ""),
               ("overruns)", "quit"))),
