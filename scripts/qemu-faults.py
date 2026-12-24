@@ -14,7 +14,8 @@ runs check that `vts.run=display-test` still starts the display test, that
 `vts.run=crypto-bench` (cryptobench.rs) finds the cryptography giving the
 right results and leaving nothing on the stack, and that `vts.run=all`
 goes from the bench through one pass of the pan test (pan.rs) to the main
-loop. `vts.run=ram-test` (ramtest.rs) must find the RAM after its restarts as it left it. Two runs type on a USB keyboard (input.rs, usb.rs) through QEMU's
+loop. `vts.run=ram-test` (ramtest.rs) must find the RAM after its restarts as it left it, and
+`vts.run=ram-watch` while the main loop runs. Two runs type on a USB keyboard (input.rs, usb.rs) through QEMU's
 monitor, one of them behind a hub and with a keyboard unplugged and plugged
 in again. One run has a USB network adapter (net.rs) next to a keyboard and
 gets an address, a name and pings from a network of ours (qemu_lan.py), and
@@ -963,16 +964,24 @@ def ram_test(image: pathlib.Path) -> tuple[str | None, str]:
         text = boot(
             image, "vts.run=ram-test vts.mode=hello", "no end of its own", timeout_s=60,
             options=("-drive", f"if=sd,format=raw,file={boot_card(tmp)}"),
-            then=(("KB kept", ""), ("KB kept", ""), ("display mode 1536x2048", "quit")),
+            then=(("after the restart", ""), ("after the restart", ""), ("display mode 1536x2048", "quit")),
         )
-    runs = re.findall(r"fill with run ([0-9a-f]{8}), (\w+), wait (2 s|20 ms), display mode (\S+)", text)
-    found = re.findall(r"run ([0-9a-f]{8}), last writes of each spot:((?: 20000)+) of 20000\r?\n"
-                       r"ram-test: (\d+) of (\d+) KB kept, 0 more ranges", text)
+    runs = re.findall(r"fill with run ([0-9a-f]{8}), (\w+), wait (2 s|20 ms), (?:no )?check, display mode (\S+)", text)
+    found = re.findall(r"run ([0-9a-f]{8}), last writes of each spot:((?: 20000)+) of 20000, (?:not )?read before\r?\n"
+                       r"ram-test: after the restart: (\d+) of (\d+) KB kept, 0 more ranges", text)
     if [r[0] for r in runs[:len(found)]] != [f[0] for f in found]:
         return f"the runs that were written, got {runs} and {found}", text
     if any(f[2] != f[3] for f in found) or len(found) < 2:
         return f"all of the RAM kept, twice or more, got {found}", text
+    if re.search(r"wrong at|from 20 MB on:.* [1-9]\d*", text):
+        return "no wrong words", text
     return check(text, [r"nothing from an earlier run", r"Last reset: wanted"]), text
+
+
+def ram_watch(image: pathlib.Path) -> tuple[str | None, str]:
+    """The main loop looks after 128 MB of the RAM; the first pass finds it in order."""
+    text = boot(image, "vts.run=ram-watch vts.mode=hello", " so far", timeout_s=90)
+    return check(text, [r"ram-watch: 0x\w+\.\.0x\w+ filled", MAIN_LOOP, r"pass 1 over, 0 words wrong"]), text
 
 
 def fb_bench(image: pathlib.Path) -> tuple[str | None, str]:
@@ -1008,11 +1017,11 @@ def crypto_bench(image: pathlib.Path) -> tuple[str | None, str]:
 
 
 def key_test(image: pathlib.Path) -> tuple[str | None, str]:
-    """The test for the eye runs through its first two turns. How smooth it is only the
-    board can show."""
-    text = boot(image, "vts.run=key-test", "slow text, WITH key work", timeout_s=60)
+    """The test for the eye runs through its first two turns. With a line every 50 ms no
+    picture comes 100 ms or more after the last one. How smooth it is only the board can show."""
+    text = boot(image, "vts.run=key-test", "slow text, WITH key work", timeout_s=90, options=COUNTED)
     return check(text, [
-        r"key-test: slow text, without key work: [1-9]\d* pictures, .* key work max 0 us",
+        r"key-test: slow text, without key work: [1-9]\d* pictures, avg \d+ max \d{5} us apart; .* key work max 0 us",
         r"key-test: slow text, WITH key work",
     ]), text
 
@@ -1053,6 +1062,7 @@ def main() -> int:
         ("self-test with nothing connected", lambda: self_test(image)),
         ("one page (vts.pages=1)", lambda: one_page(image)),
         ("RAM after a restart (vts.run=ram-test)", lambda: ram_test(image)),
+        ("RAM while the terminal runs (vts.run=ram-watch)", lambda: ram_watch(image)),
         ("fb bench (vts.run=fb-bench)", lambda: fb_bench(image)),
         ("cryptography (vts.run=crypto-bench)", lambda: crypto_bench(image)),
         ("scrolling while a key is worked on (vts.run=key-test)", lambda: key_test(image)),

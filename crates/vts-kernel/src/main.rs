@@ -14,7 +14,8 @@
 //! card (sd.rs), `vts.run=sd-write-test` saves a file on it for 20 s, both then
 //! the main loop, `vts.run=key-test` shows whether the work on an SSH key disturbs the
 //! screen (keytest.rs), `vts.run=ram-test` restarts the board over and over to find out
-//! what of the RAM survives (ramtest.rs), `vts.run=all` the memory bench, one pass of the pan test and
+//! what of the RAM survives, `vts.run=ram-watch` looks after the RAM while the main loop runs
+//! (both ramtest.rs), `vts.run=all` the memory bench, one pass of the pan test and
 //! then the main loop, `vts.run=demo` the main loop with a demo in place of a host;
 //! `vts.fbcopy=bursts|memcpy` picks how the terminal
 //! copies pixels to the framebuffer (display.rs), `vts.keylog=on` writes key
@@ -383,9 +384,14 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     }
     input.set_ssh(host);
     let files = card.map(|c| files::Files::new(c, arg("vts.run") == Some("sd-write-test")));
+    let ram_watch = match arg("vts.run") {
+        Some("ram-watch" | "ram-test") => ramtest::Watch::new(),
+        _ => None,
+    };
     let setup = setup::Setup::new(core::str::from_utf8(file).unwrap_or(""), words);
     mainloop::run(
-        fb, copy, two_pages, input, files, &settings, &problems, setup, key_test, demo, self_test,
+        fb, copy, two_pages, input, files, &settings, &problems, setup, key_test, ram_watch, demo,
+        self_test,
     )
 }
 
