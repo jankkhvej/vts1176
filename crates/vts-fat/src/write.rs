@@ -17,8 +17,6 @@
 //! A cut can leave clusters that are marked as used and belong to no file. They only
 //! take up room, and any program that repairs volumes gives them back.
 
-use core::future::Future;
-
 use vts_crypto::Secret;
 
 use crate::{

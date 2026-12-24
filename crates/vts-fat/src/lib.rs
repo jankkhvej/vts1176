@@ -32,7 +32,7 @@
 mod name;
 mod write;
 
-use core::future::{Future, poll_fn};
+use core::future::poll_fn;
 use core::ops::Range;
 use core::task::Poll;
 
