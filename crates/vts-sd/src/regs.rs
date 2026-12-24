@@ -1,5 +1,7 @@
 //! The EMMC controller's registers (BCM2835 ARM Peripherals, chapter 5).
 
+#![expect(missing_docs, reason = "the datasheet's names")]
+
 /// Offset of the controller from the peripheral base (bus address
 /// 0x7E30_0000).
 pub const OFFSET: usize = 0x30_0000;
