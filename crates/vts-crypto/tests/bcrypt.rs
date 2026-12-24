@@ -2,6 +2,8 @@
 //! (regress/lib/libutil/bcrypt_pbkdf), the table of pi, and what is left
 //! behind. The comparison with OpenBSD's code is in vts-crypto-check.
 
+#![expect(clippy::unwrap_used, reason = "a test may stop at any mistake")]
+
 use vts_crypto::bcrypt::{Bcrypt, Unsuitable};
 use vts_crypto::blowfish_pi::PI;
 

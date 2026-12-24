@@ -4,6 +4,8 @@
 //! the keyboard: a question behind some output is answered only when all of it has been drawn
 //! into the grid. At the end someone can type two lines.
 
+#![expect(clippy::float_arithmetic, reason = "never in the kernel")]
+
 use std::env;
 use std::fmt::Write as _;
 use std::fs;

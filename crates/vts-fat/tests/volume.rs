@@ -1,6 +1,8 @@
 //! Volumes made by a small formatter of the tests' own, whole and broken.
 //! `macos.rs` has volumes made by macOS.
 
+#![expect(clippy::unwrap_used, reason = "a test may stop at any mistake")]
+
 mod common;
 
 use common::*;

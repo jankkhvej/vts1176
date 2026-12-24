@@ -3,6 +3,8 @@
 //!
 //! The settings are not used for anything here. They are printed when the menu closes.
 
+#![expect(clippy::print_stdout, reason = "it draws in a terminal")]
+
 use std::error::Error;
 use std::fs;
 use std::io::{ErrorKind, Read, Write, stdin, stdout};

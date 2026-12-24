@@ -1,6 +1,8 @@
 //! What the user sees and types, with the small SSH server of vts-sunset's
 //! tests on the other side.
 
+#![expect(clippy::unwrap_used, reason = "a test may stop at any mistake")]
+
 #[path = "../../vts-sunset/tests/common/mod.rs"]
 mod common;
 mod watch;

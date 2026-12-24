@@ -1,5 +1,7 @@
 //! The menu on a real terminal screen, with a card that these tests play.
 
+#![expect(clippy::unwrap_used, reason = "a test may stop at any mistake")]
+
 mod common;
 
 use vts_core::screen::Screen;

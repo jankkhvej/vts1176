@@ -1,6 +1,12 @@
 //! Jobs on a simulated card (from the tests of `vts-sd`) with a volume (from
 //! the tests of `vts-fat`).
 
+#![expect(
+    clippy::unwrap_used,
+    clippy::unwrap_in_result,
+    reason = "a test may stop at any mistake"
+)]
+
 #[path = "../../vts-fat/tests/common/mod.rs"]
 mod common;
 #[path = "../../vts-sd/tests/sim/mod.rs"]

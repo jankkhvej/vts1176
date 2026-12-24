@@ -1,6 +1,8 @@
 //! Project Wycheproof's test vectors (third_party/wycheproof): inputs chosen
 //! to hit known mistakes in implementations.
 
+#![expect(clippy::unwrap_used, reason = "a test may stop at any mistake")]
+
 mod json;
 
 use json::Value;

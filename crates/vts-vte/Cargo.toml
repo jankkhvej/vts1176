@@ -34,4 +34,6 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("serde"))'
 [lints.clippy]
 # Upstream code, linted upstream with upstream's clippy. Newer clippy lints
 # are not fixed here, so the diff against upstream stays small.
-all = { level = "allow", priority = -1 }
+all = { level = "allow", priority = -2 }
+correctness = { level = "deny", priority = -1 }
+suspicious = { level = "warn", priority = -1 }
