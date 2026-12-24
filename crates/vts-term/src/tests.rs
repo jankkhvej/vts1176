@@ -3,6 +3,7 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
+use std::format;
 
 use vts_core::screen::{self, Damage, Screen};
 use vts_core::{Attrs, Cell};
@@ -586,6 +587,35 @@ fn a_theme_is_drawn_and_told_to_hosts() {
     assert_eq!(s.background(), rgb(0x44));
     s.feed(b"\x1b]111\x07");
     assert_eq!(s.background(), rgb(0x22));
+}
+
+/// Programs set a colour and ask for it, to put it back later or to see whether that worked.
+#[test]
+fn colours_that_the_host_has_set_are_told() {
+    let rgb = |v| vts_core::Rgb { r: v, g: v, b: v };
+    let mut s = Alacritty::new(10, 2, (8, 16));
+    let mut theme = screen::Theme::DEFAULT;
+    (theme.foreground, theme.background) = (rgb(0x11), rgb(0x22));
+    s.set_theme(theme);
+    let mut buf = [0; 100];
+    let mut ask = |s: &mut Alacritty, query: &str| {
+        s.feed(format!("\x1b]{query};?\x07").as_bytes());
+        let len = s.take_reply(&mut buf);
+        String::from_utf8(buf[..len].to_vec()).unwrap()
+    };
+    for (query, set, reset, default) in [
+        ("10", "10;#444444", "110", "1111/1111/1111"),
+        ("11", "11;#444444", "111", "2222/2222/2222"),
+        ("12", "12;#444444", "112", "1111/1111/1111"),
+        ("4;200", "4;200;#444444", "104;200", "ffff/0000/d7d7"),
+    ] {
+        let answer = |c: &str| format!("\x1b]{query};rgb:{c}\x07");
+        assert_eq!(ask(&mut s, query), answer(default));
+        s.feed(format!("\x1b]{set}\x07").as_bytes());
+        assert_eq!(ask(&mut s, query), answer("4444/4444/4444"));
+        s.feed(format!("\x1b]{reset}\x07").as_bytes());
+        assert_eq!(ask(&mut s, query), answer(default));
+    }
 }
 
 /// Synchronized updates (mode 2026): nothing waits for the end but the picture.
