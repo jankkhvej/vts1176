@@ -10,6 +10,7 @@ use vts_core::KeyEvent;
 use vts_core::keyboard::{Autorepeat, KeyBytes, KeyEncoder, KeyModes, Layout, is_setup_key};
 use vts_core::layoutbar::{LayoutBar, Overlay};
 use vts_core::screen::Screen;
+use vts_core::selftest::{Part, SelfTest};
 use vts_core::settings::Settings;
 use vts_core::strings::Locale;
 use vts_crypto::SigningKey;
@@ -59,6 +60,8 @@ pub struct Input {
     seed: SeedFile,
     /// The host to connect to.
     ssh: Option<ssh::Config>,
+    /// Whether the hardware's random numbers are good, once that is known.
+    random_ok: Option<bool>,
 }
 
 impl Input {
@@ -105,6 +108,7 @@ impl Input {
             random: Random::new(),
             seed: SeedFile::new(false),
             ssh: None,
+            random_ok: None,
         }
     }
 
@@ -291,6 +295,7 @@ impl Input {
     pub fn network(&mut self, end: u64, log: &mut impl Write) {
         let now = timer::now();
         if let Some(result) = self.random.poll(now, rng::next) {
+            self.random_ok = Some(result.is_ok());
             let mut line = Line::new();
             let _ = match result {
                 Ok(()) => {
@@ -397,6 +402,23 @@ impl Input {
     /// The screen with what a layout switch shows over it.
     pub fn over<'a>(&'a mut self, screen: &'a mut dyn Screen) -> Overlay<'a> {
         self.bar.over(screen)
+    }
+
+    /// What the self-test wants to know. A device that is not there may still come.
+    pub fn self_test(&self, test: &mut SelfTest) {
+        test.set(Part::Usb, self.usb.is_some());
+        if let Some(ok) = self.random_ok {
+            test.set(Part::Random, ok);
+        }
+        for (part, found) in [
+            (Part::Keyboard, self.keyboards() > 0),
+            (Part::Adapter, self.host.has_adapter()),
+            (Part::Link, self.host.link().is_some()),
+        ] {
+            if found {
+                test.set(part, true);
+            }
+        }
     }
 
     pub fn keyboards(&self) -> usize {

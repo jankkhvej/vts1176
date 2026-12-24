@@ -21,6 +21,7 @@ pub mod memory;
 pub mod render;
 pub mod sample;
 pub mod screen;
+pub mod selftest;
 pub mod settings;
 pub mod strings;
 

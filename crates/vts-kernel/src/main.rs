@@ -77,6 +77,7 @@ use vts_board::fault::Exception;
 use vts_board::resetnote::{Phase, Reason, Record};
 use vts_board::wdog;
 use vts_core::render::Rotation;
+use vts_core::selftest::{Part, SelfTest};
 use vts_core::settings::{self, Layouts, Problem, Problems};
 use vts_core::strings::Locale;
 use vts_crypto::Secret;
@@ -136,6 +137,18 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
         cleared >> 20,
         (timer::now() - start) / 1000
     );
+    let start = timer::now();
+    match heap::sample(arm_ram_end, reserved) {
+        Ok(n) => {
+            let took = timer::now() - start;
+            let _ = write!(console::Log, "memory: {n} samples fine, {took} us\r\n");
+        }
+        // Nothing can be trusted any more, so there is no terminal either.
+        Err(bad) => panic!(
+            "VTS1176 memory error at {:#x}: wrote {:#010x}, read {:#010x}",
+            bad.at, bad.wrote, bad.read
+        ),
+    }
     heap_check(arm_ram_end, reserved);
     let last_reset = last_reset_line(last, found, pm_at_entry.rsts);
     let _ = write!(console::Log, "{}\r\n", last_reset.as_str());
@@ -350,6 +363,20 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
         let _ = write!(console::Log, "vts.keylog: off, because there is a host\r\n");
         keylog = false;
     }
+    // The devices behind USB get their results in the main loop.
+    let mut self_test = SelfTest::new(timer::now() + SELF_TEST_US);
+    for (part, ok) in [
+        (Part::Memory, true),
+        (Part::Firmware, arm_ram_end.is_some()),
+        (Part::Screen, fb.is_some()),
+        (
+            Part::Card,
+            card.as_ref().is_some_and(|c| c.info().is_some()),
+        ),
+        (Part::Settings, problems.count == 0),
+    ] {
+        self_test.set(part, ok);
+    }
     let mut input = input::Input::new(keylog, &settings, arg("vts.dns"));
     if let Some(card) = card.as_mut().filter(|c| c.info().is_some()) {
         load_seed(card, &mut input);
@@ -358,9 +385,13 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     let files = card.map(|c| files::Files::new(c, arg("vts.run") == Some("sd-write-test")));
     let setup = setup::Setup::new(core::str::from_utf8(file).unwrap_or(""), words);
     mainloop::run(
-        fb, copy, two_pages, input, files, &settings, &problems, setup, key_test, demo,
+        fb, copy, two_pages, input, files, &settings, &problems, setup, key_test, demo, self_test,
     )
 }
+
+/// How long the self-test waits for what is slow. The network cable has a link about 3 s after
+/// the start of the main loop.
+const SELF_TEST_US: u64 = 5_000_000;
 
 /// Read `terminal.toml`. Without a card or a file it is empty, which means the defaults.
 fn load_settings(card: Option<&mut sd::Card>) -> Result<Vec<u8>, Problems<'static>> {

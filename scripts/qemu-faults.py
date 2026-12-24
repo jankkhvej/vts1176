@@ -158,6 +158,16 @@ def normal_boot(image: pathlib.Path) -> tuple[str | None, str]:
     ]), text
 
 
+def self_test(image: pathlib.Path) -> tuple[str | None, str]:
+    """With nothing connected the self-test names what is missing, each cause once, and only
+    then the menu opens."""
+    text = boot(image, "vts.mode=hello", "setup: open by itself", timeout_s=30)
+    missing = check(text, [
+        r"memory: 7\d{3} samples fine", r"self-test: Card Keyboard Adapter\n", r"setup: open by itself",
+    ])
+    return missing, text
+
+
 def one_page(image: pathlib.Path) -> tuple[str | None, str]:
     text = boot(image, "vts.pages=1 vts.run=demo vts.mode=hello", "timer overflows", timeout_s=30)
     return check(text, [r"main loop: one page, drawn in sight", MAIN_LOOP]), text
@@ -340,7 +350,7 @@ ipv6 = false
         missing, text = ssh_session(image, card, sshd, "rotation 0", "uk_UA")
     missing = missing or check(text, [
         r"settings: terminal.toml, \d+ bytes, 0 problem\(s\)\n", r"keyboard: layouts us pl, caps-lock switches\n",
-        r"rotation 0, \d+x\d+ cells of 8x16", MAIN_LOOP,
+        r"rotation 0, \d+x\d+ cells of 8x16", r"self-test: OK\n", MAIN_LOOP,
         r"network: link .*; address 10\.0\.2\.77/24",
     ]) or check(text, [
         r"network: IPv6 is off\n", r"network: fixed address 10\.0\.2\.77/24, router 10\.0\.2\.2\n",
@@ -373,7 +383,8 @@ layouts = ["us"]
         r"terminal.toml, line 2: unknown setting: host.nmae\n",
         r"terminal.toml, line 6: .*: terminal.font\n",
         r"terminal.toml: a setting is missing: host.name\n",
-        r"keyboard: layouts pl ua, gui-space switches\n", r"rotation 90, ", r"ssh: NoHost\n", MAIN_LOOP,
+        r"keyboard: layouts pl ua, gui-space switches\n", r"rotation 90, ", r"ssh: NoHost\n",
+        r"self-test: Settings Keyboard Adapter\n", MAIN_LOOP,
     ]) or ("no menu over the mistakes" if "setup: open" in text else None), text
 
 
@@ -633,7 +644,7 @@ user = "{sshd.user}"
 """)
         plug_in = "device_add usb-net,netdev=lan,port=1.1"
         for touch, want in (
-            ((), [r"setup: open by itself\n", r"ssh: NoAnswer\n",
+            ((), [r"self-test: Adapter\n", r"setup: open by itself\n", r"ssh: NoAnswer\n",
                   r"setup: closed\nsetup: open by itself\n", r"setup: other settings in use\n", r"ssh: logged in\n"]),
             (("tab",), [r"setup: open by itself\n", r"ssh: NoAnswer\n"]),
         ):
@@ -981,6 +992,7 @@ def main() -> int:
         ("whole board test (vts.run=all)", lambda: whole_board_test(image)),
         ("hang (watchdog reset, reset note)", lambda: hang(image)),
         ("boot without fault (engine check, main loop)", lambda: normal_boot(image)),
+        ("self-test with nothing connected", lambda: self_test(image)),
         ("one page (vts.pages=1)", lambda: one_page(image)),
         ("RAM after a restart (vts.run=ram-test)", lambda: ram_test(image)),
         ("fb bench (vts.run=fb-bench)", lambda: fb_bench(image)),

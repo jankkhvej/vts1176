@@ -6,7 +6,8 @@
 //! USB and the network are also served while the loop would sleep, so a
 //! transfer that ends is followed by the next one at once.
 //!
-//! The screen belongs to the SSH session (ssh.rs), all rows of it. When there is no host,
+//! First the result of the self-test is on the screen (`vts_core::selftest`). Then it
+//! belongs to the SSH session (ssh.rs), all rows of it. When there is no host,
 //! no network, or no answer, the setup menu opens over it. With `vts.run` on the command
 //! line and no host, the host is a demo source: a page that
 //! shows what the renderer draws (`vts_core::sample::demo_page`), then
@@ -23,6 +24,7 @@
 //! framebuffer of two screens, a new state is drawn on the part the display
 //! does not show and then the window moves there (`vts_core::render`).
 
+use alloc::string::String;
 use core::fmt::Write;
 use core::ptr::addr_of_mut;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -33,6 +35,7 @@ use vts_board::timerq::TimerQueue;
 use vts_core::keyboard::KeyModes;
 use vts_core::render::{self, Fonts, GLYPH_SLOTS, Glyph, Renderer, Rotation};
 use vts_core::screen::Screen;
+use vts_core::selftest::SelfTest;
 use vts_core::settings::{FontSize, Problems, Settings};
 use vts_core::strings::Strings;
 use vts_core::{Attrs, Cell, Display, Rgb, memory, sample};
@@ -392,6 +395,7 @@ pub fn run(
     mut setup: Setup,
     key_test: bool,
     demo: bool,
+    self_test: SelfTest,
 ) -> ! {
     let buffers = take_buffers().expect("main loop runs once");
     let mut picture = Picture::new(
@@ -415,7 +419,11 @@ pub fn run(
     let _ = timers.schedule(TimerId::Status, start + STATUS_US);
     let _ = timers.schedule(TimerId::Log, start + LOG_US);
     let mut session = input.start_session((cols, rows), settings.locale, demo);
-    let mut told = tell_problems(&mut screen, problems, settings.locale.strings());
+    // With a host its list comes first on the screen, then what is wrong in the settings,
+    // then the session's texts, which wait so long.
+    let mut self_test = session.then_some(self_test);
+    let strings = settings.locale.strings();
+    let mut told = !session && tell_problems(&mut screen, problems, strings);
     // The demo comes later if there is something to read first.
     let (mut part, mut page_pending) = match (session, told) {
         (true, _) => (Part::Session, false),
@@ -577,7 +585,24 @@ pub fn run(
         if parse && !session {
             typed.show(&mut screen);
         }
-        while parse && session && timer::now() < parse_end {
+        if parse && let Some(test) = &mut self_test {
+            input.self_test(test);
+            let mut text = String::new();
+            let over = test.tell(parse_start, &strings.self_test, &mut text);
+            screen.feed(text.as_bytes());
+            // Writing into a `String` does not fail.
+            if over.unwrap_or(true) {
+                let _ = write!(serial, "self-test:");
+                let _ = match test.problems().next() {
+                    None => write!(serial, " OK"),
+                    Some(_) => test.problems().try_for_each(|p| write!(serial, " {p:?}")),
+                };
+                let _ = write!(serial, "\r\n");
+                self_test = None;
+                told = tell_problems(&mut screen, problems, strings);
+            }
+        }
+        while parse && session && self_test.is_none() && timer::now() < parse_end {
             let len = input.from_host(SLICE, |text| {
                 dropped_lines += memory::feed(&mut screen, text, limit, in_use);
             });
@@ -677,7 +702,9 @@ pub fn run(
         }
         // The menu opens by itself when its settings may help.
         let mut why = None;
-        if let Some((trouble, text)) = input.take_trouble() {
+        if self_test.is_none()
+            && let Some((trouble, text)) = input.take_trouble()
+        {
             // What is wrong in the file is on the screen, and can be the reason: let the
             // user read it first.
             let read_first = core::mem::take(&mut told) && trouble == Trouble::NoHost;

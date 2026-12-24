@@ -362,6 +362,11 @@ impl Host {
         }
     }
 
+    /// Whether a network adapter was found.
+    pub fn has_adapter(&self) -> bool {
+        self.net.is_some()
+    }
+
     /// The link, if there is an adapter and it has one.
     pub fn link(&self) -> Option<Link> {
         self.net.as_ref().and_then(|n| n.link)
