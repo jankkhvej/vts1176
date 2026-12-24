@@ -108,17 +108,20 @@ struct PoolRef {
 
 // SAFETY: `pool` comes from a `&'static P` with `P: Pool`, and `Pool: Sync`.
 unsafe impl Send for PoolRef {}
+// SAFETY: the same.
 unsafe impl Sync for PoolRef {}
 
 impl PoolRef {
     fn new<P: Pool + 'static>(pool: &'static P) -> Self {
         /// SAFETY: `pool` must point to a `P` that lives for `'static`.
         unsafe fn alloc<P: Pool + 'static>(pool: NonNull<()>) -> Option<DriverBuf> {
+            // SAFETY: it does, says the caller.
             let pool: &'static P = unsafe { pool.cast::<P>().as_ref() };
             pool.alloc()
         }
         /// SAFETY: `pool` must point to a `P` that lives for `'static`.
         unsafe fn has_free<P: Pool + 'static>(pool: NonNull<()>, count: usize) -> bool {
+            // SAFETY: it does, says the caller.
             let pool: &'static P = unsafe { pool.cast::<P>().as_ref() };
             pool.has_free(count)
         }

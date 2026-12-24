@@ -179,11 +179,18 @@ impl<T> Storage<T> {
     /// instructions. This implementation achieves the swap in only 8 movups
     /// instructions.
     pub fn swap(&mut self, a: Line, b: Line) {
-        debug_assert_eq!(mem::size_of::<Row<T>>(), mem::size_of::<usize>() * 4);
+        // Modified for VTS1176: checked when compiling (upstream: only in debug builds).
+        const { assert!(mem::size_of::<Row<T>>() == mem::size_of::<usize>() * 4) };
 
         let a = self.compute_index(a);
         let b = self.compute_index(b);
 
+        // Modified for VTS1176: checked (upstream: only in debug builds).
+        assert!(a < self.inner.len() && b < self.inner.len());
+
+        // SAFETY: both rows are inside `inner` and four `usize` long, as checked above, and
+        // are borrowed exclusively. They are swapped whole, so each still has one owner; if
+        // they are the same row, nothing changes.
         unsafe {
             // Cast to a qword array to opt out of copy restrictions and avoid
             // drop hazards. Byte array is no good here since for whatever
