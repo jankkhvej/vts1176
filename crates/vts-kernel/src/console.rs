@@ -23,9 +23,10 @@ use crate::{cpu, note, timer, uart, watchdog};
 /// The boot log comes before the settings, so the rotation is a guess: a display that is
 /// higher than wide is the panel in its usual landscape mounting (brief, display plan).
 fn rotation_for(fb: &Framebuffer) -> Rotation {
-    match fb.height > fb.width {
-        true => Rotation::R270,
-        false => Rotation::R0,
+    if fb.height > fb.width {
+        Rotation::R270
+    } else {
+        Rotation::R0
     }
 }
 

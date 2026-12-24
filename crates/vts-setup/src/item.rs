@@ -238,9 +238,12 @@ impl Item {
     /// The value as the user sees it.
     pub fn shown(self, v: &Settings<'_>, s: &Setup) -> String {
         let yes_no = |b| if b { s.yes } else { s.no }.to_owned();
-        let or = |text: String, other: &str| match text.is_empty() {
-            true => other.to_owned(),
-            false => text,
+        let or = |text: String, other: &str| {
+            if text.is_empty() {
+                other.to_owned()
+            } else {
+                text
+            }
         };
         match self {
             Item::Language => match v.locale {

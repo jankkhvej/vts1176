@@ -134,9 +134,10 @@ impl<B: BlocksMut> Volume<B> {
             None => None,
         };
         let backup_wanted = keep_old && matches!(old, Some((_, Some(_))));
-        let mut old_backup = match keep_old && old.is_some() {
-            true => self.file(dir, backup).await?,
-            false => None,
+        let mut old_backup = if keep_old && old.is_some() {
+            self.file(dir, backup).await?
+        } else {
+            None
         };
         let older = match &old_backup {
             Some((_, older)) => self.whole(*older).await?,

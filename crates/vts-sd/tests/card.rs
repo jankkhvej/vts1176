@@ -75,9 +75,10 @@ fn refuses_a_standard_card_that_is_too_large() {
         let mut card = Card::new(kind, Fault::Nothing);
         card.size = size;
         let (_, _, status) = start(&mut card);
-        let want = match fine {
-            true => Status::Ready,
-            false => Status::Failed(Error::Unsupported),
+        let want = if fine {
+            Status::Ready
+        } else {
+            Status::Failed(Error::Unsupported)
         };
         assert_eq!(status, want, "{kind:?} with {size} blocks");
     }

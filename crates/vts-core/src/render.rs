@@ -431,9 +431,10 @@ impl<'a> Renderer<'a> {
         now_us: u64,
         more: &mut dyn FnMut() -> bool,
     ) -> Rendered {
-        let bg = match self.flash {
-            true => screen.background().inverse(),
-            false => screen.background(),
+        let bg = if self.flash {
+            screen.background().inverse()
+        } else {
+            screen.background()
         };
         let blink_on = (now_us / BLINK_HALF_PERIOD_US) % 2 == 0;
         let cursor = screen.cursor();

@@ -166,9 +166,10 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             let words = c.split_ascii_whitespace();
             let others = words.clone().filter(|w| !w.starts_with("vts.")).count();
             for w in words.filter(|w| w.starts_with("vts.")) {
-                let w = match w.starts_with("vts.testkey=") {
-                    true => "vts.testkey=(not shown)",
-                    false => w,
+                let w = if w.starts_with("vts.testkey=") {
+                    "vts.testkey=(not shown)"
+                } else {
+                    w
                 };
                 let _ = write!(console::Log, " {w}");
             }
@@ -344,9 +345,10 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     let two_pages = arg("vts.pages") != Some("1");
     let key_test = arg("vts.run") == Some("key-test");
     // That test needs the demo's text.
-    let host = match key_test {
-        true => None,
-        false => ssh::Config::new(&words, &settings),
+    let host = if key_test {
+        None
+    } else {
+        ssh::Config::new(&words, &settings)
     };
     // All tests show it, too, if there is no host.
     let demo = arg("vts.run").is_some();
@@ -454,9 +456,10 @@ const ALL_BENCH_HOLD_S: u32 = 90;
 fn last_reset_line(last: Option<Record>, found: [bool; 2], rsts: u32) -> Line {
     let mut l = Line::new();
     let Some(Record { reason, progress }) = last else {
-        let _ = match wdog::is_power_on(rsts) {
-            true => write!(l, "Last reset: power-on (no note from the last run)"),
-            false => write!(l, "Last reset: a restart, but its note is lost"),
+        let _ = if wdog::is_power_on(rsts) {
+            write!(l, "Last reset: power-on (no note from the last run)")
+        } else {
+            write!(l, "Last reset: a restart, but its note is lost")
         };
         return l;
     };

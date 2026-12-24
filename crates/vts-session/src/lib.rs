@@ -434,9 +434,10 @@ impl Session {
         if !self.is_open() || text.contains(|c: char| c.is_control()) {
             return false;
         }
-        let (before, after) = match bracketed {
-            true => ("\x1b[200~", "\x1b[201~"),
-            false => ("", ""),
+        let (before, after) = if bracketed {
+            ("\x1b[200~", "\x1b[201~")
+        } else {
+            ("", "")
         };
         let dropped = self.dropped;
         self.typed([before, text, after].concat().as_bytes());
@@ -557,9 +558,10 @@ impl Session {
                     });
                     return Step::Again;
                 }
-                let key = match self.key_offered {
-                    true => None,
-                    false => self.key.clone(),
+                let key = if self.key_offered {
+                    None
+                } else {
+                    self.key.clone()
                 };
                 self.offer_key(key);
             }

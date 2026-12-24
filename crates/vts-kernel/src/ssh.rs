@@ -372,9 +372,10 @@ impl Ssh {
             let n = session.input(bytes);
             (n, n)
         });
-        let step = match self.rest {
-            true => Step::Idle,
-            false => session.step(),
+        let step = if self.rest {
+            Step::Idle
+        } else {
+            session.step()
         };
         let sent = socket.send_slice(session.output()).unwrap_or_default();
         session.consume_output(sent);

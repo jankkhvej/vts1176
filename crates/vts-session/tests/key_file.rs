@@ -93,9 +93,10 @@ fn keygen(args: &[&str], file: &Path) -> Result<String, String> {
         .output()
         .expect("ssh-keygen runs");
     let text = |bytes| String::from_utf8_lossy(bytes).into_owned();
-    match out.status.success() {
-        true => Ok(text(&out.stdout)),
-        false => Err(text(&out.stderr)),
+    if out.status.success() {
+        Ok(text(&out.stdout))
+    } else {
+        Err(text(&out.stderr))
     }
 }
 

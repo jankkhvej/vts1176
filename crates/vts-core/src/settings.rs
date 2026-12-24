@@ -445,10 +445,7 @@ impl<'a> Settings<'a> {
             ("network", "ipv6") => put(&mut self.network.ipv6, value.boolean()),
             _ => return Set::UnknownKey,
         };
-        match done {
-            true => Set::Done,
-            false => Set::WrongValue,
-        }
+        if done { Set::Done } else { Set::WrongValue }
     }
 }
 

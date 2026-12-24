@@ -164,16 +164,14 @@ impl KeyTest {
 }
 
 fn speed(turn: Turn) -> &'static str {
-    match turn.fast {
-        true => "fast text",
-        false => "slow text",
-    }
+    if turn.fast { "fast text" } else { "slow text" }
 }
 
 fn work(turn: Turn) -> &'static str {
-    match turn.key {
-        true => "WITH key work",
-        false => "without key work",
+    if turn.key {
+        "WITH key work"
+    } else {
+        "without key work"
     }
 }
 

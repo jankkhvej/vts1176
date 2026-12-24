@@ -857,10 +857,7 @@ impl Host {
         self.job = Job::Idle;
         let late =
             self.devices[self.current].is_some_and(|d| !d.ready && now >= d.since + ENUMERATION_US);
-        let result = match late {
-            true => Err(Failure::Timeout),
-            false => result,
-        };
+        let result = if late { Err(Failure::Timeout) } else { result };
         if let Err(why) = self.step(now, step, result, root, ctl) {
             // A hub that does not answer about its port has failed itself,
             // or was pulled out: `next_job` finds out which.

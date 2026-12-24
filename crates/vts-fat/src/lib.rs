@@ -457,9 +457,12 @@ impl<B: Blocks> Volume<B> {
 /// Give the caller a turn: not ready the first time it is polled.
 async fn pause() {
     let mut polled = false;
-    poll_fn(|_| match core::mem::replace(&mut polled, true) {
-        true => Poll::Ready(()),
-        false => Poll::Pending,
+    poll_fn(|_| {
+        if core::mem::replace(&mut polled, true) {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
     })
     .await;
 }
