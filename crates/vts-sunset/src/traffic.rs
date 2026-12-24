@@ -61,6 +61,7 @@ impl TrafIn {
             if *have < LENGTH {
                 return Ok(taken);
             }
+            #[expect(clippy::expect_used, reason = "the size is fixed")]
             let start = self.buf.first_chunk().expect("35000 bytes");
             let expect = keys.packet_length(start)?;
             if expect > self.buf.len() {

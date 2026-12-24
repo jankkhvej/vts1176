@@ -237,6 +237,7 @@ fn secret_part(bytes: &[u8], public: &[u8; 32]) -> Result<Arc<SigningKey>, Probl
     if r.0.len() >= BLOCK || r.0.iter().zip(1..).any(|(b, n)| *b != n) {
         return Err(Problem::NotAKey);
     }
+    #[expect(clippy::expect_used, reason = "the size is fixed")]
     let (seed, public_in_secret) = secret.split_first_chunk().expect("64 bytes");
     let key = Arc::new(SigningKey::from_seed(seed));
     // A signature with a public key that does not belong to the secret one
@@ -303,6 +304,7 @@ pub fn write(seed: &[u8; 32], comment: &str, check: u32, lock: Option<Lock<'_>>)
         }
 
         let mut code = Bytes(alloc::vec![0; file.0.len().div_ceil(3) * 4]);
+        #[expect(clippy::expect_used, reason = "the buffer was made for it")]
         let len = STANDARD
             .encode_slice(&file.0, &mut code.0)
             .expect("there is room");

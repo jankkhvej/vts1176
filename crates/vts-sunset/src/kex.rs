@@ -371,6 +371,7 @@ fn derive(output: &Output, letter: u8, sess_id: &[u8; 32]) -> Box<PacketCipher> 
     scrubbed(|| {
         let start = || {
             let mut hash = Sha256::new();
+            #[expect(clippy::expect_used, reason = "a hash cannot run out of room")]
             enc_mpint(output.k.expose(), &mut hash).expect("a hash takes everything");
             hash.update(&output.h);
             hash

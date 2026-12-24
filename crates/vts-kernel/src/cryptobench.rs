@@ -57,31 +57,30 @@ fn stack_of(pieces: &[Piece], f: &mut dyn FnMut()) -> Stack {
     let here = 0u32;
     let top = (addr_of!(here) as usize - NEAR) & !3;
     let word = |depth: usize| (top - depth) as *mut u32;
-    // SAFETY: the main stack is 64 KB and little of it is in use here; this
-    // is below everything live, and interrupts have a stack of their own.
-    // The loops call nothing.
-    unsafe {
-        for depth in (4..=PAINTED).step_by(4) {
-            write_volatile(word(depth), PATTERN);
-        }
-        f();
-        let (mut used, mut left, mut found) = (0, 0, 0);
-        // The last four words, the one with the lowest address first.
-        let mut near = [0; 4];
-        for depth in (4..=PAINTED).step_by(4) {
-            let v = read_volatile(word(depth));
-            near = [v, near[0], near[1], near[2]];
-            for piece in pieces {
-                let same = (0..4).all(|i| near[i] == piece[i]);
-                found += usize::from(same);
-            }
-            if v != PATTERN {
-                used = depth;
-                left += usize::from(depth > 512 && v != 0);
-            }
-        }
-        Stack { used, left, found }
+    for depth in (4..=PAINTED).step_by(4) {
+        // SAFETY: the main stack is 64 KB and little of it is in use here; this
+        // is below everything live, and interrupts have a stack of their own.
+        // The loop calls nothing.
+        unsafe { write_volatile(word(depth), PATTERN) };
     }
+    f();
+    let (mut used, mut left, mut found) = (0, 0, 0);
+    // The last four words, the one with the lowest address first.
+    let mut near = [0; 4];
+    for depth in (4..=PAINTED).step_by(4) {
+        // SAFETY: as above.
+        let v = unsafe { read_volatile(word(depth)) };
+        near = [v, near[0], near[1], near[2]];
+        for piece in pieces {
+            let same = (0..4).all(|i| near[i] == piece[i]);
+            found += usize::from(same);
+        }
+        if v != PATTERN {
+            used = depth;
+            left += usize::from(depth > 512 && v != 0);
+        }
+    }
+    Stack { used, left, found }
 }
 
 /// Time `f` (average and longest of `runs`) and look at its stack.
@@ -171,6 +170,7 @@ fn secrets() {
 
     let public = crypto::x25519_public(&[0x17; 32]);
     let shared = Box::new(crypto::x25519(&known, &public));
+    #[expect(clippy::expect_used, reason = "a fixed key that is good")]
     let shared = shared.as_ref().as_ref().expect("a good key").expose();
     look("shared secret", shared, &mut || {
         crypto::scrubbed(|| black_box(crypto::x25519(&known, &public)).is_some());

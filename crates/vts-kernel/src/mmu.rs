@@ -126,7 +126,9 @@ pub fn init(split: Option<&MemorySplit>) -> Result<usize, MapError> {
     let (list, n) = regions(split);
     // SAFETY: init runs once at boot, before anything else uses the
     // tables, and nothing else ever takes references to them.
-    let (l1, l2) = unsafe { (&mut *addr_of_mut!(L1), &mut *addr_of_mut!(L2)) };
+    let l1 = unsafe { &mut *addr_of_mut!(L1) };
+    // SAFETY: as above.
+    let l2 = unsafe { &mut *addr_of_mut!(L2) };
     let l2_base = l2.as_ptr() as u32;
     let used = mmu::build(l1, l2, l2_base, &list[..n])?;
     // SAFETY: the map covers this code, its stack and its data with the

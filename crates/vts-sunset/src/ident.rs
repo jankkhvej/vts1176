@@ -95,6 +95,7 @@ impl RemoteVersion {
 }
 
 #[cfg(test)]
+#[expect(clippy::string_slice, reason = "tests may panic")]
 mod tests {
     use super::*;
     use alloc::{format, string::String, vec::Vec};

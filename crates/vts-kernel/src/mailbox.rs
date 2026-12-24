@@ -93,7 +93,7 @@ pub fn call<const N: usize>(msg: &mut Message<N>) -> bool {
     for (i, &word) in msg.0.iter().enumerate() {
         // SAFETY: inside SHARED (N is checked above), which the GPU does not
         // have now. Only this function uses it, and never from an interrupt.
-        unsafe { shared.add(i).write_volatile(word) };
+        unsafe { shared.wrapping_add(i).write_volatile(word) };
     }
     // The GPU reads and writes the message in RAM, past the ARM data cache:
     // write our copy back first, and drop the cached lines before reading
@@ -109,7 +109,7 @@ pub fn call<const N: usize>(msg: &mut Message<N>) -> bool {
     unsafe { cpu::invalidate_dcache(addr, size_of::<Shared>()) };
     for (i, word) in msg.0.iter_mut().enumerate() {
         // SAFETY: as above; the GPU has just given it back.
-        *word = unsafe { shared.add(i).read_volatile() };
+        *word = unsafe { shared.wrapping_add(i).read_volatile() };
     }
     msg.0[1] == RESPONSE_OK
 }

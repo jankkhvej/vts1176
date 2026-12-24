@@ -9,6 +9,7 @@
 //! of work and returns. Waiting is the caller's job (the main loop).
 
 #![no_std]
+#![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
 #![deny(unsafe_code)]
 
 #[cfg(any(feature = "pack", test))]

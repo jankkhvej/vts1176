@@ -8,6 +8,7 @@
 //! instructions; everything here runs and is tested on the host too.
 
 #![no_std]
+#![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
 #![forbid(unsafe_code)]
 
 #[cfg(test)]

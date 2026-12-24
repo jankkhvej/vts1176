@@ -7,6 +7,7 @@
 //! exchange always, one session per connection.
 
 #![no_std]
+#![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
 #![forbid(unsafe_code)]
 #![deny(unused_must_use)]
 

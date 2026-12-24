@@ -173,6 +173,10 @@ impl NewKey {
                     return;
                 }
                 let mut work = Box::new(Bcrypt::idle());
+                #[expect(
+                    clippy::expect_used,
+                    reason = "the passphrase is not empty and the salt has its size"
+                )]
                 work.start(passphrase.bytes(), &salt, ROUNDS)
                     .expect("a passphrase and a salt");
                 self.state = State::Working(work, salt);

@@ -218,13 +218,13 @@ pub fn init(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> Optio
     // machine has more than the Pi 1's 256 MB).
     let ram_end = (arm_ram_end? as usize).min(crate::boottags::RAM_END);
     let (start, end) = heap_region(START, ram_end, PAGE as usize, reserved)?;
+    let block = core::ptr::slice_from_raw_parts_mut(start as *mut u8, end - start);
+    let block = NonNull::new(block)?;
     HEAP.with(|h| {
-        let block = core::ptr::slice_from_raw_parts_mut(start as *mut u8, end - start);
         // SAFETY: start..end is mapped RAM (mmu.rs maps the kernel's end to
         // the end of the ARM's RAM), above the kernel, its stacks and the
-        // note, clear of the device tree, and nothing else uses
-        // it. `start` is not 0.
-        let len = unsafe { h.pool.insert_free_block_ptr(NonNull::new_unchecked(block)) };
+        // note, clear of the device tree, and nothing else uses it.
+        let len = unsafe { h.pool.insert_free_block_ptr(block) };
         h.stats.size = len.map_or(0, |l| l.get());
         (start, end)
     })

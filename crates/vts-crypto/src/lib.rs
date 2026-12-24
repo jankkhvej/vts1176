@@ -21,6 +21,7 @@
 //! crypto).
 
 #![no_std]
+#![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
 
 pub mod bcrypt;
 #[doc(hidden)]
@@ -162,6 +163,7 @@ pub fn scrubbed<R>(f: impl FnOnce() -> R) -> R {
 
 /// HACL* takes lengths as `u32`. Nothing here is near that long; on the Pi
 /// it cannot be.
+#[expect(clippy::expect_used, reason = "see above")]
 fn len32(bytes: &[u8]) -> u32 {
     u32::try_from(bytes.len()).expect("under 4 GB")
 }
@@ -213,6 +215,7 @@ impl SigningKey {
         SigningKey { expanded }
     }
 
+    #[expect(clippy::expect_used, reason = "the size is fixed")]
     pub fn public(&self) -> &[u8; 32] {
         self.expanded.0.first_chunk().expect("96 bytes")
     }

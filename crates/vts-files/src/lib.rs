@@ -18,6 +18,7 @@
 //! If it is taken out during one, that job ends with an error.
 
 #![no_std]
+#![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
 #![forbid(unsafe_code)]
 
 extern crate alloc;

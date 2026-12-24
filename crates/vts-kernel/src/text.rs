@@ -12,16 +12,19 @@ static FONT_8X16_BOLD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/font_8x
 static FONT_16X32_BOLD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/font_16x32_bold.bin"));
 
 /// Terminus 8x16, built in.
+#[expect(clippy::expect_used, reason = "built in, and the same at every boot")]
 pub fn small_font() -> PackedFont<'static> {
     PackedFont::new(FONT_8X16).expect("built-in 8x16 font")
 }
 
 /// Terminus 16x32, built in.
+#[expect(clippy::expect_used, reason = "built in, and the same at every boot")]
 pub fn large_font() -> PackedFont<'static> {
     PackedFont::new(FONT_16X32).expect("built-in 16x32 font")
 }
 
 /// Terminus 8x16 and 16x32 bold, built in, for the terminal.
+#[expect(clippy::expect_used, reason = "built in, and the same at every boot")]
 pub fn bold_font(large: bool) -> PackedFont<'static> {
     let data = if large {
         FONT_16X32_BOLD
@@ -132,9 +135,10 @@ impl Painter<'_> {
         let mut rest = s;
         loop {
             let cut = rest.char_indices().nth(cols).map_or(rest.len(), |(i, _)| i);
-            self.text(0, row + used, &rest[..cut], fg, bg);
+            let (now, later) = rest.split_at(cut);
+            self.text(0, row + used, now, fg, bg);
             used += 1;
-            rest = &rest[cut..];
+            rest = later;
             if rest.is_empty() {
                 return used;
             }

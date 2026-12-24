@@ -29,6 +29,8 @@
 
 #![no_std]
 #![no_main]
+#![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
+#![warn(clippy::multiple_unsafe_ops_per_block)]
 
 extern crate alloc;
 
@@ -137,6 +139,7 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             let _ = write!(console::Log, "memory: {n} samples fine, {took} us\r\n");
         }
         // Nothing can be trusted any more, so there is no terminal either.
+        #[expect(clippy::panic, reason = "see above")]
         Err(bad) => panic!(
             "VTS1176 memory error at {:#x}: wrote {:#010x}, read {:#010x}",
             bad.at, bad.wrote, bad.read

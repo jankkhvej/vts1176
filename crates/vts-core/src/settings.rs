@@ -638,8 +638,9 @@ fn value(s: &str) -> Option<(Value<'_>, &str)> {
 /// A string in either kind of quotes. Escapes are not supported, so a
 /// backslash between double quotes is an error rather than something else than meant.
 fn string(s: &str) -> Option<(&str, &str)> {
-    let quote = s.chars().next().filter(|c| matches!(c, '"' | '\''))?;
-    let (text, rest) = s[1..].split_once(quote)?;
+    let mut inside = s.chars();
+    let quote = inside.next().filter(|c| matches!(c, '"' | '\''))?;
+    let (text, rest) = inside.as_str().split_once(quote)?;
     let odd = |c: char| c.is_control() || (c == '\\' && quote == '"');
     (!text.contains(odd)).then_some((text, rest))
 }
@@ -674,6 +675,7 @@ fn number(s: &str) -> Option<u32> {
 }
 
 #[cfg(test)]
+#[expect(clippy::string_slice, reason = "tests may panic")]
 mod tests {
     use alloc::{format, string::String, vec::Vec};
 

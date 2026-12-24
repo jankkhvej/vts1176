@@ -72,6 +72,7 @@ pub fn chain<S: Suite>(rounds: u32, mut tick: impl FnMut()) -> [u8; 32] {
         // cover empty, partial and whole blocks.
         let mut data = [0; 600];
         let (key, rest) = split32(&state);
+        #[expect(clippy::expect_used, reason = "the size is fixed")]
         let nonce = *rest.first_chunk::<12>().expect("32 bytes");
         S::chacha20(&key, &nonce, round, &mut data);
         let len = usize::from(u16::from_le_bytes([state[62], state[63]])) % (data.len() + 1);
@@ -113,6 +114,7 @@ pub fn chain<S: Suite>(rounds: u32, mut tick: impl FnMut()) -> [u8; 32] {
     S::sha256(&state)
 }
 
+#[expect(clippy::expect_used, reason = "the size is fixed")]
 fn split32(bytes: &[u8; 64]) -> ([u8; 32], [u8; 32]) {
     let (a, b) = bytes.split_at(32);
     (

@@ -14,6 +14,7 @@
 //! [`lan95xx`].
 
 #![no_std]
+#![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
 #![forbid(unsafe_code)]
 
 #[cfg(test)]

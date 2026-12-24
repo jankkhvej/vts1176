@@ -113,8 +113,11 @@ fn take_buffers() -> Option<Buffers> {
     if BUFFERS_TAKEN.swap(true, Ordering::Relaxed) {
         return None;
     }
-    // SAFETY: the flag above hands out the only references, once.
-    Some(unsafe { (&mut *addr_of_mut!(SHADOW), &mut *addr_of_mut!(GLYPHS)) })
+    // SAFETY: the flag above hands out the only reference, once.
+    let shadow = unsafe { &mut *addr_of_mut!(SHADOW) };
+    // SAFETY: as above.
+    let glyphs = unsafe { &mut *addr_of_mut!(GLYPHS) };
+    Some((shadow, glyphs))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -414,6 +417,7 @@ pub fn run(
     demo: bool,
     self_test: SelfTest,
 ) -> ! {
+    #[expect(clippy::expect_used, reason = "main calls this once")]
     let buffers = take_buffers().expect("main loop runs once");
     let mut picture = Picture::new(
         fb,
@@ -1170,7 +1174,7 @@ fn status_line(
     let shown = text
         .char_indices()
         .nth(usize::from(cols))
-        .map_or(text, |(i, _)| &text[..i]);
+        .map_or(text, |(i, _)| text.split_at(i).0);
     screen.feed(shown.as_bytes());
     for _ in shown.chars().count()..usize::from(cols) {
         screen.feed(b" ");

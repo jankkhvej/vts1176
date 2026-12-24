@@ -125,10 +125,10 @@ pub unsafe fn copy_span(copy: FbCopy, dst: *mut u8, src: *const u8, len: usize) 
     };
     // SAFETY: the caller's contract; `bursts` is a multiple of BURST no
     // larger than len, with both pointers word aligned.
-    unsafe {
-        cpu::copy_bursts(dst, src, bursts);
-        if bursts < len {
-            core::ptr::copy_nonoverlapping(src.add(bursts), dst.add(bursts), len - bursts);
-        }
+    unsafe { cpu::copy_bursts(dst, src, bursts) };
+    if bursts < len {
+        let (src, dst) = (src.wrapping_add(bursts), dst.wrapping_add(bursts));
+        // SAFETY: the caller's contract, for the rest of the `len` bytes.
+        unsafe { core::ptr::copy_nonoverlapping(src, dst, len - bursts) };
     }
 }

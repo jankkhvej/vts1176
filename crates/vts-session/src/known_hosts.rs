@@ -107,6 +107,7 @@ pub fn forget(file: &mut Vec<u8>, name: &str) -> bool {
 
 /// As in the file. A key has 51 bytes with its type, so there is only one way to
 /// write it, without padding.
+#[expect(clippy::expect_used, reason = "the size is fixed")]
 fn encoded(key: &[u8; 32]) -> String {
     STANDARD.encode(encode(&PubKey::Ed25519(*key)).expect("a key fits"))
 }

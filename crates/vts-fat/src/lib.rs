@@ -27,6 +27,7 @@
 //! Written from Microsoft's "FAT32 File System Specification", version 1.03.
 
 #![no_std]
+#![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
 #![forbid(unsafe_code)]
 
 mod name;

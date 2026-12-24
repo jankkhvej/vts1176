@@ -11,6 +11,7 @@
 //! Nothing waits: each call does a bounded piece of work.
 
 #![no_std]
+#![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
 #![forbid(unsafe_code)]
 
 extern crate alloc;
@@ -1087,6 +1088,7 @@ pub fn key_problem(s: &Strings, problem: Problem) -> &'static str {
 }
 
 /// As `ssh` and `ssh-keygen -l` show it.
+#[expect(clippy::expect_used, reason = "the size is fixed")]
 pub fn fingerprint(key: &[u8; 32]) -> String {
     let blob = encode(&PubKey::Ed25519(*key)).expect("a key fits");
     format!("SHA256:{}", STANDARD_NO_PAD.encode(sha256(&blob)))
