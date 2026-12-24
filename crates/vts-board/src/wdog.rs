@@ -83,6 +83,14 @@ pub fn rstc_stop() -> u32 {
     PASSWORD | RSTC_RESET
 }
 
+/// RSTS as the firmware leaves it: this bit is set after a power-on and not after a reset by
+/// the watchdog. Not from FreeBSD but seen on the board (24 Dec 2026).
+const RSTS_POWER_ON: u32 = 1 << 12;
+
+pub fn is_power_on(rsts: u32) -> bool {
+    rsts & RSTS_POWER_ON != 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -112,6 +120,13 @@ mod tests {
         // Only the time field counts.
         assert_eq!(remaining_ms(0xfff0_0000), 0);
         assert_eq!(remaining_ms(TIME_MASK), MAX_TIMEOUT_MS);
+    }
+
+    #[test]
+    fn power_on() {
+        // The two values seen on the board.
+        assert!(is_power_on(0x1000));
+        assert!(!is_power_on(0));
     }
 
     #[test]

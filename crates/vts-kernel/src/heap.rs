@@ -1,11 +1,10 @@
 //! The global allocator: rlsf's TLSF (two-level segregated fit) over the
-//! ARM's RAM above the reset note's high copy.
+//! ARM's RAM from 16 MB on.
 //!
 //! Layout of the ARM's RAM: the boot data and the kernel image with its
-//! stacks at the bottom, the free space up to 16 MB (for the fixed packet
-//! and USB pools later), the high copy of the reset note at 16 MB, and the
-//! heap from the next page up to the end of the ARM's RAM, minus a device
-//! tree the firmware may have put there.
+//! stacks at the bottom, the two copies of the reset note in the otherwise free
+//! space up to 16 MB, and the heap from there to the end of the ARM's RAM, minus
+//! a device tree the firmware may have put there.
 //!
 //! TLSF finds a block and frees one in constant time and merges a freed
 //! block with free neighbours, so memory freed by one size of block (grid
@@ -27,7 +26,7 @@ use vts_board::heaprange::{around, heap_region};
 use vts_board::mmu::PAGE;
 use vts_board::ramsample::{self, Bad};
 
-use crate::{cpu, note};
+use crate::cpu;
 
 /// First level: 24 classes of powers of two from 16 bytes, so one free
 /// block (and one pool) can be up to 256 MB, more than the Pi's RAM.
@@ -165,9 +164,9 @@ unsafe impl GlobalAlloc for KernelHeap {
     }
 }
 
-/// Where the heap starts: the first page above the note's high copy.
-const START: usize =
-    (note::HIGH_NOTE + size_of::<vts_board::resetnote::Note>()).next_multiple_of(PAGE as usize);
+/// Where the heap starts. The kernel and the reset note's copies are below (link.ld,
+/// note.rs).
+pub const START: usize = 16 << 20;
 
 /// Overwrite all RAM that the heap of an earlier run can have used: RAM
 /// survives a reset, and the heap may have held keys. Arguments as in
@@ -222,7 +221,7 @@ pub fn init(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> Optio
         let block = core::ptr::slice_from_raw_parts_mut(start as *mut u8, end - start);
         // SAFETY: start..end is mapped RAM (mmu.rs maps the kernel's end to
         // the end of the ARM's RAM), above the kernel, its stacks and the
-        // note's high copy, clear of the device tree, and nothing else uses
+        // note, clear of the device tree, and nothing else uses
         // it. `start` is not 0.
         let len = unsafe { h.pool.insert_free_block_ptr(NonNull::new_unchecked(block)) };
         h.stats.size = len.map_or(0, |l| l.get());
