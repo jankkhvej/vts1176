@@ -10,6 +10,7 @@ targets = ["armv6-none-eabihf", "aarch64-apple-darwin"]
 [advisories]
 # RustSec advisories; unmaintained and unsound crates fail the check too.
 unmaintained = "all"
+unsound = "all"
 yanked = "deny"
 
 [licenses]

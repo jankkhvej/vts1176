@@ -18,7 +18,7 @@ needs their manifests.
 It also writes cargo-tree.txt: the dependency tree per platform, checked in
 so that every change to it shows up in review. Finally it checks
 supply-chain/audits.toml: every compiled crate needs an audit entry matching
-its version and checksum, and crates linked into kernel.img need a full one.
+its version, checksum and files, and crates linked into kernel.img need a full one.
 The C code and test data in third_party/ must match the SHA256SUMS file in
 each directory, with no file missing or extra.
 
@@ -143,6 +143,23 @@ def kernel_packages() -> set[tuple[str, str]]:
     return {(pkgs[i]["name"], pkgs[i]["version"]) for i in seen if pkgs[i]["source"]}
 
 
+def digest(path: pathlib.Path) -> str:
+    """One sum over names and contents of all files of a vendored package.
+    Cargo compares them only with .cargo-checksum.json, which lies next to
+    them, so a change to both would go unnoticed."""
+    total = hashlib.sha256()
+    for file in sorted(p for p in path.rglob("*") if not p.is_dir()):
+        name = file.relative_to(path).as_posix()
+        if name != ".cargo-checksum.json":
+            total.update(f"{hashlib.sha256(file.read_bytes()).hexdigest()}  {name}\n".encode())
+    return total.hexdigest()
+
+
+def is_stub(path: pathlib.Path) -> bool:
+    files = {p.relative_to(path).as_posix() for p in path.rglob("*") if not p.is_dir()}
+    return files == {".cargo-checksum.json", "Cargo.toml", STUB_LIB} and not (path / STUB_LIB).read_bytes()
+
+
 def check_audits(used: set[tuple[str, str]]) -> list[str]:
     """Problems with supply-chain/audits.toml; empty if it is complete."""
     lock = tomllib.loads(LOCK.read_text())
@@ -164,12 +181,19 @@ def check_audits(used: set[tuple[str, str]]) -> list[str]:
             continue
         if audit.get("checksum") != checksums.get(key):
             problems.append(f"{name}: audit checksum does not match Cargo.lock")
+        found = digest(VENDOR / f"{key[0]}-{key[1]}")
+        if audit.get("files") != found:
+            problems.append(f"{name}: vendor/ is not what was audited (files = \"{found}\")")
         if audit.get("review") not in ("full", "partial", "none"):
             problems.append(f"{name}: review must be full, partial or none")
         if key in kernel and audit.get("review") != "full":
             problems.append(f"{name}: linked into kernel.img, needs review = \"full\"")
     for key in sorted(set(by_key) - used):
         problems.append(f"{key[0]} {key[1]}: audit entry for a crate that is not used")
+    compiled = {f"{name}-{version}" for name, version in used}
+    for path in sorted(VENDOR.iterdir()):
+        if path.name not in compiled and not is_stub(path):
+            problems.append(f"vendor/{path.name}: not used, but not a stub")
     return problems
 
 
