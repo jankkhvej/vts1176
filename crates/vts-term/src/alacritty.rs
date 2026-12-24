@@ -141,7 +141,7 @@ impl Alacritty {
             ..Default::default()
         }));
         let config = config(CursorStyle::default());
-        let term = Term::new(config, &Size(cols, rows), Listener(shared.clone()));
+        let term = Term::new(config, &Size(cols, rows), Listener(Rc::clone(&shared)));
         Alacritty {
             term,
             parser: Processor::new(),

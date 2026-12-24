@@ -236,7 +236,7 @@ impl Ssh {
                         Some(c) => {
                             self.session.set_host(&c.user, (&c.host, c.port));
                             if let (false, Some(key)) = (self.session.has_key(), &c.key) {
-                                self.session.use_key(key.clone());
+                                self.session.use_key(Arc::clone(key));
                             }
                         }
                         None => self.session.set_host("", ("", SSH_PORT)),

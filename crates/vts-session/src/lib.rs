@@ -809,7 +809,7 @@ impl Session {
         match file {
             Ok(KeyFile::Open(key)) => {
                 self.log.push_str("key read\n");
-                self.key = Some(key.clone());
+                self.key = Some(Arc::clone(&key));
                 self.offer_key(Some(key));
             }
             Ok(KeyFile::Locked(locked)) => self.ask_passphrase(Box::new(locked)),
@@ -882,7 +882,7 @@ impl Session {
         match key {
             Ok(key) => {
                 self.log.push_str("key unlocked\n");
-                self.key = Some(key.clone());
+                self.key = Some(Arc::clone(&key));
                 self.offer_key(Some(key));
             }
             Err(Problem::WrongPassphrase) => {

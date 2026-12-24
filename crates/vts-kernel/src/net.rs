@@ -225,7 +225,7 @@ impl Network {
             q.received.clear();
             q.to_send.clear();
         }
-        let port = Box::new(Port(self.queues.clone()));
+        let port = Box::new(Port(Rc::clone(&self.queues)));
         match net.stack.add_iface(port) {
             Ok(iface) => {
                 net.iface = iface;
@@ -266,7 +266,7 @@ impl Network {
             return;
         };
         let mut stack = Stack::with_random(pool, Box::new(numbers));
-        let port = Box::new(Port(self.queues.clone()));
+        let port = Box::new(Port(Rc::clone(&self.queues)));
         let Ok(iface) = stack.add_iface(port) else {
             let _ = write!(console::Log, "network: off, the stack refused it\r\n");
             self.off = true;

@@ -239,7 +239,7 @@ struct Disk<R>(Rc<RefCell<Shared<R>>>);
 
 impl<R> Clone for Disk<R> {
     fn clone(&self) -> Self {
-        Disk(self.0.clone())
+        Disk(Rc::clone(&self.0))
     }
 }
 
