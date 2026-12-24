@@ -18,3 +18,6 @@ vts-session = { path = "../vts-session" }
 [dev-dependencies]
 vts-term = { path = "../vts-term" }
 vts-fat.workspace = true
+
+[lints]
+workspace = true

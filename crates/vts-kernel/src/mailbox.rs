@@ -88,7 +88,7 @@ pub fn call<const N: usize>(msg: &mut Message<N>) -> bool {
             // SAFETY: plain read of our own buffer, which the GPU has just
             // finished writing; volatile so the compiler does not reuse a
             // value read before the call.
-            let code = unsafe { core::ptr::read_volatile(&words[1]) };
+            let code = unsafe { core::ptr::read_volatile(&raw const words[1]) };
             return code == RESPONSE_OK;
         }
     }

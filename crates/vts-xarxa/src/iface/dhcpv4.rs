@@ -122,6 +122,10 @@ struct RenewState {
     /// Whether the T2 time has elapsed
     rebinding: bool,
 
+    /// Whether a REQUEST of ours is without an answer. Without one, messages from
+    /// servers are discarded (RFC 2131 figure 5, BOUND). Added for VTS1176.
+    asked: bool,
+
     /// Expiration timer. When reached, this lease is no longer valid, so it must be
     /// thrown away and the interface deconfigured.
     expires_at: Instant,
@@ -502,6 +506,21 @@ impl IfaceState<'_> {
         let now = now;
         let max_lease_duration = client.config.max_lease_duration;
         let ignore_naks = client.config.ignore_naks;
+
+        // Modified for VTS1176: upstream takes ACKs and NAKs at any time and from
+        // any server. While rebinding any server may answer.
+        let expected = match &client.state {
+            ClientState::Requesting(state) => state.server.identifier == server_identifier,
+            ClientState::Renewing(state) => {
+                state.asked && (state.rebinding || state.lease.server.identifier == server_identifier)
+            }
+            _ => true,
+        };
+        if !expected {
+            debug!("DHCP ignoring {:?}: nobody asked {}", message_type, server_identifier);
+            return;
+        }
+
         match (&mut client.state, message_type) {
             (ClientState::Discovering(_), DhcpMessageType::Offer) => {
                 if !packet.your_ip().x_is_unicast() {
@@ -538,6 +557,7 @@ impl IfaceState<'_> {
                     rebind_at,
                     expires_at,
                     rebinding: false,
+                    asked: false,
                 });
                 self.dhcpv4_apply(inner, Some(new), None);
             }
@@ -550,6 +570,7 @@ impl IfaceState<'_> {
                 state.renew_at = renew_at;
                 state.rebind_at = rebind_at;
                 state.rebinding = false;
+                state.asked = false;
                 state.expires_at = expires_at;
                 if state.lease != lease {
                     let (new, old) = (lease.installed(), state.lease.installed());
@@ -676,6 +697,7 @@ impl IfaceState<'_> {
                     };
 
                     state.rebinding |= now >= state.rebind_at;
+                    state.asked = true;
 
                     let src_addr = state.lease.address.address();
                     // Renewing is unicast to the original server, rebinding is broadcast

@@ -8,3 +8,6 @@ publish.workspace = true
 
 [dependencies]
 vts-core.workspace = true
+
+[lints]
+workspace = true

@@ -99,6 +99,9 @@ struct PendingQuery {
     type_: Type,
 
     txid: u16, // transaction ID
+    /// The server that was asked last, the only one that may answer.
+    /// Added for VTS1176.
+    asked: Option<IpAddr>,
 
     timeout_at: Option<Instant>,
     retransmit_at: Instant,
@@ -127,7 +130,8 @@ define_handle! {
 
 /// A DNS client.
 ///
-/// Owns a UDP socket inside the [`Stack`], bound to an ephemeral port.
+/// Owns a UDP socket inside the [`Stack`]. It is bound to a new ephemeral port
+/// for each lookup, and closed when no query is left.
 /// Remove it with [`remove`](Self::remove) to free the socket.
 #[derive(Debug)]
 pub struct DnsClient {
@@ -139,7 +143,7 @@ pub struct DnsClient {
 impl DnsClient {
     /// Create a DNS client.
     ///
-    /// Creates and binds a UDP socket in `stack`.
+    /// Creates a UDP socket in `stack`.
     /// Truncates the server list if `servers.len() > DNS_MAX_SERVER_COUNT`.
     ///
     /// # Errors
@@ -148,10 +152,6 @@ impl DnsClient {
         let truncated_servers = &servers[..min(servers.len(), DNS_MAX_SERVER_COUNT)];
 
         let socket = stack.add_udp_socket()?;
-        // A fresh socket on an ephemeral port: can only fail if the whole
-        // ephemeral range is taken.
-        unwrap!(stack.udp_socket(socket).bind(0, ListenSocketAddr::UNSPECIFIED));
-
         Ok(DnsClient {
             socket,
             servers: Vec::from_slice(truncated_servers).unwrap(),
@@ -253,12 +253,21 @@ impl DnsClient {
     ) -> Result<DnsQueryHandle, StartQueryError> {
         let name = Vec::from_slice(raw_name).map_err(|_| StartQueryError::NameTooLong)?;
         let txid = stack.inner.rand.rand_u16();
+        // Modified for VTS1176: upstream keeps one port for ever, and whoever finds
+        // it has only the id left to guess (RFC 5452 §9.2).
+        if !self.is_pending() {
+            let mut socket = stack.udp_socket(self.socket);
+            socket.close();
+            // Can only fail if the whole ephemeral range is taken.
+            unwrap!(socket.bind(0, ListenSocketAddr::UNSPECIFIED));
+        }
 
         let index = self.queries.add_with(|_| DnsQuery {
             state: State::Pending(PendingQuery {
                 name,
                 type_: query_type,
                 txid,
+                asked: None,
                 delay: RETRANSMIT_DELAY,
                 timeout_at: None,
                 // Set by the first poll, along with `timeout_at`.
@@ -318,13 +327,16 @@ impl DnsClient {
     #[must_use]
     pub fn poll(&mut self, stack: &mut Stack, now: Instant) -> Instant {
         self.process(stack);
-        self.dispatch(stack, now)
+        let next = self.dispatch(stack, now);
+        if !self.is_pending() {
+            stack.udp_socket(self.socket).close();
+        }
+        next
     }
 
-    fn accepts(&self, remote: SocketAddr) -> bool {
-        // Modified for VTS1176: upstream also takes answers from any host that
-        // sends from the multicast DNS port, even without multicast DNS.
-        remote.port == DNS_PORT && self.servers.contains(&remote.addr)
+    /// Whether a query waits for its answer.
+    fn is_pending(&self) -> bool {
+        self.queries.iter().any(|(_, q)| matches!(q.state, State::Pending(_)))
     }
 
     fn process(&mut self, stack: &mut Stack) {
@@ -337,7 +349,9 @@ impl DnsClient {
             };
 
             let remote = pkt.meta.remote_addr;
-            if !self.accepts(remote) {
+            // Modified for VTS1176: upstream also takes answers from any host that
+            // sends from the multicast DNS port, even without multicast DNS.
+            if remote.port != DNS_PORT {
                 trace!("dns packet from unexpected source {}", remote);
                 continue;
             }
@@ -370,16 +384,10 @@ impl DnsClient {
             let mut matched = false;
             'queries: for (_, q) in self.queries.iter_mut() {
                 if let State::Pending(pq) = &mut q.state {
-                    if p.transaction_id() != pq.txid {
+                    if p.transaction_id() != pq.txid || pq.asked != Some(remote.addr) {
                         continue;
                     }
                     matched = true;
-
-                    if p.rcode() == Rcode::NXDomain {
-                        trace!("rcode NXDomain");
-                        q.set_state(State::Failure);
-                        continue;
-                    }
 
                     let payload = p.payload();
                     let (mut payload, question) = match Question::parse(payload) {
@@ -405,6 +413,13 @@ impl DnsClient {
                             trace!("dns question name malformed");
                             break;
                         }
+                    }
+
+                    // Modified for VTS1176: upstream looks at this before the question.
+                    if p.rcode() == Rcode::NXDomain {
+                        trace!("rcode NXDomain");
+                        q.set_state(State::Failure);
+                        break;
                     }
 
                     let mut addresses = Vec::new();
@@ -541,6 +556,14 @@ impl DnsClient {
                     continue;
                 }
 
+                // Modified for VTS1176: another server gets another id. The same one
+                // keeps it, so that a slow answer to an earlier try still counts.
+                let server = servers[pq.server_idx];
+                if pq.asked.is_some_and(|asked| asked != server) {
+                    pq.txid = stack.inner.rand.rand_u16();
+                }
+                pq.asked = Some(server);
+
                 let question = Question {
                     name: &pq.name,
                     type_: pq.type_,
@@ -562,7 +585,7 @@ impl DnsClient {
                     MulticastDns::Disabled => DNS_PORT,
                 };
 
-                let dst = SocketAddr::new(servers[pq.server_idx], dst_port);
+                let dst = SocketAddr::new(server, dst_port);
 
                 trace!("sending {} octets to {}", payload.len(), dst);
 

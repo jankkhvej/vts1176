@@ -399,6 +399,7 @@ impl Picture {
 
 /// Run the loop with the boot log's framebuffer (or a new one). Never
 /// returns.
+#[expect(clippy::too_many_arguments, reason = "called once")]
 pub fn run(
     fb: Option<Framebuffer>,
     copy: FbCopy,
@@ -507,7 +508,7 @@ pub fn run(
                 setup.typed(b"\x1b");
             }
         } else if session {
-            typed.give(|key| input.to_host(key));
+            typed.give(|key| input.send_to_host(key));
         } else if pressed.any && !pressed.setup && key_test.is_none() {
             if part != Part::Typing {
                 part = Part::Typing;
@@ -668,7 +669,7 @@ pub fn run(
         }
         while parse && session && self_test.is_none() && timer::now() < parse_end {
             let mut ended = false;
-            let len = input.from_host(SLICE, |text| {
+            let len = input.feed_from_host(SLICE, |text| {
                 let used;
                 (used, ended) = screen.feed_to_update_end(text);
                 dropped_lines += memory::enforce(&mut screen, in_use(), limit);
@@ -710,7 +711,7 @@ pub fn run(
             if len == 0 {
                 break;
             }
-            input.to_host(&slice[..len]);
+            input.send_to_host(&slice[..len]);
         }
         if win.bytes > bytes {
             fed = fed.or(Some(parse_start));
@@ -1109,6 +1110,7 @@ fn ms(us: u32) -> (u32, u32) {
 
 /// Write the timings onto the last row, in inverse video, without moving
 /// the cursor (DECSC / DECRC around it).
+#[expect(clippy::too_many_arguments, reason = "called once")]
 fn status_line(
     screen: &mut Alacritty,
     (cols, rows): (u16, u16),
@@ -1174,6 +1176,7 @@ fn status_line(
     screen.feed(b"\x1b8");
 }
 
+#[expect(clippy::too_many_arguments, reason = "called once")]
 fn log(
     out: &mut SerialLine,
     w: &Window,

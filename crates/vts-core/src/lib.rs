@@ -9,6 +9,7 @@
 //! of work and returns. Waiting is the caller's job (the main loop).
 
 #![no_std]
+#![deny(unsafe_code)]
 
 #[cfg(any(feature = "pack", test))]
 extern crate alloc;

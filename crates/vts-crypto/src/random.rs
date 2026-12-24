@@ -16,7 +16,7 @@
 //! key that its maker knows pass every test. After a failed check there are
 //! no more numbers until the next boot, and nothing takes their place.
 
-use crate::{Secret, Sha512, chacha20, quiet, wipe};
+use crate::{Secret, Sha512, chacha20, quiet, scrubbed, wipe};
 
 /// Bytes taken from the hardware at a time, all checked and all used.
 const BLOCK: usize = 1024;
@@ -27,6 +27,8 @@ const SILENCE_US: u64 = 2_000_000;
 /// Pairs of equal words in a block. Two or more happen by chance about once
 /// in 3 * 10^10 blocks.
 const MAX_PAIRS: u32 = 1;
+/// Bytes of a block that must not come again in the next one: by chance that never happens.
+const REPEAT: usize = 16;
 /// Each of the 32 bits should be set in about 128 of the 256 words of a
 /// block. A distance of 64 is 8 standard deviations.
 const MAX_BIAS: u32 = 64;
@@ -70,6 +72,9 @@ pub struct Random {
     times: Sha512,
     block: Secret<BLOCK>,
     filled: usize,
+    /// The start of the last block, to find hardware that starts over. All zeros, which no
+    /// good block has, before the first.
+    last: Secret<REPEAT>,
     state: State,
 }
 
@@ -88,6 +93,7 @@ impl Random {
             times: Sha512::new(),
             block: Secret::zero(),
             filled: 0,
+            last: Secret::zero(),
             state: State::Collecting(None),
         }
     }
@@ -112,7 +118,7 @@ impl Random {
             self.block.expose_mut()[at..at + 4].copy_from_slice(&word.to_le_bytes());
             self.filled += 4;
             if self.filled == BLOCK {
-                return Some(self.finish_block());
+                return Some(scrubbed(|| self.finish_block()));
             }
         }
         if now.saturating_sub(last) > SILENCE_US {
@@ -123,9 +129,11 @@ impl Random {
     }
 
     fn finish_block(&mut self) -> Result<(), Fault> {
-        if let Err(fault) = check(self.block.expose()) {
+        if let Err(fault) = check(self.block.expose(), self.last.expose()) {
             return Err(self.fail(fault));
         }
+        let start = &self.block.expose()[..REPEAT];
+        self.last.expose_mut().copy_from_slice(start);
         // The hardware first: a malicious source that knows the others and
         // comes last could steer the result.
         mix(&mut self.key, Source::Hardware, self.block.expose());
@@ -167,7 +175,12 @@ impl Random {
 
     /// Mix in the secret of the seed file on the SD card.
     pub fn seed_file(&mut self, seed: &[u8; 32]) {
-        mix(&mut self.key, Source::SeedFile, seed);
+        scrubbed(|| mix(&mut self.key, Source::SeedFile, seed));
+    }
+
+    /// Whether there will be no numbers until the next boot.
+    pub fn has_failed(&self) -> bool {
+        matches!(self.state, State::Failed(_))
     }
 
     /// Fill `out` with random bytes. On an error `out` is left as it was and
@@ -235,8 +248,11 @@ fn mix(key: &mut Secret<32>, source: Source, data: &[u8]) {
     key.expose_mut().copy_from_slice(&digest.expose()[..32]);
 }
 
-/// Look for equal words and for bits that do not change.
-fn check(block: &[u8; BLOCK]) -> Result<(), Fault> {
+/// Look for equal words, for bits that do not change, and for the start of the last block.
+fn check(block: &[u8; BLOCK], last: &[u8; REPEAT]) -> Result<(), Fault> {
+    if block.windows(REPEAT).step_by(4).any(|w| w == last) {
+        return Err(Fault::Repeats);
+    }
     let (words, _) = block.as_chunks::<4>();
     let mut pairs = 0;
     for (i, a) in words.iter().enumerate() {

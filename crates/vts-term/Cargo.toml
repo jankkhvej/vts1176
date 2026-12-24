@@ -9,3 +9,6 @@ publish.workspace = true
 [dependencies]
 vts-core.workspace = true
 vts-alacritty = { path = "../vts-alacritty" }
+
+[lints]
+workspace = true

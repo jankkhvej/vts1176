@@ -787,6 +787,7 @@ struct Four<P>([P; 4]);
 
 impl<P: Copy> Four<P> {
     /// The pixels of `fours` as one slice.
+    #[expect(unsafe_code, reason = "the only unsafe code in this crate")]
     fn flat(fours: &[Four<P>]) -> &[P] {
         const { assert!(size_of::<Four<P>>() == 4 * size_of::<P>()) };
         // SAFETY: Four<P> is repr(C) around [P; 4] and, by the assertion

@@ -56,7 +56,17 @@ offers.
    for an editor. Look where the text has gone, then press Enter yourself.
 
 To update a card, replace `kernel.img` on it with the one from the new release. Settings and keys
-stay. `SHA256SUMS` has the sums of all files and of the unpacked image.
+stay.
+
+To check what was downloaded, get `SHA256SUMS` of the same release and run this next to the files:
+
+```sh
+shasum -a 256 --ignore-missing -c SHA256SUMS
+```
+
+This finds a broken download, but not a forged release, because the sums come from the same place.
+Against that, build `kernel.img` from the source of the release (see [Building](#building)) and
+compare: with the pinned tools, the same source gives the same file.
 
 If the picture is turned or too small, change rotation, font or display mode in the menu. If there
 is no picture at all, the boot log on the serial console helps (see [Building](#building)).
