@@ -61,6 +61,26 @@ fn starts_and_reads_all_kinds_of_cards() {
     }
 }
 
+/// Blocks of a card without CCS have addresses in bytes, so what is above 4 GB cannot be
+/// reached: the address would be that of another block.
+#[test]
+fn refuses_a_standard_card_that_is_too_large() {
+    for (kind, size, fine) in [
+        (Kind::Standard, 1 << 23, true),
+        (Kind::Standard, (1 << 23) + 1024, false),
+        (Kind::High, (1 << 23) + 1024, true),
+    ] {
+        let mut card = Card::new(kind, Fault::Nothing);
+        card.size = size;
+        let (_, _, status) = start(&mut card);
+        let want = match fine {
+            true => Status::Ready,
+            false => Status::Failed(Error::Unsupported),
+        };
+        assert_eq!(status, want, "{kind:?} with {size} blocks");
+    }
+}
+
 #[test]
 fn refuses_blocks_that_are_not_there() {
     let mut card = Card::new(Kind::High, Fault::Nothing);

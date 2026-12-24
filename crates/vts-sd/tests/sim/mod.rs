@@ -244,7 +244,8 @@ impl Card {
             (3, _) => 0x1234_0500,
             (9, _) => {
                 assert_eq!(arg, 0x1234_0000);
-                self.long(match high {
+                // Only the newer layout has room for more than 4096 units.
+                self.long(match high || self.size > 4 * 4096 {
                     true => 1 << 126 | u128::from(self.size / 1024 - 1) << 48,
                     // 2^2 * 2^9 bytes per unit.
                     false => 9 << 80 | u128::from(self.size / 4 - 1) << 62,

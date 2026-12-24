@@ -85,11 +85,21 @@ impl Content {
     }
 }
 
+/// Contents whose chain of clusters is as long as the size says, and marked as used.
+#[derive(Clone, Copy)]
+struct Whole {
+    content: Content,
+    /// The last cluster of the chain, 0 without one. Chains that have any cluster in
+    /// common also end in the same one, so this tells whether they do.
+    last: u32,
+}
+
 impl<B: BlocksMut> Volume<B> {
     /// Write a file with these contents, new or in place of the old ones. The directory
     /// has to be there. With `keep_old` the old contents stay as a file with
     /// `.bak` after the name. If the file has these contents already, nothing is
-    /// written, and the backup stays what it was.
+    /// written, and the backup stays what it was. A backup also stays if the
+    /// old contents are damaged, because it may be the only good copy.
     ///
     /// If the power goes, or the disk fails, the file has either the old or
     /// the new contents, whole. After an error the same call can be made
@@ -107,18 +117,30 @@ impl<B: BlocksMut> Volume<B> {
         if !name::is_good(name) {
             return Err(Error::BadName);
         }
-        self.check_directory(self.layout.root).await?;
-        self.check_directory(dir.cluster).await?;
+        let directories = [
+            self.check_directory(self.layout.root).await?,
+            self.check_directory(dir.cluster).await?,
+        ];
         let old = self.file(dir, name).await?;
         if let Some((_, old)) = &old
             && self.has(old, bytes).await?
         {
             return Ok(());
         }
-        let backup_wanted = keep_old && old.is_some();
-        let mut old_backup = match backup_wanted {
+        // Looked at before anything is written: on a damaged volume their clusters may
+        // count as free, and then something new can end up in them.
+        let old = match old {
+            Some((slot, old)) => Some((slot, self.whole(old).await?)),
+            None => None,
+        };
+        let backup_wanted = keep_old && matches!(old, Some((_, Some(_))));
+        let mut old_backup = match keep_old && old.is_some() {
             true => self.file(dir, backup).await?,
             false => None,
+        };
+        let older = match &old_backup {
+            Some((_, older)) => self.whole(*older).await?,
+            None => None,
         };
         // Two more, should the directory have to grow.
         let clusters = bytes.len().div_ceil(self.cluster_bytes() as usize);
@@ -138,36 +160,35 @@ impl<B: BlocksMut> Volume<B> {
             let new = self.store(bytes).await?;
             return self.create(dir, name, new).await;
         };
-        // Looked at before anything is stored: on a damaged volume their clusters may
-        // count as free, and then the new contents can end up in them.
-        let old = self.whole_or_empty(old).await?;
-        let old_backup = match old_backup {
-            Some((slot, older)) => Some((slot, self.whole_or_empty(older).await?)),
-            None => None,
-        };
         let new = self.store(bytes).await?;
         self.point(&slot, new).await?;
-        let unused = match old_backup {
-            Some((slot, older)) => {
-                self.point(&slot, old).await?;
-                older
-            }
-            None => old,
+        // Nothing is known about a damaged chain. It is left alone.
+        let Some(old) = old else {
+            return match old_backup {
+                // The new contents may be in the clusters of this one.
+                Some((slot, _)) if older.is_none() => self.point(&slot, Content::EMPTY).await,
+                _ => Ok(()),
+            };
         };
-        // Two entries for the same clusters: not our work, but possible.
-        if keep_old && unused.cluster == old.cluster {
-            return Ok(());
+        let [root, dir] = directories;
+        match old_backup {
+            Some((slot, _)) => {
+                self.point(&slot, old.content).await?;
+                self.give_back(older, &[root, dir, old.last]).await
+            }
+            None => self.give_back(Some(old), &[root, dir]).await,
         }
-        self.give_back(unused).await
     }
 
     /// Remove a file. A backup of it stays.
     pub async fn remove(&mut self, path: &str) -> Result<(), B::Error> {
         let (dir, name) = self.parent(path).await?;
-        self.check_directory(self.layout.root).await?;
-        self.check_directory(dir.cluster).await?;
+        let directories = [
+            self.check_directory(self.layout.root).await?,
+            self.check_directory(dir.cluster).await?,
+        ];
         let (_, content) = self.file(dir, name).await?.ok_or(Error::NotFound)?;
-        let content = self.whole_or_empty(content).await?;
+        let content = self.whole(content).await?;
         let (_, place) = self.look_up(dir, name).await?.ok_or(Error::NotFound)?;
         self.forget_free_count().await?;
         // Its entries, by block: a name has 21 at most, so three blocks.
@@ -192,7 +213,7 @@ impl<B: BlocksMut> Volume<B> {
             }
             self.put(*block, &data).await?;
         }
-        self.give_back(content).await
+        self.give_back(content, &directories).await
     }
 
     /// The directory of a path, and the name in it.
@@ -250,12 +271,13 @@ impl<B: BlocksMut> Volume<B> {
     }
 
     /// A directory whose clusters are not all marked as used would be
-    /// overwritten by the next file. So the chain has to be whole.
-    async fn check_directory(&mut self, mut cluster: u32) -> Result<(), B::Error> {
+    /// overwritten by the next file. So the chain has to be whole. Returns its last
+    /// cluster.
+    async fn check_directory(&mut self, mut cluster: u32) -> Result<u32, B::Error> {
         for _ in 0..=MAX_ENTRIES / self.entries_per_cluster() {
             match self.after(cluster).await? {
                 Some(next) => cluster = next,
-                None => return Ok(()),
+                None => return Ok(cluster),
             }
         }
         Err(Error::Damaged)
@@ -296,26 +318,44 @@ impl<B: BlocksMut> Volume<B> {
 
     /// Contents that can be kept or given back. If the chain is not as long as the
     /// file, or has clusters that are not marked as used, something is wrong with it
-    /// and it may belong to others as well. Then it is left alone, and counts as empty.
-    async fn whole_or_empty(&mut self, content: Content) -> Result<Content, B::Error> {
+    /// and it may belong to others as well. Then there is no answer, and it has to be
+    /// left alone.
+    async fn whole(&mut self, content: Content) -> Result<Option<Whole>, B::Error> {
         let clusters = content.size.div_ceil(self.cluster_bytes());
-        if clusters == 0 || clusters > self.layout.last_cluster {
-            return Ok(Content::EMPTY);
+        if clusters == 0 {
+            return Ok(Some(Whole {
+                content: Content::EMPTY,
+                last: 0,
+            }));
+        }
+        if clusters > self.layout.last_cluster {
+            return Ok(None);
         }
         let mut cluster = content.cluster;
         for left in (0..clusters).rev() {
             cluster = match self.after(cluster).await {
                 Ok(Some(next)) if left != 0 => next,
                 Ok(None) if left == 0 => break,
-                Ok(_) | Err(Error::Damaged) => return Ok(Content::EMPTY),
+                Ok(_) | Err(Error::Damaged) => return Ok(None),
                 Err(e) => return Err(e),
             };
         }
-        Ok(content)
+        Ok(Some(Whole {
+            content,
+            last: cluster,
+        }))
     }
 
-    /// Mark the clusters of a file as free that no entry points to any more.
-    async fn give_back(&mut self, content: Content) -> Result<(), B::Error> {
+    /// Mark the clusters of a file as free that no entry points to any more. Not if
+    /// something else ends in the same cluster: two entries for the same clusters are not
+    /// our work, but possible.
+    async fn give_back(&mut self, old: Option<Whole>, others: &[u32]) -> Result<(), B::Error> {
+        let Some(Whole { content, last }) = old else {
+            return Ok(());
+        };
+        if others.contains(&last) {
+            return Ok(());
+        }
         let mut cluster = (content.size != 0).then_some(content.cluster);
         while let Some(this) = cluster {
             cluster = self.after(this).await?;

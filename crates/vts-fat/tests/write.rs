@@ -824,3 +824,106 @@ fn a_circle_does_not_hold_up_the_caller() {
     }
     assert!(pauses >= (CLUSTERS - 100) / 256, "{pauses} pauses");
 }
+
+/// First cluster and size of a file, from its entry.
+fn entry_of(d: &Disk, name: &str) -> (u32, u32) {
+    let size = u32::try_from(files(d)[name].len()).unwrap();
+    let fits = |e: &&[u8; 32]| e[11] != 0x0f && e[0] != 0xe5 && e[28..] == size.to_le_bytes();
+    let mut found = d
+        .blocks
+        .iter()
+        .filter(|(block, _)| **block >= DATA)
+        .flat_map(|(_, data)| data.as_chunks::<32>().0)
+        .filter(fits);
+    let e = found.next().unwrap();
+    assert!(
+        size != 0 && found.next().is_none(),
+        "sizes are all different"
+    );
+    (u16::from_le_bytes([e[26], e[27]]).into(), size)
+}
+
+/// The file with a backup, both with contents of their own.
+fn with_backup() -> Disk {
+    let d = save(&with_info(&root()), NAME, &content(3000), true);
+    save(&d, NAME, &content(2500), true)
+}
+
+/// The chain is longer than the size says. The file can still be read, but its clusters may
+/// belong to something else as well, so they cannot become the backup. The good one stays.
+#[test]
+fn a_damaged_file_does_not_cost_the_backup() {
+    let mut d = with_backup();
+    let main = chain(&d, entry_of(&d, NAME).0);
+    d.link(*main.last().unwrap(), 5000);
+    d.link(5000, END);
+    let before = files(&d);
+    let mut v = volume(d);
+    v.save(NAME, &content(100), true).unwrap();
+    let d = &v.disk().disk;
+    let after = files(d);
+    assert_eq!(after[BAK], before[BAK]);
+    assert_eq!(after[NAME], content(100));
+    // Not given back either.
+    assert!(main.iter().all(|c| fat(d, 0, *c) != 0));
+}
+
+/// The entry of the backup points to the directory.
+#[test]
+fn the_clusters_of_a_directory_are_never_given_back() {
+    let mut d = with_backup();
+    let directory = chain(&d, 2);
+    let (first, size) = entry_of(&d, BAK);
+    let entries = d
+        .blocks
+        .iter_mut()
+        .filter(|(block, _)| **block >= DATA)
+        .flat_map(|(_, data)| data.as_chunks_mut::<32>().0);
+    for e in entries {
+        if e[26..28] == (first as u16).to_le_bytes() && e[28..] == size.to_le_bytes() {
+            e[26..28].copy_from_slice(&2u16.to_le_bytes());
+            e[28..].copy_from_slice(&((directory.len() * CLUSTER) as u32).to_le_bytes());
+        }
+    }
+    let mut v = volume(d.clone());
+    v.save(NAME, &content(100), true).unwrap();
+    assert_eq!(chain(&v.disk().disk, 2), directory);
+    let mut v = volume(d);
+    v.remove(BAK).unwrap();
+    assert_eq!(chain(&v.disk().disk, 2), directory);
+}
+
+/// The backup's chain leads into the file's after its first cluster.
+#[test]
+fn clusters_that_the_backup_shares_are_kept() {
+    let mut d = with_backup();
+    let main = chain(&d, entry_of(&d, NAME).0);
+    let (backup, _) = entry_of(&d, BAK);
+    d.link(backup, main[1]);
+    let old = files(&d)[NAME].clone();
+    let mut v = volume(d);
+    v.save(NAME, &content(100), true).unwrap();
+    let d = &v.disk().disk;
+    assert_eq!(files(d)[BAK], old);
+    assert_eq!(chain(d, main[0]), main);
+}
+
+/// The directory has to grow for the entry of the backup, and the cluster of the damaged
+/// file is marked as free.
+#[test]
+fn a_directory_does_not_grow_into_the_old_file() {
+    let mut entries = long(NAME, b"TERMIN~1TOM");
+    entries.push(short(b"TERMIN~1TOM", 0x20, 3, 10));
+    for i in entries.len()..64 {
+        let name = format!("FILL{i:02}  BIN");
+        entries.push(short(name.as_bytes().try_into().unwrap(), 0x20, 0, 0));
+    }
+    let mut d = with_info(&entries);
+    d.fill(3, b"old bytes!");
+    let mut v = volume(d);
+    v.save(NAME, &content(100), true).unwrap();
+    let d = &v.disk().disk;
+    let all = files(d);
+    assert_eq!(all[NAME], content(100));
+    assert!(!all.contains_key(BAK));
+}
