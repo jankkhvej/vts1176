@@ -95,7 +95,7 @@ host-key pinning, and a setup menu. Later milestones are in the
 
 ```
 crates/vts-board/    Pi hardware logic tested on the Mac: page tables, fault and interrupt
-                     decoding, timer arithmetic, timer queue
+                     decoding, timer arithmetic, timer queue, the display's EDID
 crates/vts-core/     terminal core (no_std): Display, Keyboard, Transport, Screen traits,
                      font packing, key encoding and autorepeat, xterm palette, terminal.toml
 crates/vts-usb/      USB host core (no_std): DWC2 register values, control transfers, hubs,
