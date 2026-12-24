@@ -7,7 +7,7 @@ DEC VT220, rebuilt for 2026, with kitty-compatible features as the long-term goa
 The name: **VT** for the DEC video terminals, **S** for Solianyk, and **1176**
 for the ARM1176JZF-S core inside the BCM2835.
 
-> **Status:** early, but usable. The first pre-release,
+> **Status:** early, but usable. The first release,
 > [v0.1.0](https://github.com/jankkhvej/vts1176/releases/tag/v0.1.0) (24 Dec 2026), has a
 > ready image for an SD card. On a real Pi 1 Model B it logs in to one host over SSH, with a
 > password or with an Ed25519 key made in its setup menu. USB keyboards, the Ethernet port
