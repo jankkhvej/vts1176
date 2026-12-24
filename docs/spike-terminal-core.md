@@ -86,8 +86,9 @@ snapshot fails if that picture differs from a full redraw.
 
 ## Follow-ups
 
-- Synchronized updates (mode 2026) are processed at once, not buffered; the
-  parser's time budget already keeps intermediate states off the screen.
+- Synchronized updates (mode 2026) are processed at once, not buffered. Done
+  24 Dec 2026: the kernel's main loop draws no new picture until the update
+  ends (see the brief); the harness does not wait for it.
 - Everything linked into `kernel.img` must be read in full. Done 20 Dec
   2026: vte (now forked into `crates/vts-vte`), memchr, arrayvec, bitflags,
   cursor-icon, log, unicode-width, base64 and the alacritty fork were

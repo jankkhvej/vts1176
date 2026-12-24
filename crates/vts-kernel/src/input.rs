@@ -277,18 +277,19 @@ impl Input {
 
     /// Give `feed` up to `max` bytes of the session's output. Returns how many
     /// there were.
-    pub fn from_host(&mut self, max: usize, feed: impl FnOnce(&[u8])) -> usize {
+    pub fn from_host(&mut self, max: usize, feed: impl FnOnce(&[u8]) -> usize) -> usize {
         let Some(ssh) = self.network.ssh() else {
             return 0;
         };
         let text = ssh.session.text();
         let len = text.len().min(max);
         if len > 0 {
-            feed(&text[..len]);
-            ssh.session.consume_text(len);
+            let used = feed(&text[..len]);
+            ssh.session.consume_text(used);
             self.network.wake();
+            return used;
         }
-        len
+        0
     }
 
     /// Handle network frames until `end` at most. The network waits for

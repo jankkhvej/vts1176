@@ -77,8 +77,8 @@ impl EventListener for Listener {
 }
 
 /// Synchronized updates (mode 2026) are not buffered: everything is
-/// processed at once. The main loop's parser budget already keeps
-/// intermediate states off the screen.
+/// processed at once, and the main loop draws no new picture until the
+/// update ends ([`Screen::is_updating`], `vts_core::hold`).
 #[derive(Default)]
 struct NoSync;
 
@@ -255,6 +255,26 @@ impl Alacritty {
 impl Screen for Alacritty {
     fn feed(&mut self, bytes: &[u8]) {
         self.parser.advance(&mut self.term, bytes);
+    }
+
+    fn feed_to_update_end(&mut self, bytes: &[u8]) -> (usize, bool) {
+        let mut used = 0;
+        while used < bytes.len() {
+            let updating = self.is_updating();
+            used += self.parser.advance_to_sync(&mut self.term, &bytes[used..]);
+            if updating && !self.is_updating() {
+                return (used, true);
+            }
+        }
+        (used, false)
+    }
+
+    fn is_updating(&self) -> bool {
+        self.term.mode().contains(TermMode::SYNC_UPDATE)
+    }
+
+    fn end_update(&mut self) {
+        self.term.end_sync_update();
     }
 
     fn size(&self) -> (u16, u16) {

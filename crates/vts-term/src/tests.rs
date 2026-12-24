@@ -479,3 +479,46 @@ fn a_theme_is_drawn_and_told_to_hosts() {
     s.feed(b"\x1b]111\x07");
     assert_eq!(s.background(), rgb(0x22));
 }
+
+/// Synchronized updates (mode 2026): nothing waits for the end but the picture.
+#[test]
+fn a_synchronized_update_is_open_until_its_end() {
+    let mut s = Alacritty::new(10, 2, (8, 16));
+    let mut buf = [0; 40];
+    let mut mode = |s: &mut Alacritty| {
+        s.feed(b"\x1b[?2026$p");
+        let len = s.take_reply(&mut buf);
+        buf[..len].to_vec()
+    };
+    assert!(!s.is_updating());
+    assert_eq!(mode(&mut s), b"\x1b[?2026;2$y");
+    s.feed(b"\x1b[?2026ha");
+    assert!(s.is_updating());
+    assert_eq!(s.cell(0, 0).ch, 'a');
+    assert_eq!(mode(&mut s), b"\x1b[?2026;1$y");
+    s.feed(b"\x1b[?2026l");
+    assert!(!s.is_updating());
+    assert_eq!(mode(&mut s), b"\x1b[?2026;2$y");
+    // It took too long, or the terminal was reset.
+    s.feed(b"\x1b[?2026h");
+    s.end_update();
+    assert!(!s.is_updating());
+    s.feed(b"\x1b[?2026h\x1bc");
+    assert!(!s.is_updating());
+}
+
+#[test]
+fn feeding_stops_where_an_update_ends() {
+    let mut s = Alacritty::new(10, 2, (8, 16));
+    let text = b"a\x1b[?2026hb\x1b[?2026hc\x1b[?2026l\x1b[?2026hd\x1b[?2026l\x1b[?2026le";
+    assert_eq!(s.feed_to_update_end(text), (27, true));
+    assert_eq!((s.cell(2, 0).ch, s.cell(3, 0).ch), ('c', ' '));
+    assert_eq!(s.feed_to_update_end(&text[27..]), (17, true));
+    assert_eq!((s.cell(3, 0).ch, s.cell(4, 0).ch), ('d', ' '));
+    // An end without a beginning is nothing to stop for.
+    assert_eq!(s.feed_to_update_end(&text[44..]), (9, false));
+    assert_eq!(s.cell(4, 0).ch, 'e');
+    // The sequence can come in two parts, and with another mode.
+    assert_eq!(s.feed_to_update_end(b"\x1b[?2026h\x1b[?20"), (13, false));
+    assert_eq!(s.feed_to_update_end(b"26;25lf"), (6, true));
+}
