@@ -56,6 +56,23 @@ vts-files = { path = "crates/vts-files" }
 vts-sd = { path = "crates/vts-sd" }
 vts-usb = { path = "crates/vts-usb" }
 
+# For our own crates. The forks (vts-alacritty, vts-sunset, vts-vte, vts-xarxa)
+# have lints of their own, close to upstream's.
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_lifetimes = "warn"
+
+[workspace.lints.clippy]
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+as_ptr_cast_mut = "warn"
+borrow_as_ptr = "warn"
+dbg_macro = "warn"
+mem_forget = "warn"
+ptr_as_ptr = "warn"
+todo = "warn"
+undocumented_unsafe_blocks = "warn"
+
 # Tests make keys from passphrases, which is slow on purpose. Checks for
 # overflows stay on.
 [profile.dev.package.vts-crypto]

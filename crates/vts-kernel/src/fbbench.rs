@@ -96,8 +96,8 @@ impl Store {
 ///
 /// `dst..dst + len` is writable memory that nothing else uses.
 unsafe fn store(kind: Store, dst: usize, len: usize) {
-    let src = addr_of!(SOURCE) as *const u8;
-    // SAFETY (all arms): writes stay inside dst..dst + len (the caller's
+    let src = addr_of!(SOURCE).cast::<u8>();
+    // SAFETY: in all arms, writes stay inside dst..dst + len (the caller's
     // contract), reads inside SOURCE (offsets are taken modulo HOT and
     // chunks never pass its end); all addresses are aligned for their
     // access size.

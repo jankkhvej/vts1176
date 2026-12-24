@@ -106,7 +106,7 @@ fn parse_key(digits: &str) -> Option<Arc<SigningKey>> {
     if digits.len() != 64 {
         return None;
     }
-    for (byte, pair) in seed.expose_mut().iter_mut().zip(digits.chunks_exact(2)) {
+    for (byte, pair) in seed.expose_mut().iter_mut().zip(digits.as_chunks::<2>().0) {
         let digit = |d: u8| char::from(d).to_digit(16);
         *byte = (digit(pair[0])? << 4 | digit(pair[1])?) as u8;
     }
@@ -376,10 +376,7 @@ impl Ssh {
             true => Step::Idle,
             false => session.step(),
         };
-        let sent = match socket.send_slice(session.output()) {
-            Ok(n) => n,
-            Err(_) => 0,
-        };
+        let sent = socket.send_slice(session.output()).unwrap_or_default();
         session.consume_output(sent);
         self.rest |= step == Step::Slow;
         // Also after an error in what came in.

@@ -55,9 +55,6 @@ pub fn run(name: &str) {
     // then turns the screen red.
     let mut out = console::Log;
     let _ = write!(out, "fault test {name}: ");
-    // SAFETY (all arms): each access is meant to fault and never completes;
-    // the fault handler stops the CPU. The addresses are fixed and aligned,
-    // so the only possible effect is the fault itself.
     match name {
         "text-write" => {
             let p = run as *const () as *mut u32;
@@ -65,6 +62,7 @@ pub fn run(name: &str) {
                 out,
                 "expect a permission fault writing code at {p:#010x?}\r\n"
             );
+            // SAFETY: meant to fault, so it never completes: the handler stops the CPU.
             unsafe { write_volatile(p, 0) };
         }
         "rodata-write" => {
@@ -73,14 +71,18 @@ pub fn run(name: &str) {
                 out,
                 "expect a permission fault writing constants at {p:#010x?}\r\n"
             );
+            // SAFETY: meant to fault, so it never completes: the handler stops the CPU.
             unsafe { write_volatile(p, 0) };
         }
         "null-write" => {
             let _ = write!(out, "expect a permission fault writing address 0\r\n");
+            // SAFETY: meant to fault, so it never completes: the handler stops the CPU.
             unsafe { write_volatile(black_box(0usize) as *mut u32, 0) };
         }
         "exec-data" => {
             let _ = write!(out, "expect a prefetch abort running data\r\n");
+            // SAFETY: the address of an instruction. Calling it is meant to
+            // fault: data is execute-never.
             let f: extern "C" fn() =
                 unsafe { core::mem::transmute(core::ptr::addr_of_mut!(RETURN_INSN) as *const ()) };
             black_box(f)();
@@ -96,6 +98,7 @@ pub fn run(name: &str) {
         }
         "unmapped-read" => {
             let _ = write!(out, "expect a translation fault reading 0x30000000\r\n");
+            // SAFETY: meant to fault, so it never completes: the handler stops the CPU.
             unsafe { black_box(read_volatile(black_box(0x3000_0000usize) as *const u32)) };
         }
         "undefined" => {
@@ -103,6 +106,7 @@ pub fn run(name: &str) {
             // Cryptography that is over must not hide the registers.
             black_box(vts_crypto::sha256(b"done"));
             // A permanently undefined encoding (ARM ARM, A3.13.1).
+            // SAFETY: meant to fault, so it never completes: the handler stops the CPU.
             unsafe { core::arch::asm!(".inst 0xe7f000f0") };
         }
         "hang" => {
@@ -142,6 +146,8 @@ pub fn run(name: &str) {
                 "expect a translation fault reading 0x30000000, without registers\r\n"
             );
             // In the middle of the C code, with a key at hand.
+            // SAFETY: not valid, and only read by the C code: the first read
+            // is meant to fault, as above.
             let nothing = unsafe {
                 core::slice::from_raw_parts(black_box(0x3000_0000usize) as *const u8, 64)
             };
@@ -149,6 +155,7 @@ pub fn run(name: &str) {
         }
         "svc" => {
             let _ = write!(out, "expect a supervisor call\r\n");
+            // SAFETY: meant to fault, so it never completes: the handler stops the CPU.
             unsafe { core::arch::asm!("svc #0") };
         }
         _ => {

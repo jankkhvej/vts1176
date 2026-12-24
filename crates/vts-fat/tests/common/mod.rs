@@ -1,6 +1,6 @@
 //! A small formatter of the tests' own, and the disk it writes on.
 
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test uses a part of it")]
 
 pub mod volume;
 

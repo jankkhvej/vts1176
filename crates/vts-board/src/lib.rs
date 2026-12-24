@@ -6,6 +6,7 @@
 //! instructions; everything here runs and is tested on the host too.
 
 #![no_std]
+#![forbid(unsafe_code)]
 
 pub mod fault;
 pub mod heaprange;

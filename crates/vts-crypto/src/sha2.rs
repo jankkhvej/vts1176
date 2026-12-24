@@ -40,10 +40,10 @@ macro_rules! hash {
                 let _quiet = quiet();
                 for part in data.chunks(1 << 30) {
                     let mut view = self.view();
+                    let len = part.len() as u32;
                     // SAFETY: the view points to `self`'s state and block;
                     // `part` is `len` bytes apart from them.
-                    let error =
-                        unsafe { ffi::$update(&mut view, part.as_ptr(), part.len() as u32) };
+                    let error = unsafe { ffi::$update(&raw mut view, part.as_ptr(), len) };
                     // Only after 2^61 bytes.
                     assert!(error == 0, "too much data for the hash");
                     self.total_len = view.total_len;

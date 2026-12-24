@@ -1,7 +1,7 @@
 //! A simulated controller with a simulated card. Also used by the tests of
 //! `vts-files`.
 
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test uses a part of it")]
 
 use std::collections::{HashMap, VecDeque};
 
