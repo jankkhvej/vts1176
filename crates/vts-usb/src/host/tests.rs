@@ -16,6 +16,8 @@ enum What {
     Lan9512,
     /// A CDC Ethernet adapter whose first configuration is another one.
     Ecm,
+    /// 255 configurations, none of use, every request answered slowly.
+    Slow,
 }
 
 struct Dev {
@@ -216,6 +218,7 @@ impl Bus {
                 r.extend(match d.what {
                     What::Lan9512 => [0x24, 0x04, 0x00, 0xec, 0, 2, 0, 0, 0, 1],
                     What::Ecm => [0x25, 0x05, 0xa2, 0xa4, 0, 0, 0, 0, 0, 2],
+                    What::Slow => [0x25, 0x05, 1, 1, 0, 0, 0, 0, 0, 255],
                     _ => [0x24, 0x04, 0x12, 0x95, 0, 1, 0, 0, 0, 1],
                 });
                 r
@@ -233,7 +236,7 @@ impl Bus {
                         9, 0x21, 0x11, 1, 0, 1, 0x22, 63, 0, // HID descriptor
                         7, 5, 0x81, 3, 8, 0, 10,
                     ],
-                    What::Disk => &[9, 4, 0, 0, 0, 8, 6, 80, 0],
+                    What::Disk | What::Slow => &[9, 4, 0, 0, 0, 8, 6, 80, 0],
                     What::Lan9512 => &LAN9512,
                     What::Ecm if v0 == 0 => &OTHER_NET,
                     What::Ecm => &ECM,
@@ -410,6 +413,9 @@ impl Bus {
         if pid == Pid::Setup {
             self.devs[i].setup = out.try_into().unwrap();
             self.devs[i].sent = 0;
+            if self.devs[i].what == What::Slow {
+                self.devs[i].naks = 600;
+            }
             return match self.control_reply(i) {
                 Some(mut r) => {
                     r.truncate(usize::from(self.devs[i].setup[6]));
@@ -870,16 +876,63 @@ fn one_call_does_little() {
 }
 
 #[test]
-fn full_key_queue_counts_what_it_drops() {
+fn full_key_queue_keeps_the_keyboard_waiting() {
     let (mut w, _, k) = board();
-    for _ in 0..40 {
+    for _ in 0..200 {
         a(&mut w.bus, k);
     }
-    for _ in 0..4000 {
+    // Nobody takes the keys.
+    for _ in 0..8000 {
         w.now += 250;
         w.host.poll(w.now, &mut w.bus);
     }
-    assert_eq!(w.host.dropped_keys(), 80 - KEY_QUEUE as u32);
+    assert!(w.host.waiting_keys() + REPORT_EVENTS + RELEASE_EVENTS > KEY_QUEUE);
+    assert!(!w.bus.devs[k].reports.is_empty());
+    // And no time is given at which there would be something to do.
+    assert!(w.host.next_deadline().is_none_or(|t| t > w.now));
+    w.run_ms(5000);
+    assert_eq!(w.keys.len(), 400);
+    assert_eq!(w.host.dropped_keys(), 0);
+}
+
+/// Three keyboards that change as many keys as they can, and are pulled out.
+#[test]
+fn no_flood_of_reports_loses_a_release() {
+    for len in 1..60 {
+        let mut w = World::new();
+        let hub = w.bus.plug(What::Hub(3), Speed::High, None);
+        let all: Vec<_> = (1..=3)
+            .map(|port| w.bus.plug(What::Keyboard, Speed::Full, Some((hub, port))))
+            .collect();
+        w.run_ms(1500);
+        assert_eq!(w.host.keyboards(), all.len());
+        for i in 0..len {
+            let (m, b) = [(0xff, 4), (0, 10)][i % 2];
+            for &k in &all {
+                let report = [m, 0, b, b + 1, b + 2, b + 3, b + 4, b + 5];
+                w.bus.devs[k].reports.push_back(report);
+            }
+        }
+        // As the main loop does: some of the keys in each frame.
+        let mut down = 0i32;
+        for frame in 0..400 {
+            for _ in 0..64 {
+                w.now += 250;
+                w.host.poll(w.now, &mut w.bus);
+            }
+            if frame == len / 2 + 5 {
+                for &k in &all {
+                    w.bus.set_plugged(k, false);
+                }
+            }
+            for _ in 0..16 {
+                let Some(e) = w.host.key() else { break };
+                down += if e.pressed { 1 } else { -1 };
+            }
+        }
+        assert_eq!((w.host.keyboards(), w.host.waiting_keys()), (0, 0));
+        assert_eq!((down, w.host.dropped_keys()), (0, 0), "{len} reports");
+    }
 }
 
 #[test]
@@ -1300,4 +1353,57 @@ fn ecm_adapter_with_the_right_configuration() {
     w.bus.set_plugged(net, true);
     w.run_ms(500);
     assert!(w.host.can_send());
+}
+
+#[test]
+fn a_slow_device_does_not_hold_up_the_others() {
+    let (mut w, hub, k) = board();
+    w.bus.plug(What::Slow, Speed::Full, Some((hub, 2)));
+    w.run_ms(1000);
+    // Unplugged with a key held, then plugged in again.
+    w.bus.devs[k].reports.push_back([0, 0, 4, 0, 0, 0, 0, 0]);
+    w.run_ms(50);
+    assert_eq!(w.keys, [(4, true)]);
+    w.bus.set_plugged(k, false);
+    w.run_ms(500);
+    w.bus.set_plugged(k, true);
+    w.run_ms(7500);
+    assert_eq!(w.keys, [(4, true), (4, false)]);
+    assert_eq!(w.host.keyboards(), 1);
+    // And it is a failure, so that it is left alone after some tries.
+    assert!(w.failures() > 0);
+    w.run_ms(90_000);
+    let failures = w.failures();
+    w.run_ms(60_000);
+    assert_eq!(w.failures(), failures);
+    a(&mut w.bus, k);
+    w.run_ms(50);
+    assert_eq!(w.keys[2..], [(4, true), (4, false)]);
+}
+
+#[test]
+fn another_adapter_does_not_take_over() {
+    let mut w = World::new();
+    w.host.set_mac([0x12, 0x34, 0x56, 0x78, 0x9a, 0xbc]);
+    let hub = w.bus.plug(What::Hub(3), Speed::High, None);
+    let lan = w.bus.plug(What::Lan9512, Speed::High, Some((hub, 1)));
+    let ecm = w.bus.plug(What::Ecm, Speed::High, Some((hub, 2)));
+    w.run_ms(3000);
+    let n = w.attached().len();
+    w.bus.devs[lan].net.stall = true;
+    w.run_ms(20);
+    w.bus.devs[lan].net.stall = false;
+    for _ in 0..4 {
+        w.bus.set_plugged(ecm, false);
+        w.bus.set_plugged(ecm, true);
+        w.run_ms(400);
+    }
+    w.run_ms(5000);
+    let adapters: Vec<_> = w.attached()[n..]
+        .iter()
+        .filter(|a| a.1 == Role::Network)
+        .map(|a| a.0)
+        .collect();
+    assert_eq!(adapters, [At::Hub(1, 1)]);
+    assert!(w.host.has_adapter());
 }

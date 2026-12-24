@@ -15,6 +15,9 @@
 //! unplugged. (Its power stays on: a hub does not see an unplugged device
 //! on a port without power.)
 //!
+//! Only one job runs at a time, so a device that answers slowly would hold up
+//! all others: its enumeration has a time limit.
+//!
 //! A split transaction that is given up halfway can leave its buffer in the
 //! hub's translator busy, and the translator may have only two of them. So
 //! once an endpoint is given up, the hub is told to clear its buffer (USB
@@ -61,6 +64,11 @@ const PORT_RESET_POLLS: u8 = 50;
 const SCAN_US: u64 = 100 * MS;
 /// One control transfer, retries included.
 const CONTROL_TIMEOUT_US: u64 = 1000 * MS;
+/// From the first request to a new device until it is ready, and for the reset
+/// of its port before that. Others wait for this long at most.
+const ENUMERATION_US: u64 = 5000 * MS;
+/// Configurations of a device that are looked at.
+const MAX_CONFIGURATIONS: u8 = 4;
 /// Between tries after a NAK or an error.
 const RETRY_US: u64 = MS;
 const MAX_ERRORS: u8 = 3;
@@ -76,8 +84,16 @@ const FORGIVE_US: u64 = 30_000 * MS;
 
 const BACK_OFF_US: [u64; 4] = [100 * MS, 1000 * MS, 10_000 * MS, 10_000 * MS];
 
-/// Key events waiting for the main loop.
-const KEY_QUEUE: usize = 64;
+/// The most key events from one report: all modifiers change, six keys are
+/// released and six others pressed.
+const REPORT_EVENTS: usize = 8 + 6 + 6;
+/// The most when a keyboard goes away.
+const RELEASE_EVENTS: usize = 8 + 6;
+/// Key events waiting for the main loop. A keyboard is asked only while there
+/// is room for all that can come, so nothing is lost: a release that got lost
+/// would leave a key repeating for ever.
+const KEY_QUEUE: usize = 128;
+const _: () = assert!(KEY_QUEUE >= MAX_KEYBOARDS * RELEASE_EVENTS + REPORT_EVENTS);
 const EVENT_QUEUE: usize = 16;
 /// The longest descriptor read; a longer configuration is cut.
 const BUFFER: usize = 256;
@@ -452,10 +468,15 @@ pub struct Host {
     lights: u8,
     /// Configurations of the device being enumerated.
     configurations: u8,
+    /// When the reset of the job's port has to be over.
+    reset_until: u64,
     mac: Option<[u8; 6]>,
     /// Multicast groups to receive.
     groups: crate::lan95xx::Groups,
     net: Option<net::Net>,
+    /// Where the board's own LAN9512 is, once it was up. From then on nothing
+    /// that is plugged in elsewhere can take its place.
+    net_at: Option<At>,
     net_stats: net::NetStats,
     keys: Queue<KeyEvent, KEY_QUEUE>,
     events: Queue<Event, EVENT_QUEUE>,
@@ -490,9 +511,11 @@ impl Host {
             stuck: [None; CHANNELS],
             lights: 0,
             configurations: 1,
+            reset_until: 0,
             mac: None,
             groups: [0; 2],
             net: None,
+            net_at: None,
             net_stats: net::NetStats {
                 received: 0,
                 received_bytes: 0,
@@ -587,16 +610,26 @@ impl Host {
                 }
             }),
         };
+        let room = self.room_for_report();
         let keyboards = self.keyboards.iter().flatten().filter_map(|k| {
             if k.running {
                 Some(k.next + POLL_TIMEOUT_US)
             } else {
                 let ready = self.devices[k.device].is_some_and(|d| d.ready);
-                (ready && self.may_start(&k.ep)).then_some(k.next)
+                (ready && room && self.may_start(&k.ep)).then_some(k.next)
             }
         });
         let net = self.net.as_ref().and_then(net::Net::deadline);
         keyboards.chain(job).chain(net).min()
+    }
+
+    /// Whether one more report can come in and nothing would be dropped: neither
+    /// from the polls that are on their way, nor if all keyboards go away.
+    fn room_for_report(&self) -> bool {
+        let keyboards = self.keyboards.iter().flatten();
+        let running = keyboards.clone().filter(|k| k.running).count();
+        let may_come = keyboards.count() * RELEASE_EVENTS + (running + 1) * REPORT_EVENTS;
+        self.keys.len + may_come <= KEY_QUEUE
     }
 
     /// Whether no other split transaction is in the way. (When it ends, an
@@ -807,6 +840,12 @@ impl Host {
         ctl: &mut impl Controller,
     ) {
         self.job = Job::Idle;
+        let late =
+            self.devices[self.current].is_some_and(|d| !d.ready && now >= d.since + ENUMERATION_US);
+        let result = match late {
+            true => Err(Failure::Timeout),
+            false => result,
+        };
         if let Err(why) = self.step(now, step, result, root, ctl) {
             // A hub that does not answer about its port has failed itself,
             // or was pulled out: `next_job` finds out which.
@@ -889,6 +928,7 @@ impl Host {
                 // Still moving: the next scan starts over.
                 if status & port::CONNECTED != 0 && change & port::C_CONNECTION == 0 {
                     self.tries = 0;
+                    self.reset_until = now + ENUMERATION_US;
                     self.port_feature(
                         now,
                         request::SET_FEATURE,
@@ -925,7 +965,7 @@ impl Host {
                     );
                 } else {
                     self.tries += 1;
-                    if self.tries >= PORT_RESET_POLLS {
+                    if self.tries >= PORT_RESET_POLLS || now >= self.reset_until {
                         return Err(Failure::NotEnabled);
                     }
                     self.job = Job::Wait(now + PORT_RESET_POLL_US, Step::AskReset);
@@ -979,7 +1019,7 @@ impl Host {
                 let (vendor, product) = (self.word(8), self.word(10));
                 let d = self.device()?;
                 (d.vendor, d.product) = (vendor, product);
-                self.configurations = self.buffer[17];
+                self.configurations = self.buffer[17].min(MAX_CONFIGURATIONS);
                 self.get_configuration(now, 0, 9, Step::ConfigHead { index: 0 });
             }
             Step::ConfigHead { index } => {
@@ -1275,6 +1315,7 @@ impl Host {
             role: d.role,
         };
         self.events.push(event);
+        self.remember_adapter();
         Ok(())
     }
 
@@ -1504,9 +1545,10 @@ impl Host {
     // Keyboards.
 
     fn poll_keyboards(&mut self, now: u64, ctl: &mut impl Controller) {
-        for (slot, entry) in self.keyboards.iter_mut().enumerate() {
+        for slot in 0..MAX_KEYBOARDS {
             let channel = slot + 1;
-            let Some(k) = entry else {
+            let room = self.room_for_report();
+            let Some(k) = &mut self.keyboards[slot] else {
                 continue;
             };
             // Not configured yet, or about to be dropped.
@@ -1551,7 +1593,7 @@ impl Host {
                 continue;
             }
             let split = k.ep.tt.is_some();
-            if now >= k.next && !(split && self.split.is_some()) {
+            if room && now >= k.next && !(split && self.split.is_some()) {
                 let len = usize::from(k.ep.max_packet);
                 if ctl.start(channel, &k.ep, Dir::In, k.pid, &[], len) {
                     k.running = true;
