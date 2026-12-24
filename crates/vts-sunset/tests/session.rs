@@ -633,3 +633,12 @@ fn no_connection_without_random_numbers() {
     let mut random = vts_crypto::random::Random::new();
     assert!(Runner::new(&mut random).is_err());
 }
+
+#[test]
+fn a_packet_over_our_maximum() {
+    for (len, fine) in [(sunset::MAX_PACKET, true), (sunset::MAX_PACKET + 1, false)] {
+        let (mut client, mut server) = connected();
+        server.send_text(&vec![b'x'; len as usize]);
+        assert_eq!(run(&mut client, &mut server, usize::MAX).is_ok(), fine);
+    }
+}

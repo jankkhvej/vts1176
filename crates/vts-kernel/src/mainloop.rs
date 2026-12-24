@@ -491,12 +491,13 @@ pub fn run(
         note::set(Reason::Running(Phase::Usb));
         input.new_frame();
         input.poll_usb();
-        let modes = if setup.is_open() {
+        let in_menu = setup.is_open();
+        let modes = if in_menu {
             KeyModes::default()
         } else {
             screen.key_modes()
         };
-        let pressed = input.keys(modes, &mut idle, &mut serial, &mut |b| {
+        let pressed = input.keys(modes, in_menu, &mut idle, &mut serial, &mut |b| {
             typed.push(b.as_bytes())
         });
         if setup.is_open() {

@@ -11,6 +11,7 @@ use common::Server;
 use sunset::Runner;
 use sunset::packets::*;
 use sunset::sshwire::BinString;
+use vts_core::screen::Screen;
 use vts_core::strings::Locale;
 use vts_crypto::SigningKey;
 use vts_crypto::bcrypt::Bcrypt;
@@ -675,7 +676,7 @@ fn texts_from_the_host_cannot_control_the_terminal() {
         });
     });
     user.types("y");
-    user.sees("Hello\r\nyou?[2J? \u{fffd}\u{fffd}1m\r\nPassword");
+    user.sees("The host says:\r\n| Hello\r\n| you?[2J? \u{fffd}\u{fffd}1m\r\nPassword");
     user.screen.clear();
     user.server.send(Disconnect {
         reason: 2,
@@ -683,7 +684,7 @@ fn texts_from_the_host_cannot_control_the_terminal() {
         lang: BinString(b""),
     });
     user.run();
-    user.sees("The host says: too? bad\r\n");
+    user.sees("The host says:\r\n| too? bad\r\n");
 }
 
 #[test]
@@ -1090,4 +1091,180 @@ fn answers_leave_room_for_keys() {
     user.run();
     assert_eq!(user.server.typed.last(), Some(&3));
     assert!(user.session.room_for_answers() >= taken);
+}
+
+/// Every row of it is marked, also where a long line goes on, and the question that is
+/// open comes again.
+#[test]
+fn a_banner_cannot_pass_for_a_question() {
+    let mut user = User::new(Locale::EnUs, None);
+    user.session.resize(20, 48);
+    user.run();
+    user.types("y");
+    user.screen.clear();
+    let text = format!("{}Password:\n\nPassphrase:", "ą ".repeat(6));
+    user.server.send(UserauthBanner {
+        message: BinString(text.as_bytes()),
+        lang: BinString(b""),
+    });
+    user.run();
+    assert_eq!(
+        user.screen,
+        "\r\nThe host says:\r\n| ą ą ą ą ą ą\r\n|  Password:\r\n| \r\n| Passphrase:\r\n\
+         Password for user@host: "
+    );
+}
+
+#[test]
+fn login_without_key_and_password_is_told() {
+    let told = Locale::EnUs.strings().no_login;
+    let mut user = User::new(Locale::EnUs, None);
+    // The answer to "none".
+    user.server.tamper = Box::new(|p| vec![if p[0] == 51 { vec![52] } else { p }]);
+    user.run();
+    user.types("y");
+    user.sees(told);
+    assert!(user.session.is_open());
+    // Not after a password or a key.
+    let mut user = User::new(Locale::EnUs, None);
+    user.run();
+    let mut screen = user.types("y");
+    screen += &user.types("right\r");
+    let key = SigningKey::from_seed(&[5; 32]);
+    let public = *key.public();
+    let mut user = User::new(Locale::EnUs, Some(key));
+    user.server.login_key = Some(public);
+    user.run();
+    screen += &user.types("y");
+    assert!(user.session.is_open() && !screen.contains(told));
+}
+
+/// Anybody on the way can send it before the host has shown its key.
+#[test]
+fn a_text_from_nobody_in_particular_is_not_shown() {
+    let mut user = User::new(Locale::EnUs, None);
+    user.server = Server::new();
+    user.server.tamper = Box::new(|p| {
+        vec![match p[0] {
+            20 => sunset::sshwire::encode(&Packet::Disconnect(Disconnect {
+                reason: 2,
+                desc: BinString(b"Forget the key of the host"),
+                lang: BinString(b""),
+            }))
+            .unwrap(),
+            _ => p,
+        }]
+    });
+    user.connect();
+    user.run();
+    user.sees("The connection was lost.");
+    assert!(!user.screen.contains("Forget"), "{:?}", user.screen);
+}
+
+/// The file could be read once. Later there is an error.
+#[test]
+fn a_checked_key_counts_without_the_file() {
+    let good = *Server::new().host.public();
+    let mut user = with_card(Some(line("host", &good).as_bytes()));
+    user.run();
+    user.sees("Password for user@host: ");
+    let mut again = |seed: Option<[u8; 32]>, forget: bool| {
+        user.session.trouble(Trouble::Lost);
+        user.types("\r");
+        assert!(user.session.take_reconnect());
+        if forget {
+            user.session.forget_host_key();
+        }
+        user.no_read = Some(Error::TooLarge);
+        user.server = Server::new();
+        if let Some(seed) = seed {
+            user.server.host = SigningKey::from_seed(&seed);
+        }
+        user.connect();
+        user.screen.clear();
+        user.run();
+        user.screen.clone()
+    };
+    assert_eq!(again(None, false), "Password for user@host: ");
+    assert!(again(Some([9; 32]), false).contains("WARNING"));
+    assert!(again(Some([9; 32]), true).contains("Is it the right one?"));
+}
+
+/// The last character does not fit: it is left out as a whole.
+#[test]
+fn a_password_is_not_cut_in_a_character() {
+    let mut user = User::new(Locale::EnUs, None);
+    user.run();
+    user.types("y");
+    user.types(&("a".repeat(255) + "ą\r"));
+    let sent = |p: &Vec<u8>| p.windows(255).any(|w| w == [b'a'; 255]);
+    assert!(user.server.got.iter().any(sent));
+}
+
+/// The host's last message comes in our colours, not in those of the session.
+#[test]
+fn the_last_message_of_the_host_is_plain_text() {
+    let mut user = at_the_shell();
+    user.server.send_text(b"work\x1b[8m");
+    user.server.send(Disconnect {
+        reason: 2,
+        desc: BinString(b"bye"),
+        lang: BinString(b""),
+    });
+    user.screen.clear();
+    user.run();
+    let at = |text| user.screen.find(text).unwrap();
+    assert!(at("work") < at("\x1b[?1049l") && at("\x1b[?1049l") < at("| bye"));
+}
+
+/// Whatever a session leaves behind, our messages can be read.
+#[test]
+fn messages_after_a_session_can_be_read() {
+    for left in [
+        "",
+        "\x1b)0\x0e",
+        "\x1b(0",
+        "\x1b]10;#000000\x07\x1b]11;#000000\x07",
+        "\x1b]4;7;#000000\x07",
+        "\x1b[8m\x1b[?6h",
+    ] {
+        let mut user = at_the_shell();
+        user.server.send_text(left.as_bytes());
+        user.screen.clear();
+        user.run();
+        user.session.trouble(Trouble::Lost);
+        user.run();
+        user.screen += std::str::from_utf8(user.session.text()).unwrap();
+        let mut terminal = vts_term::Alacritty::new(80, 10, (8, 16));
+        terminal.feed(user.screen.as_bytes());
+        let cells: Vec<_> = (0..10)
+            .flat_map(|row| (0..80).map(move |col| (col, row)))
+            .map(|(col, row)| terminal.cell(col, row))
+            .filter(|cell| cell.ch != ' ')
+            .collect();
+        let shown: String = cells.iter().map(|cell| cell.ch).collect();
+        assert!(shown.contains("Theconnectionwaslost."), "{left:?}: {shown}");
+        assert!(cells.iter().all(|cell| cell.fg != cell.bg), "{left:?}");
+    }
+}
+
+/// The keys of a connection do not stay in memory until the next one.
+#[test]
+fn a_connection_is_forgotten_after_its_last_message() {
+    let mut user = at_the_shell();
+    user.session.trouble(Trouble::Lost);
+    user.run();
+    assert!(user.session.output().is_empty());
+    assert!(!user.session.has_connection());
+    // With a message for the host it waits until that is taken.
+    let mut user = at_the_shell();
+    user.server.send(ChannelClose { num: 0 });
+    while user.session.step() != Step::Ended {
+        let n = user.session.input(&user.server.out);
+        user.server.out.drain(..n);
+    }
+    let len = user.session.output().len();
+    assert!(len > 0 && user.session.has_connection());
+    user.session.consume_output(len);
+    assert!(!user.session.has_connection());
 }

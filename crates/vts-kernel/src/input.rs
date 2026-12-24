@@ -370,6 +370,7 @@ impl Input {
     pub fn keys(
         &mut self,
         modes: KeyModes,
+        in_menu: bool,
         idle: &mut Idle,
         log: &mut impl Write,
         send: &mut impl FnMut(&KeyBytes),
@@ -381,7 +382,8 @@ impl Input {
             let Some(ev) = self.host.key() else {
                 break;
             };
-            if self.keylog {
+            // In the menu it could be the passphrase of a new key.
+            if self.keylog && !in_menu {
                 // As one piece, so a full log drops whole lines.
                 let mut line = Line::new();
                 let _ = log_key(&mut line, &ev);

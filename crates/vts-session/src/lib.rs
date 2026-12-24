@@ -48,6 +48,8 @@ const FOR_KEYS: usize = 256;
 pub const BCRYPT_STEPS: usize = 32;
 /// Bytes of a text from the host that are shown.
 const MAX_HOST_TEXT: usize = 2048;
+/// Before every row of such a text, so that it cannot pass for a text of ours.
+const HOST_MARK: &str = "| ";
 /// Text for the screen that is kept ready. Hosts send many small packets, and
 /// the screen's side takes text only once per frame of the main loop, so one
 /// packet at a time would be far too slow. When this is full, the host's output
@@ -59,9 +61,11 @@ const MAX_TEXT: usize = TEXT + 32 * 1024;
 const TERM: &str = "xterm-256color";
 /// A session can end in the middle of a full-screen program: back to the main
 /// screen, all rows scroll, cursor on, plain text, plain keys, no mouse reports
-/// or bracketed paste. What is on the screen stays.
+/// or bracketed paste, no line drawing characters, and the colours of the settings:
+/// otherwise our next messages could be invisible. What is on the screen stays.
 const RESET: &str = "\x1b[?1049l\x1b7\x1b[r\x1b8\x1b[?25h\x1b[0m\x1b(B\x1b[?1l\x1b>\x1b[=0u\
-\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1006l\x1b[?2004l\x1b[?2026l\x1b[?7h\x1b[4l";
+\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1006l\x1b[?2004l\x1b[?2026l\x1b[?7h\x1b[4l\
+\x0f\x1b]104\x07\x1b]110\x07\x1b]111\x07\x1b]112\x07";
 
 /// What the user is being asked.
 enum Ask {
@@ -139,6 +143,11 @@ pub struct Session {
     /// Accepted by the user, but not on the card: asked once per start of the
     /// terminal.
     known_host: Option<[u8; 32]>,
+    /// The key that was found in the file or saved there. It counts when the file cannot
+    /// be read the next time.
+    checked_host: Option<[u8; 32]>,
+    /// The host of this connection has proven that it has the right key.
+    trusted: bool,
     /// The host's key while the card is busy with it.
     check: Option<([u8; 32], Check)>,
     /// A job that nobody has taken yet.
@@ -185,6 +194,8 @@ impl Session {
             reading_key: false,
             unlocking: None,
             known_host: None,
+            checked_host: None,
+            trusted: false,
             check: None,
             job: None,
             job_taken: None,
@@ -216,7 +227,7 @@ impl Session {
     /// Another user or host; without a name for none. Not while there is a connection.
     pub fn set_host(&mut self, user: &str, (host, port): (&str, u16)) {
         if (&*self.host, self.port) != (host, port) {
-            self.known_host = None;
+            self.forget_host_key();
         }
         self.user = user.into();
         self.host = host.into();
@@ -231,6 +242,7 @@ impl Session {
     /// The user has made the terminal forget the host's key: ask about it again.
     pub fn forget_host_key(&mut self) {
         self.known_host = None;
+        self.checked_host = None;
     }
 
     /// The network is there and the host is being called.
@@ -243,6 +255,7 @@ impl Session {
     pub fn connected(&mut self, runner: Runner) {
         self.runner = Some(runner);
         self.state = State::Login;
+        self.trusted = false;
         self.key_offered = false;
         self.password_sent = false;
     }
@@ -316,6 +329,20 @@ impl Session {
         if let Some(runner) = &mut self.runner {
             runner.consume_output(len);
         }
+        self.forget_connection();
+    }
+
+    /// After the end only the last message for the host is of use. The keys go with the
+    /// rest, and are wiped.
+    fn forget_connection(&mut self) {
+        if self.state == State::Ended && self.output().is_empty() {
+            self.runner = None;
+        }
+    }
+
+    /// Whether anything of a connection is still in memory.
+    pub fn has_connection(&self) -> bool {
+        self.runner.is_some()
     }
 
     /// Text for the screen.
@@ -540,18 +567,25 @@ impl Session {
                     self.log.push_str("password refused\n");
                     self.say(s.wrong_password);
                 }
-                let text = format!(
-                    "{} {}@{}: ",
-                    s.password,
-                    clean(&self.user),
-                    clean(&self.host)
-                );
-                self.push_text(text.as_bytes());
                 self.ask = Ask::Password(Password::new());
+                self.show_question();
             }
-            Next::Banner(text) => self.say(&text),
+            Next::Banner(text) => {
+                let asking = !self.submit && !matches!(self.ask, Ask::Nothing);
+                if asking {
+                    self.say("");
+                }
+                self.host_says(&text);
+                if asking {
+                    self.show_question();
+                }
+            }
             Next::Authenticated => {
                 self.log.push_str("logged in\n");
+                // Otherwise a question for a password in the session could pass for ours.
+                if !self.key_offered && !self.password_sent {
+                    self.say(s.no_login);
+                }
                 if let Some(runner) = &mut self.runner
                     && let Err(e) = runner.open_session()
                 {
@@ -574,7 +608,7 @@ impl Session {
             }
             Next::Refused(text) => {
                 self.log.push_str("session refused\n");
-                self.host_says(&text);
+                self.last_words(&text);
                 self.goodbye(SSH_DISCONNECT_BY_APPLICATION);
                 self.end(s.no_session);
             }
@@ -588,7 +622,10 @@ impl Session {
             }
             Next::Disconnected(text) => {
                 self.log.push_str("disconnected by the host\n");
-                self.host_says(&text);
+                // Before that anybody on the way can have sent it.
+                if self.trusted {
+                    self.last_words(&text);
+                }
                 self.end(s.connection_lost);
             }
         }
@@ -622,6 +659,7 @@ impl Session {
                     Ok(_) => {
                         self.log.push_str("host key saved\n");
                         self.known_host = None;
+                        self.checked_host = Some(key);
                     }
                     Err(e) => self.not_saved(key, e.text(self.strings)),
                 }
@@ -659,6 +697,7 @@ impl Session {
             Found::Known => {
                 self.log.push_str("host key known\n");
                 self.known_host = None;
+                self.checked_host = Some(key);
                 return self.accept_host_key();
             }
             Found::Other(line) => {
@@ -675,7 +714,12 @@ impl Session {
             }
             Found::Nothing => {}
         }
-        match self.known_host {
+        // A file that can be read has the last word: the user may have changed it.
+        let checked = match file {
+            Some(_) => None,
+            None => self.checked_host,
+        };
+        match self.known_host.or(checked) {
             Some(known) if known != key => self.block(&format!(
                 "{} {print}\r\n{}",
                 s.host_key_changed, s.host_key_replace
@@ -686,9 +730,8 @@ impl Session {
                 }
                 self.say(s.new_host_key);
                 self.say(&format!("ssh-ed25519 {print}"));
-                self.push_text(s.accept_host_key.as_bytes());
-                self.push_text(b" ");
                 self.ask = Ask::HostKey(key);
+                self.show_question();
             }
             known => {
                 if let Some(mut bytes) = file
@@ -726,6 +769,7 @@ impl Session {
     }
 
     fn accept_host_key(&mut self) {
+        self.trusted = true;
         if let Some(runner) = &mut self.runner
             && let Err(e) = runner.accept_host_key()
         {
@@ -776,9 +820,23 @@ impl Session {
     }
 
     fn ask_passphrase(&mut self, locked: Box<Locked>) {
-        let text = format!("{} {}: ", self.strings.passphrase, key_file::FILE);
-        self.push_text(text.as_bytes());
         self.ask = Ask::Passphrase(Password::new(), locked);
+        self.show_question();
+    }
+
+    /// What the user is being asked, without the end of the line.
+    fn show_question(&mut self) {
+        let s = self.strings;
+        let text = match &self.ask {
+            Ask::Nothing => return,
+            Ask::HostKey(_) => format!("{} ", s.accept_host_key),
+            Ask::Password(_) => {
+                let (user, host) = (clean(&self.user), clean(&self.host));
+                format!("{} {user}@{host}: ", s.password)
+            }
+            Ask::Passphrase(..) => format!("{} {}: ", s.passphrase, key_file::FILE),
+        };
+        self.push_text(text.as_bytes());
     }
 
     /// The user has pressed Enter after the passphrase.
@@ -881,6 +939,7 @@ impl Session {
         self.job_taken = self.job_taken.map(|_| false);
         self.submit = false;
         self.typed.clear();
+        self.forget_connection();
         self.say("");
         self.say(text);
         self.say(self.strings.reconnect);
@@ -897,11 +956,20 @@ impl Session {
         runner.consume_data(left);
     }
 
+    /// What the host says at the end: after its output, and not in the colours of that.
+    fn last_words(&mut self, text: &str) {
+        self.keep_output();
+        if self.state == State::Shell {
+            self.push_text(RESET.as_bytes());
+        }
+        self.say("");
+        self.host_says(text);
+    }
+
     fn host_says(&mut self, text: &str) {
         if !text.is_empty() {
-            self.say("");
-            let line = format!("{} {text}", self.strings.host_says);
-            self.say(&line);
+            self.say(self.strings.host_says);
+            self.push_text(marked(text, self.cols.into()).as_bytes());
         }
     }
 
@@ -961,8 +1029,8 @@ impl From<Event<'_>> for Next {
     }
 }
 
-/// A text from outside the terminal session must not control the terminal: it
-/// could draw a question of ours.
+/// A text from outside the terminal session must not control the terminal. Shown with
+/// [`marked`], it cannot draw a question of ours.
 fn host_text(bytes: &[u8]) -> String {
     let bytes = &bytes[..bytes.len().min(MAX_HOST_TEXT)];
     clean(String::from_utf8_lossy(bytes).trim_end())
@@ -978,6 +1046,30 @@ fn clean(text: &str) -> String {
             c if c.is_control() => out.push('?'),
             c => out.push(c),
         }
+    }
+    out
+}
+
+/// The text with the mark before every row of the screen. A long line is cut here, because
+/// the terminal would go on with it at the start of a row without a mark.
+fn marked(text: &str, cols: usize) -> String {
+    // The last column stays free. Two is the most that one character takes.
+    let room = cols.saturating_sub(HOST_MARK.len() + 1).max(2);
+    let mut out = String::new();
+    for line in text.lines() {
+        out.push_str(HOST_MARK);
+        let mut used = 0;
+        for c in line.chars() {
+            let width = if c.is_ascii() { 1 } else { 2 };
+            if used + width > room {
+                out.push_str("\r\n");
+                out.push_str(HOST_MARK);
+                used = 0;
+            }
+            out.push(c);
+            used += width;
+        }
+        out.push_str("\r\n");
     }
     out
 }

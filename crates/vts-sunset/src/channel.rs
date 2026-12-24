@@ -207,6 +207,9 @@ impl Channel {
         if self.recv_eof {
             return Err(Error::SSHProto("data after the end"));
         }
+        if len > MAX_PACKET as usize {
+            return Err(Error::SSHProto("packet too large"));
+        }
         self.recv_window = u32::try_from(len)
             .ok()
             .and_then(|len| self.recv_window.checked_sub(len))
