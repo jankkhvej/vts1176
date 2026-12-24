@@ -61,11 +61,12 @@ const MAX_TEXT: usize = TEXT + 32 * 1024;
 const TERM: &str = "xterm-256color";
 /// A session can end in the middle of a full-screen program: back to the main
 /// screen, all rows scroll, cursor on, plain text, plain keys, no mouse reports
-/// or bracketed paste, no line drawing characters, and the colours of the settings:
-/// otherwise our next messages could be invisible. What is on the screen stays.
+/// or bracketed paste, no line drawing characters, no newline mode (Return would
+/// count twice in the next session), and the colours of the settings: otherwise our
+/// next messages could be invisible. What is on the screen stays.
 const RESET: &str = "\x1b[?1049l\x1b7\x1b[r\x1b8\x1b[?25h\x1b[0m\x1b(B\x1b[?1l\x1b>\x1b[=0u\
 \x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1006l\x1b[?2004l\x1b[?2026l\x1b[?7h\x1b[4l\
-\x0f\x1b]104\x07\x1b]110\x07\x1b]111\x07\x1b]112\x07";
+\x1b[20l\x1b[?40l\x0f\x1b]104\x07\x1b]110\x07\x1b]111\x07\x1b]112\x07";
 
 /// What the user is being asked.
 enum Ask {

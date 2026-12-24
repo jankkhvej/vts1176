@@ -2003,6 +2003,10 @@ impl<T: EventListener> Handler for Term<T> {
     /// Added for VTS1176.
     fn soft_reset(&mut self) {
         trace!("Soft reset");
+        // The cells that insert mode has moved are not in the damage yet.
+        if self.mode.contains(TermMode::INSERT) {
+            self.mark_fully_damaged();
+        }
         self.mode.remove(
             TermMode::INSERT | TermMode::ORIGIN | TermMode::APP_CURSOR | TermMode::APP_KEYPAD,
         );
@@ -2116,6 +2120,12 @@ impl<T: EventListener> Handler for Term<T> {
             NamedPrivateMode::SwapScreenAndSetRestoreCursor => {
                 if !self.mode.contains(TermMode::ALT_SCREEN) {
                     self.swap_alt();
+                } else {
+                    // Modified for VTS1176: modes 47 and 1047 may have shown it, with text. As in
+                    // xterm, it is cleared here all the same.
+                    self.save_cursor_position();
+                    self.grid.reset_region(..);
+                    self.mark_fully_damaged();
                 }
             },
             // Added for VTS1176: modes 40, 47, 1047 and 1048.

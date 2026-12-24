@@ -1227,6 +1227,7 @@ fn messages_after_a_session_can_be_read() {
         "\x1b]10;#000000\x07\x1b]11;#000000\x07",
         "\x1b]4;7;#000000\x07",
         "\x1b[8m\x1b[?6h",
+        "\x1b[20h\x1b[?40h",
     ] {
         let mut user = at_the_shell();
         user.server.send_text(left.as_bytes());
@@ -1245,6 +1246,12 @@ fn messages_after_a_session_can_be_read() {
         let shown: String = cells.iter().map(|cell| cell.ch).collect();
         assert!(shown.contains("Theconnectionwaslost."), "{left:?}: {shown}");
         assert!(cells.iter().all(|cell| cell.fg != cell.bg), "{left:?}");
+        // Nor does the next session get modes that change Return or clear the screen.
+        assert!(!terminal.key_modes().newline, "{left:?}");
+        terminal.feed(b"\x1b[?40$p");
+        let mut answer = [0; 16];
+        let n = terminal.take_reply(&mut answer);
+        assert_eq!(&answer[..n], b"\x1b[?40;2$y", "{left:?}");
     }
 }
 

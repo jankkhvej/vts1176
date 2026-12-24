@@ -266,6 +266,17 @@ fn soft_reset() {
     assert_eq!(text(&s), ["abc", ""], "the text stays");
 }
 
+/// Insert mode moves cells that are reported only when it ends.
+#[test]
+fn soft_reset_reports_what_insert_mode_moved() {
+    let mut s = engine(8, 2);
+    s.feed(b"abcdef");
+    damage(&mut s);
+    s.feed(b"\x1b[1;1H\x1b[4hX\x1b[!p");
+    assert_eq!(text(&s), ["Xabcdef", ""]);
+    assert!(damage(&mut s).contains(&Damage::All));
+}
+
 #[test]
 fn column_mode_does_nothing_until_it_is_allowed() {
     // What `tput init` sends for xterm-256color.
@@ -308,6 +319,9 @@ fn older_alternate_screen_modes() {
     );
     // 1049 starts with a clear screen, whatever 47 has left there.
     check(4, 1, b"\x1b[?47hAB\x1b[?47l\x1b[?1049h", &[""]);
+
+    // Also when the alternate screen is there already.
+    check(4, 1, b"\x1b[?47hAB\x1b[?1049h", &[""]);
 
     let mut s = engine(6, 2);
     s.feed(b"\x1b[?47$p\x1b[?1047h\x1b[?1047$p");
