@@ -169,6 +169,8 @@ pub const MAX_LAYOUTS: usize = Layout::ALL.len();
 pub struct KeyModes {
     /// DECCKM: cursor keys (and Home/End) send SS3 instead of CSI.
     pub app_cursor: bool,
+    /// LNM: Return sends CR LF instead of CR.
+    pub newline: bool,
 }
 
 /// Bytes for one key press. Long enough for the longest sequence we send
@@ -427,7 +429,12 @@ impl KeyEncoder {
         let m = self.host_modifiers(ev.modifiers);
         match ev.usage {
             usage::CAPS_LOCK => self.caps_lock = !self.caps_lock,
-            usage::ENTER | usage::KP_ENTER => alt_prefixed(&mut out, m, b'\r'),
+            usage::ENTER | usage::KP_ENTER => {
+                alt_prefixed(&mut out, m, b'\r');
+                if modes.newline {
+                    out.push_str(b"\n");
+                }
+            }
             usage::ESCAPE => alt_prefixed(&mut out, m, ESC),
             usage::BACKSPACE => alt_prefixed(&mut out, m, 0x7f),
             usage::TAB if m.shift() => out.push_str(b"\x1b[Z"),
@@ -712,12 +719,29 @@ mod tests {
     #[test]
     fn cursor_keys_follow_decckm_and_modifiers() {
         assert_eq!(enc(usage::UP, 0).as_bytes(), b"\x1b[A");
-        let app = KeyModes { app_cursor: true };
+        let app = KeyModes {
+            app_cursor: true,
+            ..KeyModes::default()
+        };
         let mut e = KeyEncoder::single(Layout::Us);
         assert_eq!(e.encode(&press(usage::LEFT, 0), app).as_bytes(), b"\x1bOD");
         assert_eq!(e.encode(&press(usage::HOME, 0), app).as_bytes(), b"\x1bOH");
         assert_eq!(enc(usage::RIGHT, CTRL).as_bytes(), b"\x1b[1;5C");
         assert_eq!(enc(usage::END, SHIFT | ALT).as_bytes(), b"\x1b[1;4F");
+    }
+
+    #[test]
+    fn return_follows_newline_mode() {
+        let newline = KeyModes {
+            newline: true,
+            ..KeyModes::default()
+        };
+        let mut e = KeyEncoder::single(Layout::Us);
+        for key in [usage::ENTER, usage::KP_ENTER] {
+            assert_eq!(enc(key, 0).as_bytes(), b"\r");
+            assert_eq!(e.encode(&press(key, 0), newline).as_bytes(), b"\r\n");
+            assert_eq!(e.encode(&press(key, ALT), newline).as_bytes(), b"\x1b\r\n");
+        }
     }
 
     #[test]

@@ -493,7 +493,9 @@ pub fn run(
         input.new_frame();
         input.poll_usb();
         let in_menu = setup.is_open();
-        let modes = if in_menu {
+        // Only the host's programs know the modes that they set: a password, too, ends with a
+        // plain CR.
+        let modes = if in_menu || !input.is_session_open() {
             KeyModes::default()
         } else {
             screen.key_modes()

@@ -1,5 +1,6 @@
 // Modified for VTS1176: legacy `#` colours longer than 4 digits per component are rejected;
-// the sync-update buffer is allocated on demand. Changes are marked inline.
+// the sync-update buffer is allocated on demand; DECSTR and modes 40, 47, 1047 and 1048 are
+// known. Changes are marked inline.
 //
 // SPDX-License-Identifier: Apache-2.0
 //
@@ -648,6 +649,9 @@ pub trait Handler {
     /// Reset terminal state.
     fn reset_state(&mut self) {}
 
+    /// Soft terminal reset (DECSTR). Added for VTS1176.
+    fn soft_reset(&mut self) {}
+
     /// Reverse Index.
     ///
     /// Move the active position to the same horizontal position on the
@@ -940,6 +944,9 @@ impl PrivateMode {
             7 => Self::Named(NamedPrivateMode::LineWrap),
             12 => Self::Named(NamedPrivateMode::BlinkingCursor),
             25 => Self::Named(NamedPrivateMode::ShowCursor),
+            // Added for VTS1176: 40, 47, 1047 and 1048.
+            40 => Self::Named(NamedPrivateMode::AllowColumnMode),
+            47 => Self::Named(NamedPrivateMode::AlternateScreen),
             1000 => Self::Named(NamedPrivateMode::ReportMouseClicks),
             1002 => Self::Named(NamedPrivateMode::ReportCellMouseMotion),
             1003 => Self::Named(NamedPrivateMode::ReportAllMouseMotion),
@@ -948,6 +955,8 @@ impl PrivateMode {
             1006 => Self::Named(NamedPrivateMode::SgrMouse),
             1007 => Self::Named(NamedPrivateMode::AlternateScroll),
             1042 => Self::Named(NamedPrivateMode::UrgencyHints),
+            1047 => Self::Named(NamedPrivateMode::AlternateScreenClear),
+            1048 => Self::Named(NamedPrivateMode::SaveCursor),
             1049 => Self::Named(NamedPrivateMode::SwapScreenAndSetRestoreCursor),
             2004 => Self::Named(NamedPrivateMode::BracketedPaste),
             2026 => Self::Named(NamedPrivateMode::SyncUpdate),
@@ -990,6 +999,10 @@ pub enum NamedPrivateMode {
     LineWrap = 7,
     BlinkingCursor = 12,
     ShowCursor = 25,
+    /// Let [`Self::ColumnMode`] have an effect (xterm). Added for VTS1176.
+    AllowColumnMode = 40,
+    /// The alternate screen as it was left. Added for VTS1176.
+    AlternateScreen = 47,
     ReportMouseClicks = 1000,
     ReportCellMouseMotion = 1002,
     ReportAllMouseMotion = 1003,
@@ -998,6 +1011,10 @@ pub enum NamedPrivateMode {
     SgrMouse = 1006,
     AlternateScroll = 1007,
     UrgencyHints = 1042,
+    /// The alternate screen, cleared when it is left. Added for VTS1176.
+    AlternateScreenClear = 1047,
+    /// Save and restore the cursor, as DECSC and DECRC. Added for VTS1176.
+    SaveCursor = 1048,
     SwapScreenAndSetRestoreCursor = 1049,
     BracketedPaste = 2004,
     /// The mode is handled automatically by [`Processor`].
@@ -1754,6 +1771,8 @@ where
             },
             ('n', []) => handler.device_status(next_param_or(0) as usize),
             ('P', []) => handler.delete_chars(next_param_or(1) as usize),
+            // Added for VTS1176.
+            ('p', [b'!']) => handler.soft_reset(),
             ('p', [b'$']) => {
                 let mode = next_param_or(0);
                 handler.report_mode(Mode::new(mode));

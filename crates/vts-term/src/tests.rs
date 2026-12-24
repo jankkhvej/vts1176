@@ -230,6 +230,114 @@ fn decckm_and_cursor_visibility() {
     }
 }
 
+/// DECSTR (VT510 manual, table 5-9), with autowrap on as in xterm.
+#[test]
+fn soft_reset() {
+    // Margins, origin mode, insert mode and character sets.
+    let set = b"\x1b[2;3r\x1b[?6h\x1b[4h\x1b(0";
+    check(
+        4,
+        4,
+        &[set, &b"\x1b[!p\x1b[1;1Hqq\x1b[1;1Hx\x1b[4;1H\nz"[..]].concat(),
+        &["", "", "", "z"],
+    );
+    check(
+        4,
+        2,
+        &[set, &b"\x1b[!p\x1b[1;1Hqq\x1b[1;1Hx"[..]].concat(),
+        &["xq", ""],
+    );
+    // Shifted out to G1, and no autowrap.
+    check(3, 2, b"\x1b)0\x0e\x1b[?7l\x1b[!pqqqq", &["qqq", "q"]);
+
+    let mut s = engine(8, 2);
+    s.feed(b"ab\x1b[1;4;7;31m\x1b[?25l\x1b[?1h\x1b[4 q\x1b7\x1b[!p");
+    assert_eq!(s.cursor(), Some((2, 0)), "shown, and not moved");
+    assert!(!s.key_modes().app_cursor);
+    assert_eq!(s.cursor_style(), engine(8, 2).cursor_style());
+    s.feed(b"c");
+    let plain = Cell {
+        ch: 'c',
+        ..engine(8, 2).cell(0, 0)
+    };
+    assert_eq!(s.cell(2, 0), plain, "attributes");
+    s.feed(b"\x1b8");
+    assert_eq!(s.cursor(), Some((0, 0)), "the saved cursor is at home");
+    assert_eq!(text(&s), ["abc", ""], "the text stays");
+}
+
+/// Insert mode moves cells that are reported only when it ends.
+#[test]
+fn soft_reset_reports_what_insert_mode_moved() {
+    let mut s = engine(8, 2);
+    s.feed(b"abcdef");
+    damage(&mut s);
+    s.feed(b"\x1b[1;1H\x1b[4hX\x1b[!p");
+    assert_eq!(text(&s), ["Xabcdef", ""]);
+    assert!(damage(&mut s).contains(&Damage::All));
+}
+
+#[test]
+fn column_mode_does_nothing_until_it_is_allowed() {
+    // What `tput init` sends for xterm-256color.
+    let init = b"\x1b[!p\x1b[?3;4l\x1b[4l\x1b>";
+    check(6, 2, &[b"keep", &init[..], b"!"].concat(), &["keep!", ""]);
+    check(6, 2, b"keep\x1b[?3h!", &["keep!", ""]);
+    // Mode 40 allows it. The width stays; the screen is cleared.
+    check(6, 2, b"gone\x1b[?40h\x1b[?3l!", &["!", ""]);
+    check(6, 2, b"keep\x1b[?40h\x1b[?40l\x1b[?3l!", &["keep!", ""]);
+    check(6, 2, b"\x1b[?40h\x1bckeep\x1b[?3l!", &["keep!", ""]);
+
+    let mut s = engine(6, 2);
+    s.feed(b"\x1b[?40$p\x1b[?40h\x1b[?40$p");
+    assert_eq!(reply(&mut s), b"\x1b[?40;2$y\x1b[?40;1$y");
+}
+
+#[test]
+fn older_alternate_screen_modes() {
+    // The cursor goes along, both ways.
+    check(8, 2, b"main\x1b[?47hALT\x1b[?47lx", &["main   x", ""]);
+    check(6, 2, b"ab\x1b[?47hc", &["  c", ""]);
+    // 47 keeps the alternate screen, 1047 clears it on the way out.
+    check(4, 1, b"\x1b[?47hAB\x1b[?47l\x1b[?47h", &["AB"]);
+    check(4, 1, b"\x1b[?1047hAB\x1b[?1047l\x1b[?1047h", &[""]);
+    // Twice is the same as once.
+    check(4, 1, b"ab\x1b[?47h\x1b[?47hX\x1b[?47l\x1b[?47l", &["ab"]);
+    // 1048 is DECSC and DECRC.
+    check(
+        6,
+        2,
+        b"ab\x1b[?1048h\x1b[2;5Hc\x1b[?1048ld",
+        &["abd", "    c"],
+    );
+    // As in old terminfo entries: the cursor saved before is the normal screen's.
+    check(
+        6,
+        2,
+        b"ab\x1b7\x1b[?47h\x1b[2;2HALT\x1b[2J\x1b[?47l\x1b8c",
+        &["abc", ""],
+    );
+    // 1049 starts with a clear screen, whatever 47 has left there.
+    check(4, 1, b"\x1b[?47hAB\x1b[?47l\x1b[?1049h", &[""]);
+
+    // Also when the alternate screen is there already.
+    check(4, 1, b"\x1b[?47hAB\x1b[?1049h", &[""]);
+
+    let mut s = engine(6, 2);
+    s.feed(b"\x1b[?47$p\x1b[?1047h\x1b[?1047$p");
+    assert_eq!(reply(&mut s), b"\x1b[?47;2$y\x1b[?1047;1$y");
+}
+
+#[test]
+fn newline_mode_reaches_the_keyboard() {
+    let mut s = engine(4, 2);
+    assert!(!s.key_modes().newline);
+    s.feed(b"\x1b[20h");
+    assert!(s.key_modes().newline);
+    s.feed(b"\x1b[20l");
+    assert!(!s.key_modes().newline);
+}
+
 #[test]
 fn answers_queries() {
     {
