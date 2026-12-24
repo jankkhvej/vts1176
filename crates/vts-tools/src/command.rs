@@ -2,15 +2,20 @@
 
 use std::ffi::OsStr;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use crate::{Failed, Result};
 
 /// Run a program and return what it printed. Its messages are shown if it fails.
 pub fn run<A: AsRef<OsStr>>(program: &str, args: &[A]) -> Result<Vec<u8>> {
+    run_in(Path::new("."), program, args)
+}
+
+/// The same in another directory.
+pub fn run_in<A: AsRef<OsStr>>(directory: &Path, program: &str, args: &[A]) -> Result<Vec<u8>> {
     let mut command = Command::new(program);
-    command.args(args);
+    command.args(args).current_dir(directory);
     let done = command.stdin(Stdio::null()).output();
     finish(
         &command,
@@ -44,6 +49,29 @@ pub fn text_from(input: &[u8], program: &str, args: &[&str]) -> Result<String> {
 pub fn sha256(path: &Path) -> Result<String> {
     let said = text("shasum", &[Path::new("-a"), Path::new("256"), path])?;
     Ok(said.split(' ').next().unwrap_or("").into())
+}
+
+/// The same for many files.
+pub fn sha256_all(files: &[PathBuf]) -> Result<Vec<String>> {
+    let mut sums = vec![];
+    // Not more names than fit on a command line.
+    for files in files.chunks(500) {
+        let options = ["-a", "256"].map(Path::new);
+        let names: Vec<&Path> = options
+            .into_iter()
+            .chain(files.iter().map(|f| &**f))
+            .collect();
+        let said = text("shasum", &names)?;
+        // A name with a line break is written in another way.
+        let good = |(line, file): (&str, &PathBuf)| {
+            let (sum, name) = line.split_once("  ")?;
+            (sum.len() == 64 && Path::new(name) == file).then(|| sum.to_string())
+        };
+        let read: Option<Vec<String>> = said.lines().zip(files).map(good).collect();
+        let read = read.filter(|read| read.len() == files.len());
+        sums.extend(read.ok_or("shasum printed something else than sums")?);
+    }
+    Ok(sums)
 }
 
 fn finish(command: &Command, done: Output) -> Result<Vec<u8>> {

@@ -44,7 +44,7 @@ The project is MIT OR Apache-2.0.
   it with: name, version, licence, maintainers, transitive deps, `build.rs` /
   proc-macro use, and why it is needed. A dependency that is rejected is
   described publicly only as "not selected"; don't speculate on reasons.
-- All crates are vendored with `scripts/vendor.py` (`cargo vendor`, then crates
+- All crates are vendored with `make vendor` (`cargo vendor`, then crates
   that no build for our two platforms uses become stubs) and builds run
   `--offline --locked`. `Cargo.lock` is committed. `cargo-tree.txt` is checked
   in and reviewed.
@@ -52,11 +52,11 @@ The project is MIT OR Apache-2.0.
   upstream commit hash.
 - `supply-chain/audits.toml` has an entry for each compiled crate version
   (checksum, date, review level `full` / `partial` / `none`, notes); say
-  honestly how much was read. `scripts/vendor.py --check` enforces it, and
+  honestly how much was read. `make vendor-check` enforces it, and
   crates linked into `kernel.img` must be `full`. `cargo-deny` enforces the
   licence allowlist, bans, duplicate versions and RustSec advisories.
-- `scripts/advisories.py` runs daily on GitHub. After taking over a new upstream
-  release into a fork, update its `FORKS` table.
+- `make advisories` also runs daily on GitHub. After taking over a new upstream
+  release into a fork, update `FORKS` in `crates/vts-tools/src/advisories.rs`.
 - `build.rs` and procedural macros run on the developer's machine: allowed only
   after their code has been read and they are listed as allowed in
   `deny.toml`. Turn off derive features that are only conveniences.

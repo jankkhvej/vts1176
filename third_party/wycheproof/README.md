@@ -8,5 +8,5 @@ in `kernel.img`.
 - Commit: `cb2308fa39a7451e03405ef4796d62dc9924d82d` (2026-12-14)
 - Licence: Apache-2.0 (`LICENSE`)
 
-Unmodified. `SHA256SUMS` lists the files; `scripts/vendor.py --check`
+Unmodified. `SHA256SUMS` lists the files; `make vendor-check`
 compares.

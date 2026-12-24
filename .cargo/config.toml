@@ -29,7 +29,7 @@ rustflags = [
     "-Zlocation-detail=none",
 ]
 
-# All crates come from vendor/ (scripts/vendor.py), never from the network.
+# All crates come from vendor/ (`make vendor`), never from the network.
 [source.crates-io]
 replace-with = "vendored-sources"
 

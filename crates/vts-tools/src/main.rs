@@ -4,7 +4,8 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use vts_tools::{Failed, Result, card, qemu, release, root, suite};
+use vts_tools::vendor::Repository;
+use vts_tools::{Failed, Result, advisories, card, qemu, release, root, suite};
 
 const USAGE: &str = "\
 usage: cargo run -p vts-tools -- COMMAND
@@ -20,7 +21,14 @@ usage: cargo run -p vts-tools -- COMMAND
       Make the image of an SD card with macOS's own tools: a partition table and
       a FAT32 volume with the contents of a directory (512 MB)
   release FIRMWARE [OUT]
-      Make the files of a release from target/kernel.img, see `make release`";
+      Make the files of a release from target/kernel.img, see `make release`
+  vendor [--tree | --check]
+      Vendor all crates again, write cargo-tree.txt and check the audits and
+      third_party/. With --tree only write cargo-tree.txt, with --check only check
+      (both offline). See `make vendor`
+  advisories [--offline]
+      Look for our dependencies and forks in today's RustSec advisories and the
+      crates.io index. Offline only in the last copy of the advisories";
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -33,6 +41,8 @@ fn main() -> ExitCode {
         "test" => test(args),
         "card" => make_card(args),
         "release" => release(args),
+        "vendor" => vendor(args),
+        "advisories" => advisories(args),
         _ => Err(USAGE.into()),
     };
     result.unwrap_or_else(|Failed(why)| {
@@ -137,5 +147,26 @@ fn release(args: &[String]) -> Result<ExitCode> {
     if release::changed()? {
         println!("Not for a release: there are changes that are not committed.");
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn vendor(args: &[String]) -> Result<ExitCode> {
+    let repository = Repository(root());
+    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => repository.vendor()?,
+        ["--tree"] => repository.write_tree()?,
+        ["--check"] => repository.check()?,
+        _ => return Err(USAGE.into()),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn advisories(args: &[String]) -> Result<ExitCode> {
+    let offline = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => false,
+        ["--offline"] => true,
+        _ => return Err(USAGE.into()),
+    };
+    advisories::check(root(), offline)?;
     Ok(ExitCode::SUCCESS)
 }

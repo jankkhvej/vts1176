@@ -10,6 +10,12 @@
 #   make release FIRMWARE=DIRECTORY
 #                       the files of a release, in target/release-files: an SD card
 #                       image, kernel.img, the licences and the SHA-256 sums
+#   make vendor         after a change of a dependency: vendor/ and cargo-tree.txt again
+#                       (needs network)
+#   make tree           after a change between our own crates: cargo-tree.txt
+#   make vendor-check   audits complete, third_party/ and cargo-tree.txt as they should be
+#   make advisories     dependencies and forks against today's RustSec advisories
+#                       (needs network)
 #
 # Works with macOS's make (GNU make 3.81).
 
@@ -18,7 +24,8 @@ export CARGO_BUILD_WARNINGS = deny
 
 TOOLS = cargo run --quiet --locked --package vts-tools --
 
-.PHONY: quick check release-check release fmt lint test kernel qemu slow-tests dependencies
+.PHONY: quick check release-check release fmt lint test kernel qemu slow-tests dependencies \
+	vendor tree vendor-check advisories
 .NOTPARALLEL:
 
 quick: fmt lint test
@@ -49,8 +56,21 @@ slow-tests:
 dependencies:
 	cargo deny fetch
 	cargo deny check
-	scripts/vendor.py --check
-	scripts/advisories.py
+	$(TOOLS) vendor --check
+	$(TOOLS) advisories
+
+# Cargo cannot build the tool for this while vendor/ is not complete.
+vendor:
+	scripts/without-cargo.sh vendor
+
+tree:
+	$(TOOLS) vendor --tree
+
+vendor-check:
+	$(TOOLS) vendor --check
+
+advisories:
+	$(TOOLS) advisories
 
 # FIRMWARE has bootcode.bin, start.elf, fixup.dat and LICENCE.broadcom of the
 # Raspberry Pi firmware; the tool says which release and checks their sums.

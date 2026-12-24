@@ -1,6 +1,6 @@
 # Checks the dependencies against today's RustSec advisories, every day.
 # Changes nothing; when it fails, GitHub sends an e-mail. It uses no actions,
-# only git and Python of the runner, and its token has no permissions.
+# only git, curl and Rust of the runner, and its token has no permissions.
 name: Advisories
 
 on:
@@ -24,4 +24,7 @@ jobs:
           git fetch --quiet --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
           git checkout --quiet FETCH_HEAD
       - name: Check
-        run: python3 scripts/advisories.py
+        run: scripts/without-cargo.sh advisories
+        env:
+          # The runner's own, not the one of rust-toolchain.toml, which it does not have.
+          RUSTUP_TOOLCHAIN: stable
