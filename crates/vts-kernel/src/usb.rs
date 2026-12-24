@@ -117,7 +117,7 @@ pub enum InitError {
     /// The firmware did not switch the controller on.
     NoPower,
     /// No DWC2 answers (the value of its id register).
-    NotFound(#[allow(dead_code, reason = "shown by Debug")] u32),
+    NotFound(#[expect(dead_code, reason = "shown by Debug")] u32),
     /// The core reset did not end.
     Reset,
     NotHostMode,

@@ -17,6 +17,7 @@ thread_local! {
 unsafe impl GlobalAlloc for Watch {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         // Zeros, so that nothing old is found later.
+        // SAFETY: the caller's contract is the same.
         unsafe { System.alloc_zeroed(layout) }
     }
 
@@ -30,6 +31,7 @@ unsafe impl GlobalAlloc for Watch {
                 }
             });
         }
+        // SAFETY: the caller's contract; the block came from there.
         unsafe { System.dealloc(at, layout) }
     }
 }

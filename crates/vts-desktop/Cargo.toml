@@ -11,3 +11,6 @@ vts-core = { workspace = true, features = ["pack"] }
 # Window and keyboard for the harness only; never part of kernel.img.
 minifb = { version = "=0.29.1", default-features = false }
 vts-term = { path = "../vts-term" }
+
+[lints]
+workspace = true

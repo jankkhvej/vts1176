@@ -2,7 +2,7 @@
 //!
 //! The server does its key exchange and its packets on its own, from the RFCs,
 //! and shares only the message types and the cryptography with the client.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test uses a part of it")]
 
 use std::sync::Arc;
 

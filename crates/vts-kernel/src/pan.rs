@@ -69,9 +69,10 @@ pub fn run(fb: Option<Framebuffer>, once: bool) {
     }
 }
 
-// Test code, called once: the reason for stopping is a line on the
-// stack, not a boxed one on the heap.
-#[allow(clippy::result_large_err)]
+#[expect(
+    clippy::result_large_err,
+    reason = "test code, called once: the reason for stopping is a line on the stack"
+)]
 fn test(fb: Option<Framebuffer>, (pw, ph): (u32, u32), once: bool) -> Result<(), Line> {
     note::set(Reason::Running(Phase::DisplayTest));
     watchdog::set_timeout(WATCHDOG_MS);

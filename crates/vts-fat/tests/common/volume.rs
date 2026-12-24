@@ -1,7 +1,7 @@
 //! `vts_fat::Volume` for tests that do not care about waiting: each call is
 //! polled until it is over.
 
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test uses a part of it")]
 
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
