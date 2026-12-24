@@ -441,26 +441,26 @@ dependencies = [
 
 [[package]]
 name = "vts-board"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "vts-core"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "vts-crypto"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "vts-crypto-check"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "vts-crypto",
 ]
 
 [[package]]
 name = "vts-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "minifb",
  "vts-core",
@@ -469,14 +469,14 @@ dependencies = [
 
 [[package]]
 name = "vts-fat"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "vts-crypto",
 ]
 
 [[package]]
 name = "vts-files"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "vts-core",
  "vts-crypto",
@@ -486,7 +486,7 @@ dependencies = [
 
 [[package]]
 name = "vts-kernel"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rlsf",
  "vts-board",
@@ -505,11 +505,11 @@ dependencies = [
 
 [[package]]
 name = "vts-sd"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "vts-session"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64",
  "vts-core",
@@ -521,7 +521,7 @@ dependencies = [
 
 [[package]]
 name = "vts-setup"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "vts-core",
  "vts-crypto",
@@ -540,7 +540,7 @@ dependencies = [
 
 [[package]]
 name = "vts-term"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "vts-alacritty",
  "vts-core",
@@ -548,7 +548,7 @@ dependencies = [
 
 [[package]]
 name = "vts-usb"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "vts-core",
 ]
