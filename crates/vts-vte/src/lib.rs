@@ -719,9 +719,9 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
     /// Handle only the first character, and return its length: the caller reads the others
     /// again.
     ///
-    /// Modified for VTS1176: upstream counted a second character that was complete in
-    /// `partial_utf8` as used, so it was lost (alacritty/vte issue 159), and it printed C1
-    /// controls that came in two parts (issue 156).
+    /// Modified for VTS1176: 0.15.0 counted a second character that was complete in
+    /// `partial_utf8` as used, so it was lost, and it printed C1 controls that came in two
+    /// parts. Upstream has fixed both since (commit 80d98771, 28 Nov 2026, not released yet).
     #[inline]
     fn first_dispatch<P: Perform>(performer: &mut P, text: &str) -> usize {
         let len = text.chars().next().map_or(0, char::len_utf8);
