@@ -19,12 +19,13 @@
 
 use core::alloc::{GlobalAlloc, Layout};
 use core::cell::UnsafeCell;
-use core::ptr::NonNull;
+use core::ptr::{NonNull, read_volatile, write_volatile};
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use rlsf::Tlsf;
 use vts_board::heaprange::{around, heap_region};
 use vts_board::mmu::PAGE;
+use vts_board::ramsample::{self, Bad};
 
 use crate::{cpu, note};
 
@@ -185,6 +186,25 @@ pub fn clear(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> usiz
     // Out of the cache, so that it is gone from the RAM too.
     cpu::clean_whole_dcache();
     cleared
+}
+
+/// Is the RAM that the heap gets in order? A quick look (`vts_board::ramsample`), after
+/// [`clear`] and before [`init`]. Returns how many samples were taken.
+pub fn sample(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> Result<usize, Bad> {
+    let ram_end = arm_ram_end.map_or(0, |end| (end as usize).min(crate::fdt::RAM_END));
+    let Some((start, end)) = heap_region(START, ram_end, PAGE as usize, reserved) else {
+        return Ok(0);
+    };
+    ramsample::test(
+        start,
+        end,
+        // SAFETY (both): mapped RAM that nothing uses yet (see `init`), word aligned.
+        |at, word| {
+            unsafe { write_volatile(at as *mut u32, word) };
+            cpu::clean_dcache(at, 4);
+        },
+        |at| unsafe { read_volatile(at as *const u32) },
+    )
 }
 
 /// Give the heap its memory: from [`START`] to `arm_ram_end`, clear of

@@ -122,6 +122,9 @@ On a real Pi 1, copy `target/kernel.img` and `boot/config.txt` to the FAT boot
 partition next to the Raspberry Pi firmware (`bootcode.bin`, `start.elf`,
 `fixup.dat`). The serial console is on GPIO 14/15 at 115200 8N1.
 
+After power-on the terminal checks its parts and ends with "VTS1176 OK", or with a line for
+each problem, such as a missing keyboard or network cable.
+
 Print Screen (F13 on Apple keyboards) or Ctrl+Shift+F3 opens the setup menu at any time:
 host and user, language, keyboard layouts, font, rotation, colours, and a fixed network
 address. It saves them to `terminal.toml` on the same partition. The file can be written by
