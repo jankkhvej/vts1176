@@ -33,7 +33,7 @@ pub fn clean_dcache(start: usize, len: usize) {
         // SAFETY: CP15 c7,c10,1 cleans one line by address. It changes no
         // data as seen by the CPU.
         unsafe {
-            asm!("mcr p15, 0, {0}, c7, c10, 1", in(reg) line, options(nostack, preserves_flags))
+            asm!("mcr p15, 0, {0}, c7, c10, 1", in(reg) line, options(nostack, preserves_flags));
         }
     }
     dsb();
@@ -52,7 +52,7 @@ pub unsafe fn invalidate_dcache(start: usize, len: usize) {
         // SAFETY: CP15 c7,c6,1 invalidates one line by address. The caller
         // owns whole lines (see above), so no other data is discarded.
         unsafe {
-            asm!("mcr p15, 0, {0}, c7, c6, 1", in(reg) line, options(nostack, preserves_flags))
+            asm!("mcr p15, 0, {0}, c7, c6, 1", in(reg) line, options(nostack, preserves_flags));
         }
     }
     dsb();
@@ -96,7 +96,7 @@ pub unsafe fn copy_bursts(dst: *mut u8, src: *const u8, len: usize) {
                 out("r0") _, out("r1") _, out("r2") _, out("r3") _,
                 out("r4") _, out("r5") _, out("r8") _, out("r10") _,
                 options(nostack, preserves_flags),
-            )
+            );
         }
     }
 }
@@ -130,7 +130,7 @@ pub unsafe fn clear_bursts(dst: *mut u8, len: usize) {
                 out("r2") _, out("r3") _, out("r4") _,
                 out("r5") _, out("r8") _, out("r10") _,
                 options(nostack, preserves_flags),
-            )
+            );
         }
     }
 }
@@ -149,7 +149,7 @@ pub fn auxiliary_control() -> u32 {
     let v: u32;
     // SAFETY: reading CP15 c1,c0,1 has no side effects.
     unsafe {
-        asm!("mrc p15, 0, {0}, c1, c0, 1", out(reg) v, options(nomem, nostack, preserves_flags))
+        asm!("mrc p15, 0, {0}, c1, c0, 1", out(reg) v, options(nomem, nostack, preserves_flags));
     };
     v
 }
@@ -159,7 +159,7 @@ pub fn cache_type() -> u32 {
     let v: u32;
     // SAFETY: reading CP15 c0,c0,1 has no side effects.
     unsafe {
-        asm!("mrc p15, 0, {0}, c0, c0, 1", out(reg) v, options(nomem, nostack, preserves_flags))
+        asm!("mrc p15, 0, {0}, c0, c0, 1", out(reg) v, options(nomem, nostack, preserves_flags));
     };
     v
 }
@@ -203,7 +203,7 @@ pub fn disable_irq() {
 pub fn wait_for_interrupt() {
     // SAFETY: CP15 c7,c0,4 is wait-for-interrupt. It only stalls the core.
     unsafe {
-        asm!("mcr p15, 0, {0}, c7, c0, 4", in(reg) 0u32, options(nomem, nostack, preserves_flags))
+        asm!("mcr p15, 0, {0}, c7, c0, 4", in(reg) 0u32, options(nomem, nostack, preserves_flags));
     }
 }
 

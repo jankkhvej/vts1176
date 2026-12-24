@@ -298,7 +298,7 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             let hold = hold
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(ALL_BENCH_HOLD_S);
-            pan::run(fbbench::run(fb.take(), Some(hold)), true)
+            pan::run(fbbench::run(fb.take(), Some(hold)), true);
         }
         _ => {}
     }

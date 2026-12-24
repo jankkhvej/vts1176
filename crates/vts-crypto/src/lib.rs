@@ -227,7 +227,7 @@ impl SigningKey {
                 self.expanded.0.as_ptr(),
                 len32(message),
                 message.as_ptr(),
-            )
+            );
         };
         wipe_stack::<DEEP>();
         signature
@@ -297,7 +297,7 @@ pub fn chacha20(key: &[u8; 32], nonce: &[u8; 12], counter: u32, data: &mut [u8])
     // SAFETY: `p` is `len` bytes for reading and writing; HACL* allows the
     // output to be the input. The key and nonce are 32 and 12 bytes.
     unsafe {
-        ffi::Hacl_Chacha20_chacha20_encrypt(len, p, p, key.as_ptr(), nonce.as_ptr(), counter)
+        ffi::Hacl_Chacha20_chacha20_encrypt(len, p, p, key.as_ptr(), nonce.as_ptr(), counter);
     };
     wipe_stack::<SHALLOW>();
 }
@@ -313,7 +313,7 @@ pub fn poly1305(key: &[u8; 32], message: &[u8]) -> [u8; 16] {
             message.as_ptr(),
             len32(message),
             key.as_ptr(),
-        )
+        );
     };
     wipe_stack::<SHALLOW>();
     tag

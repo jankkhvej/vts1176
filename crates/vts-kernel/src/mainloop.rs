@@ -501,7 +501,7 @@ pub fn run(
             screen.key_modes()
         };
         let pressed = input.keys(modes, in_menu, &mut idle, &mut serial, &mut |b| {
-            typed.push(b.as_bytes())
+            typed.push(b.as_bytes());
         });
         if setup.is_open() {
             typed.give(|key| setup.typed(key));

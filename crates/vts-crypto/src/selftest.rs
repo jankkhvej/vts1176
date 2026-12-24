@@ -43,7 +43,7 @@ impl Suite for Hacl {
         ed25519_verify(public, message, signature)
     }
     fn chacha20(key: &[u8; 32], nonce: &[u8; 12], counter: u32, data: &mut [u8]) {
-        chacha20(key, nonce, counter, data)
+        chacha20(key, nonce, counter, data);
     }
     fn poly1305(key: &[u8; 32], message: &[u8]) -> [u8; 16] {
         poly1305(key, message)

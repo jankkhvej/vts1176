@@ -1025,7 +1025,7 @@ impl Host {
                 self.job = Job::Wait(now + ADDRESS_RECOVERY_US, Step::AskDevice);
             }
             Step::AskDevice => {
-                self.get_descriptor(now, descriptor::DEVICE, 18, Step::DeviceDescriptor)
+                self.get_descriptor(now, descriptor::DEVICE, 18, Step::DeviceDescriptor);
             }
             Step::DeviceDescriptor => {
                 if len < 18 || self.buffer[1] != descriptor::DEVICE {
@@ -1073,7 +1073,7 @@ impl Host {
                     Step::HubDescriptor,
                 ),
                 Role::Keyboard => {
-                    self.keyboard_request(now, request::HID_SET_PROTOCOL, Step::ProtocolSet)?
+                    self.keyboard_request(now, request::HID_SET_PROTOCOL, Step::ProtocolSet)?;
                 }
                 Role::Network => self.start_net(now)?,
                 Role::Unused => self.ready(now)?,
@@ -1081,7 +1081,7 @@ impl Host {
 
             // A keyboard: boot protocol, reports only on a change.
             Step::ProtocolSet => {
-                self.keyboard_request(now, request::HID_SET_IDLE, Step::IdleSet)?
+                self.keyboard_request(now, request::HID_SET_IDLE, Step::IdleSet)?;
             }
             Step::IdleSet => self.ready(now)?,
 
@@ -1089,7 +1089,7 @@ impl Host {
             Step::EcmInterface => self.set_ecm_filter(now)?,
             Step::EcmFilter => self.ecm_ready(now)?,
             Step::ChipRead | Step::ChipWritten | Step::ChipWaited => {
-                self.chip_step(now, step, len)?
+                self.chip_step(now, step, len)?;
             }
 
             // A hub: switch its ports on.

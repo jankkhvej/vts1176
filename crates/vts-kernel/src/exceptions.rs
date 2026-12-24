@@ -36,7 +36,7 @@ pub fn init() {
             in(reg) table,
             in(reg) 0u32,
             options(nostack, preserves_flags),
-        )
+        );
     };
 }
 
@@ -160,7 +160,7 @@ fn data_fault_registers() -> (u32, u32) {
             out(reg) fsr,
             out(reg) far,
             options(nomem, nostack, preserves_flags),
-        )
+        );
     };
     (fsr, far)
 }
@@ -176,7 +176,7 @@ fn instruction_fault_registers() -> (u32, u32) {
             out(reg) fsr,
             out(reg) far,
             options(nomem, nostack, preserves_flags),
-        )
+        );
     };
     (fsr, far)
 }

@@ -133,7 +133,7 @@ impl Suite for Bsd {
                 counter.as_ptr(),
                 data.as_mut_ptr(),
                 data.len() as u32,
-            )
+            );
         }
     }
 

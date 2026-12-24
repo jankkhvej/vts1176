@@ -197,7 +197,7 @@ pub fn control_register() -> u32 {
     let v: u32;
     // SAFETY: reading CP15 c1 has no side effects.
     unsafe {
-        asm!("mrc p15, 0, {0}, c1, c0, 0", out(reg) v, options(nomem, nostack, preserves_flags))
+        asm!("mrc p15, 0, {0}, c1, c0, 0", out(reg) v, options(nomem, nostack, preserves_flags));
     };
     v
 }
