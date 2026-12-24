@@ -145,7 +145,7 @@ def normal_boot(image: pathlib.Path) -> tuple[str | None, str]:
     # wake-up interrupt.
     sleep = r"timer: 10 ms sleep took 1\d{4} us, [1-9]\d* wake-up interrupt"
     return check(text, [
-        r"mmu: on", r"memory: \d+ MB cleared in \d+ ms", r"heap: \d+ MB at 0x1001000\.\.0x[0-9a-f]+, self-test ok",
+        r"mmu: on", r"memory: \d+ MB cleared in \d+ ms", r"heap: \d+ MB at 0x1000000\.\.0x[0-9a-f]+, self-test ok",
         r"Last reset: power-on", sleep, r"watchdog: off",
         # The terminal engine check: scrollback full, nothing dropped
         # below the heap limit, a trim halves it, and all memory comes back.
@@ -967,7 +967,7 @@ def hang(image: pathlib.Path) -> tuple[str | None, str]:
     if first < 0:
         return "expect the watchdog", text
     return check(text[first:], [
-        r"VTS1176", r"Last reset: restarted while running a fault test",
+        r"VTS1176", r"Last reset: restarted while running a fault test.*\[note at 8 MB: yes, at 12 MB: yes\]",
         r"holding this screen for 8 s",
         r"fault test hang: skipped, one already ran since power-on",
         r"what the last run left in RAM is gone", MAIN_LOOP,

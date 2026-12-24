@@ -3,8 +3,8 @@
 //!
 //! The kernel keeps it in RAM that boot does not clear. After a power-on
 //! the RAM holds noise, which the magic word and check word reject; a
-//! watchdog reset leaves it in place, if the firmware does not clear the
-//! RAM (still to be confirmed on the board).
+//! watchdog reset leaves it in place, except where the firmware uses the
+//! RAM while it starts (see the kernel's note.rs).
 
 /// Why the last run ended, or what it was doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

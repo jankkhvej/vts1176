@@ -75,6 +75,7 @@ use core::panic::PanicInfo;
 
 use vts_board::fault::Exception;
 use vts_board::resetnote::{Phase, Reason, Record};
+use vts_board::wdog;
 use vts_core::render::Rotation;
 use vts_core::settings::{self, Layouts, Problem, Problems};
 use vts_core::strings::Locale;
@@ -136,7 +137,7 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
         (timer::now() - start) / 1000
     );
     heap_check(arm_ram_end, reserved);
-    let last_reset = last_reset_line(last, found);
+    let last_reset = last_reset_line(last, found, pm_at_entry.rsts);
     let _ = write!(console::Log, "{}\r\n", last_reset.as_str());
     let _ = write!(
         console::Log,
@@ -241,7 +242,7 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             faulttest::run(name);
         }
     }
-    if ram_test {
+    if ram_test && note::boot() <= ramtest::RESTARTS {
         ramtest::run(card, arm_ram_end, reserved)
     }
     if arg("vts.run") == Some("display-test") {
@@ -418,11 +419,15 @@ fn load_seed(card: &mut sd::Card, input: &mut input::Input) {
 const ALL_BENCH_HOLD_S: u32 = 90;
 
 /// One line about how the last run ended, for the log and the screen.
-/// `found` says which copies of the note held it (see note.rs).
-fn last_reset_line(last: Option<Record>, found: note::Found) -> Line {
+/// `found` says which copies of the note held it (see note.rs), `rsts` is the reset status
+/// register as the firmware left it.
+fn last_reset_line(last: Option<Record>, found: [bool; 2], rsts: u32) -> Line {
     let mut l = Line::new();
     let Some(Record { reason, progress }) = last else {
-        let _ = write!(l, "Last reset: power-on (no note from the last run)");
+        let _ = match wdog::is_power_on(rsts) {
+            true => write!(l, "Last reset: power-on (no note from the last run)"),
+            false => write!(l, "Last reset: a restart, but its note is lost"),
+        };
         return l;
     };
     // Where the run was: "while <phase>[, step N (stage)]".
@@ -453,9 +458,11 @@ fn last_reset_line(last: Option<Record>, found: note::Found) -> Line {
     let yes_no = |b| if b { "yes" } else { "no" };
     let _ = write!(
         l,
-        " [note near kernel: {}, at 16 MB: {}]",
-        yes_no(found.near),
-        yes_no(found.high)
+        " [note at {} MB: {}, at {} MB: {}]",
+        note::COPIES[0] >> 20,
+        yes_no(found[0]),
+        note::COPIES[1] >> 20,
+        yes_no(found[1])
     );
     l
 }

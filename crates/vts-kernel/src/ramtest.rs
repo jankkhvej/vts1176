@@ -1,14 +1,14 @@
 //! What of the RAM survives a restart (`vts.run=ram-test`)?
 //!
-//! The reset note (note.rs) has to be where neither the firmware's start nor the reset
-//! itself destroys it. Two things may do that. The firmware may use the RAM while it
-//! starts. And on the BCM2835 the ARM's accesses go through the GPU's L2 cache of 128 KB
-//! by default (`disable_l2cache` in the documentation of `config.txt`), so what was written
-//! last may never have reached the RAM.
+//! The reset note (note.rs) has to be where the start of the firmware does not destroy it.
+//! And on the BCM2835 the ARM's accesses go through the GPU's L2 cache of 128 KB by default
+//! (`disable_l2cache` in the documentation of `config.txt`), so what was written last might
+//! be lost, too. (It is not: board, 24 Dec 2026, see docs/brief.md.)
 //!
 //! So each boot looks at the RAM before anything is cleared (`look`), and at its end fills
-//! all of it with a pattern and restarts the board (`run`), over and over until the power is
-//! cut. Chance decides whether the RAM is filled upwards or downwards, whether the watchdog
+//! all of it with a pattern and restarts the board (`run`). After [`RESTARTS`] restarts,
+//! counted in the note, the boot goes on to the main loop.
+//! Chance decides whether the RAM is filled upwards or downwards, whether the watchdog
 //! waits 20 ms or 2 s, and whether another display mode is set before. Eight lines of the
 //! cache (`SPOTS`) are written many times at the end, as the note is.
 
@@ -26,6 +26,9 @@ use crate::files::{Files, Who};
 use crate::sd::Card;
 use crate::{console, cpu, fdt, mmu, note, rng, timer, watchdog};
 
+/// How often the board is restarted after a power-on.
+pub const RESTARTS: u32 = 30;
+
 const LINE_WORDS: usize = cpu::CACHE_LINE / 4;
 /// Lines that are written over and over just before the restart. The kernel ends below 3 MB
 /// (checked in link.ld).
@@ -40,7 +43,7 @@ const SPOTS: [usize; 8] = [
     spot(180),
 ];
 const fn spot(mb: usize) -> usize {
-    (mb << 20) + 0x840
+    (mb << 20) + 0x1840
 }
 const SPOT_WRITES: u32 = 20_000;
 
@@ -52,12 +55,12 @@ const OTHER_MODE: u32 = 1 << 2;
 type Reserved = Option<(usize, usize)>;
 
 /// All blocks of RAM that nothing uses at the start: above the kernel and its stacks,
-/// without the note at 16 MB and a device tree.
+/// without the reset note and a device tree.
 fn blocks(ram_end: usize, reserved: Reserved) -> impl DoubleEndedIterator<Item = usize> {
     around(mmu::kernel_end() as usize, ram_end, PAGE as usize, reserved)
         .into_iter()
         .flat_map(|(from, to)| (from..to).step_by(BLOCK * 4))
-        .filter(|at| *at != note::HIGH_NOTE)
+        .filter(|at| !note::COPIES.contains(at))
 }
 
 fn ram_end(arm_ram_end: Option<u32>) -> Option<usize> {
