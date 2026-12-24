@@ -34,6 +34,11 @@ errors passed on to the sockets.
 - At most 10 answers per second of each kind to packets that anybody can send:
   echo replies, ICMP errors, ARP replies with neighbor advertisements, and TCP
   resets (`src/limit.rs`, `tests/limits.rs`).
+- All random numbers can come from a source of the user's (`Stack::with_random`).
+  Upstream has only a simple generator: two DHCP messages, which are broadcast,
+  are enough to compute all later ports, ids and sequence numbers.
+- The DNS client takes a new port for each lookup, a new id for each server, and
+  answers only from the server that was asked last.
 - No build script: the limits in `src/config.rs` are constants.
 - The tests of the parts that stay are kept, except seven tests of the whole
   stack that need raw sockets. They use the stack's own generator instead of
@@ -46,10 +51,17 @@ Bugs fixed in the code that stays:
 - With `alloc`, router advertisements could fill the memory: the tables of
   prefixes, routers, addresses and routes had no limit. They have one now. Full
   tables give up expired and deprecated entries first.
+- Any TCP reset inside the window closed the connection. One that is not exact
+  now gets a challenge ACK, and so does a SYN (RFC 5961, 3.2 and 4.2).
+- DHCP acknowledgements and refusals were taken at any time and from any server.
+  Now only while a request is out, and until T2 only from the server of the lease.
+- A neighbor solicitation for somebody else's address filled the neighbor cache.
+- "No such name" was taken from a DNS answer without looking at its question.
 - The DNS client took answers from any host that sends from port 5353.
 - A DNS answer with a malformed alias spoiled the query that is sent again.
 - A DNS query failed for good if there was no address to send it from at the moment.
 
+`tests/spoofing.rs` has the tests for packets with a false sender, and
 `tests/broken_packets.rs` sends broken and hostile packets to the whole stack.
 
 Changes to lines that stay are marked "Modified for VTS1176".

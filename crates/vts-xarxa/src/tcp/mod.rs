@@ -1246,6 +1246,13 @@ impl<'d> TcpSocketState<'d> {
                 debug!("expecting a SYN|ACK");
                 return ProcessResult::None;
             }
+            // Added for VTS1176: upstream says nothing to most of these. If the remote
+            // has restarted, it answers our ACK with an RST (RFC 5961 4.2).
+            (state, TcpControl::Syn, _) if state != State::SynReceived => {
+                debug!("SYN in a synchronized state, will send challenge ACK");
+                self.challenge_ack(now);
+                return ProcessResult::None;
+            }
             // Every packet after the initial SYN must be an acknowledgement.
             (_, _, None) => {
                 debug!("expecting an ACK");
@@ -1368,6 +1375,14 @@ impl<'d> TcpSocketState<'d> {
                         }
                     }
                 };
+
+                // Modified for VTS1176: upstream lets any RST inside the window close
+                // the connection. The real remote answers a challenge ACK with an
+                // exact one (RFC 5961 3.2).
+                if segment_in_window && repr.control == TcpControl::Rst && segment_start != window_start {
+                    self.challenge_ack(now);
+                    return ProcessResult::None;
+                }
 
                 if segment_in_window {
                     // Record the remote's FIN, unless it is old or was cut off at the
@@ -6326,7 +6341,7 @@ mod test {
 
         assert_eq!(s.state, State::Established);
 
-        // An in-window RST still resets the connection.
+        // An RST with exactly the number we wait for still resets the connection.
         send!(
             s,
             time 2000,
@@ -11101,6 +11116,26 @@ mod test {
                 ..SEND_TEMPL
             }
         );
+        // Not the number we wait for, so the remote is asked, and answers with it.
+        assert_eq!(s.state, State::Established);
+        recv!(
+            s,
+            Ok(TcpRepr {
+                seq_number: LOCAL_SEQ + 1,
+                ack_number: Some(REMOTE_SEQ + 1 + 3),
+                window_len: 61,
+                ..RECV_TEMPL
+            })
+        );
+        send!(
+            s,
+            TcpRepr {
+                control: TcpControl::Rst,
+                seq_number: REMOTE_SEQ + 1 + 3,
+                ack_number: None,
+                ..SEND_TEMPL
+            }
+        );
         // Error must be `Illegal` even if we've received a FIN,
         // because we are missing data.
         assert_eq!(s.view().recv(|_| (0, ())), Err(RecvError::InvalidState));
@@ -11172,6 +11207,26 @@ mod test {
                 control: TcpControl::Rst,
                 seq_number: REMOTE_SEQ + 1 + 9,
                 ack_number: Some(LOCAL_SEQ + 1),
+                ..SEND_TEMPL
+            }
+        );
+        // Not the number we wait for, so the remote is asked, and answers with it.
+        assert_eq!(s.state, State::Established);
+        recv!(
+            s,
+            Ok(TcpRepr {
+                seq_number: LOCAL_SEQ + 1,
+                ack_number: Some(REMOTE_SEQ + 1 + 3),
+                window_len: 61,
+                ..RECV_TEMPL
+            })
+        );
+        send!(
+            s,
+            TcpRepr {
+                control: TcpControl::Rst,
+                seq_number: REMOTE_SEQ + 1 + 3,
+                ack_number: None,
                 ..SEND_TEMPL
             }
         );
