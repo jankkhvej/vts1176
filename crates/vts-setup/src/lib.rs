@@ -16,6 +16,7 @@
 
 #![no_std]
 #![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
+#![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
 extern crate alloc;
