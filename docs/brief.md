@@ -86,7 +86,7 @@ The screen and keyboard always win: every source of outside work (network, USB, 
 | --- | --- | --- | --- | --- |
 | 1 | Keyboard input: drain key events, generate autorepeat | under 0.5 ms | 64 key events | Drop autorepeat events first; never drop a fresh press or release |
 | 2 | Render changed cells to the framebuffer | up to 8 ms | Changed spans per row (from the engine) | Skip to the newest state: intermediate states are never drawn |
-| 3 | Terminal parser: feed host output into the grid | up to 4 ms | SSH receive buffer, 64 KB | Stop reading the socket; TCP flow control slows the host down |
+| 3 | Terminal parser: feed host output into the grid | up to 4 ms | SSH receive buffer, 16 KB | Stop reading the socket; TCP flow control slows the host down |
 | 4 | Network: Ethernet frames to the TCP/IP stack, then SSH | up to 3 ms, at most 32 frames | One read of up to 8 KB; the rest waits in the LAN9512 (20 KB) | The chip drops new frames (tail drop) |
 | 5 | SD card, only while a file is read or saved | up to 1 ms | One job | The caller keeps its job and asks again later |
 | 6 | USB housekeeping: hotplug, resets, error recovery | up to 1 ms | Port event flags | Coalesce: one pending event per port |
@@ -216,6 +216,7 @@ Tested on the Mac: whole connections with a small server of the tests' own, 150,
 - The fingerprint of an unknown host key is shown as OpenSSH shows it, and only Y goes on (or the key at its place on the Ukrainian layout). A changed key blocks the connection, without a way round it (see Known hosts).
 - Texts from the host outside the session (banner, reason for the end) are shown without control characters, so they cannot draw a question of ours.
 - After a session the screen keeps its contents, the terminal's modes are reset and Enter connects again. A host that does not answer for 20 s is given up; it is asked after 10 s of silence.
+- The TCP window is 16 KB (24 Dec 2026, 64 KB before). The host may send all of it at once, and the LAN9512 keeps only 20 KB of frames until USB takes them; the rest is lost. In a capture with btop, which sends 21 KB twice a second, 10 of 349 such bursts lost their last two packets, and the host sent them again only after about 240 ms. With 16 KB, in more than three minutes of btop on the board, all 432 bursts were complete within 29 ms and no update was cut (about three a minute before); fast output still runs at 1008 KB/s.
 - 32 KB of text wait between SSH and the parser. Without them only one packet per frame got through, which was 4 KB/s with the small packets a shell sends.
 - After a slow calculation the session waits for the next frame of the main loop.
 - The texts for the user are in one table for all languages (`vts_core::strings`); a missing one does not compile. The serial log stays English.

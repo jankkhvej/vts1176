@@ -20,6 +20,7 @@ use vts_core::strings::Locale;
 use vts_crypto::random::Random;
 use vts_crypto::{Secret, SigningKey};
 use vts_session::{Session, Step, Trouble};
+use vts_usb::lan95xx::RX_FIFO;
 use xarxa::Stack;
 use xarxa::dns::{DnsClient, DnsQueryHandle, GetQueryResultError};
 use xarxa::tcp::TcpHandle;
@@ -31,8 +32,14 @@ use crate::setup::Words;
 use crate::timer;
 
 /// What the host may send before the parser has read it (brief, table of
-/// phases).
-const RECEIVE: usize = 64 * 1024;
+/// phases). All of it can come at once, faster than USB takes it, so it has to
+/// fit into the Ethernet adapter's memory together with the headers: the last
+/// packets of a burst would be lost, and the host sends them again only after
+/// a quarter of a second.
+const RECEIVE: usize = 16 * 1024;
+/// 90 bytes of headers for each 1,000 bytes of data; a host that sends much
+/// smaller packets does not send so many at once.
+const _: () = assert!(RECEIVE + RECEIVE / 1000 * 90 <= RX_FIFO);
 const SEND: usize = 16 * 1024;
 /// A host that does not answer for so long is gone. It is asked after half of
 /// it, so a dead link is noticed within about 30 s (brief, Disconnects).
