@@ -4,6 +4,11 @@
 //! Structure per the VESA EDID 1.4 layout: header at 0..8, vendor 8..10,
 //! established timings 35..38, standard timings 38..54, four 18-byte
 //! descriptors at 54, 72, 90, 108, extension count at 126.
+// The data come from outside: no index or number without a check, or a reason.
+#![cfg_attr(
+    not(test),
+    warn(clippy::cast_possible_truncation, clippy::indexing_slicing)
+)]
 
 /// The base block and each extension have this size.
 pub const BLOCK: usize = 128;
@@ -49,7 +54,8 @@ pub struct Edid {
 
 impl Edid {
     pub fn name(&self) -> &str {
-        core::str::from_utf8(&self.name[..self.name_len]).unwrap_or("?")
+        let name = self.name.get(..self.name_len).unwrap_or(b"?");
+        core::str::from_utf8(name).unwrap_or("?")
     }
 
     pub fn vendor(&self) -> &str {
@@ -92,8 +98,8 @@ pub fn read(mut block: impl FnMut(u32) -> Option<[u8; BLOCK]>) -> Option<Edid> {
         extensions: block0[126],
         modes: [None; MAX_MODES],
     };
-    for at in [54, 72, 90, 108] {
-        descriptor(&mut edid, &block0[at..at + 18]);
+    for d in block0[54..126].as_chunks().0 {
+        descriptor(&mut edid, d);
     }
     standard_timings(&mut edid, &block0[38..54]);
     established_timings(&mut edid, &block0[35..38]);
@@ -115,7 +121,7 @@ fn vendor(hi: u8, lo: u8) -> [u8; 3] {
     [letter(v >> 10), letter(v >> 5), letter(v)]
 }
 
-fn descriptor(edid: &mut Edid, d: &[u8]) {
+fn descriptor(edid: &mut Edid, d: &[u8; 18]) {
     let clock = u32::from(u16::from_le_bytes([d[0], d[1]])) * 10; // kHz
     if clock != 0 {
         if let Some(mode) = detailed(d, clock) {
@@ -126,21 +132,15 @@ fn descriptor(edid: &mut Edid, d: &[u8]) {
     match d[3] {
         0xfc => {
             // Monitor name: up to 13 bytes, ends with 0x0a, padded with spaces.
-            let text = &d[5..18];
-            let len = text.iter().position(|&b| b == 0x0a).unwrap_or(13);
-            let mut n = 0;
-            for &b in &text[..len] {
-                edid.name[n] = if b.is_ascii_graphic() || b == b' ' {
+            let text = d[5..18].split(|&b| b == 0x0a).next().unwrap_or(&[]);
+            for (to, &b) in edid.name.iter_mut().zip(text) {
+                *to = if b.is_ascii_graphic() || b == b' ' {
                     b
                 } else {
                     b'?'
                 };
-                n += 1;
             }
-            while n > 0 && edid.name[n - 1] == b' ' {
-                n -= 1;
-            }
-            edid.name_len = n;
+            edid.name_len = text.iter().rposition(|&b| b != b' ').map_or(0, |i| i + 1);
         }
         0xfd => {
             edid.v_range = Some((d[5], d[6]));
@@ -150,7 +150,7 @@ fn descriptor(edid: &mut Edid, d: &[u8]) {
     }
 }
 
-fn detailed(d: &[u8], clock_khz: u32) -> Option<Mode> {
+fn detailed(d: &[u8; 18], clock_khz: u32) -> Option<Mode> {
     let h_active = u32::from(d[2]) | ((u32::from(d[4]) & 0xf0) << 4);
     let h_blank = u32::from(d[3]) | ((u32::from(d[4]) & 0x0f) << 8);
     let v_active = u32::from(d[5]) | ((u32::from(d[7]) & 0xf0) << 4);
@@ -165,8 +165,8 @@ fn detailed(d: &[u8], clock_khz: u32) -> Option<Mode> {
     // as in the names of these modes (1080i at 50 Hz).
     let height = if interlaced { v_active * 2 } else { v_active };
     Some(Mode {
-        width: h_active as u16,
-        height: height as u16,
+        width: u16::try_from(h_active).ok()?,
+        height: u16::try_from(height).ok()?,
         // No display is that fast.
         hz: u16::try_from(hz).ok()?,
         clock_khz,
@@ -180,7 +180,7 @@ fn standard_timings(edid: &mut Edid, bytes: &[u8]) {
         if *pair == [0x01, 0x01] || pair[0] == 0 {
             continue;
         }
-        let width = (u32::from(pair[0]) + 31) * 8;
+        let width = (u16::from(pair[0]) + 31) * 8;
         let height = match pair[1] >> 6 {
             0 => width * 10 / 16,
             1 => width * 3 / 4,
@@ -188,8 +188,8 @@ fn standard_timings(edid: &mut Edid, bytes: &[u8]) {
             _ => width * 9 / 16,
         };
         edid.push(Mode {
-            width: width as u16,
-            height: height as u16,
+            width,
+            height,
             hz: u16::from(pair[1] & 0x3f) + 60,
             clock_khz: 0,
             interlaced: false,
@@ -221,7 +221,7 @@ const ESTABLISHED: [(usize, u8, u16, u16, u16); 17] = [
 
 fn established_timings(edid: &mut Edid, bytes: &[u8]) {
     for &(byte, bit, width, height, hz) in &ESTABLISHED {
-        if bytes[byte] & (1 << bit) != 0 {
+        if bytes.get(byte).is_some_and(|b| b & (1 << bit) != 0) {
             edid.push(Mode {
                 width,
                 height,
@@ -256,15 +256,13 @@ fn cea_extension(edid: &mut Edid, ext: &[u8; BLOCK]) {
     }
     let dtd_start = (ext[2] as usize).clamp(4, 127);
     // Data block collection: [4, dtd_start). Video data block = tag 2.
-    let mut at = 4;
-    while at < dtd_start {
-        let tag = ext[at] >> 5;
-        let len = (ext[at] & 0x1f) as usize;
-        if at + 1 + len > dtd_start {
+    let mut blocks = ext.get(4..dtd_start).unwrap_or(&[]);
+    while let Some((&first, rest)) = blocks.split_first() {
+        let Some((block, next)) = rest.split_at_checked((first & 0x1f).into()) else {
             break;
-        }
-        if tag == 2 {
-            for &svd in &ext[at + 1..at + 1 + len] {
+        };
+        if first >> 5 == 2 {
+            for &svd in block {
                 let vic = svd & 0x7f;
                 if let Some(&(_, w, h, hz, i)) = VICS.iter().find(|v| v.0 == vic) {
                     edid.push(Mode {
@@ -278,18 +276,16 @@ fn cea_extension(edid: &mut Edid, ext: &[u8; BLOCK]) {
                 }
             }
         }
-        at += 1 + len;
+        blocks = next;
     }
-    let mut at = dtd_start;
-    while at + 18 <= 127 {
-        let clock = u32::from(u16::from_le_bytes([ext[at], ext[at + 1]])) * 10;
+    for d in ext.get(dtd_start..127).unwrap_or(&[]).as_chunks().0 {
+        let clock = u32::from(u16::from_le_bytes([d[0], d[1]])) * 10;
         if clock == 0 {
             break;
         }
-        if let Some(mode) = detailed(&ext[at..at + 18], clock) {
+        if let Some(mode) = detailed(d, clock) {
             edid.push(mode);
         }
-        at += 18;
     }
 }
 

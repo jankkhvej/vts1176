@@ -180,6 +180,7 @@ impl<B: BlocksMut> Volume<B> {
     }
 
     /// Remove a file. A backup of it stays.
+    #[expect(clippy::indexing_slicing, reason = "`get_mut` has checked `used`")]
     pub async fn remove(&mut self, path: &str) -> Result<(), B::Error> {
         let (dir, name) = self.parent(path).await?;
         let directories = [
@@ -261,7 +262,7 @@ impl<B: BlocksMut> Volume<B> {
         let mut buf = Secret::<BLOCK>::zero();
         for part in bytes.chunks(BLOCK) {
             match self.read(&mut file, buf.expose_mut()).await {
-                Ok(len) if buf.expose()[..len] == *part => {}
+                Ok(len) if buf.expose().get(..len) == Some(part) => {}
                 Ok(_) | Err(Error::Damaged) => return Ok(false),
                 Err(e) => return Err(e),
             }
@@ -283,6 +284,7 @@ impl<B: BlocksMut> Volume<B> {
     }
 
     /// Write into free clusters.
+    #[expect(clippy::indexing_slicing, reason = "a part is a block at most")]
     async fn store(&mut self, bytes: &[u8]) -> Result<Content, B::Error> {
         let mut content = Content {
             size: u32::try_from(bytes.len()).map_err(|_| Error::Full)?,
@@ -309,6 +311,7 @@ impl<B: BlocksMut> Volume<B> {
     }
 
     /// Make an entry point to other contents, with one write.
+    #[expect(clippy::indexing_slicing, reason = "a slot is inside its block")]
     async fn point(&mut self, slot: &Slot, content: Content) -> Result<(), B::Error> {
         let mut data = *self.load(slot.block).await?;
         content.put(&mut data.as_chunks_mut::<32>().0[slot.index]);
@@ -365,6 +368,10 @@ impl<B: BlocksMut> Volume<B> {
 
     /// Make a new file. All of its entries are in one block, so that they
     /// appear with one write.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "slots are inside a block, and `is_good` names need fewer entries than one has"
+    )]
     async fn create(&mut self, dir: Dir, name: &str, content: Content) -> Result<(), B::Error> {
         let alias = self.new_alias(dir, name).await?;
         let parts = name::parts(name, &alias);
@@ -475,6 +482,10 @@ impl<B: BlocksMut> Volume<B> {
     }
 
     /// Set what comes after a cluster, in all FATs.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "an entry of the FAT is inside its block"
+    )]
     async fn link(&mut self, cluster: u32, next: u32) -> Result<(), B::Error> {
         self.first_block(cluster)?;
         let block = self.layout.fat + cluster / 128;
@@ -527,7 +538,8 @@ impl<B: BlocksMut> Volume<B> {
 fn with_suffix<'a>(name: &str, suffix: &str, buf: &'a mut [u8]) -> Option<&'a str> {
     let len = name.len() + suffix.len();
     let buf = buf.get_mut(..len)?;
-    buf[..name.len()].copy_from_slice(name.as_bytes());
-    buf[name.len()..].copy_from_slice(suffix.as_bytes());
+    let (start, end) = buf.split_at_mut(name.len());
+    start.copy_from_slice(name.as_bytes());
+    end.copy_from_slice(suffix.as_bytes());
     core::str::from_utf8(buf).ok()
 }

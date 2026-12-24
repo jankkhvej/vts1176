@@ -5,6 +5,11 @@
 //! ATAG list format: a sequence of tags, each starting with two u32 words
 //! (size in words including the header, tag id). ATAG_CORE starts the list,
 //! ATAG_NONE (size 0) ends it, ATAG_CMDLINE holds a NUL-terminated string.
+// The data come from outside: no index or number without a check, or a reason.
+#![cfg_attr(
+    not(test),
+    warn(clippy::cast_possible_truncation, clippy::indexing_slicing)
+)]
 
 const ATAG_NONE: u32 = 0;
 const ATAG_CORE: u32 = 0x5441_0001;
@@ -30,8 +35,8 @@ pub fn cmdline(memory: &[u8]) -> Option<&str> {
         // A size below 2 does not even cover the header.
         let body = whole.get(8..)?;
         if tag == ATAG_CMDLINE {
-            let len = body.iter().position(|&b| b == 0).unwrap_or(body.len());
-            return core::str::from_utf8(&body[..len]).ok();
+            let line = body.split(|&b| b == 0).next()?;
+            return core::str::from_utf8(line).ok();
         }
         rest = next;
     }

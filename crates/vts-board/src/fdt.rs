@@ -2,6 +2,11 @@
 //! holds the kernel command line when the firmware passes a device tree
 //! instead of ATAGS. Format per the Devicetree Specification, chapter 5
 //! (big-endian header and structure block of tokens).
+// The data come from outside: no index or number without a check, or a reason.
+#![cfg_attr(
+    not(test),
+    warn(clippy::cast_possible_truncation, clippy::indexing_slicing)
+)]
 
 const MAGIC: u32 = 0xd00d_feed;
 const FDT_BEGIN_NODE: u32 = 1;
@@ -14,20 +19,20 @@ const MAX_SIZE: usize = 1 << 20;
 
 /// The size of the device tree with this header, if it is one.
 pub fn size(header: &[u8; HEADER]) -> Option<usize> {
-    let total = word(header, 4)?;
-    (word(header, 0)? == MAGIC as usize && total <= MAX_SIZE).then_some(total)
+    let total = word(header, 4)? as usize;
+    (word(header, 0)? == MAGIC && total <= MAX_SIZE).then_some(total)
 }
 
 /// `/chosen/bootargs` of a whole device tree.
 pub fn bootargs(tree: &[u8]) -> Option<&str> {
-    let strings = tree.get(word(tree, 12)?..)?;
-    let mut at = word(tree, 8)?;
+    let strings = tree.get(word(tree, 12)? as usize..)?;
+    let mut at = word(tree, 8)? as usize;
     let mut depth = 0u32;
     let mut in_chosen = false;
     // Each step goes on by a word at least.
     while let Some(token) = word(tree, at) {
         at += 4;
-        match token as u32 {
+        match token {
             FDT_BEGIN_NODE => {
                 let name = text(tree.get(at..)?)?;
                 at = (at + name.len() + 1).next_multiple_of(4);
@@ -39,11 +44,11 @@ pub fn bootargs(tree: &[u8]) -> Option<&str> {
                 in_chosen = false;
             }
             FDT_PROP => {
-                let (len, name) = (word(tree, at)?, word(tree, at + 4)?);
+                let len = word(tree, at)? as usize;
+                let name = word(tree, at + 4)? as usize;
                 let value = tree.get(at + 8..)?.get(..len)?;
                 if in_chosen && text(strings.get(name..)?)? == b"bootargs" {
-                    let end = value.iter().position(|&b| b == 0).unwrap_or(len);
-                    return core::str::from_utf8(&value[..end]).ok();
+                    return core::str::from_utf8(value.split(|&b| b == 0).next()?).ok();
                 }
                 at = (at + 8 + len).next_multiple_of(4);
             }
@@ -55,14 +60,14 @@ pub fn bootargs(tree: &[u8]) -> Option<&str> {
     None
 }
 
-fn word(tree: &[u8], at: usize) -> Option<usize> {
+fn word(tree: &[u8], at: usize) -> Option<u32> {
     let bytes = tree.get(at..)?.first_chunk()?;
-    Some(u32::from_be_bytes(*bytes) as usize)
+    Some(u32::from_be_bytes(*bytes))
 }
 
 /// What comes before the NUL.
 fn text(bytes: &[u8]) -> Option<&[u8]> {
-    Some(&bytes[..bytes.iter().position(|&b| b == 0)?])
+    bytes.get(..bytes.iter().position(|&b| b == 0)?)
 }
 
 #[cfg(test)]

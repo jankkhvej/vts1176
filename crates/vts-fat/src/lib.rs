@@ -27,6 +27,11 @@
 //! Written from Microsoft's "FAT32 File System Specification", version 1.03.
 
 #![no_std]
+// The data come from outside: no index or number without a check, or a reason.
+#![cfg_attr(
+    not(test),
+    warn(clippy::cast_possible_truncation, clippy::indexing_slicing)
+)]
 #![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
 #![forbid(unsafe_code)]
 
@@ -43,7 +48,8 @@ pub use write::BlocksMut;
 use vts_crypto::Secret;
 
 /// Bytes in a block of the disk, and in a sector of the volumes we read.
-pub const BLOCK: usize = 512;
+pub const BLOCK: usize = BLOCK_BYTES as usize;
+const BLOCK_BYTES: u32 = 512;
 /// How often the block in memory is used before the caller gets a turn. On a
 /// damaged volume a chain can run in a circle within one block for long.
 const HITS: u32 = 256;
@@ -151,7 +157,8 @@ struct Place {
 }
 
 /// Entries in a block.
-const PER_BLOCK: usize = BLOCK / 32;
+const PER_BLOCK: usize = ENTRIES as usize;
+const ENTRIES: u32 = BLOCK_BYTES / 32;
 
 /// An open file and the place in it. After the file was saved or removed
 /// this is of no use any more.
@@ -198,9 +205,9 @@ impl<B: Blocks> Volume<B> {
         let whole = layout(&block, 0..count);
         // Four entries of 16 bytes: the type at 4, first block at 8, size at 12.
         let mut problem = None;
-        for at in (446..510).step_by(16) {
-            let (first, size) = (long(&block, at + 8), long(&block, at + 12));
-            if !matches!(block[at + 4], 0x0b | 0x0c) {
+        for entry in block[446..510].as_chunks::<16>().0 {
+            let (first, size) = (long(entry, 8), long(entry, 12));
+            if !matches!(entry[4], 0x0b | 0x0c) {
                 continue;
             }
             let found = match first.checked_add(size) {
@@ -245,7 +252,7 @@ impl<B: Blocks> Volume<B> {
     }
 
     pub fn cluster_bytes(&self) -> u32 {
-        self.layout.blocks_per_cluster * BLOCK as u32
+        self.layout.blocks_per_cluster * BLOCK_BYTES
     }
 
     pub fn root(&self) -> Dir {
@@ -350,6 +357,14 @@ impl<B: Blocks> Volume<B> {
 
     /// Read on in a file until `buf` is full or the file ends; returns how much it
     /// was, 0 at the end.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "`total` and `skip` are limited where they are made"
+    )]
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a part is no longer than what is left of the file"
+    )]
     pub async fn read(&mut self, file: &mut File, buf: &mut [u8]) -> Result<usize, B::Error> {
         // Larger than the volume: not a file that can be there.
         if u64::from(file.size) > u64::from(self.size()) * BLOCK as u64 {
@@ -364,7 +379,7 @@ impl<B: Blocks> Volume<B> {
             if in_cluster == 0 && at.pos != 0 {
                 at.cluster = self.after(at.cluster).await?.ok_or(Error::Damaged)?;
             }
-            let first = self.first_block(at.cluster)? + in_cluster / BLOCK as u32;
+            let first = self.first_block(at.cluster)? + in_cluster / BLOCK_BYTES;
             let skip = in_cluster as usize % BLOCK;
             let part = if skip == 0 && rest.len() >= BLOCK {
                 // Whole blocks go straight to the caller, up to a cluster.
@@ -387,6 +402,7 @@ impl<B: Blocks> Volume<B> {
     }
 
     /// The next entry of a directory, used or not. `None` at its end.
+    #[expect(clippy::indexing_slicing, reason = "the index is a remainder")]
     async fn raw_entry(&mut self, at: &mut Dir) -> Result<Option<Slot>, B::Error> {
         if at.done {
             return Ok(None);
@@ -403,7 +419,7 @@ impl<B: Blocks> Volume<B> {
         if at.seen == MAX_ENTRIES {
             return Err(Error::Damaged);
         }
-        let block = self.first_block(at.cluster)? + at.entry / PER_BLOCK as u32;
+        let block = self.first_block(at.cluster)? + at.entry / ENTRIES;
         let index = at.entry as usize % PER_BLOCK;
         let raw = self.load(block).await?.as_chunks::<32>().0[index];
         at.entry += 1;
@@ -412,7 +428,7 @@ impl<B: Blocks> Volume<B> {
     }
 
     fn entries_per_cluster(&self) -> u32 {
-        self.layout.blocks_per_cluster * PER_BLOCK as u32
+        self.layout.blocks_per_cluster * ENTRIES
     }
 
     /// The cluster after this one in its chain, `None` after the last one.
@@ -557,10 +573,15 @@ fn has_signature(block: &[u8; BLOCK]) -> bool {
 }
 
 /// Numbers are little-endian. The callers' offsets are inside the block.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "constant offsets, or places in a FAT below 128"
+)]
 fn short(b: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([b[at], b[at + 1]])
 }
 
+#[expect(clippy::indexing_slicing, reason = "as in `short`")]
 fn long(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]])
 }
