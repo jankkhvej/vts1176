@@ -692,7 +692,20 @@ mod tests {
         assert_eq!(enc(usage::KEY_1, SHIFT).as_bytes(), b"!");
         assert_eq!(enc(usage::KEY_0, 0).as_bytes(), b"0");
         assert_eq!(enc(usage::GRAVE, SHIFT).as_bytes(), b"~");
-        assert_eq!(enc(usage::KP_1 + 4, 0).as_bytes(), b"5");
+        let keypad = [
+            (usage::KP_SLASH, "/"),
+            (usage::KP_ASTERISK, "*"),
+            (usage::KP_MINUS, "-"),
+            (usage::KP_PLUS, "+"),
+            (usage::KP_1, "1"),
+            (usage::KP_1 + 4, "5"),
+            (usage::KP_9, "9"),
+            (usage::KP_0, "0"),
+            (usage::KP_PERIOD, "."),
+        ];
+        for (key, text) in keypad {
+            assert_eq!(enc(key, 0).as_bytes(), text.as_bytes());
+        }
     }
 
     #[test]
@@ -713,12 +726,15 @@ mod tests {
         assert_eq!(enc(usage::A + 1, ALT).as_bytes(), b"\x1bb");
         assert_eq!(enc(usage::BACKSPACE, 0).as_bytes(), b"\x7f");
         assert_eq!(enc(usage::ENTER, 0).as_bytes(), b"\r");
+        assert_eq!(enc(usage::ESCAPE, 0).as_bytes(), b"\x1b");
+        assert_eq!(enc(usage::TAB, 0).as_bytes(), b"\t");
         assert_eq!(enc(usage::TAB, SHIFT).as_bytes(), b"\x1b[Z");
     }
 
     #[test]
     fn cursor_keys_follow_decckm_and_modifiers() {
         assert_eq!(enc(usage::UP, 0).as_bytes(), b"\x1b[A");
+        assert_eq!(enc(usage::DOWN, 0).as_bytes(), b"\x1b[B");
         let app = KeyModes {
             app_cursor: true,
             ..KeyModes::default()
@@ -754,7 +770,9 @@ mod tests {
             enc(usage::F12, SHIFT | ALT | CTRL).as_bytes(),
             b"\x1b[24;8~"
         );
+        assert_eq!(enc(usage::INSERT, 0).as_bytes(), b"\x1b[2~");
         assert_eq!(enc(usage::DELETE, 0).as_bytes(), b"\x1b[3~");
+        assert_eq!(enc(usage::PAGE_UP, 0).as_bytes(), b"\x1b[5~");
         assert_eq!(enc(usage::PAGE_DOWN, 0).as_bytes(), b"\x1b[6~");
     }
 
@@ -1076,6 +1094,35 @@ mod tests {
         };
         r.on_event(&release, late + 2);
         assert_eq!(r.poll(late + REPEAT_INTERVAL_US * 2), None);
+    }
+
+    #[test]
+    fn a_stopped_key_does_not_repeat() {
+        let mut r = Autorepeat::default();
+        r.on_event(&press(usage::A, 0), 0);
+        assert!(r.poll(REPEAT_DELAY_US).is_some());
+        r.stop();
+        assert_eq!(r.poll(REPEAT_DELAY_US + REPEAT_INTERVAL_US), None);
+    }
+
+    #[test]
+    fn a_repeat_types_unless_the_key_switches_layouts() {
+        let m = KeyModes::default();
+        for (switch, key, mods) in [
+            (SwitchKey::GuiSpace, usage::SPACE, GUI),
+            (SwitchKey::CapsLock, usage::CAPS_LOCK, 0),
+        ] {
+            let mut e = KeyEncoder::new(&[Layout::Us, Layout::Ukrainian], switch);
+            // The repeat of a key that was held before the switch key was chosen.
+            assert!(e.encode_repeat(&press(key, mods), m).is_empty());
+            assert_eq!(e.layout(), Layout::Us);
+            assert_eq!(e.encode_repeat(&press(usage::A, 0), m).as_bytes(), b"a");
+            assert_eq!(e.encode_repeat(&press(usage::SPACE, 0), m).as_bytes(), b" ");
+        }
+        for switch in [SwitchKey::CtrlShift, SwitchKey::AltShift] {
+            let mut e = KeyEncoder::new(&[Layout::Us, Layout::Ukrainian], switch);
+            assert_eq!(e.encode_repeat(&press(usage::A, SHIFT), m).as_bytes(), b"A");
+        }
     }
 
     #[test]

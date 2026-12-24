@@ -184,6 +184,8 @@ mod tests {
         assert_eq!(control(Irq::Gpu(3), true), (reg::ENABLE_1, 1 << 3));
         assert_eq!(control(Irq::Gpu(57), true), (reg::ENABLE_2, 1 << 25));
         assert_eq!(control(Irq::Gpu(9), false), (reg::DISABLE_1, 1 << 9));
+        assert_eq!(control(Irq::Gpu(57), false), (reg::DISABLE_2, 1 << 25));
+        assert_eq!(control(Irq::Arm(1), true), (reg::ENABLE_BASIC, 1 << 1));
         assert_eq!(control(Irq::Arm(0), false), (reg::DISABLE_BASIC, 1));
     }
 }

@@ -709,6 +709,73 @@ fn trouble_on_the_way() {
     }
 }
 
+/// Whatever the host refuses, the user reads why, and can try again.
+#[test]
+fn what_the_host_refuses() {
+    let s = Locale::EnUs.strings();
+    let refused = Packet::ChannelOpenFailure(ChannelOpenFailure {
+        num: 0,
+        reason: 1,
+        desc: BinString(b"too\x1b many"),
+        lang: BinString(b""),
+    });
+    let refused = sunset::sshwire::encode(&refused).unwrap();
+    let expired = [&[60][..], &[0, 0, 0, 3], b"old", &[0; 4]].concat();
+    for (kind, answer, texts) in [
+        (
+            91,
+            refused,
+            ["The host says:\r\n| too? many\r\n", s.no_session],
+        ),
+        // The shell: its request is the only one that wants an answer.
+        (99, vec![100, 0, 0, 0, 0], ["", s.no_session]),
+        (52, expired, ["", s.password_expired]),
+    ] {
+        let mut user = User::new(Locale::EnUs, None);
+        user.server.tamper = Box::new(move |p| vec![if p[0] == kind { answer.clone() } else { p }]);
+        user.run();
+        user.types("y");
+        user.types("right\r");
+        user.sees(texts[0]);
+        user.sees(texts[1]);
+        assert!(user.session.is_ended());
+        // The host was told.
+        assert_eq!(user.server.got.last().unwrap()[0], 1);
+        user.types("\r");
+        assert!(user.session.take_reconnect());
+    }
+}
+
+#[test]
+fn another_host_key_during_the_session() {
+    let mut user = at_the_shell();
+    user.server.host = SigningKey::from_seed(&[9; 32]);
+    user.server.start_kex();
+    user.screen.clear();
+    user.run();
+    user.sees(Locale::EnUs.strings().host_key_changed);
+    assert!(user.session.is_ended());
+}
+
+#[test]
+fn a_shell_ended_by_a_signal() {
+    let mut user = at_the_shell();
+    user.server.send(ChannelRequest {
+        num: 0,
+        want_reply: false,
+        req: ChannelReqType::ExitSignal(ExitSignal {
+            signal: "KILL",
+            core: false,
+            error: BinString(b""),
+            lang: BinString(b""),
+        }),
+    });
+    user.server.send(ChannelClose { num: 0 });
+    user.run();
+    user.sees("The session has ended.");
+    assert!(user.log.contains("shell ended, signal KILL\n"));
+}
+
 #[test]
 fn a_host_that_is_not_ssh() {
     let mut user = User::new(Locale::EnUs, None);
