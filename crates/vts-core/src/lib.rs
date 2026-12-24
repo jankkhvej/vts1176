@@ -13,6 +13,7 @@
 #[cfg(any(feature = "pack", test))]
 extern crate alloc;
 
+pub mod bell;
 pub mod font;
 pub mod keyboard;
 pub mod layout;
@@ -38,6 +39,15 @@ pub struct Rgb {
 }
 
 impl Rgb {
+    /// Every bit the other way: as far from this colour as another can be.
+    pub const fn inverse(self) -> Rgb {
+        Rgb {
+            r: !self.r,
+            g: !self.g,
+            b: !self.b,
+        }
+    }
+
     /// As a 16-bit RGB565 pixel (the Pi's framebuffer format): the top 5,
     /// 6 and 5 bits of red, green and blue.
     pub const fn rgb565(self) -> u16 {

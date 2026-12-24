@@ -32,6 +32,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use vts_board::phases::PhaseStats;
 use vts_board::resetnote::{Phase, Reason};
 use vts_board::timerq::TimerQueue;
+use vts_core::bell::Bell;
 use vts_core::keyboard::KeyModes;
 use vts_core::render::{self, Fonts, GLYPH_SLOTS, Glyph, Renderer, Rotation};
 use vts_core::screen::Screen;
@@ -454,6 +455,7 @@ pub fn run(
     let mut full_pending = true;
     let mut next_render = start;
     let mut render_done = true;
+    let mut bell = Bell::default();
     let mut next_frame = start;
     // When the session began to wait for the network, and whether the menu is open for that.
     let mut offline: Option<u64> = None;
@@ -512,6 +514,9 @@ pub fn run(
                 RENDER_BUDGET_US + PARSER_BUDGET_US
             };
             let deadline = frame_start + u64::from(budget);
+            if render_done {
+                picture.renderer.set_flash(bell.is_on(frame_start));
+            }
             let mut shown = input.over(match setup.screen() {
                 Some(menu) => menu,
                 None => &mut screen,
@@ -536,6 +541,9 @@ pub fn run(
                 drawing_us += took;
             }
             render_done = out.done;
+            if out.done && !out.waiting {
+                bell.drawn(timer::now());
+            }
             if out.done {
                 if out.drew {
                     if let Some(test) = &mut key_test {
@@ -626,6 +634,9 @@ pub fn run(
             line_no = line_no.wrapping_add(1);
             dropped_lines += memory::feed(&mut screen, &slice[..len], limit, in_use);
             win.bytes += len;
+        }
+        if screen.take_bell() {
+            bell.ring(timer::now());
         }
         // Answers to the host's questions; the demo asks none.
         loop {
@@ -775,6 +786,7 @@ pub fn run(
                             full_redraw_us,
                             dropped_lines,
                             timer_overflows,
+                            bell.flashes,
                             input.keyboards(),
                         );
                         input.log_network(&mut serial);
@@ -937,6 +949,7 @@ impl Typed {
                 b'\r' => screen.feed(b"\r\n"),
                 b'\t' => screen.feed(b"\t"),
                 0x7f => screen.feed(b"\x08 \x08"),
+                0x07 => screen.feed(b"^G\x07"),
                 0..0x20 => screen.feed(&[b'^', b + 0x40]),
                 _ => screen.feed(&[b]),
             }
@@ -1084,13 +1097,14 @@ fn log(
     full_us: u32,
     dropped_lines: usize,
     timer_overflows: u32,
+    flashes: u32,
     keyboards: usize,
 ) {
     let (r, p, f) = (&w.render, &w.parser, &w.frame);
     let log_drops = out.dropped;
     let _ = write!(
         out,
-        "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames); frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {keyboards} keyboard(s), {} usb interrupts; network avg {} max {} us ({} overruns); heap {} KB, {} lines trimmed, {} timer overflows, {log_drops} log drops\r\n",
+        "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames); frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {keyboards} keyboard(s), {} usb interrupts; network avg {} max {} us ({} overruns); heap {} KB, {} lines trimmed, {flashes} flashes, {} timer overflows, {log_drops} log drops\r\n",
         r.average_us(),
         r.max_us,
         r.runs,

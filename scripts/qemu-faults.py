@@ -17,8 +17,8 @@ goes from the bench through one pass of the pan test (pan.rs) to the main
 loop. `vts.run=ram-test` (ramtest.rs) must find the RAM after its restarts as it left it. Two runs type on a USB keyboard (input.rs, usb.rs) through QEMU's
 monitor, one of them behind a hub and with a keyboard unplugged and plugged
 in again. One run has a USB network adapter (net.rs) next to a keyboard and
-gets an address, a name and pings from a network of ours (qemu_lan.py), and
-two log in to an sshd on this computer (ssh.rs, qemu_ssh.py). Four have an
+gets an address, a name and pings from a network of ours (qemu_lan.py), one looks at the
+screen while the bell rings, and two log in to an sshd on this computer (ssh.rs, qemu_ssh.py). Four have an
 SD card (sd.rs), one of them with a FAT32 volume made by macOS. Two more save files on
 such a card from the main loop (files.rs) while keys are typed; one is stopped
 while it does and the other loses its card. Two read their settings from one: a
@@ -226,6 +226,36 @@ def usb_keyboard_on_root(image: pathlib.Path) -> tuple[str | None, str]:
         r"keyboard: layout ua",
         IN_TIME + r".*usb and keys .*\(0 overruns\), 1 keyboard\(s\)",
     ]), text
+
+
+def visual_bell(image: pathlib.Path) -> tuple[str | None, str]:
+    """Ctrl+G rings the bell when there is no host. Three in a row are one flash. After it the
+    page on the screen is dark again, and the other one still has the bright picture. (QEMU's
+    own pictures of the screen come too late to show the flash.)"""
+    with tempfile.TemporaryDirectory() as tmp:
+        dump = pathlib.Path(tmp, "pages")
+        text = boot(
+            image, "vts.keylog=on vts.run=demo vts.mode=hello", "nothing", timeout_s=30,
+            options=("-device", "usb-kbd,usb_version=2,port=1"),
+            then=(
+                ("speed: keyboard", "sendkey ctrl-g 1\n" * 3),
+                *[("key: 0x0a down", "")] * 3,
+                (" flashes", f'pmemsave 0x1c100000 {3840 * 480 * 2} "{dump}"\nquit'),
+            ),
+        )
+        missing = check(text, [
+            r"got 3840x480 at 0x1c100000, window 640x480", r"key: 0x0a down", r"main loop: .* 1 flashes",
+        ])
+        if missing:
+            return missing, text
+        pixels = dump.read_bytes()
+    # The pages lie side by side.
+    line = 3840 * 2
+    pages = [b"".join(pixels[y + at:y + at + line // 2] for y in range(0, len(pixels), line)) for at in (0, line // 2)]
+    bright = [page.count(b"\xff") / len(page) for page in pages]
+    if not (min(bright) < 0.1 and max(bright) > 0.3):
+        return f"a dark and a bright page, got {bright}", text
+    return None, text
 
 
 def usb_network(image: pathlib.Path) -> tuple[str | None, str]:
@@ -1007,6 +1037,7 @@ def main() -> int:
         ("cryptography (vts.run=crypto-bench)", lambda: crypto_bench(image)),
         ("scrolling while a key is worked on (vts.run=key-test)", lambda: key_test(image)),
         ("USB keyboard behind a hub", lambda: usb_keyboard(image)),
+        ("visual bell", lambda: visual_bell(image)),
         ("USB network adapter and keyboard", lambda: usb_network(image)),
         ("SSH session with sshd", lambda: ssh_session(image)),
         ("settings from terminal.toml, with sshd", lambda: settings_file(image)),

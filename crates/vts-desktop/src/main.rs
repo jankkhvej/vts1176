@@ -35,6 +35,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+use vts_core::bell::Bell;
 use vts_core::font::{PackedFont, pack_bdf};
 use vts_core::keyboard::{Autorepeat, KeyEncoder, KeyModes, Layout, SwitchKey};
 use vts_core::layoutbar::LayoutBar;
@@ -236,6 +237,7 @@ fn run(opts: Options) -> Result<(), String> {
     let mut screen = Alacritty::new(cols, rows, cell_px);
     let mut encoder = KeyEncoder::new(&opts.layouts, opts.switch);
     let mut bar = LayoutBar::default();
+    let mut bell = Bell::default();
     let mut shown_layout = None;
     let mut repeat = Autorepeat::default();
     let mut send: Vec<u8> = Vec::with_capacity(SEND_BUFFER);
@@ -281,9 +283,11 @@ fn run(opts: Options) -> Result<(), String> {
         }
 
         // 2. Render changed cells.
+        renderer.set_flash(bell.is_on(now_us));
         if renderer.render(&mut bar.over(&mut screen), &mut desktop, now_us) {
             desktop.present();
         }
+        bell.drawn(now_us);
 
         // 3. Parser: host output into the screen, within its budget.
         let parse_start = Instant::now();
@@ -292,6 +296,9 @@ fn run(opts: Options) -> Result<(), String> {
                 Ok(0) => break,
                 Ok(n) => {
                     screen.feed(&buf[..n]);
+                    if screen.take_bell() {
+                        bell.ring(now_us);
+                    }
                     // Answers to host queries go out with the key bytes.
                     let n = screen.take_reply(&mut buf);
                     queue(&mut send, &buf[..n], &mut dropped_send);
