@@ -53,6 +53,7 @@ pub enum Problem {
     OtherType,
     /// Encrypted in a way the terminal does not know.
     OtherCipher,
+    /// The key does not open with this passphrase.
     WrongPassphrase,
 }
 
@@ -120,6 +121,7 @@ impl<'a> Reader<'a> {
 pub enum KeyFile {
     /// It had no passphrase.
     Open(Arc<SigningKey>),
+    /// It needs its passphrase first.
     Locked(Locked),
 }
 
@@ -134,6 +136,7 @@ pub struct Locked {
 }
 
 impl Locked {
+    /// The public key, which is not encrypted.
     pub fn public(&self) -> &[u8; 32] {
         &self.public
     }
@@ -257,6 +260,7 @@ fn secret_part(bytes: &[u8], public: &[u8; 32]) -> Result<Arc<SigningKey>, Probl
 pub struct Lock<'a> {
     /// What bcrypt has made of the passphrase, with this salt and [`ROUNDS`].
     pub keys: &'a Secret<64>,
+    /// Random bytes, new for each file.
     pub salt: &'a [u8; MAX_SALT],
 }
 

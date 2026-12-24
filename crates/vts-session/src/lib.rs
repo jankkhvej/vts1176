@@ -17,6 +17,7 @@
     warn(clippy::cast_possible_truncation, clippy::indexing_slicing)
 )]
 #![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
+#![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
 extern crate alloc;
@@ -115,6 +116,7 @@ enum State {
 pub enum Step {
     /// Nothing to do before there is input, a key, or the text is read.
     Idle,
+    /// Something was done, and there may be more.
     Again,
     /// A slow calculation: call again in the next frame.
     Slow,
@@ -127,12 +129,17 @@ pub enum Step {
 pub enum Trouble {
     /// Nobody has said which host.
     NoHost,
+    /// The name server does not know the host.
     NoSuchName,
+    /// The host does not answer, or refuses the connection.
     NoAnswer,
+    /// The connection was there and broke.
     Lost,
+    /// The random number generator does not work, so there can be no keys.
     NoRandom,
 }
 
+/// A connection from the first message to the last, and what is asked and said around it.
 pub struct Session {
     strings: &'static Strings,
     locale: Locale,
@@ -182,6 +189,8 @@ pub struct Session {
 }
 
 impl Session {
+    /// A session for the user's name, the host with its port, and a screen of so many
+    /// columns and rows. It has no connection yet.
     pub fn new(
         locale: Locale,
         user: &str,
@@ -276,6 +285,7 @@ impl Session {
         self.end(&self.describe(trouble));
     }
 
+    /// The trouble in words, for the user.
     pub fn describe(&self, trouble: Trouble) -> String {
         let s = self.strings;
         match trouble {
@@ -292,6 +302,7 @@ impl Session {
         self.reconnect |= self.is_ended();
     }
 
+    /// There is a key to log in with, already unlocked.
     pub fn has_key(&self) -> bool {
         self.key.is_some()
     }
@@ -305,6 +316,7 @@ impl Session {
         true
     }
 
+    /// The session is over, and Enter starts a new one.
     pub fn is_ended(&self) -> bool {
         self.state == State::Ended
     }
@@ -332,6 +344,7 @@ impl Session {
         self.runner.as_ref().map_or(&[], |r| r.output())
     }
 
+    /// So many bytes of [`output`](Self::output) were sent.
     pub fn consume_output(&mut self, len: usize) {
         if let Some(runner) = &mut self.runner {
             runner.consume_output(len);
@@ -357,6 +370,7 @@ impl Session {
         self.text.get(self.text_read..).unwrap_or(&[])
     }
 
+    /// So many bytes of [`text`](Self::text) were shown.
     pub fn consume_text(&mut self, len: usize) {
         self.text_read += len.min(self.text().len());
         // What is left moves only when it is the smaller part.
@@ -391,6 +405,7 @@ impl Session {
         self.dropped
     }
 
+    /// The screen has another size now. The host is told.
     pub fn resize(&mut self, cols: u16, rows: u16) {
         (self.cols, self.rows) = (cols, rows);
         if self.state == State::Shell
