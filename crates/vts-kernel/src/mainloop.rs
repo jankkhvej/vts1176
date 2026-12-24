@@ -169,6 +169,8 @@ struct Window {
     complete: u32,
     /// Frames in which host output waited for the renderer.
     waits: u32,
+    /// From when the screen changed first to when that was on the display.
+    delay: PhaseStats,
 }
 
 impl Window {
@@ -186,6 +188,7 @@ impl Window {
             bytes: core::mem::take(&mut self.bytes),
             complete: core::mem::take(&mut self.complete),
             waits: core::mem::take(&mut self.waits),
+            delay: self.delay.take_window(),
         }
     }
 }
@@ -454,6 +457,8 @@ pub fn run(
     let mut drawing_us = 0u32;
     let mut full_redraw_us = 0u32;
     let mut full_pending = true;
+    // When the oldest text came that is not on the display yet.
+    let mut fed: Option<u64> = None;
     let mut next_render = start;
     let mut render_done = true;
     let mut next_frame = start;
@@ -527,9 +532,9 @@ pub fn run(
             if out.drew {
                 picture.display.present();
             }
-            if out.waiting {
-                // The other page is still on the display: try again in the
-                // next loop frame. The parser goes on meanwhile.
+            if out.done && !out.drew {
+                // Nothing to draw, or the other page is still on the display: look again in
+                // the next loop frame, so that new text does not wait for a whole period.
                 next_render = frame_start;
             }
             let took = (timer::now() - frame_start) as u32;
@@ -544,6 +549,9 @@ pub fn run(
                         test.picture(timer::now());
                     }
                     win.complete += 1;
+                    if let Some(fed) = fed {
+                        win.delay.record((timer::now() - fed) as u32, 0);
+                    }
                     win.state.record(drawing_us, 0);
                 }
                 if full_pending && out.drew {
@@ -551,6 +559,9 @@ pub fn run(
                     full_pending = false;
                 }
                 drawing_us = 0;
+                if !out.waiting {
+                    fed = None;
+                }
             }
         }
 
@@ -562,6 +573,7 @@ pub fn run(
         let parse_start = timer::now();
         let parse_end = parse_start + u64::from(PARSER_BUDGET_US);
         let parse = render_done;
+        let bytes = win.bytes;
         if !parse {
             win.waits += 1;
         }
@@ -636,6 +648,9 @@ pub fn run(
                 break;
             }
             input.to_host(&slice[..len]);
+        }
+        if win.bytes > bytes {
+            fed = fed.or(Some(parse_start));
         }
         if parse {
             win.parser
@@ -1100,7 +1115,7 @@ fn log(
     let log_drops = out.dropped;
     let _ = write!(
         out,
-        "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames); frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {keyboards} keyboard(s), {} usb interrupts; network avg {} max {} us ({} overruns); heap {} KB, {} lines trimmed, {} timer overflows, {log_drops} log drops\r\n",
+        "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames); frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {keyboards} keyboard(s), {} usb interrupts; network avg {} max {} us ({} overruns); text on the display after avg {} max {} us; heap {} KB, {} lines trimmed, {} timer overflows, {log_drops} log drops\r\n",
         r.average_us(),
         r.max_us,
         r.runs,
@@ -1124,6 +1139,8 @@ fn log(
         w.network.average_us(),
         w.network.max_us,
         w.network.overruns,
+        w.delay.average_us(),
+        w.delay.max_us,
         in_use() >> 10,
         dropped_lines,
         timer_overflows,
