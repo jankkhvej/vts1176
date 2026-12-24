@@ -716,3 +716,46 @@ fn answers_are_taken_whole() {
     assert_eq!(s.take_reply(&mut buf), 4);
     assert_eq!(s.take_reply(&mut buf), 0);
 }
+
+/// What `take_damage` reports, as (row, left, right).
+fn spans(s: &mut Alacritty) -> Vec<(u16, u16, u16)> {
+    let mut spans = Vec::new();
+    s.take_damage(&mut |d| match d {
+        Damage::Span { row, left, right } => spans.push((row, left, right)),
+        Damage::All => panic!("only a part has changed"),
+    });
+    spans
+}
+
+/// A character over the right half of a wide one clears the left half, too.
+#[test]
+fn half_a_wide_character_is_damage() {
+    let mut s = engine(6, 1);
+    s.feed("a漢\x1b[3G".as_bytes());
+    s.take_damage(&mut |_| {});
+    s.feed(b"b");
+    assert_eq!(text(&s), ["a b"]);
+    assert_eq!(spans(&mut s), [(0, 1, 3)]);
+}
+
+#[test]
+fn erased_characters_are_damage_and_no_more() {
+    for (input, right) in [(&b"\x1b[2X"[..], 3), (b"\x1b[9X", 5), (b"\x1b[0X", 2)] {
+        let mut s = engine(6, 1);
+        s.feed(b"abcdef\x1b[3G");
+        s.take_damage(&mut |_| {});
+        s.feed(input);
+        assert_eq!(spans(&mut s), [(0, 2, right)]);
+    }
+}
+
+/// Below the scroll region the last line does not scroll: a long text goes on in its first column.
+#[test]
+fn text_that_wraps_on_the_last_line_is_damage() {
+    let mut s = engine(6, 3);
+    s.feed(b"\x1b[1;2r\x1b[3;4H");
+    s.take_damage(&mut |_| {});
+    s.feed(b"abcd");
+    assert_eq!(text(&s), ["", "", "d  abc"]);
+    assert_eq!(spans(&mut s), [(2, 0, 5)]);
+}

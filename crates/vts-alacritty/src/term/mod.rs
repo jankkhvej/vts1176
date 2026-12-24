@@ -1,8 +1,8 @@
 // Modified for VTS1176: builds without std (core and alloc only); CUU/CUD stop at the scroll
 // region margins; DECSCNM (reverse screen) is tracked as a mode; blinking text; scrollback can
 // be dropped to free memory; fixes from upstream master (keyboard mode stack, ED 1); CBT stops
-// when no tab stop is left; DECSTR; DECCOLM only after mode 40; modes 47, 1047 and 1048. Changes
-// are marked inline (the doc test's crate path too).
+// when no tab stop is left; DECSTR; DECCOLM only after mode 40; modes 47, 1047 and 1048;
+// three mistakes in the damage. Changes are marked inline (the doc test's crate path too).
 //! Exports the `Term` type which is a high-level API for the Grid.
 
 use alloc::borrow::ToOwned;
@@ -1088,10 +1088,13 @@ impl<T> Term<T> {
 
         self.grid.cursor_cell().flags.insert(Flags::WRAPLINE);
 
+        // Modified for VTS1176: in all cases. On the last line, below the scroll region, the cursor
+        // goes back to the first column of the same line, and the text before it was not reported.
+        self.damage_cursor();
+
         if self.grid.cursor.point.line + 1 >= self.scroll_region.end {
             self.linefeed();
         } else {
-            self.damage_cursor();
             self.grid.cursor.point.line += 1;
         }
 
@@ -1120,6 +1123,8 @@ impl<T> Term<T> {
                 self.grid[point.line][point.column + 1].flags.remove(Flags::WIDE_CHAR_SPACER);
             } else if point.column > 0 {
                 self.grid[point.line][point.column - 1].clear_wide();
+                // Added for VTS1176: that cell changes, too.
+                self.damage.damage_point(Point::new(point.line.0 as usize, point.column - 1));
             }
 
             // Remove leading spacers.
@@ -1658,7 +1663,8 @@ impl<T: EventListener> Handler for Term<T> {
         // Cleared cells have current background color set.
         let bg = self.grid.cursor.template.bg;
         let line = cursor.point.line;
-        self.damage.damage_line(line.0 as usize, start.0, end.0);
+        // Modified for VTS1176: upstream's right end is one too far, also past the last column.
+        self.damage.damage_line(line.0 as usize, start.0, end.0.saturating_sub(1));
         let row = &mut self.grid[line];
         for cell in &mut row[start..end] {
             *cell = bg.into();
@@ -3354,7 +3360,7 @@ mod tests {
         term.damage.reset(num_cols);
 
         term.erase_chars(5);
-        assert_eq!(term.damage.lines[7], LineDamageBounds { line: 7, left: 0, right: 5 });
+        assert_eq!(term.damage.lines[7], LineDamageBounds { line: 7, left: 0, right: 4 });
         term.damage.reset(num_cols);
 
         term.delete_chars(3);
