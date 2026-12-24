@@ -123,6 +123,7 @@ crates/vts-kernel/   bare-metal kernel.img for the Pi: startup, MMU and caches, 
                      heap, boot check of the terminal engine
 assets/fonts/        bundled Terminus BDF files with their licence
 boot/                config.txt for the SD card boot partition, example of terminal.toml
+Makefile             all checks: `make quick`, `make check`, `make release-check`
 scripts/             build and QEMU helpers
 docs/                project brief, ideas and spike results
 third_party/         vendored C code and test vectors with upstream commit, licence and checksums
@@ -141,6 +142,9 @@ set `VTS_CLANG` to its path). The desktop harness also needs the Xcode
 Command Line Tools: `minifb` compiles a few Objective-C files.
 
 ```sh
+make quick                     # while working: formatting, Clippy, tests
+make check                     # before a merge: also the kernel in QEMU
+make release-check             # before a release: also slow tests and dependencies (needs network)
 cargo build                    # core and desktop harness (host)
 cargo test
 cargo run -p vts-desktop       # harness: your $SHELL in a window (macOS)

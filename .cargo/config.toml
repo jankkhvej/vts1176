@@ -11,6 +11,16 @@ kernel = [
     "-Zbuild-std=core,alloc",
     "-Zbuild-std-features=compiler-builtins-mem",
 ]
+# Clippy for the kernel, with the same options.
+kernel-clippy = [
+    "clippy",
+    "--package", "vts-kernel",
+    "--target", "armv6-none-eabihf",
+    "--release",
+    "--locked",
+    "-Zbuild-std=core,alloc",
+    "-Zbuild-std-features=compiler-builtins-mem",
+]
 
 [target.armv6-none-eabihf]
 rustflags = [
