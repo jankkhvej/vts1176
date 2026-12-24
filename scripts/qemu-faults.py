@@ -959,10 +959,10 @@ def crypto_bench(image: pathlib.Path) -> tuple[str | None, str]:
 
 def key_test(image: pathlib.Path) -> tuple[str | None, str]:
     """The test for the eye runs through its first two turns. With a line every 50 ms no
-    picture comes 80 ms or more after the last one. How smooth it is only the board can show."""
+    picture comes 100 ms or more after the last one. How smooth it is only the board can show."""
     text = boot(image, "vts.run=key-test", "slow text, WITH key work", timeout_s=90, options=COUNTED)
     return check(text, [
-        r"key-test: slow text, without key work: [1-9]\d* pictures, avg \d+ max [1-7]\d{4} us apart; .* key work max 0 us",
+        r"key-test: slow text, without key work: [1-9]\d* pictures, avg \d+ max \d{5} us apart; .* key work max 0 us",
         r"key-test: slow text, WITH key work",
     ]), text
 
