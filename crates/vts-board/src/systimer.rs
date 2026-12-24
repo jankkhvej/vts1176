@@ -35,7 +35,7 @@ pub fn compare(deadline: u64, now: u64) -> Arm {
 /// already be past it, so the match could have been missed. Wrapping
 /// comparison over half the 32-bit range.
 pub fn missed(value: u32, clo: u32) -> bool {
-    clo.wrapping_sub(value) as i32 >= 0
+    clo.wrapping_sub(value).cast_signed() >= 0
 }
 
 /// Combine two reads of the high word around one of the low word into a

@@ -64,8 +64,7 @@ fn near_p(n: i32) -> [u8; 32] {
     let mut v = [0xff; 32];
     v[31] = 0x7f;
     let low = 0xed + n;
-    assert!((0..256).contains(&low));
-    v[0] = low as u8;
+    v[0] = u8::try_from(low).expect("near p");
     v
 }
 

@@ -366,7 +366,7 @@ impl Screen for Alacritty {
             return None;
         }
         let p = self.term.grid().cursor.point;
-        Some((p.column.0 as u16, p.line.0 as u16))
+        Some((p.column.0 as u16, u16::try_from(p.line.0).ok()?))
     }
 
     fn cursor_style(&self) -> CursorStyle {

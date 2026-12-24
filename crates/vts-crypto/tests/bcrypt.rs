@@ -129,7 +129,7 @@ fn add(a: &mut Fixed, b: &Fixed, minus: bool) {
     for (a, b) in a.iter_mut().zip(b).rev() {
         let b = if minus { !*b } else { *b };
         let sum = i64::from(*a) + i64::from(b) + carry;
-        *a = sum as u32;
+        *a = sum.cast_unsigned() as u32;
         carry = sum >> 32;
     }
 }

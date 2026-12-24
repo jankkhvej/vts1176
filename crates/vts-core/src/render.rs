@@ -604,10 +604,9 @@ impl<'a> Renderer<'a> {
         if scrolled == 0 {
             return;
         }
-        let spare = i32::from(self.spare);
         let top = i32::from(page.top).saturating_add(scrolled);
-        page.top = match top {
-            _ if (0..=spare).contains(&top) => top as u16,
+        page.top = match u16::try_from(top) {
+            Ok(top) if top <= self.spare => top,
             _ if scrolled > 0 => 0,
             _ => self.spare,
         };
@@ -1695,8 +1694,8 @@ mod tests {
                             let cell = a(attrs[random(4) as usize]);
                             g.set(random(4) as u16, random(8) as u16, cell);
                         }
-                        2 => scroll(&mut g, random(2) as usize, random(3) as i32 + 1),
-                        3 => scroll(&mut g, 1, -(random(3) as i32) - 1),
+                        2 => scroll(&mut g, random(2) as usize, random(3).cast_signed() + 1),
+                        3 => scroll(&mut g, 1, -random(3).cast_signed() - 1),
                         _ => g.cursor = Some((random(4) as u16, random(8) as u16)),
                     }
                     if random(10) == 0 {

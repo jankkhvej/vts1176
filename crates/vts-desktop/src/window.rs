@@ -252,6 +252,7 @@ pub fn main_screen() -> Option<ScreenInfo> {
         if frame.width < 1.0 || frame.height < 1.0 || !(1.0..=8.0).contains(&scale) {
             return None;
         }
+        #[expect(clippy::cast_sign_loss, reason = "at least 1, see above")]
         Some(ScreenInfo {
             points: (frame.width as u32, frame.height as u32),
             pixels_per_point: scale.round() as u32,
