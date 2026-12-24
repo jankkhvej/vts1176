@@ -481,7 +481,7 @@ impl Host {
         let (Some(mac), None, Some(d)) = (self.mac, &self.net, self.devices[self.current]) else {
             return false;
         };
-        if d.tt.is_some() {
+        if d.tt.is_some() || self.net_at.is_some_and(|at| at != d.at) {
             return false;
         }
         let mut chip = Chip::new(mac);
@@ -516,6 +516,19 @@ impl Host {
             link: None,
         });
         true
+    }
+
+    /// The device that is ready now may be the board's LAN9512.
+    pub(super) fn remember_adapter(&mut self) {
+        if let Some(Net {
+            device,
+            adapter: Adapter::Lan95xx(_),
+            ..
+        }) = self.net
+            && device == self.current
+        {
+            self.net_at = self.devices[device].map(|d| d.at);
+        }
     }
 
     /// Forget the adapter if its device is gone.

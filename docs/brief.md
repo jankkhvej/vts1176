@@ -84,7 +84,7 @@ The screen and keyboard always win: every source of outside work (network, USB, 
 
 | Order | Phase | Budget per frame | Queue in front of it | When the queue is full |
 | --- | --- | --- | --- | --- |
-| 1 | Keyboard input: drain key events, generate autorepeat | under 0.5 ms | 64 key events | Drop autorepeat events first; never drop a fresh press or release |
+| 1 | Keyboard input: drain key events, generate autorepeat | under 0.5 ms | 128 key events | Drop autorepeat events first; never drop a fresh press or release: a keyboard is only asked while there is room for its answer |
 | 2 | Render changed cells to the framebuffer | up to 8 ms | Changed spans per row (from the engine) | Skip to the newest state: intermediate states are never drawn |
 | 3 | Terminal parser: feed host output into the grid | up to 4 ms | SSH receive buffer, 16 KB | Stop reading the socket; TCP flow control slows the host down |
 | 4 | Network: Ethernet frames to the TCP/IP stack, then SSH | up to 3 ms, at most 32 frames | One read of up to 8 KB; the rest waits in the LAN9512 (20 KB) | The chip drops new frames (tail drop) |
@@ -250,6 +250,8 @@ OpenSSH has used the hybrid post-quantum key exchange mlkem768x25519-sha256 by d
 - Split transactions: the interrupt handler goes from the start-split to the complete-split by itself, 125 µs apart, timed by system timer channel 1; one split transaction is on its way at a time. A keyboard's interrupt transfers through the hub's transaction translator are sent as control transfers, as FreeBSD does, because the hub then keeps the answer until it is fetched. Confirmed on the board; QEMU's hub is a full-speed one, so nothing is split there.
 - Hub ports are asked for their status in turn, about every 100 ms, instead of through the hub's status-change endpoint.
 - A device that fails has its port switched off at once, because it may still listen at an address that the next device gets. After five failures the port is left disabled, but its power stays on: a hub does not see a device being unplugged from a port without power.
+- Only one device is enumerated at a time, so that has limits (24 Dec 2026): 5 s for a device, and 5 s for the reset of a port. Up to four configurations are looked at. More than that counts as a failure of the device. Before, a device that answered each request just in time could hold up all others for more than six minutes.
+- Once the board's own LAN9512 has worked, the network is taken only from its port. Otherwise another adapter could take its place while it recovers from an error.
 - In the main loop USB belongs to the keyboard phase and is also polled while the loop would sleep, so enumeration does not take a 16 ms frame per step. Layouts and autorepeat work; until there is a host, typing interrupts the demo and shows what a host would receive.
 - A device that fails has its port looked at first: a keyboard that was pulled out also fails (on the board the hub answers STALL for it) and does not count as a failure.
 - A hub that does not answer is treated the same way: its own port is asked first, so pulling a hub out is not counted as a failure.
@@ -536,6 +538,7 @@ Running without an operating system removes a lot of code and whole classes of b
 - **The outside world moves:** SSH servers change default algorithms and retire old ones. A terminal that is never updated will sooner or later fail to connect to new hosts. This is why signed updates from the setup menu are a milestone.
 - **What helps:** Rust removes most memory-safety bugs, which are the bulk of CVEs in C code. The code base is small and fully ours to review. Parsers (network, SSH, terminal) are fuzzed on the Mac in the desktop harness before they reach the Pi.
 - **What is missing compared with an OS:** isolation. A parser bug can take over the whole device, as there are no processes or privileges to contain it. The MMU permissions (code read-only, everything else execute-never, stack guard pages, see Memory under Architecture) block the classic inject-and-execute attacks at almost no cost.
+- **Accepted:** who can plug in a USB device can type. Every keyboard works at once, also one that is a disguised memory stick, and there is no way to ask whether it may, because the keyboard is the only input.
 
 ## Top risks
 
