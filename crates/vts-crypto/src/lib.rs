@@ -22,6 +22,7 @@
 
 #![no_std]
 #![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
+#![warn(missing_docs)]
 
 pub mod bcrypt;
 #[doc(hidden)]
@@ -83,6 +84,7 @@ pub fn secrets_in_use() -> bool {
 pub struct Secret<const N: usize>([u8; N]);
 
 impl<const N: usize> Secret<N> {
+    /// All zeros, to be filled where it stays.
     pub const fn zero() -> Self {
         Secret([0; N])
     }
@@ -94,10 +96,12 @@ impl<const N: usize> Secret<N> {
         secret
     }
 
+    /// The bytes. Do not copy them.
     pub fn expose(&self) -> &[u8; N] {
         &self.0
     }
 
+    /// The bytes, to write them in place.
     pub fn expose_mut(&mut self) -> &mut [u8; N] {
         &mut self.0
     }
@@ -215,11 +219,13 @@ impl SigningKey {
         SigningKey { expanded }
     }
 
+    /// The public key.
     #[expect(clippy::expect_used, reason = "the size is fixed")]
     pub fn public(&self) -> &[u8; 32] {
         self.expanded.0.first_chunk().expect("96 bytes")
     }
 
+    /// The Ed25519 signature of the message.
     pub fn sign(&self, message: &[u8]) -> [u8; 64] {
         let _quiet = quiet();
         let mut signature = [0; 64];

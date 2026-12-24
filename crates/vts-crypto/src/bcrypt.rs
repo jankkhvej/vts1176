@@ -141,6 +141,7 @@ impl<const N: usize> Bcrypt<N> {
         }
     }
 
+    /// Begin with a passphrase; [`step`](Self::step) does the work.
     pub fn start(&mut self, passphrase: &[u8], salt: &[u8], rounds: u32) -> Result<(), Unsuitable> {
         if passphrase.is_empty() || salt.is_empty() || salt.len() > MAX_SALT || rounds == 0 {
             return Err(Unsuitable);
