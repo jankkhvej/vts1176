@@ -57,12 +57,6 @@ SECTIONS
         __bss_end = .;
     }
 
-    /* Not cleared at boot: the reset note (note.rs) must survive a
-     * watchdog reset. */
-    .noinit (NOLOAD) : ALIGN(4) {
-        *(.noinit .noinit.*)
-    }
-
     /* Not part of the image. Each stack grows down from its top. */
     .stacks (NOLOAD) : ALIGN(PAGE_SIZE) {
         __stacks_start = .;
@@ -100,6 +94,6 @@ ASSERT(__text_end % PAGE_SIZE == 0 && __rodata_end % PAGE_SIZE == 0
 ASSERT(__und_stack_top % 8 == 0 && __abt_stack_top % 8 == 0
        && __irq_stack_top % 8 == 0 && __stack_top % 8 == 0,
        "stacks must be 8-byte aligned")
-/* The reset note's high copy sits at 16 MB and the heap above it
- * (note.rs, heap.rs); the image and its stacks must stay below. */
-ASSERT(__kernel_end <= 0x01000000, "kernel image and stacks must end below 16 MB")
+/* The RAM test writes from 3 MB on (ramtest.rs), the reset note's copies are at 8 and
+ * 12 MB (note.rs) and the heap starts at 16 MB (heap.rs). */
+ASSERT(__kernel_end <= 0x00300000, "kernel image and stacks must end below 3 MB")

@@ -14,7 +14,7 @@ runs check that `vts.run=display-test` still starts the display test, that
 `vts.run=crypto-bench` (cryptobench.rs) finds the cryptography giving the
 right results and leaving nothing on the stack, and that `vts.run=all`
 goes from the bench through one pass of the pan test (pan.rs) to the main
-loop. Two runs type on a USB keyboard (input.rs, usb.rs) through QEMU's
+loop. `vts.run=ram-test` (ramtest.rs) must find the RAM after its restarts as it left it. Two runs type on a USB keyboard (input.rs, usb.rs) through QEMU's
 monitor, one of them behind a hub and with a keyboard unplugged and plugged
 in again. One run has a USB network adapter (net.rs) next to a keyboard and
 gets an address, a name and pings from a network of ours (qemu_lan.py), and
@@ -145,7 +145,7 @@ def normal_boot(image: pathlib.Path) -> tuple[str | None, str]:
     # wake-up interrupt.
     sleep = r"timer: 10 ms sleep took 1\d{4} us, [1-9]\d* wake-up interrupt"
     return check(text, [
-        r"mmu: on", r"memory: \d+ MB cleared in \d+ ms", r"heap: \d+ MB at 0x1001000\.\.0x[0-9a-f]+, self-test ok",
+        r"mmu: on", r"memory: \d+ MB cleared in \d+ ms", r"heap: \d+ MB at 0x1000000\.\.0x[0-9a-f]+, self-test ok",
         r"Last reset: power-on", sleep, r"watchdog: off",
         # The terminal engine check: scrollback full, nothing dropped
         # below the heap limit, a trim halves it, and all memory comes back.
@@ -721,7 +721,7 @@ def setup_display(image: pathlib.Path) -> tuple[str | None, str]:
         )
         got = read_card(card, "config.txt", "config.txt.bak")
     missing = check(text, [
-        r"setup: display mode saved, restart\n", r"random: seed file saved\n", r"Last reset: for a new display mode", r"setup: open by itself\n",
+        r"setup: display mode saved, restart\n", r"random: seed file saved\n", r"Last reset: wanted, for a new display mode", r"setup: open by itself\n",
     ])
     if missing is None and "holding this screen" in text:
         missing = "a start without a wait"
@@ -887,6 +887,25 @@ def display_test(image: pathlib.Path) -> tuple[str | None, str]:
     return check(text, [r"Last reset: power-on", r"step 1:"]), text
 
 
+def ram_test(image: pathlib.Path) -> tuple[str | None, str]:
+    """All the RAM is filled, and after the restart it is found as it was. In QEMU nothing
+    else uses it; what the firmware does with it only the board can show."""
+    with tempfile.TemporaryDirectory() as tmp:
+        text = boot(
+            image, "vts.run=ram-test vts.mode=hello", "no end of its own", timeout_s=60,
+            options=("-drive", f"if=sd,format=raw,file={boot_card(tmp)}"),
+            then=(("KB kept", ""), ("KB kept", ""), ("display mode 1536x2048", "quit")),
+        )
+    runs = re.findall(r"fill with run ([0-9a-f]{8}), (\w+), wait (2 s|20 ms), display mode (\S+)", text)
+    found = re.findall(r"run ([0-9a-f]{8}), last writes of each spot:((?: 20000)+) of 20000\r?\n"
+                       r"ram-test: (\d+) of (\d+) KB kept, 0 more ranges", text)
+    if [r[0] for r in runs[:len(found)]] != [f[0] for f in found]:
+        return f"the runs that were written, got {runs} and {found}", text
+    if any(f[2] != f[3] for f in found) or len(found) < 2:
+        return f"all of the RAM kept, twice or more, got {found}", text
+    return check(text, [r"nothing from an earlier run", r"Last reset: wanted"]), text
+
+
 def fb_bench(image: pathlib.Path) -> tuple[str | None, str]:
     """The memory and drawing bench runs to the end (QEMU's times say
     nothing about the board; only that every part runs)."""
@@ -948,7 +967,7 @@ def hang(image: pathlib.Path) -> tuple[str | None, str]:
     if first < 0:
         return "expect the watchdog", text
     return check(text[first:], [
-        r"VTS1176", r"Last reset: restarted while running a fault test",
+        r"VTS1176", r"Last reset: restarted while running a fault test.*\[note at 8 MB: yes, at 12 MB: yes\]",
         r"holding this screen for 8 s",
         r"fault test hang: skipped, one already ran since power-on",
         r"what the last run left in RAM is gone", MAIN_LOOP,
@@ -963,6 +982,7 @@ def main() -> int:
         ("hang (watchdog reset, reset note)", lambda: hang(image)),
         ("boot without fault (engine check, main loop)", lambda: normal_boot(image)),
         ("one page (vts.pages=1)", lambda: one_page(image)),
+        ("RAM after a restart (vts.run=ram-test)", lambda: ram_test(image)),
         ("fb bench (vts.run=fb-bench)", lambda: fb_bench(image)),
         ("cryptography (vts.run=crypto-bench)", lambda: crypto_bench(image)),
         ("scrolling while a key is worked on (vts.run=key-test)", lambda: key_test(image)),

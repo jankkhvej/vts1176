@@ -13,7 +13,8 @@
 //! cryptography (cryptobench.rs), `vts.run=sd-bench` the read speed of the SD
 //! card (sd.rs), `vts.run=sd-write-test` saves a file on it for 20 s, both then
 //! the main loop, `vts.run=key-test` shows whether the work on an SSH key disturbs the
-//! screen (keytest.rs), `vts.run=all` the memory bench, one pass of the pan test and
+//! screen (keytest.rs), `vts.run=ram-test` restarts the board over and over to find out
+//! what of the RAM survives (ramtest.rs), `vts.run=all` the memory bench, one pass of the pan test and
 //! then the main loop, `vts.run=demo` the main loop with a demo in place of a host;
 //! `vts.fbcopy=bursts|memcpy` picks how the terminal
 //! copies pixels to the framebuffer (display.rs), `vts.keylog=on` writes key
@@ -56,6 +57,7 @@ mod mmu;
 mod net;
 mod note;
 mod pan;
+mod ramtest;
 mod rng;
 mod sd;
 mod setup;
@@ -73,6 +75,7 @@ use core::panic::PanicInfo;
 
 use vts_board::fault::Exception;
 use vts_board::resetnote::{Phase, Reason, Record};
+use vts_board::wdog;
 use vts_core::render::Rotation;
 use vts_core::settings::{self, Layouts, Problem, Problems};
 use vts_core::strings::Locale;
@@ -106,30 +109,6 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     console::init_screen();
     // A device tree from the firmware stays out of the heap.
     let reserved = fdt::extent(boot_tags);
-    let start = timer::now();
-    let cleared = heap::clear(arm_ram_end, reserved);
-    let _ = write!(
-        console::Log,
-        "memory: {} MB cleared in {} ms\r\n",
-        cleared >> 20,
-        (timer::now() - start) / 1000
-    );
-    heap_check(arm_ram_end, reserved);
-    let last_reset = last_reset_line(last, found);
-    let _ = write!(console::Log, "{}\r\n", last_reset.as_str());
-    let _ = write!(
-        console::Log,
-        "power management at entry: RSTC {:#010x}, RSTS {:#010x}, WDOG {:#010x} ({} ms)\r\n",
-        pm_at_entry.rstc,
-        pm_at_entry.rsts,
-        pm_at_entry.wdog,
-        pm_at_entry.remaining_ms()
-    );
-    irq::init();
-    let wakeup = timer::init();
-    cpu::enable_irq();
-    timer_check(wakeup);
-
     // The firmware passes either an ATAG list or a device tree in r2.
     let (kind, cmdline) = if fdt::is_fdt(boot_tags) {
         ("device tree", fdt::bootargs(boot_tags))
@@ -144,6 +123,35 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             },
         }
     };
+    let arg = |name| cmdline.and_then(|c| atags::arg(c, name));
+    let ram_test = arg("vts.run") == Some("ram-test");
+    if ram_test {
+        ramtest::look(arm_ram_end, reserved);
+    }
+    let start = timer::now();
+    let cleared = heap::clear(arm_ram_end, reserved);
+    let _ = write!(
+        console::Log,
+        "memory: {} MB cleared in {} ms\r\n",
+        cleared >> 20,
+        (timer::now() - start) / 1000
+    );
+    heap_check(arm_ram_end, reserved);
+    let last_reset = last_reset_line(last, found, pm_at_entry.rsts);
+    let _ = write!(console::Log, "{}\r\n", last_reset.as_str());
+    let _ = write!(
+        console::Log,
+        "power management at entry: RSTC {:#010x}, RSTS {:#010x}, WDOG {:#010x} ({} ms)\r\n",
+        pm_at_entry.rstc,
+        pm_at_entry.rsts,
+        pm_at_entry.wdog,
+        pm_at_entry.remaining_ms()
+    );
+    irq::init();
+    let wakeup = timer::init();
+    cpu::enable_irq();
+    timer_check(wakeup);
+
     // The firmware puts many words of its own before cmdline.txt; only
     // ours are shown.
     let _ = write!(console::Log, "r2 = {boot_tags:#x} ({kind}), cmdline:");
@@ -234,7 +242,9 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             faulttest::run(name);
         }
     }
-    let arg = |name| cmdline.and_then(|c| atags::arg(c, name));
+    if ram_test && note::boot() <= ramtest::RESTARTS {
+        ramtest::run(card, arm_ram_end, reserved)
+    }
     if arg("vts.run") == Some("display-test") {
         let mode = arg("vts.mode").unwrap_or("not set (no vts.mode in cmdline.txt)");
         demo::run(
@@ -409,11 +419,15 @@ fn load_seed(card: &mut sd::Card, input: &mut input::Input) {
 const ALL_BENCH_HOLD_S: u32 = 90;
 
 /// One line about how the last run ended, for the log and the screen.
-/// `found` says which copies of the note held it (see note.rs).
-fn last_reset_line(last: Option<Record>, found: note::Found) -> Line {
+/// `found` says which copies of the note held it (see note.rs), `rsts` is the reset status
+/// register as the firmware left it.
+fn last_reset_line(last: Option<Record>, found: [bool; 2], rsts: u32) -> Line {
     let mut l = Line::new();
     let Some(Record { reason, progress }) = last else {
-        let _ = write!(l, "Last reset: power-on (no note from the last run)");
+        let _ = match wdog::is_power_on(rsts) {
+            true => write!(l, "Last reset: power-on (no note from the last run)"),
+            false => write!(l, "Last reset: a restart, but its note is lost"),
+        };
         return l;
     };
     // Where the run was: "while <phase>[, step N (stage)]".
@@ -439,14 +453,16 @@ fn last_reset_line(last: Option<Record>, found: note::Found) -> Line {
             )
         }
         Reason::Panic(_) => write!(l, "Last reset: after a panic {at}"),
-        Reason::Restart(_) => write!(l, "Last reset: for a new display mode"),
+        Reason::Restart(_) => write!(l, "Last reset: wanted, for a new display mode or a test"),
     };
     let yes_no = |b| if b { "yes" } else { "no" };
     let _ = write!(
         l,
-        " [note near kernel: {}, at 16 MB: {}]",
-        yes_no(found.near),
-        yes_no(found.high)
+        " [note at {} MB: {}, at {} MB: {}]",
+        note::COPIES[0] >> 20,
+        yes_no(found[0]),
+        note::COPIES[1] >> 20,
+        yes_no(found[1])
     );
     l
 }
