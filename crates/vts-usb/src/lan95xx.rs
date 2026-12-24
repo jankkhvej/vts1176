@@ -31,7 +31,8 @@ pub const READ_REGISTER: [u8; 2] = [0xc0, 0xa1];
 /// Most bytes the chip sends in one bulk transfer. The burst cap (7.3.14)
 /// must be more than 4 packets of 512 bytes; with it, a frame is never
 /// split between two transfers (5.3.1.1).
-pub const BURST: usize = 8192;
+pub const BURST: usize = BURST_BLOCKS as usize * 512;
+const BURST_BLOCKS: u32 = 16;
 const _: () = assert!(BURST.is_multiple_of(512) && BURST / 512 > 4 && BURST / 512 < 256);
 
 /// Bytes of frames that wait in the chip until USB takes them.
@@ -136,6 +137,7 @@ fn hash(address: &[u8; 6]) -> usize {
 }
 
 /// The table for these multicast addresses.
+#[expect(clippy::indexing_slicing, reason = "a hash has 6 bits")]
 pub fn groups(addresses: &[[u8; 6]]) -> Groups {
     let mut table = [0; 2];
     for a in addresses {
@@ -146,6 +148,7 @@ pub fn groups(addresses: &[[u8; 6]]) -> Groups {
 }
 
 /// Whether the table lets this multicast address through.
+#[expect(clippy::indexing_slicing, reason = "a hash has 6 bits")]
 pub fn passes(table: Groups, address: &[u8; 6]) -> bool {
     let bit = hash(address);
     table[bit / 32] >> (bit % 32) & 1 != 0
@@ -153,7 +156,7 @@ pub fn passes(table: Groups, address: &[u8; 6]) -> bool {
 
 /// The offset puts the IP header, 14 bytes into the frame, on a 4-byte
 /// boundary.
-const RX_OFFSET: usize = 2;
+const RX_OFFSET: u32 = 2;
 
 /// Time between looks at a bit that should change.
 const LOOK_US: u64 = 10_000;
@@ -247,14 +250,14 @@ fn bring_up(mac: &[u8; 6]) -> [Op; 23] {
         Op::Write(reg::MAC_CR, 0),
         Op::Write(reg::ADDRL, u32::from_le_bytes([a, b, c, d])),
         Op::Write(reg::ADDRH, u32::from_le_bytes([e, f, 0, 0])),
-        Op::Write(reg::BURST_CAP, (BURST / 512) as u32),
+        Op::Write(reg::BURST_CAP, BURST_BLOCKS),
         Op::Change(
             reg::HW_CFG,
             hw_cfg::NAK_WHEN_EMPTY | hw_cfg::RX_OFFSET_MASK,
             hw_cfg::DISCARD_ERRORED
                 | hw_cfg::MULTIPLE_FRAMES
                 | hw_cfg::BURST_CAP_ENABLE
-                | (RX_OFFSET as u32) << hw_cfg::RX_OFFSET_SHIFT,
+                | RX_OFFSET << hw_cfg::RX_OFFSET_SHIFT,
         ),
         Op::Change(reg::LED_GPIO_CFG, 0, LEDS),
         Op::Write(reg::INT_STS, u32::MAX),
@@ -458,6 +461,10 @@ fn speed(special: u32) -> Option<Link> {
 
 /// The two command words in front of a frame to send (5.4.2.1): one
 /// buffer holds all of it. The chip pads it and adds the checksum.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a frame is shorter than 2 KB"
+)]
 pub fn tx_header(len: usize) -> [u8; 8] {
     const FIRST_AND_LAST: u32 = 1 << 13 | 1 << 12;
     let len = len as u32 & 0x7ff;
@@ -476,10 +483,10 @@ pub fn next_frame<'a>(burst: &'a [u8], at: &mut usize) -> Option<Option<&'a [u8]
     const CHECKSUM: usize = 4;
     // Each status word is on a 4-byte boundary (5.3.1.1).
     let start = at.next_multiple_of(4);
-    let word = burst.get(start..start + 4)?;
-    let status = u32::from_le_bytes([word[0], word[1], word[2], word[3]]);
+    let word = burst.get(start..)?.first_chunk()?;
+    let status = u32::from_le_bytes(*word);
     let len = (status >> 16 & 0x3fff) as usize;
-    let first = start + 4 + RX_OFFSET;
+    let first = start + 4 + RX_OFFSET as usize;
     let Some(frame) = burst.get(first..first + len) else {
         // The lengths no longer make sense; nor will what follows.
         *at = burst.len();
@@ -489,7 +496,7 @@ pub fn next_frame<'a>(burst: &'a [u8], at: &mut usize) -> Option<Option<&'a [u8]
     if status & (FILTER_FAILED | ERROR) != 0 || len < HEADER + CHECKSUM {
         return Some(None);
     }
-    Some(Some(&frame[..len - CHECKSUM]))
+    Some(frame.get(..len - CHECKSUM))
 }
 
 #[cfg(test)]

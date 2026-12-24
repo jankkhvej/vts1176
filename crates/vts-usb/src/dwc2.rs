@@ -234,12 +234,14 @@ pub fn hcsplt(ep: &Endpoint) -> u32 {
 pub const COMPLETE_SPLIT: u32 = 1 << 16;
 
 /// Packets for `len` bytes; an empty transfer is one empty packet.
+#[expect(clippy::cast_possible_truncation, reason = "a transfer is far smaller")]
 pub fn packets(len: usize, max_packet: u16) -> u32 {
     len.div_ceil(usize::from(max_packet.max(1))).max(1) as u32
 }
 
 /// Packets that brought `len` of the `wanted` bytes (whole packets). A
 /// read that ends early ends with a short packet, which may be empty.
+#[expect(clippy::cast_possible_truncation, reason = "a transfer is far smaller")]
 pub fn packets_received(len: usize, wanted: usize, max_packet: u16) -> u32 {
     if len < wanted {
         (len / usize::from(max_packet.max(1))) as u32 + 1
@@ -249,6 +251,7 @@ pub fn packets_received(len: usize, wanted: usize, max_packet: u16) -> u32 {
 }
 
 /// HCTSIZ for `len` bytes.
+#[expect(clippy::cast_possible_truncation, reason = "a transfer is far smaller")]
 pub fn hctsiz(len: usize, packets: u32, pid: Pid) -> u32 {
     let pid = match pid {
         Pid::Data0 => 0,

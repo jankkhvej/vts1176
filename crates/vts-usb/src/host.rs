@@ -34,7 +34,8 @@ pub mod net;
 /// Devices on the bus, hubs included. Addresses are 1 to this.
 pub const MAX_DEVICES: usize = 8;
 /// Ports used per hub.
-const MAX_PORTS: usize = 7;
+const MAX_PORTS: usize = MAX_PORT as usize;
+const MAX_PORT: u8 = 7;
 /// Keyboards read at the same time.
 pub const MAX_KEYBOARDS: usize = 4;
 /// Channels used: one for control transfers, one per keyboard, two for a
@@ -96,7 +97,8 @@ const KEY_QUEUE: usize = 128;
 const _: () = assert!(KEY_QUEUE >= MAX_KEYBOARDS * RELEASE_EVENTS + REPORT_EVENTS);
 const EVENT_QUEUE: usize = 16;
 /// The longest descriptor read; a longer configuration is cut.
-const BUFFER: usize = 256;
+const BUFFER: usize = BUFFER_BYTES as usize;
+const BUFFER_BYTES: u16 = 256;
 
 /// Where a device is plugged in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -201,15 +203,17 @@ impl<T: Copy, const N: usize> Queue<T, N> {
             self.dropped = self.dropped.saturating_add(1);
             return;
         }
-        self.items[(self.first + self.len) % N] = Some(item);
-        self.len += 1;
+        if let Some(free) = self.items.get_mut((self.first + self.len) % N) {
+            *free = Some(item);
+            self.len += 1;
+        }
     }
 
     fn pop(&mut self) -> Option<T> {
         if self.len == 0 {
             return None;
         }
-        let item = self.items[self.first].take();
+        let item = self.items.get_mut(self.first).and_then(Option::take);
         self.first = (self.first + 1) % N;
         self.len -= 1;
         item
@@ -560,7 +564,7 @@ impl Host {
         self.keyboards
             .iter()
             .flatten()
-            .filter(|k| self.devices[k.device].is_some_and(|d| d.ready))
+            .filter(|k| device(&self.devices, k.device).is_some_and(|d| d.ready))
             .count()
     }
 
@@ -622,7 +626,7 @@ impl Host {
             if k.running {
                 Some(k.next + POLL_TIMEOUT_US)
             } else {
-                let ready = self.devices[k.device].is_some_and(|d| d.ready);
+                let ready = device(&self.devices, k.device).is_some_and(|d| d.ready);
                 (ready && room && self.may_start(&k.ep)).then_some(k.next)
             }
         });
@@ -681,6 +685,10 @@ impl Host {
 
     /// Forget the device on a port and everything behind it. Held keys are
     /// released.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "only devices from the list are children or have ports or keyboards"
+    )]
     fn remove(&mut self, at: At, ctl: &mut impl Controller) {
         let Some(first) = self.port(at).and_then(|p| p.child.take()) else {
             return;
@@ -739,7 +747,7 @@ impl Host {
         let worked = self
             .port(at)
             .and_then(|p| p.child)
-            .and_then(|i| self.devices[i])
+            .and_then(|i| device(&self.devices, i))
             .is_some_and(|d| d.ready && now >= d.since + FORGIVE_US);
         self.remove(at, ctl);
         let Some(p) = self.port(at) else {
@@ -786,7 +794,7 @@ impl Host {
         let hub_failed = |at| match at {
             At::Root => false,
             At::Hub(hub, _) => {
-                self.devices[usize::from(hub) - 1].is_some_and(|h| h.failed.is_some())
+                device(&self.devices, index(hub)).is_some_and(|h| h.failed.is_some())
             }
         };
         let failed = self
@@ -826,11 +834,11 @@ impl Host {
         // The next port of this hub, or the first of the next one.
         let (mut hub, mut number) = self.scan;
         while hub < MAX_DEVICES {
-            if let Some(Device {
+            if let Some(&Device {
                 role: Role::Hub { ports },
                 ready: true,
                 ..
-            }) = self.devices[hub]
+            }) = device(&self.devices, hub)
                 && number <= ports
             {
                 self.scan = (hub, number + 1);
@@ -855,14 +863,14 @@ impl Host {
         ctl: &mut impl Controller,
     ) {
         self.job = Job::Idle;
-        let late =
-            self.devices[self.current].is_some_and(|d| !d.ready && now >= d.since + ENUMERATION_US);
+        let late = device(&self.devices, self.current)
+            .is_some_and(|d| !d.ready && now >= d.since + ENUMERATION_US);
         let result = if late { Err(Failure::Timeout) } else { result };
         if let Err(why) = self.step(now, step, result, root, ctl) {
             // A hub that does not answer about its port has failed itself,
             // or was pulled out: `next_job` finds out which.
             if let (At::Hub(hub, _), true) = (self.at, asks_hub(step))
-                && let Some(d) = &mut self.devices[usize::from(hub) - 1]
+                && let Some(Some(d)) = self.devices.get_mut(index(hub))
             {
                 d.failed = Some(why);
                 return;
@@ -972,7 +980,7 @@ impl Host {
                     self.port_feature(
                         now,
                         request::CLEAR_FEATURE,
-                        port::FEATURE_CHANGE + port::C_RESET.trailing_zeros() as u16,
+                        port::FEATURE_CHANGE + lowest_bit(port::C_RESET),
                         Step::ResetCleared { speed },
                     );
                 } else {
@@ -1038,8 +1046,8 @@ impl Host {
                 if len < 9 || self.buffer[1] != descriptor::CONFIGURATION {
                     return Err(Failure::BadDescriptor);
                 }
-                let total = usize::from(self.word(2)).clamp(9, BUFFER);
-                self.get_configuration(now, index, total as u16, Step::ConfigDescriptor { index });
+                let total = self.word(2).clamp(9, BUFFER_BYTES);
+                self.get_configuration(now, index, total, Step::ConfigDescriptor { index });
             }
             Step::ConfigDescriptor { index } => {
                 if len < 9 || self.buffer[1] != descriptor::CONFIGURATION {
@@ -1094,7 +1102,7 @@ impl Host {
                 if len < 7 || self.buffer[1] != descriptor::HUB {
                     return Err(Failure::BadDescriptor);
                 }
-                let ports = self.buffer[2].min(MAX_PORTS as u8);
+                let ports = self.buffer[2].min(MAX_PORT);
                 // Time until power is good, in 2 ms; at least 20 ms.
                 self.tries = self.buffer[5].max(10);
                 self.device()?.role = Role::Hub { ports };
@@ -1124,9 +1132,13 @@ impl Host {
 
     /// The device being enumerated.
     fn device(&mut self) -> Result<&mut Device, Failure> {
-        self.devices[self.current].as_mut().ok_or(Failure::NoRoom)
+        self.devices
+            .get_mut(self.current)
+            .and_then(Option::as_mut)
+            .ok_or(Failure::NoRoom)
     }
 
+    #[expect(clippy::indexing_slicing, reason = "constant places near the start")]
     fn word(&self, at: usize) -> u16 {
         u16::from_le_bytes([self.buffer[at], self.buffer[at + 1]])
     }
@@ -1148,7 +1160,7 @@ impl Host {
         ctl: &mut impl Controller,
     ) {
         if left != 0 {
-            let bit = left.trailing_zeros() as u16;
+            let bit = lowest_bit(left);
             self.port_feature(
                 now,
                 request::CLEAR_FEATURE,
@@ -1190,7 +1202,7 @@ impl Host {
         let tt = match self.at {
             At::Root => None,
             _ if speed == Speed::High => None,
-            At::Hub(hub, port) => match self.devices[usize::from(hub) - 1] {
+            At::Hub(hub, port) => match device(&self.devices, index(hub)) {
                 // The nearest high-speed hub on the way translates.
                 Some(h) if h.speed == Speed::High => Some(Tt { hub, port }),
                 Some(h) => h.tt,
@@ -1199,15 +1211,18 @@ impl Host {
         };
         let mut depth = 0;
         let mut at = self.at;
-        while let At::Hub(hub, _) = at {
+        while let At::Hub(hub, _) = at
+            && depth <= MAX_DEPTH
+        {
             depth += 1;
-            at = self.devices[usize::from(hub) - 1].map_or(At::Root, |h| h.at);
+            at = device(&self.devices, index(hub)).map_or(At::Root, |h| h.at);
         }
-        let free = self.devices.iter().position(Option::is_none);
-        let Some(index) = free.filter(|_| depth <= MAX_DEPTH) else {
+        let mut places = self.devices.iter_mut().enumerate();
+        let free = places.find(|(_, d)| d.is_none());
+        let Some((index, free)) = free.filter(|_| depth <= MAX_DEPTH) else {
             return Err(Failure::NoRoom);
         };
-        self.devices[index] = Some(Device {
+        *free = Some(Device {
             at: self.at,
             speed,
             tt,
@@ -1233,26 +1248,37 @@ impl Host {
         let mut role = Role::Unused;
         let mut interface = None;
         let mut endpoint = None;
-        for d in descriptors(&self.buffer[..len]) {
-            match (d[1], d.len()) {
-                (descriptor::INTERFACE, 9..) => {
+        for d in descriptors(self.buffer.get(..len).unwrap_or(&self.buffer)) {
+            match *d {
+                [
+                    _,
+                    descriptor::INTERFACE,
+                    number,
+                    setting,
+                    _,
+                    class,
+                    subclass,
+                    protocol,
+                    _,
+                    ..,
+                ] => {
                     interface = None;
                     // Alternate setting 0 is the one in use.
-                    if d[3] == 0 && d[5] == CLASS_HUB {
+                    if setting == 0 && class == CLASS_HUB {
                         role = Role::Hub { ports: 0 };
                     }
                     // Class HID, boot interface, keyboard.
-                    if d[3] == 0 && d[5..8] == [3, 1, 1] {
-                        interface = Some(d[2]);
+                    if setting == 0 && [class, subclass, protocol] == [3, 1, 1] {
+                        interface = Some(number);
                     }
                 }
                 // The keyboard's interrupt IN endpoint.
-                (descriptor::ENDPOINT, 7..)
-                    if d[2] & 0x80 != 0 && d[3] & 3 == 3 && endpoint.is_none() =>
+                [_, descriptor::ENDPOINT, address, kind, m0, m1, interval, ..]
+                    if address & 0x80 != 0 && kind & 3 == 3 && endpoint.is_none() =>
                 {
                     if let Some(i) = interface {
-                        let max = u16::from_le_bytes([d[4], d[5]]) & 0x7ff;
-                        endpoint = Some((i, d[2] & 0xf, max, d[6]));
+                        let max = u16::from_le_bytes([m0, m1]) & 0x7ff;
+                        endpoint = Some((i, address & 0xf, max, interval));
                     }
                 }
                 _ => {}
@@ -1386,13 +1412,14 @@ impl Host {
             k.as_ref().is_some_and(|k| {
                 !k.refuses_lights
                     && k.lights != Some(self.lights)
-                    && self.devices[k.device].is_some_and(|d| d.ready && d.failed.is_none())
+                    && device(&self.devices, k.device)
+                        .is_some_and(|d| d.ready && d.failed.is_none())
             })
         })
     }
 
     fn send_lights(&mut self, now: u64, slot: usize) {
-        let Some(k) = &self.keyboards[slot] else {
+        let Some(Some(k)) = self.keyboards.get(slot) else {
             return;
         };
         let (device, interface, lights) = (k.device, k.interface, self.lights);
@@ -1409,12 +1436,12 @@ impl Host {
     }
 
     fn lights_set(&mut self, slot: usize, lights: u8, accepted: bool) {
-        let Some(k) = &mut self.keyboards[slot] else {
+        let Some(Some(k)) = self.keyboards.get_mut(slot) else {
             return;
         };
         k.lights = Some(lights);
         k.refuses_lights = !accepted;
-        if let Some(d) = self.devices[k.device] {
+        if let Some(d) = device(&self.devices, k.device) {
             self.events.push(Event::Lights {
                 at: d.at,
                 address: address(k.device),
@@ -1429,7 +1456,7 @@ impl Host {
     /// is number 1 (11.23.1 and 11.24.2.3).
     fn clear_tt(&mut self, now: u64, stuck: Stuck) {
         self.at = At::Hub(stuck.tt.hub, stuck.tt.port);
-        self.current = usize::from(stuck.tt.hub) - 1;
+        self.current = index(stuck.tt.hub);
         self.send_request(
             now,
             [request::TO_PORT, request::CLEAR_TT_BUFFER],
@@ -1452,7 +1479,7 @@ impl Host {
         let At::Hub(hub, port) = self.at else {
             return;
         };
-        let current = core::mem::replace(&mut self.current, usize::from(hub) - 1);
+        let current = core::mem::replace(&mut self.current, index(hub));
         self.request(now, what, value, u16::from(port), len, then);
         self.current = current;
     }
@@ -1469,12 +1496,12 @@ impl Host {
         len: u16,
         then: Step,
     ) {
-        let Some(d) = self.devices[self.current] else {
+        let Some(d) = device(&self.devices, self.current) else {
             return;
         };
         let ([v0, v1], [i0, i1], [l0, l1]) =
             (value.to_le_bytes(), index.to_le_bytes(), len.to_le_bytes());
-        self.buffer[..usize::from(len).min(BUFFER)].fill(0);
+        self.buffer.iter_mut().take(len.into()).for_each(|b| *b = 0);
         self.control = Some(Control {
             ep: Endpoint {
                 address: address(self.current),
@@ -1560,11 +1587,11 @@ impl Host {
         for slot in 0..MAX_KEYBOARDS {
             let channel = slot + 1;
             let room = self.room_for_report();
-            let Some(k) = &mut self.keyboards[slot] else {
+            let Some(Some(k)) = self.keyboards.get_mut(slot) else {
                 continue;
             };
             // Not configured yet, or about to be dropped.
-            let Some(device) = self.devices[k.device].as_mut() else {
+            let Some(Some(device)) = self.devices.get_mut(k.device) else {
                 continue;
             };
             if !device.ready || device.failed.is_some() {
@@ -1588,7 +1615,7 @@ impl Host {
                         k.pid = next;
                         k.errors = 0;
                         let data = ctl.data(channel);
-                        let report = &data[..len.min(data.len()).min(8)];
+                        let report = data.get(..len).unwrap_or(data);
                         k.state.report(report, &mut |e| self.keys.push(e));
                     }
                     Outcome::Nak => k.errors = 0,
@@ -1645,7 +1672,7 @@ impl Control {
                 let len = (self.len - self.pos).min(max);
                 match self.dir {
                     Dir::In => (&[], len),
-                    Dir::Out => (&buffer[self.pos..self.pos + len], len),
+                    Dir::Out => (buffer.get(self.pos..self.pos + len).unwrap_or(&[]), len),
                 }
             }
             Stage::Status => (&[], 0),
@@ -1690,7 +1717,8 @@ impl Control {
                         Dir::In => {
                             let data = ctl.data(CONTROL_CHANNEL);
                             let n = len.min(self.chunk).min(data.len());
-                            buffer[self.pos..self.pos + n].copy_from_slice(&data[..n]);
+                            let to = buffer.iter_mut().skip(self.pos);
+                            to.zip(data).take(n).for_each(|(to, from)| *to = *from);
                             n
                         }
                     };
@@ -1707,8 +1735,26 @@ impl Control {
     }
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "there are far fewer devices"
+)]
 fn address(index: usize) -> u8 {
     index as u8 + 1
+}
+
+/// The device's place for an address. Nothing has address 0.
+fn index(address: u8) -> usize {
+    usize::from(address).wrapping_sub(1)
+}
+
+fn device(devices: &[Option<Device>], index: usize) -> Option<&Device> {
+    devices.get(index)?.as_ref()
+}
+
+#[expect(clippy::cast_possible_truncation, reason = "at most 16")]
+fn lowest_bit(bits: u16) -> u16 {
+    bits.trailing_zeros() as u16
 }
 
 /// The descriptors in a configuration, each at least 2 bytes long; ends at
