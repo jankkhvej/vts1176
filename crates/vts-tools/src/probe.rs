@@ -24,6 +24,7 @@ const LINES: [&str; 2] = ["Zażółć gęślą jaźń 123", "Щастя, їжа�
 /// How long the terminal may take for an answer.
 const PATIENCE: Duration = Duration::from_secs(60);
 
+/// What to do and how long to wait.
 pub struct Options {
     /// The results, as JSON.
     pub out: PathBuf,

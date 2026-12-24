@@ -42,6 +42,7 @@ const IPV6: u16 = 0x86dd;
 const PING_SIZES: [u16; 8] = [0, 1, 22, 56, 470, 1000, 1471, 1472];
 const PING6_SIZES: [u16; 8] = [0, 1, 2, 56, 450, 1000, 1451, 1452];
 
+/// A network for the kernel in QEMU, with DHCP, a router and someone who sends pings.
 pub struct Lan {
     /// For QEMU: the network `lan`.
     pub netdev: String,
@@ -72,6 +73,7 @@ struct Seen {
 }
 
 impl Lan {
+    /// The network runs from now on, in a thread of its own.
     pub fn new() -> Result<Lan> {
         let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
         socket.set_read_timeout(Some(Duration::from_millis(50)))?;

@@ -9,17 +9,24 @@ use std::str::Chars;
 
 use crate::{Failed, Result};
 
+/// A value in a JSON or TOML file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
+    /// Nothing. TOML does not have it.
     Null,
+    /// True or false.
     Bool(bool),
     /// As it is written.
     Number(String),
+    /// A text, without its quotes and escapes.
     Text(String),
+    /// Values in their order.
     List(Vec<Value>),
+    /// Values with names.
     Table(Table),
 }
 
+/// The entries of a table.
 pub type Table = BTreeMap<String, Value>;
 
 impl Value {
@@ -32,6 +39,7 @@ impl Value {
         entry.unwrap_or(&Value::Null)
     }
 
+    /// The text; `None` if it is something else.
     pub fn text(&self) -> Option<&str> {
         match self {
             Value::Text(text) => Some(text),
@@ -88,6 +96,7 @@ fn quoted(text: &str) -> String {
     out
 }
 
+/// Read a JSON file.
 pub fn json(text: &str) -> Result<Value> {
     let mut reader = Reader::new(text, false);
     let value = reader.json(0);
@@ -98,6 +107,7 @@ pub fn json(text: &str) -> Result<Value> {
     }
 }
 
+/// Read a TOML file.
 pub fn toml(text: &str) -> Result<Table> {
     let text = text.replace("\r\n", "\n");
     let mut reader = Reader::new(&text, true);

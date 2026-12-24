@@ -18,6 +18,7 @@ use crate::command::text;
 use crate::sshd::{self, Setup, Sshd};
 use crate::{Result, at, probe};
 
+/// What to test the board with.
 pub struct Options {
     /// Where to listen; nowhere else.
     pub address: SocketAddr,
@@ -25,6 +26,7 @@ pub struct Options {
     pub key: PathBuf,
     /// The results of the probe, as JSON. The log of `sshd` goes next to it.
     pub out: PathBuf,
+    /// For how long.
     pub time: Duration,
     /// More arguments for the probe.
     pub probe: Vec<String>,

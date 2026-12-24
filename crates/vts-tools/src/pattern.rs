@@ -37,6 +37,7 @@ enum Node {
     Repeat(Box<Node>, usize, usize),
 }
 
+/// A pattern that was read and can be looked for.
 pub struct Pattern {
     nodes: Vec<Node>,
     groups: usize,
@@ -45,6 +46,7 @@ pub struct Pattern {
 /// What was found.
 pub struct Found<'t> {
     text: &'t str,
+    /// Where it is in the text.
     pub place: Range<usize>,
     groups: Vec<Option<Range<usize>>>,
 }
@@ -56,6 +58,7 @@ impl<'t> Found<'t> {
         place.and_then(|place| self.text.get(place)).unwrap_or("")
     }
 
+    /// All of it.
     pub fn all(&self) -> &'t str {
         self.text.get(self.place.clone()).unwrap_or("")
     }
@@ -64,6 +67,7 @@ impl<'t> Found<'t> {
 type Groups = Vec<Option<Range<usize>>>;
 
 impl Pattern {
+    /// Read a pattern; an error if it has something that is not known here.
     pub fn new(pattern: &str) -> Result<Pattern> {
         let mut parser = Parser {
             rest: pattern.as_bytes(),
