@@ -16,6 +16,7 @@ terminal.toml.bak
 *.pem
 id_ed25519*
 known_hosts
+random.seed
 .env
 .env.*
 
