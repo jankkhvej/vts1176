@@ -80,6 +80,10 @@ undocumented_unsafe_blocks = "warn"
 [profile.dev.package.vts-crypto]
 opt-level = 2
 
+# Looks through images of cards and of the memory of a machine.
+[profile.dev.package.vts-tools]
+opt-level = 2
+
 [profile.release]
 codegen-units = 1
 lto = true
