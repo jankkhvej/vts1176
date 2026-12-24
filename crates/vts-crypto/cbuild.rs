@@ -93,7 +93,7 @@ fn llvm_ar() -> PathBuf {
         .join("bin/llvm-ar")
 }
 
-pub fn build(lib: &Library) {
+pub fn build(lib: &Library<'_>) {
     let out = PathBuf::from(env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
     let target = env::var("TARGET").expect("cargo sets TARGET");
     println!("cargo:rerun-if-changed={}", lib.dir.display());

@@ -78,7 +78,7 @@ impl Drop for Contents {
 }
 
 impl fmt::Debug for Contents {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{} bytes", self.0.len())
     }
 }

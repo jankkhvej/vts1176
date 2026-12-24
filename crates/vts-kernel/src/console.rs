@@ -128,7 +128,7 @@ impl BootLog {
     }
 
     /// The title bar: boot number and `extra`.
-    fn title(p: &Painter, extra: &str) {
+    fn title(p: &Painter<'_>, extra: &str) {
         let mut l = Line::new();
         let _ = write!(l, " VTS1176 boot log | boot {}", note::boot());
         uptime(&mut l);
@@ -351,7 +351,7 @@ impl Report {
         self.nested
     }
 
-    fn title(p: &Painter, extra: &str) {
+    fn title(p: &Painter<'_>, extra: &str) {
         let mut l = Line::new();
         let _ = write!(l, " VTS1176 stopped | boot {}", note::boot());
         uptime(&mut l);

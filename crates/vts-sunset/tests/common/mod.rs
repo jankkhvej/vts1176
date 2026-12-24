@@ -338,7 +338,7 @@ impl Server {
         }
     }
 
-    fn login(&mut self, payload: &[u8], method: &AuthMethod) {
+    fn login(&mut self, payload: &[u8], method: &AuthMethod<'_>) {
         let ok = match method {
             AuthMethod::Password(password) => *password == self.password.as_bytes(),
             AuthMethod::PubKey(key, None) if self.login_key == Some(*key) => {

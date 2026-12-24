@@ -596,7 +596,7 @@ fn log_lease(lease: Option<&DhcpLease>, log: &mut impl Write) {
 pub struct LinkText(pub Option<Link>);
 
 impl core::fmt::Display for LinkText {
-    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self.0 {
             None => write!(f, "no link"),
             Some(l) => {

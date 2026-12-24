@@ -276,7 +276,7 @@ fn line_of(public: &[u8; 32]) -> String {
 }
 
 /// A new key and its file. `None` without random numbers.
-fn make(random: &mut Random, lock: Option<Lock>) -> Option<(Arc<SigningKey>, Contents)> {
+fn make(random: &mut Random, lock: Option<Lock<'_>>) -> Option<(Arc<SigningKey>, Contents)> {
     scrubbed(|| {
         let mut seed = Secret::<32>::zero();
         let mut check = [0; 4];

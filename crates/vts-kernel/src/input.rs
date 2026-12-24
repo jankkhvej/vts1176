@@ -68,7 +68,7 @@ pub struct Input {
 impl Input {
     /// Set the USB controller up and say how it went. Without one the
     /// terminal runs on, just without a keyboard.
-    pub fn new(keylog: bool, settings: &Settings, lookup: Option<&'static str>) -> Self {
+    pub fn new(keylog: bool, settings: &Settings<'_>, lookup: Option<&'static str>) -> Self {
         let layouts = settings.layouts.as_slice();
         let usb = match usb::init() {
             Ok((usb, info)) => {
@@ -150,7 +150,7 @@ impl Input {
     /// Work with other settings. `host` is for the next connection.
     pub fn use_settings(
         &mut self,
-        settings: &Settings,
+        settings: &Settings<'_>,
         host: Option<ssh::Config>,
         log: &mut impl Write,
     ) {
@@ -562,7 +562,7 @@ fn log_key(log: &mut impl Write, ev: &KeyEvent) -> core::fmt::Result {
 struct Place(At);
 
 impl core::fmt::Display for Place {
-    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self.0 {
             At::Root => write!(f, "root port"),
             At::Hub(hub, port) => write!(f, "hub {hub} port {port}"),

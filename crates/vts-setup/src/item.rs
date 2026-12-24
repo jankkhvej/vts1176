@@ -236,7 +236,7 @@ impl Item {
     }
 
     /// The value as the user sees it.
-    pub fn shown(self, v: &Settings, s: &Setup) -> String {
+    pub fn shown(self, v: &Settings<'_>, s: &Setup) -> String {
         let yes_no = |b| if b { s.yes } else { s.no }.to_owned();
         let or = |text: String, other: &str| match text.is_empty() {
             true => other.to_owned(),
@@ -284,7 +284,7 @@ impl Item {
     }
 
     /// The colour that belongs to the line.
-    pub fn color(self, v: &Settings) -> Option<Rgb> {
+    pub fn color(self, v: &Settings<'_>) -> Option<Rgb> {
         match self {
             Item::Foreground => Some(v.theme.foreground),
             Item::Background => Some(v.theme.background),
@@ -311,7 +311,7 @@ impl Item {
     }
 
     /// The value as the user types it.
-    pub fn typed(self, v: &Settings) -> String {
+    pub fn typed(self, v: &Settings<'_>) -> String {
         match self {
             Item::Name => v.host.name.unwrap_or_default().to_owned(),
             Item::User => v.host.user.unwrap_or_default().to_owned(),
@@ -352,7 +352,7 @@ impl Item {
 
     /// The next possible value, or the one before, for the file. `None` where there is
     /// nothing to choose from.
-    pub fn next(self, v: &Settings, back: bool) -> Option<String> {
+    pub fn next(self, v: &Settings<'_>, back: bool) -> Option<String> {
         Some(match self {
             Item::Language => format!("\"{}\"", next(Locale::ALL, v.locale, back).code()),
             Item::Font => next_name(FONTS, v.font, back),

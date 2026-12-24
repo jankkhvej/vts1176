@@ -406,8 +406,8 @@ pub fn run(
     two_pages: bool,
     mut input: Input,
     mut files: Option<Files>,
-    settings: &Settings,
-    problems: &Problems,
+    settings: &Settings<'_>,
+    problems: &Problems<'_>,
     mut setup: Setup,
     key_test: bool,
     mut ram_watch: Option<Watch>,
@@ -969,7 +969,7 @@ pub fn run(
 }
 
 /// Say what is wrong in `terminal.toml`. False: nothing.
-fn tell_problems(screen: &mut Alacritty, problems: &Problems, strings: &Strings) -> bool {
+fn tell_problems(screen: &mut Alacritty, problems: &Problems<'_>, strings: &Strings) -> bool {
     for problem in problems.iter() {
         let mut line = Line::new();
         let _ = problem.describe(strings, &mut line);

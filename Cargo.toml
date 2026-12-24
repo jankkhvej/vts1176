@@ -62,6 +62,7 @@ vts-usb = { path = "crates/vts-usb" }
 # have lints of their own, close to upstream's.
 [workspace.lints.rust]
 ambiguous_negative_literals = "warn"
+elided_lifetimes_in_paths = "warn"
 explicit_outlives_requirements = "warn"
 ffi_unwind_calls = "warn"
 keyword_idents_2024 = "warn"

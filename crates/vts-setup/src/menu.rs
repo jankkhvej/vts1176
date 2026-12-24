@@ -344,7 +344,7 @@ impl Menu {
         }
     }
 
-    fn choose(&mut self, key: Key) {
+    fn choose(&mut self, key: Key<'_>) {
         match key {
             Key::Up => self.move_by(-1),
             Key::Down => self.move_by(1),

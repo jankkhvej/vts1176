@@ -1005,7 +1005,7 @@ enum Next {
 }
 
 impl From<Event<'_>> for Next {
-    fn from(event: Event) -> Self {
+    fn from(event: Event<'_>) -> Self {
         match event {
             Event::None => Next::Idle,
             Event::Again => Next::Again,

@@ -256,7 +256,7 @@ pub struct Lock<'a> {
 
 /// Make a key file. `seed` is the key: 32 random bytes. `check` is a random
 /// number. Without a `lock` anyone who has the card has the key.
-pub fn write(seed: &[u8; 32], comment: &str, check: u32, lock: Option<Lock>) -> Contents {
+pub fn write(seed: &[u8; 32], comment: &str, check: u32, lock: Option<Lock<'_>>) -> Contents {
     scrubbed(|| {
         let public = *SigningKey::from_seed(seed).public();
         let blob = public_blob(&public);

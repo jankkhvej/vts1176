@@ -635,7 +635,7 @@ fn progress(out: &mut impl Write, phase: Phase, step: u8, stage: u8) -> core::fm
 }
 
 #[panic_handler]
-fn panic(info: &PanicInfo) -> ! {
+fn panic(info: &PanicInfo<'_>) -> ! {
     let mut out = console::Report::start();
     if !out.nested() {
         note::set(Reason::Panic(note::phase()));

@@ -34,7 +34,7 @@ pub fn bold_font(large: bool) -> PackedFont<'static> {
 /// The font for plain text on a surface: 16x32 on big screens (at least
 /// 1600 logical pixels wide), so it can be read on the iPad panel, else
 /// 8x16.
-pub fn font_for(surface: &Surface) -> PackedFont<'static> {
+pub fn font_for(surface: &Surface<'_>) -> PackedFont<'static> {
     if surface.width() >= 1600 {
         large_font()
     } else {

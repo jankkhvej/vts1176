@@ -31,7 +31,7 @@ impl Name {
 
 /// For messages: control characters, which do not belong in a name, become `?`.
 impl fmt::Display for Name {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.chars()
             .map(|c| if c.is_control() { '?' } else { c })
             .try_for_each(|c| f.write_char(c))
@@ -39,7 +39,7 @@ impl fmt::Display for Name {
 }
 
 impl fmt::Debug for Name {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "\"{self}\"")
     }
 }

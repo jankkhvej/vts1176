@@ -57,7 +57,7 @@ pub struct Config {
 impl Config {
     /// The words of `cmdline.txt` go first. `None` without a host, or with
     /// one there that makes no sense.
-    pub fn new(words: &Words, settings: &Settings) -> Option<Self> {
+    pub fn new(words: &Words, settings: &Settings<'_>) -> Option<Self> {
         let (user, host, port) = match words.host {
             Some(target) => {
                 let parsed = parse_target(target);
@@ -202,7 +202,7 @@ impl Ssh {
 
     /// Do what is possible until `end`. True: there is more to do at once, or
     /// something for the stack to send.
-    pub fn run(&mut self, net: &mut Net, end: u64, log: &mut impl Write) -> bool {
+    pub fn run(&mut self, net: &mut Net<'_>, end: u64, log: &mut impl Write) -> bool {
         let mut busy = false;
         loop {
             let again = self.step(net);
@@ -227,7 +227,7 @@ impl Ssh {
         false
     }
 
-    fn step(&mut self, net: &mut Net) -> bool {
+    fn step(&mut self, net: &mut Net<'_>) -> bool {
         match self.state {
             State::Waiting => {
                 self.failed = None;
@@ -332,7 +332,7 @@ impl Ssh {
         }
     }
 
-    fn ask(&mut self, kind: DnsType, net: &mut Net) -> bool {
+    fn ask(&mut self, kind: DnsType, net: &mut Net<'_>) -> bool {
         let query = match (&mut net.dns, &self.config) {
             (Some(dns), Some(c)) => dns.start_query(net.stack, &c.host, kind).ok(),
             _ => None,
@@ -346,7 +346,7 @@ impl Ssh {
         }
     }
 
-    fn connect(&mut self, address: IpAddr, net: &mut Net) -> bool {
+    fn connect(&mut self, address: IpAddr, net: &mut Net<'_>) -> bool {
         let Ok(handle) = net.stack.add_tcp_socket(RECEIVE, SEND) else {
             return self.trouble(Trouble::NoAnswer);
         };
@@ -365,7 +365,7 @@ impl Ssh {
     }
 
     /// Between TCP and the session. True: there is more to do.
-    fn carry(&mut self, handle: TcpHandle, net: &mut Net) -> bool {
+    fn carry(&mut self, handle: TcpHandle, net: &mut Net<'_>) -> bool {
         let mut socket = net.stack.tcp_socket(handle);
         let session = &mut self.session;
         let taken = socket.recv(|bytes| {

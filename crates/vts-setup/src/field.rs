@@ -27,7 +27,7 @@ impl Field {
         self.chars.iter().collect()
     }
 
-    pub fn key(&mut self, key: Key) {
+    pub fn key(&mut self, key: Key<'_>) {
         match key {
             Key::Text(text) => {
                 for c in text.chars().filter(|c| !c.is_control()) {
