@@ -930,7 +930,7 @@ def ram_test(image: pathlib.Path) -> tuple[str | None, str]:
 
 def ram_watch(image: pathlib.Path) -> tuple[str | None, str]:
     """The main loop looks after 128 MB of the RAM; the first pass finds it in order."""
-    text = boot(image, "vts.run=ram-watch vts.mode=hello", "pass 1 over", timeout_s=90)
+    text = boot(image, "vts.run=ram-watch vts.mode=hello", " so far", timeout_s=90)
     return check(text, [r"ram-watch: 0x\w+\.\.0x\w+ filled", MAIN_LOOP, r"pass 1 over, 0 words wrong"]), text
 
 
