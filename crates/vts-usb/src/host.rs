@@ -587,10 +587,17 @@ impl Host {
                     }
                     self.advance(now, step, Ok(0), root, ctl);
                 }
-                Job::Request(step) => match self.run_control(now, ctl) {
-                    None => break,
-                    Some(result) => self.advance(now, step, result, root, ctl),
-                },
+                Job::Request(step) => {
+                    let split = self.control.as_ref().is_some_and(|c| c.ep.tt.is_some());
+                    let Some(result) = self.run_control(now, ctl) else {
+                        break;
+                    };
+                    self.advance(now, step, result, root, ctl);
+                    if split {
+                        // The next one may be a split transaction, too: keyboards come first.
+                        break;
+                    }
+                }
             }
         }
     }
@@ -775,10 +782,18 @@ impl Host {
             self.clear_tt(now, stuck);
             return true;
         }
+        // The hub of a failed device before the device: it would be asked about its port for ever.
+        let hub_failed = |at| match at {
+            At::Root => false,
+            At::Hub(hub, _) => {
+                self.devices[usize::from(hub) - 1].is_some_and(|h| h.failed.is_some())
+            }
+        };
         let failed = self
             .devices
             .iter()
             .flatten()
+            .filter(|d| !hub_failed(d.at))
             .find_map(|d| d.failed.map(|why| (d.at, why)));
         if let Some((at, why)) = failed {
             // Pulling a device out looks like a failure at first (a hub
