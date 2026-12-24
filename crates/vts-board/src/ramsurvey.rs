@@ -28,6 +28,7 @@ pub fn word(run: u32, address: u32) -> u32 {
 /// What a wrong word looks like.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wrong {
+    /// All bits are 0.
     Zero,
     /// A word of this run, but the one that belongs to another address below `end`.
     Moved,
@@ -35,10 +36,12 @@ pub enum Wrong {
     Bits,
     /// More than a few, but all in one byte.
     Byte,
+    /// None of these.
     Other,
 }
 
 impl Wrong {
+    /// Names for the report, in the order of the variants.
     pub const NAMES: [&str; 5] = ["zero", "from elsewhere", "few bits", "one byte", "other"];
 
     /// `found` is not the word for this address. The RAM ends at `end`.
@@ -65,15 +68,18 @@ const FADED_BITS: u32 = 3;
 /// What became of a block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
+    /// It is as it was written.
     Kept,
     /// Some bits have changed, a few in each word at most.
     Faded,
     /// More than half of it is from an earlier run: the last writes were lost.
     Old,
+    /// Something else is there now.
     Overwritten,
 }
 
 impl State {
+    /// Its name for the report.
     pub fn name(self) -> &'static str {
         match self {
             State::Kept => "kept",
@@ -93,6 +99,7 @@ pub struct Majority {
 }
 
 impl Majority {
+    /// Count one more item.
     pub fn add(&mut self, value: u32) {
         if self.lead == 0 {
             self.value = value;
@@ -104,6 +111,7 @@ impl Majority {
         }
     }
 
+    /// The candidate.
     pub fn value(self) -> u32 {
         self.value
     }
@@ -141,8 +149,11 @@ pub fn judge(block: &[u32], address: u32, run: u32) -> (State, u32) {
 /// Neighbouring blocks of one state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Range {
+    /// The first address.
     pub start: u32,
+    /// The first address behind it.
     pub end: u32,
+    /// What became of all these blocks.
     pub state: State,
     /// Words that are not as they were written.
     pub wrong: u32,
@@ -196,6 +207,7 @@ impl<const N: usize> Survey<N> {
         }
     }
 
+    /// The ranges, from the lowest address on.
     pub fn ranges(&self) -> impl Iterator<Item = &Range> {
         self.ranges.iter().flatten()
     }

@@ -40,7 +40,9 @@ pub const OFFSET: usize = 0x10_4000;
 /// the kernel never enables this interrupt in the interrupt controller, and QEMU
 /// does not have the register.
 pub const CTRL: usize = 0x00;
+/// The status register: how many numbers wait.
 pub const STATUS: usize = 0x04;
+/// The data register: the next number.
 pub const DATA: usize = 0x08;
 
 const CTRL_ENABLE: u32 = 1;

@@ -59,8 +59,11 @@ impl Test<'_> {
 /// `Err` says what is missing.
 type Run = fn(&mut Test<'_>) -> Result<()>;
 
+/// One test.
 pub struct Case {
+    /// Its name on the command line.
     pub name: &'static str,
+    /// What it is about.
     pub title: &'static str,
     run: Run,
 }

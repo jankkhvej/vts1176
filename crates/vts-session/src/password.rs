@@ -16,10 +16,12 @@ impl Default for Password {
 }
 
 impl Password {
+    /// Nothing typed yet, but with all the room it will ever have.
     pub fn new() -> Self {
         Password(Vec::with_capacity(MAX_PASSWORD))
     }
 
+    /// What was typed, as UTF-8.
     pub fn bytes(&self) -> &[u8] {
         &self.0
     }

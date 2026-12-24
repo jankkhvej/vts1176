@@ -17,6 +17,7 @@ const HEADER: [u8; 8] = [0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00];
 const MAX_MODES: usize = 40;
 const MAX_EXTENSIONS: u32 = 3;
 
+/// Which part of the EDID a mode is from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     /// Detailed timing descriptor (the first one is the preferred mode).
@@ -29,39 +30,56 @@ pub enum Source {
     Cea(u8),
 }
 
+/// A picture size that the display knows.
 #[derive(Clone, Copy, Debug)]
 pub struct Mode {
+    /// In pixels.
     pub width: u16,
+    /// In pixels.
     pub height: u16,
+    /// The refresh rate.
     pub hz: u16,
     /// Pixel clock in kHz, 0 if not given.
     pub clock_khz: u32,
+    /// Each picture has only every other line.
     pub interlaced: bool,
+    /// Where it is from.
     pub source: Source,
 }
 
+/// What a display says about itself.
 pub struct Edid {
+    /// The maker's three letters.
     pub vendor: [u8; 3],
+    /// The maker's number for the model.
     pub product: u16,
+    /// The model's name, of which [`name_len`](Self::name_len) bytes count.
     pub name: [u8; 13],
+    /// Length of the name.
     pub name_len: usize,
     /// From the range-limits descriptor: vertical Hz and max pixel clock MHz.
     pub v_range: Option<(u8, u8)>,
+    /// The highest pixel clock in MHz, if it is given.
     pub max_clock_mhz: Option<u16>,
+    /// How many blocks follow the first one, as that says.
     pub extensions: u8,
+    /// The modes, without duplicates.
     pub modes: [Option<Mode>; MAX_MODES],
 }
 
 impl Edid {
+    /// The model's name, `?` if it cannot be shown.
     pub fn name(&self) -> &str {
         let name = self.name.get(..self.name_len).unwrap_or(b"?");
         core::str::from_utf8(name).unwrap_or("?")
     }
 
+    /// The maker's three letters.
     pub fn vendor(&self) -> &str {
         core::str::from_utf8(&self.vendor).unwrap_or("???")
     }
 
+    /// The modes, in the order in which they were found.
     pub fn modes(&self) -> impl Iterator<Item = &Mode> {
         self.modes.iter().flatten()
     }

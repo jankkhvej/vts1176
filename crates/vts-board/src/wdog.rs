@@ -42,7 +42,9 @@ pub const PM_OFFSET: usize = 0x10_0000;
 /// block (FreeBSD: upstream device tree, `UPSTREAM_DTB_REGS_OFFSET` 0x1c
 /// plus the register offsets 0, 4 and 8).
 pub const RSTC: usize = 0x1c;
+/// The reset status register.
 pub const RSTS: usize = 0x20;
+/// The register with the time that is left.
 pub const WDOG: usize = 0x24;
 
 /// Every write carries the password in bits 31:24.
@@ -87,6 +89,7 @@ pub fn rstc_stop() -> u32 {
 /// the watchdog. Not from FreeBSD but seen on the board (24 Dec 2026).
 const RSTS_POWER_ON: u32 = 1 << 12;
 
+/// Whether the board was switched on, and not restarted by the watchdog.
 pub fn is_power_on(rsts: u32) -> bool {
     rsts & RSTS_POWER_ON != 0
 }

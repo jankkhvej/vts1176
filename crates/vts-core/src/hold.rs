@@ -7,6 +7,7 @@
 /// An update that takes longer is shown unfinished: its end may never come.
 pub const LIMIT_US: u64 = 150_000;
 
+/// The picture that waits, if there is one.
 #[derive(Default)]
 pub struct Hold {
     /// When the picture that waits was due.

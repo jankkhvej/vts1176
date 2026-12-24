@@ -5,6 +5,7 @@
 
 #![expect(clippy::print_stdout, reason = "these are tools for a terminal")]
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
 
 use std::fmt;
 use std::io;
@@ -30,6 +31,7 @@ pub mod vendor;
 #[derive(Debug, PartialEq, Eq)]
 pub struct Failed(pub String);
 
+/// What nearly every function here returns.
 pub type Result<T> = std::result::Result<T, Failed>;
 
 impl fmt::Display for Failed {

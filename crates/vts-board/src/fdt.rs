@@ -14,6 +14,7 @@ const FDT_END_NODE: u32 = 2;
 const FDT_PROP: u32 = 3;
 const FDT_NOP: u32 = 4;
 
+/// Size of the header of a device tree.
 pub const HEADER: usize = 40;
 const MAX_SIZE: usize = 1 << 20;
 

@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 /// In the root of the SD card.
 pub const FILE: &str = "config.txt";
 
+/// What the firmware is asked to do with the display.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// No lines: the firmware asks the display (EDID). So is `boot/config.txt`.
@@ -23,6 +24,7 @@ const KEYS: [&str; 4] = ["hdmi_timings", "hdmi_cvt", "hdmi_group", "hdmi_mode"];
 type Lines = &'static [(&'static str, &'static str)];
 
 impl Mode {
+    /// In the order in which the menu offers them.
     pub const ALL: [Mode; 3] = [Mode::Auto, Mode::Native, Mode::Half];
 
     fn lines(self) -> Lines {

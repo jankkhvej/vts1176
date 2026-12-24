@@ -12,6 +12,7 @@ pub struct PhaseStats {
     pub max_us: u32,
     /// Runs and their total time since the last window, for the average.
     pub runs: u32,
+    /// The total time of these runs, in microseconds.
     pub total_us: u64,
     /// Runs over budget since boot.
     pub overruns: u32,
@@ -23,6 +24,7 @@ pub struct PhaseStats {
 pub const SLACK_US: u32 = 1_000;
 
 impl PhaseStats {
+    /// Nothing has run yet.
     pub const fn new() -> Self {
         PhaseStats {
             last_us: 0,

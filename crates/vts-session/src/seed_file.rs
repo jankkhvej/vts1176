@@ -12,6 +12,7 @@ use vts_files::{Contents, Done, Error, Job, Outcome};
 
 /// In the root of the SD card.
 pub const FILE: &str = "random.seed";
+/// Size of the file.
 pub const BYTES: usize = 32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +28,7 @@ enum State {
     Used,
 }
 
+/// Whether the file is there, and what has to be done to make it.
 pub struct SeedFile(State);
 
 impl SeedFile {

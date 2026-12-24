@@ -96,6 +96,7 @@ impl Boot {
         }
     }
 
+    /// How long to wait, in place of 15 seconds.
     pub fn seconds(mut self, seconds: u64) -> Boot {
         self.time = Duration::from_secs(seconds);
         self

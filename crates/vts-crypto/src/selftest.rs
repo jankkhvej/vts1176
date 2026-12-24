@@ -13,15 +13,21 @@ use crate::{
 
 /// The functions under test.
 pub trait Suite {
+    /// The public key for a secret one.
     fn x25519_public(secret: &[u8; 32]) -> [u8; 32];
     /// `None`: all zeros.
     fn x25519(secret: &[u8; 32], public: &[u8; 32]) -> Option<[u8; 32]>;
     /// Public key and signature.
     fn sign(seed: &[u8; 32], message: &[u8]) -> ([u8; 32], [u8; 64]);
+    /// Whether the signature is right.
     fn verify(public: &[u8; 32], message: &[u8], signature: &[u8; 64]) -> bool;
+    /// Encrypt or decrypt in place, from this block on.
     fn chacha20(key: &[u8; 32], nonce: &[u8; 12], counter: u32, data: &mut [u8]);
+    /// The tag of the message.
     fn poly1305(key: &[u8; 32], message: &[u8]) -> [u8; 16];
+    /// SHA-256.
     fn sha256(data: &[u8]) -> [u8; 32];
+    /// SHA-512.
     fn sha512(data: &[u8]) -> [u8; 64];
 }
 
@@ -58,6 +64,7 @@ impl Suite for Hacl {
 
 /// Rounds of the check in the kernel, and what they must give.
 pub const ROUNDS: u32 = 16;
+/// The hash after [`ROUNDS`] rounds.
 pub const EXPECTED: [u8; 32] = [
     0x16, 0xe4, 0xbf, 0x74, 0x21, 0x72, 0x04, 0x9e, 0x57, 0xef, 0x5a, 0x87, 0xe2, 0x88, 0xff, 0x09,
     0x66, 0x19, 0x73, 0x13, 0x7e, 0x2a, 0xaa, 0xd8, 0x42, 0xc6, 0x0d, 0xa5, 0x13, 0xed, 0x77, 0xbb,

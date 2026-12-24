@@ -14,6 +14,7 @@ macro_rules! hash {
         }
 
         impl $name {
+            /// The hash of nothing so far.
             pub fn new() -> Self {
                 let mut state = [0; 8];
                 // SAFETY: writes eight words.
@@ -34,6 +35,7 @@ macro_rules! hash {
                 }
             }
 
+            /// Add data.
             pub fn update(&mut self, data: &[u8]) {
                 let _quiet = quiet();
                 for part in data.chunks(1 << 30) {
@@ -76,6 +78,7 @@ macro_rules! hash {
             }
         }
 
+        /// The hash of `data` in one go.
         pub fn $oneshot(data: &[u8]) -> [u8; $out] {
             let mut hash = $name::new();
             hash.update(data);

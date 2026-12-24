@@ -66,6 +66,7 @@ enum Source {
     SeedFile = 3,
 }
 
+/// The terminal's random numbers, mixed from all sources there are.
 pub struct Random {
     key: Secret<32>,
     /// All times of key presses so far.
@@ -218,6 +219,7 @@ impl Generator {
         Generator { key }
     }
 
+    /// Fill `out` with random bytes.
     pub fn fill(&mut self, out: &mut [u8]) {
         draw(&mut self.key, out);
     }

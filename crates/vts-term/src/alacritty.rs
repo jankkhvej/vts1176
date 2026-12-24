@@ -20,6 +20,7 @@ use crate::reply::Replies;
 /// Lines of scrollback kept by the engine (not shown yet).
 const SCROLLBACK: usize = 1000;
 
+/// The terminal engine: takes the host's bytes and knows what the screen shows.
 pub struct Alacritty {
     term: Term<Listener>,
     parser: Processor<NoSync>,

@@ -155,6 +155,7 @@ enum Mode {
     Closed,
 }
 
+/// The menu: takes keys, draws itself, and says what the terminal has to do.
 pub struct Menu {
     draft: Draft,
     size: (u16, u16),
@@ -200,6 +201,7 @@ impl Menu {
         }
     }
 
+    /// The user has left the menu.
     pub fn is_closed(&self) -> bool {
         matches!(self.mode, Mode::Closed)
     }
@@ -215,6 +217,7 @@ impl Menu {
         self.draft
     }
 
+    /// The screen has another size now, in columns and rows.
     pub fn resize(&mut self, size: (u16, u16)) {
         self.size = size;
         self.dirty = true;

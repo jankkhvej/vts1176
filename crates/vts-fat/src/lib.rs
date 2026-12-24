@@ -33,6 +33,7 @@
     warn(clippy::cast_possible_truncation, clippy::indexing_slicing)
 )]
 #![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
+#![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
 mod name;
@@ -58,6 +59,7 @@ pub const MAX_ENTRIES: u32 = 65_536;
 
 /// A disk.
 pub trait Blocks {
+    /// What can go wrong with it.
     type Error;
     /// Its size.
     fn count(&self) -> u32;
@@ -69,6 +71,7 @@ pub trait Blocks {
     ) -> impl Future<Output = core::result::Result<(), Self::Error>>;
 }
 
+/// Why something did not work.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Error<E> {
     /// The disk could not be read.
@@ -79,6 +82,7 @@ pub enum Error<E> {
     Unsupported,
     /// The volume contradicts itself.
     Damaged,
+    /// There is no file or directory of this name.
     NotFound,
     /// A file where a directory should be, or the other way round.
     WrongKind,
@@ -118,6 +122,7 @@ struct Layout {
     root: u32,
 }
 
+/// A FAT32 volume on a disk.
 pub struct Volume<B> {
     disk: B,
     layout: Layout,
@@ -171,21 +176,27 @@ pub struct File {
 }
 
 impl File {
+    /// Its length in bytes.
     pub fn size(&self) -> u32 {
         self.size
     }
 }
 
+/// A file or a directory, ready to be read.
 #[derive(Clone, Copy, Debug)]
 pub enum Kind {
+    /// A file.
     File(File),
+    /// A directory.
     Dir(Dir),
 }
 
 /// What a directory says about a file or a directory in it.
 #[derive(Clone, Copy, Debug)]
 pub struct Entry {
+    /// The name, as the directory has it.
     pub name: Name,
+    /// What it is.
     pub kind: Kind,
 }
 
@@ -251,10 +262,12 @@ impl<B: Blocks> Volume<B> {
         (self.layout.last_cluster - 1) * self.layout.blocks_per_cluster
     }
 
+    /// Size of a cluster in bytes.
     pub fn cluster_bytes(&self) -> u32 {
         self.layout.blocks_per_cluster * BLOCK_BYTES
     }
 
+    /// The root directory.
     pub fn root(&self) -> Dir {
         Dir::at(self.layout.root)
     }

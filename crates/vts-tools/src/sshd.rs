@@ -36,12 +36,15 @@ mv "{out}.new" "{out}"
 exit 7
 "#;
 
+/// A running server.
 pub struct Sshd {
+    /// Who can log in.
     pub user: String,
     /// The secret part of the key that may log in.
     pub seed: [u8; 32],
     /// Of the host's key, as `ssh-keygen -l` shows it.
     pub fingerprint: String,
+    /// Where it listens.
     pub port: u16,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -52,14 +55,17 @@ pub struct Sshd {
 /// Takes a connection; the directory has the server's files.
 type Connected = Box<dyn Fn(TcpStream, &Path) -> Result<Option<Child>> + Send>;
 
+/// What the server is to be like.
 pub struct Setup<'a> {
     /// A shell script for whoever logs in; `{out}` in it is the file for `Sshd::result`.
     pub script: &'a str,
+    /// Where it listens; port 0 is a free one.
     pub address: SocketAddr,
     /// The key file that may log in; a new key if there is none.
     pub key: Option<&'a Path>,
     /// More lines for `sshd_config`.
     pub config: &'a str,
+    /// What to do with each connection.
     pub connected: Connected,
 }
 
@@ -69,6 +75,7 @@ impl Sshd {
         Sshd::on(script, 0)
     }
 
+    /// On this port of the loopback interface.
     pub fn on(script: &str, port: u16) -> Result<Sshd> {
         Sshd::with(Setup {
             script,
@@ -79,6 +86,7 @@ impl Sshd {
         })
     }
 
+    /// With all that can be chosen.
     pub fn with(setup: Setup<'_>) -> Result<Sshd> {
         let dir = TempDir::new()?;
         let host_key = dir.join("host_key");
@@ -223,6 +231,7 @@ pub fn test_key(seed: &[u8; 32]) -> String {
     format!("vts.testkey={}", hex(seed))
 }
 
+/// Two digits for each byte.
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }

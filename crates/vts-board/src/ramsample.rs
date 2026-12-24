@@ -12,8 +12,11 @@ const STEP: usize = 32 << 10;
 /// A word that was not read as it was written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bad {
+    /// Its place in the RAM that is tested.
     pub at: usize,
+    /// What was written.
     pub wrote: u32,
+    /// What was read.
     pub read: u32,
 }
 

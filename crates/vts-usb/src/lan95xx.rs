@@ -21,11 +21,13 @@
 
 /// USB ids (LAN9512 and LAN9514).
 pub const VENDOR: u16 = 0x0424;
+/// The product number of the Ethernet part.
 pub const PRODUCT: u16 = 0xec00;
 
 /// Vendor requests on the control endpoint (5.3.3): 32 bits each, the
 /// register's address is wIndex.
 pub const WRITE_REGISTER: [u8; 2] = [0x40, 0xa0];
+/// Read a register.
 pub const READ_REGISTER: [u8; 2] = [0xc0, 0xa1];
 
 /// Most bytes the chip sends in one bulk transfer. The burst cap (7.3.14)
@@ -39,6 +41,7 @@ const _: () = assert!(BURST.is_multiple_of(512) && BURST / 512 > 4 && BURST / 51
 pub const RX_FIFO: usize = 20 * 1024;
 
 /// Register addresses (tables 7-3 and 7-4).
+#[expect(missing_docs, reason = "the datasheet's names")]
 pub mod reg {
     pub const ID_REV: u16 = 0x000;
     pub const INT_STS: u16 = 0x008;
@@ -60,6 +63,7 @@ pub mod reg {
 pub const TX_ON: u32 = 1 << 2;
 
 /// HW_CFG (7.3.5).
+#[expect(missing_docs, reason = "the datasheet's names")]
 pub mod hw_cfg {
     /// Answer NAK, not an empty packet, when there is nothing to send.
     pub const NAK_WHEN_EMPTY: u32 = 1 << 12;
@@ -72,6 +76,7 @@ pub mod hw_cfg {
 }
 
 /// PMT_CTL (7.3.8).
+#[expect(missing_docs, reason = "the datasheet's names")]
 pub mod pmt_ctl {
     pub const READY: u32 = 1 << 7;
     pub const PHY_RESET: u32 = 1 << 4;
@@ -81,6 +86,7 @@ pub mod pmt_ctl {
 pub const LEDS: u32 = 1 << 24 | 1 << 20 | 1 << 16;
 
 /// MAC_CR (7.4.1).
+#[expect(missing_docs, reason = "the datasheet's names")]
 pub mod mac_cr {
     pub const NO_RECEIVE_OWN: u32 = 1 << 23;
     pub const FULL_DUPLEX: u32 = 1 << 20;
@@ -92,18 +98,21 @@ pub mod mac_cr {
 }
 
 /// MII_ACCESS (7.4.6).
+#[expect(missing_docs, reason = "the datasheet's names")]
 pub mod mii {
     pub const BUSY: u32 = 1 << 0;
     pub const WRITE: u32 = 1 << 1;
     /// The internal PHY's address.
     pub const PHY: u32 = 1 << 11;
 
+    /// The value that starts a read of a PHY register; with [`WRITE`], a write.
     pub const fn access(register: u32) -> u32 {
         PHY | register << 6 | BUSY
     }
 }
 
 /// PHY registers (7.5).
+#[expect(missing_docs, reason = "the datasheet's names")]
 pub mod phy {
     pub const CONTROL: u32 = 0;
     pub const STATUS: u32 = 1;
@@ -165,9 +174,12 @@ const LOOKS: u8 = 50;
 /// (5.6.9.2).
 const PHY_RESET_US: u64 = 1_000;
 
+/// The network cable's link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Link {
+    /// Speed in Mbit/s.
     pub mbit: u16,
+    /// Both sides can send at the same time.
     pub full_duplex: bool,
 }
 
@@ -287,6 +299,7 @@ pub struct Chip {
     value: u32,
     /// ID_REV.
     pub id: u32,
+    /// The link, if there is one.
     pub link: Option<Link>,
     /// The multicast groups wanted. A change is written with the next look
     /// at the link.
@@ -353,6 +366,7 @@ impl Chip {
         self.read = None;
     }
 
+    /// Go on until there is something to do for the caller.
     pub fn advance(&mut self) -> Next {
         loop {
             let Some(op) = self.op() else {
@@ -396,10 +410,12 @@ impl Chip {
         }
     }
 
+    /// The register that was asked for has this value.
     pub fn was_read(&mut self, value: u32) {
         self.read = Some(value);
     }
 
+    /// The register was written.
     pub fn was_written(&mut self) {
         self.step();
     }

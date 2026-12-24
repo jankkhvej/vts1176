@@ -119,6 +119,8 @@ Code that reads data from outside (files, network, USB, display) turns on
 `indexing_slicing` and `cast_possible_truncation`, too: use `get`, `split_at_checked`,
 `first_chunk`, slice patterns or `try_from` where such data decide, and give a
 reason where our own code sets the limit.
+Each public item of our own crates has a comment that says what it is for
+(`missing_docs`), except where names come from a datasheet or a standard.
 
 When code may panic:
 

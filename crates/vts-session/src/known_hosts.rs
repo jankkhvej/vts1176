@@ -20,6 +20,7 @@ const TYPE: &str = "ssh-ed25519";
 /// What the file says about a host and its key. Lines are counted from 1.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Found {
+    /// No line is about this host.
     Nothing,
     /// The key belongs to the host.
     Known,
@@ -58,6 +59,7 @@ impl<'a> Line<'a> {
     }
 }
 
+/// Look for the host, by the `name` it has in the file, and its key.
 pub fn look_up(file: &[u8], name: &str, key: &[u8; 32]) -> Found {
     let key = encoded(key);
     let mut found = Found::Nothing;

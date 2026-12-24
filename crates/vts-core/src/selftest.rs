@@ -14,23 +14,32 @@ use crate::strings::SelfTest as Strings;
 /// In the order of the list: the slow ones last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
+    /// The RAM.
     Memory,
     /// It answers questions.
     Firmware,
+    /// The display.
     Screen,
+    /// The SD card.
     Card,
     /// `terminal.toml` has no mistakes.
     Settings,
+    /// The USB controller.
     Usb,
+    /// The random number generator.
     Random,
+    /// A keyboard.
     Keyboard,
+    /// The network adapter.
     Adapter,
+    /// The network cable's link.
     Link,
 }
 
 const PARTS: usize = 10;
 
 impl Part {
+    /// All of them, in the order of the list.
     pub const ALL: [Part; PARTS] = [
         Part::Memory,
         Part::Firmware,
@@ -80,6 +89,7 @@ enum State {
     Skipped,
 }
 
+/// What is known about each part, and how much of it was told.
 pub struct SelfTest {
     states: [State; PARTS],
     /// Lines of the list that are on the screen.
@@ -89,6 +99,7 @@ pub struct SelfTest {
 }
 
 impl SelfTest {
+    /// Nothing is known yet. What is still unknown at `end` counts as missing.
     pub fn new(end: u64) -> Self {
         SelfTest {
             states: [State::Unknown; PARTS],
@@ -146,6 +157,7 @@ impl SelfTest {
         Ok(true)
     }
 
+    /// The parts that have a problem of their own.
     pub fn problems(&self) -> impl Iterator<Item = Part> {
         Part::ALL
             .into_iter()

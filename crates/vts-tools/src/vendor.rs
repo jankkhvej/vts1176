@@ -91,6 +91,7 @@ impl Repository<'_> {
         self.check_the_rest(&used)
     }
 
+    /// Write `cargo-tree.txt`.
     pub fn write_tree(&self) -> Result<()> {
         let path = self.0.join("cargo-tree.txt");
         at(&path, fs::write(&path, self.tree()?))

@@ -12,6 +12,7 @@ use crate::{Secret, chacha20, equal, poly1305, quiet};
 
 /// Size of the length field in front of each packet.
 pub const LENGTH: usize = 4;
+/// Size of the tag behind each packet.
 pub const TAG: usize = 16;
 
 /// The tag does not fit: the packet was damaged or forged. The connection

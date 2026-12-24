@@ -6,14 +6,19 @@
 /// The language of the texts and the locale the host is told.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Locale {
+    /// American English.
     #[default]
     EnUs,
+    /// British English.
     EnGb,
+    /// Ukrainian.
     UkUa,
+    /// Polish.
     PlPl,
 }
 
 impl Locale {
+    /// All of them, in the order of the menu.
     pub const ALL: [Locale; 4] = [Locale::EnUs, Locale::EnGb, Locale::UkUa, Locale::PlPl];
 
     /// As in `terminal.toml` and on the kernel's command line.
@@ -26,6 +31,7 @@ impl Locale {
         }
     }
 
+    /// The locale with this [`code`](Self::code).
     pub fn from_code(code: &str) -> Option<Locale> {
         Self::ALL.into_iter().find(|l| l.code() == code)
     }
@@ -40,6 +46,7 @@ impl Locale {
         }
     }
 
+    /// The texts in this language.
     pub fn strings(self) -> &'static Strings {
         match self {
             Locale::EnUs | Locale::EnGb => &EN,
@@ -49,6 +56,8 @@ impl Locale {
     }
 }
 
+/// All texts in one language.
+#[expect(missing_docs, reason = "the English text shows what each is for")]
 pub struct Strings {
     pub waiting_for_network: &'static str,
     /// These two are a reason to open the setup menu.
@@ -146,6 +155,7 @@ pub struct Strings {
 }
 
 /// The names of the terminal's parts, up to 24 characters, and their problems.
+#[expect(missing_docs, reason = "the English text shows what each is for")]
 pub struct SelfTest {
     pub memory: &'static str,
     pub firmware: &'static str,
@@ -174,6 +184,7 @@ pub struct SelfTest {
 }
 
 /// The texts of the setup menu.
+#[expect(missing_docs, reason = "the English text shows what each is for")]
 pub struct Setup {
     pub title: &'static str,
     pub save: &'static str,

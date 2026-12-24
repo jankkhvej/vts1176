@@ -23,6 +23,7 @@
     warn(clippy::cast_possible_truncation, clippy::indexing_slicing)
 )]
 #![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
+#![warn(missing_docs)]
 #![forbid(unsafe_code)]
 
 mod csd;
@@ -38,12 +39,15 @@ pub const MAX_BLOCKS: usize = 0xffff;
 
 /// Access to the controller.
 pub trait Regs {
+    /// The register at this offset ([`regs`]).
     fn read(&mut self, at: usize) -> u32;
+    /// Write the register at this offset.
     fn write(&mut self, at: usize, value: u32);
     /// Wait for a few microseconds (at most 6).
     fn wait_us(&mut self, us: u32);
 }
 
+/// Why the card cannot be used, or not for this.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Error {
     /// Nothing answers: no card, or not an SD card.
@@ -66,6 +70,7 @@ pub enum Error {
     NotReady,
 }
 
+/// What the card is doing.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Status {
     /// Not started, or given up after an error: only `start` helps.
@@ -200,6 +205,7 @@ struct Transfer {
     tries: u32,
 }
 
+/// The card and the controller it is in.
 pub struct Sd<R> {
     regs: R,
     base_hz: u32,

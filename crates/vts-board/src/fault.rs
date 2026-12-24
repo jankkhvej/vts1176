@@ -8,11 +8,17 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub enum Exception {
+    /// An instruction that the processor does not know.
     UndefinedInstruction = 1,
+    /// The `svc` instruction, which only a test uses.
     SupervisorCall = 2,
+    /// Code was fetched from where there is none.
     PrefetchAbort = 3,
+    /// A read or write that is not allowed.
     DataAbort = 4,
+    /// An interrupt.
     Irq = 6,
+    /// A fast interrupt.
     Fiq = 7,
 }
 
@@ -33,6 +39,7 @@ impl Exception {
         .find(|e| *e as u32 == n)
     }
 
+    /// Its name for the report.
     pub fn name(self) -> &'static str {
         match self {
             Exception::UndefinedInstruction => "undefined instruction",

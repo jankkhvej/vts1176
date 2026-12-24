@@ -31,6 +31,7 @@ pub const MAX_PROBLEMS: usize = 8;
 /// DNS servers that can be given.
 pub const MAX_DNS: usize = 3;
 
+/// The port of SSH, if the file names none.
 pub const SSH_PORT: u16 = 22;
 /// Minutes until the screen goes off; the longest time is a day.
 pub const SCREEN_OFF: u16 = 10;
@@ -45,34 +46,46 @@ const MAX_LIST: usize = 8;
 /// More than there are settings.
 const MAX_KEYS: usize = 40;
 
+/// All that `terminal.toml` says, with the defaults for what it does not say.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings<'a> {
+    /// Where to connect to.
     pub host: Host<'a>,
+    /// The language and the locale for the host.
     pub locale: Locale,
+    /// How large the text is.
     pub font: FontSize,
+    /// How the display is mounted.
     pub rotation: Rotation,
     /// Until the host asks for another one.
     pub cursor: CursorStyle,
     /// The screen goes off after so many minutes without a key or output; 0: never.
     pub screen_off: u16,
+    /// The keyboard layouts.
     pub layouts: Layouts,
     /// The key that switches between them.
     pub switch: SwitchKey,
     /// Ctrl+Shift+F3 opens the setup menu, as Print Screen always does.
     pub setup_f3: bool,
+    /// The colours.
     pub theme: Theme,
+    /// How to get onto the network.
     pub network: Network,
 }
 
+/// Where to connect to, and as whom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Host<'a> {
     /// A name or an address. Without it, or without a user, there is no host to
     /// connect to.
     pub name: Option<&'a str>,
+    /// The SSH port.
     pub port: u16,
+    /// The name to log in with.
     pub user: Option<&'a str>,
 }
 
+/// Which of the built-in fonts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FontSize {
     /// By the size of the screen.
@@ -121,12 +134,14 @@ impl Layouts {
         (layouts.len > 0).then_some(layouts)
     }
 
+    /// The layouts, in their order.
     pub fn as_slice(&self) -> &[Layout] {
         // `len` is never larger.
         self.list.get(..self.len).unwrap_or(&self.list)
     }
 }
 
+/// How to get onto the network.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Network {
     /// Our own IPv4 address and the length of its prefix. `None`: DHCP.
@@ -135,6 +150,7 @@ pub struct Network {
     pub router: Option<Ipv4Addr>,
     /// Asked before those that the network offers.
     pub dns: [Option<IpAddr>; MAX_DNS],
+    /// Use IPv6 as well.
     pub ipv6: bool,
 }
 
@@ -170,19 +186,26 @@ impl Default for Settings<'_> {
 pub struct Problem<'a> {
     /// From 1; 0 if it is not about a line.
     pub line: u32,
+    /// What is wrong.
     pub kind: Kind,
     /// Empty where they are not known. Only letters, digits, `-` and `_`.
     pub section: &'a str,
+    /// The setting, as `section` for its name.
     pub key: &'a str,
 }
 
+/// What is wrong with a line or with the file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// The whole file: an error of the card, too large, or not UTF-8.
     Unreadable,
+    /// Not a line that TOML or this program knows.
     NotUnderstood,
+    /// There is no such section.
     UnknownSection,
+    /// There is no such setting in this section.
     UnknownKey,
+    /// The setting cannot have this value; it keeps its default.
     WrongValue,
     /// Set before; the first one counts.
     Twice,
@@ -191,6 +214,7 @@ pub enum Kind {
 }
 
 impl Problem<'_> {
+    /// For a file that could not be read at all.
     pub const UNREADABLE: Problem<'static> = Problem {
         line: 0,
         kind: Kind::Unreadable,
@@ -232,6 +256,7 @@ pub struct Problems<'a> {
 }
 
 impl<'a> Problems<'a> {
+    /// Add one. If the list is full it is only counted.
     pub fn add(&mut self, problem: Problem<'a>) {
         if let Some(free) = self.list.get_mut(self.count) {
             *free = Some(problem);
@@ -239,6 +264,7 @@ impl<'a> Problems<'a> {
         self.count += 1;
     }
 
+    /// Those in the list.
     pub fn iter(&self) -> impl Iterator<Item = &Problem<'a>> {
         self.list.iter().flatten()
     }
@@ -340,12 +366,15 @@ pub enum Place {
     /// It is there. `value` is what stands behind the `=`, without a comment behind
     /// that; `line` is the whole line with its end.
     Here {
+        /// The whole line, as a range of bytes.
         line: Range<usize>,
+        /// The value alone.
         value: Range<usize>,
     },
     /// It is not there, but its section is: a line for it can go in here, where a line
     /// begins or the text ends.
     Section(usize),
+    /// Neither is there.
     Nowhere,
 }
 

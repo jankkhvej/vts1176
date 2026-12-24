@@ -29,6 +29,7 @@ pub enum Layout {
 }
 
 impl Layout {
+    /// All layouts there are.
     pub const ALL: [Layout; 4] = [Layout::Us, Layout::Uk, Layout::Ukrainian, Layout::Polish];
 
     /// Short name, for the status line and the configuration file.
@@ -41,6 +42,7 @@ impl Layout {
         }
     }
 
+    /// The layout with this [`code`](Self::code).
     pub fn from_code(code: &str) -> Option<Layout> {
         Layout::ALL.into_iter().find(|l| l.code() == code)
     }

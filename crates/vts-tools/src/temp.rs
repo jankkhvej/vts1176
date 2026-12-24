@@ -13,6 +13,7 @@ use crate::{Result, at};
 pub struct TempDir(PathBuf);
 
 impl TempDir {
+    /// Make it.
     pub fn new() -> Result<TempDir> {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let number = COUNT.fetch_add(1, Ordering::Relaxed);
@@ -22,10 +23,12 @@ impl TempDir {
         Ok(TempDir(path))
     }
 
+    /// Where it is.
     pub fn path(&self) -> &Path {
         &self.0
     }
 
+    /// The path of a file in it.
     pub fn join(&self, name: &str) -> PathBuf {
         self.0.join(name)
     }
