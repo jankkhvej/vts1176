@@ -192,6 +192,35 @@ fn the_first_login() {
     assert_eq!(user.slow, 3);
 }
 
+/// A host that asks for ever is one that collects passwords.
+#[test]
+fn three_passwords_at_most() {
+    let s = Locale::EnUs.strings();
+    let mut user = User::new(Locale::EnUs, None);
+    user.run();
+    user.types("y");
+    for _ in 0..2 {
+        assert!(user.types("wrong\r").ends_with("Password for user@host: "));
+    }
+    let text = user.types("wrong\r");
+    assert!(text.contains(s.wrong_password) && text.contains(s.login_refused));
+    assert!(!text.contains("Password for"));
+    assert!(user.session.is_ended());
+    // The host was told.
+    assert_eq!(user.server.got.last().unwrap()[0], 1);
+
+    // The next connection has three of its own.
+    user.types("\r");
+    assert!(user.session.take_reconnect());
+    user.server = Server::new();
+    user.connect();
+    user.run();
+    user.types("wrong\r");
+    user.types("wrong\r");
+    user.types("right\r");
+    user.sees("$ ");
+}
+
 #[test]
 fn the_fingerprint_is_the_one_of_openssh() {
     // `ssh-keygen -l` for a key of 32 bytes of 7.
