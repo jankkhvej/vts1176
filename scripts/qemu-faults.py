@@ -76,6 +76,7 @@ TESTS = {
     "null-write": [r"\*\*\* data abort", r"write to 0x00000000: permission fault \(page\)"],
     "exec-data": [r"\*\*\* prefetch abort", r"instruction fetch from 0x", r"permission fault \(page\)"],
     "stack-overflow": [r"\*\*\* data abort", r"translation fault \(page\)"],
+    "stack-leap": [r"\*\*\* data abort", r"translation fault \(page\)"],
     "unmapped-read": [r"\*\*\* data abort", r"read of 0x30000000: translation fault \(section\)"],
     "undefined": [r"\*\*\* undefined instruction", r"instruction 0xe7f000f0"],
     "crypto-abort": [
@@ -114,18 +115,18 @@ def reported_address(text: str) -> int | None:
 
 
 def guard_range(text: str) -> tuple[int, int] | None:
-    m = re.search(r"guard page (0x[0-9a-f]+)\.\.(0x[0-9a-f]+)", text)
+    m = re.search(r"the guard (0x[0-9a-f]+)\.\.(0x[0-9a-f]+)", text)
     return (int(m.group(1), 16), int(m.group(2), 16)) if m else None
 
 
 def fault_test(image: pathlib.Path, name: str) -> tuple[str | None, str]:
     text = boot(image, f"vts.fault={name} vts.mode=hello", "stopped.", timeout_s=30)
     missing = check(text, TESTS[name] + [r"stopped\."])
-    if missing is None and name == "stack-overflow":
+    if missing is None and name in ("stack-overflow", "stack-leap"):
         guard = guard_range(text)
         addr = reported_address(text)
         if not guard or addr is None or not guard[0] <= addr < guard[1]:
-            missing = f"fault address {addr} inside guard page {guard}"
+            missing = f"fault address {addr} inside the guard {guard}"
     if missing is None and name in ("text-write", "rodata-write"):
         want, got = expected_address(text), reported_address(text)
         if want is None or want != got:

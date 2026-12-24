@@ -5,8 +5,12 @@
 //! mailboxes", "Mailbox property interface") and FreeBSD
 //! `bcm2835_mbox.c` (BSD-2-Clause) for register offsets and flags.
 
+use core::ptr::addr_of_mut;
+use core::sync::atomic::{AtomicBool, Ordering};
+
 use crate::cpu::{self, dmb};
 use crate::mmio::{PERIPHERAL_BASE, read, write};
+use crate::timer;
 
 const MBOX_BASE: usize = PERIPHERAL_BASE + 0xb880;
 /// Mailbox 0 (GPU to ARM): read register.
@@ -40,59 +44,100 @@ pub fn arm_to_bus(addr: usize) -> u32 {
     addr as u32 | BUS_SDRAM
 }
 
-/// Upper bound on status polls per mailbox step. The firmware can take
-/// tens of milliseconds to set a display mode; this allows roughly a
-/// second at boot. Boot-time setup only, never from the main loop.
-const SPIN_LIMIT: u32 = 10_000_000;
+/// How long a call may take. The firmware can take tens of milliseconds to
+/// set a display mode. This is below the watchdog's 2 s, and it can happen
+/// only once: see [`PENDING`].
+const ANSWER_US: u64 = 1_000_000;
+/// How long a call waits for the answer to one that was given up.
+const LATE_US: u64 = 10_000;
 
-/// A property message buffer. The mailbox passes only the upper 28 bits of
-/// its address, so it must be 16-byte aligned; it is aligned to a whole
-/// data cache line (and Rust pads its size to the alignment) so the cache
-/// maintenance in [`call`] touches nothing but the message.
-#[repr(C, align(32))]
+/// Words in the largest message.
+const MAX_WORDS: usize = 40;
+
+/// A property message.
 pub struct Message<const N: usize>(pub [u32; N]);
 
-const _: () = assert!(align_of::<Message<1>>() == cpu::CACHE_LINE);
+/// The memory the GPU works on, as whole data cache lines, so that their
+/// maintenance touches nothing else. It is never a caller's own memory: an
+/// answer that comes too late would overwrite what is there by then. The
+/// mailbox passes only the upper 28 bits of its address.
+#[repr(C, align(32))]
+struct Shared([u32; MAX_WORDS]);
+
+const _: () = assert!(align_of::<Shared>() == cpu::CACHE_LINE);
+
+static mut SHARED: Shared = Shared([0; MAX_WORDS]);
+
+/// The GPU has [`SHARED`] and has not answered. Set also when a call is cut
+/// short by a panic, whose report makes calls of its own.
+static PENDING: AtomicBool = AtomicBool::new(false);
 
 /// Send a property message and wait (bounded) for the GPU's answer, which
 /// is written back into `msg`. Returns true if the GPU answered and
 /// reported success in the header.
 pub fn call<const N: usize>(msg: &mut Message<N>) -> bool {
-    let words = &mut msg.0;
-    words[0] = (N * 4) as u32;
-    words[1] = REQUEST;
-
-    // The GPU reads and writes the message in RAM, past the ARM data
-    // cache: write our copy back first, and drop the cached lines before
-    // reading the answer.
-    let addr = words.as_ptr() as u32;
-    let bus = addr | BUS_SDRAM;
-    let size = size_of::<Message<N>>();
-    cpu::clean_dcache(addr as usize, size);
-
-    dmb();
-    if !wait_status_clear(STATUS_FULL) {
+    const { assert!(N <= MAX_WORDS) };
+    let shared = addr_of_mut!(SHARED).cast::<u32>();
+    let addr = shared as usize;
+    let bus = arm_to_bus(addr);
+    if PENDING.load(Ordering::Relaxed) && !wait_answer(bus, timer::now() + LATE_US) {
         return false;
     }
-    write(MBOX_WRITE, bus | CHANNEL_PROPERTY);
+    let end = timer::now() + ANSWER_US;
+    if !wait_status_clear(STATUS_FULL, end) {
+        return false;
+    }
 
-    // Wait for our reply; skip messages on other channels.
-    for _ in 0..16 {
-        if !wait_status_clear(STATUS_EMPTY) {
-            return false;
-        }
-        let reply = read(MBOX_READ);
-        if reply & 0xf == CHANNEL_PROPERTY && reply & !0xf == bus {
+    msg.0[0] = size_of_val(&msg.0) as u32;
+    msg.0[1] = REQUEST;
+    for (i, &word) in msg.0.iter().enumerate() {
+        // SAFETY: inside SHARED (N is checked above), which the GPU does not
+        // have now. Only this function uses it, and never from an interrupt.
+        unsafe { shared.add(i).write_volatile(word) };
+    }
+    // The GPU reads and writes the message in RAM, past the ARM data cache:
+    // write our copy back first, and drop the cached lines before reading
+    // the answer.
+    cpu::clean_dcache(addr, size_of::<Shared>());
+    PENDING.store(true, Ordering::Relaxed);
+    dmb();
+    write(MBOX_WRITE, bus | CHANNEL_PROPERTY);
+    if !wait_answer(bus, end) {
+        return false;
+    }
+    // SAFETY: whole lines of SHARED, which were written back above.
+    unsafe { cpu::invalidate_dcache(addr, size_of::<Shared>()) };
+    for (i, word) in msg.0.iter_mut().enumerate() {
+        // SAFETY: as above; the GPU has just given it back.
+        *word = unsafe { shared.add(i).read_volatile() };
+    }
+    msg.0[1] == RESPONSE_OK
+}
+
+/// Wait until the GPU gives the message back; skip messages on other channels.
+fn wait_answer(bus: u32, end: u64) -> bool {
+    while wait_status_clear(STATUS_EMPTY, end) {
+        if read(MBOX_READ) == bus | CHANNEL_PROPERTY {
             dmb();
-            cpu::invalidate_dcache(addr as usize, size);
-            // SAFETY: plain read of our own buffer, which the GPU has just
-            // finished writing; volatile so the compiler does not reuse a
-            // value read before the call.
-            let code = unsafe { core::ptr::read_volatile(&raw const words[1]) };
-            return code == RESPONSE_OK;
+            PENDING.store(false, Ordering::Relaxed);
+            return true;
         }
     }
     false
+}
+
+fn wait_status_clear(mask: u32, end: u64) -> bool {
+    loop {
+        if read(MBOX_STATUS) & mask == 0 {
+            return true;
+        }
+        // Barriers between the peripherals (BCM2835 ARM Peripherals, 1.3).
+        dmb();
+        if timer::now() >= end {
+            return false;
+        }
+        dmb();
+    }
 }
 
 const TAG_GET_ARM_MEMORY: u32 = 0x0001_0005;
@@ -204,13 +249,4 @@ pub fn clock_rate(clock: Clock) -> (Option<u32>, Option<u32>) {
     let answered = |len: u32, hz: u32| (len & 1 << 31 != 0 && hz != 0).then_some(hz);
     let m = &msg.0;
     (answered(m[4], m[6]), answered(m[9], m[11]))
-}
-
-fn wait_status_clear(mask: u32) -> bool {
-    for _ in 0..SPIN_LIMIT {
-        if read(MBOX_STATUS) & mask == 0 {
-            return true;
-        }
-    }
-    false
 }
