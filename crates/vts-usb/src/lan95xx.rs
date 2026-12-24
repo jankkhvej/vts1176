@@ -16,8 +16,8 @@
 //!   groups in its hash table, and drops damaged ones by itself.
 //! - It packs as many frames as fit into one bulk transfer of up to
 //!   [`BURST`] bytes, and answers with an empty one when it has none.
-//! - No pause frames in either direction. What does not fit into its 20 KB
-//!   receive FIFO is dropped there.
+//! - No pause frames in either direction. What does not fit into its
+//!   receive FIFO ([`RX_FIFO`]) is dropped there.
 
 /// USB ids (LAN9512 and LAN9514).
 pub const VENDOR: u16 = 0x0424;
@@ -33,6 +33,9 @@ pub const READ_REGISTER: [u8; 2] = [0xc0, 0xa1];
 /// split between two transfers (5.3.1.1).
 pub const BURST: usize = 8192;
 const _: () = assert!(BURST.is_multiple_of(512) && BURST / 512 > 4 && BURST / 512 < 256);
+
+/// Bytes of frames that wait in the chip until USB takes them.
+pub const RX_FIFO: usize = 20 * 1024;
 
 /// Register addresses (tables 7-3 and 7-4).
 pub mod reg {
