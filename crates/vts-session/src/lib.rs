@@ -140,6 +140,8 @@ pub enum Trouble {
     Lost,
     /// The random number generator does not work, so there can be no keys.
     NoRandom,
+    /// The cryptography gives wrong results on this board.
+    BadCrypto,
 }
 
 /// A connection from the first message to the last, and what is asked and said around it.
@@ -297,6 +299,7 @@ impl Session {
             Trouble::NoAnswer => s.could_not_connect.into(),
             Trouble::Lost => s.connection_lost.into(),
             Trouble::NoRandom => s.no_random.into(),
+            Trouble::BadCrypto => s.bad_crypto.into(),
         }
     }
 

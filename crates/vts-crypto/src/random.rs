@@ -42,6 +42,8 @@ pub enum Fault {
     Repeats,
     /// A bit that is always, or far too often, the same.
     Stuck,
+    /// Not the hardware: our cryptography gives wrong results.
+    Cryptography,
 }
 
 /// There are no random numbers now: not yet, or not any more.
@@ -177,6 +179,12 @@ impl Random {
     /// Mix in the secret of the seed file on the SD card.
     pub fn seed_file(&mut self, seed: &[u8; 32]) {
         scrubbed(|| mix(&mut self.key, Source::SeedFile, seed));
+    }
+
+    /// The self-test of the cryptography has failed: no numbers until the next boot, so that
+    /// nothing is encrypted or signed with it.
+    pub fn give_up(&mut self) {
+        self.fail(Fault::Cryptography);
     }
 
     /// Whether there will be no numbers until the next boot.

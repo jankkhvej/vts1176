@@ -108,6 +108,12 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
         env!("CARGO_PKG_VERSION")
     );
     exceptions::init();
+    let aborts = if exceptions::enable_imprecise() {
+        "on, one from before the start was dropped"
+    } else {
+        "on"
+    };
+    let _ = write!(console::Log, "imprecise aborts: {aborts}\r\n");
     // It warms up while the rest starts.
     rng::start();
     let arm_ram_end = memory_map();
@@ -217,6 +223,7 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     } else {
         engine::check();
     }
+    let crypto_ok = crypto_check();
     let mut card = sd::init();
     let mut started = card.as_mut().filter(|c| c.info().is_some());
     let file = load_settings(started.as_deref_mut());
@@ -292,6 +299,8 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     // One boot for a whole board test: the bench (results held for a
     // photo), one pass of the pan test, then the main loop.
     let mut fb = console::take_framebuffer();
+    // The bench keeps it.
+    let has_screen = fb.is_some();
     match arg("vts.run") {
         Some("fb-bench") => {
             fbbench::run(fb, None);
@@ -366,16 +375,20 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     for (part, ok) in [
         (Part::Memory, true),
         (Part::Firmware, arm_ram_end.is_some()),
-        (Part::Screen, fb.is_some()),
+        (Part::Screen, has_screen),
         (
             Part::Card,
             card.as_ref().is_some_and(|c| c.info().is_some()),
         ),
         (Part::Settings, problems.count == 0),
+        (Part::Cryptography, crypto_ok),
     ] {
         self_test.set(part, ok);
     }
     let mut input = input::Input::new(keylog, &settings, arg("vts.dns"));
+    if !crypto_ok {
+        input.no_cryptography();
+    }
     if let Some(card) = card.as_mut().filter(|c| c.info().is_some()) {
         load_seed(card, &mut input);
     }
@@ -395,6 +408,16 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
 /// How long the self-test waits for what is slow. The network cable has a link about 3 s after
 /// the start of the main loop.
 const SELF_TEST_US: u64 = 5_000_000;
+
+/// One round of the cryptography's self-test, on this board's own processor and memory.
+fn crypto_check() -> bool {
+    let start = timer::now();
+    let ok = vts_crypto::selftest::quick();
+    let ms = (timer::now() - start) / 1000;
+    let verdict = if ok { "ok" } else { "WRONG RESULT, no network" };
+    let _ = write!(console::Log, "cryptography: {verdict}, {ms} ms\r\n");
+    ok
+}
 
 /// Read `terminal.toml`. Without a card or a file it is empty, which means the defaults.
 #[expect(clippy::result_large_err, reason = "called once")]

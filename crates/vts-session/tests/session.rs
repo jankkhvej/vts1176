@@ -724,6 +724,7 @@ fn trouble_on_the_way() {
         (Trouble::NoSuchName, "Nie znaleziono adresu dla host.\r\n"),
         (Trouble::NoAnswer, "Host nie odpowiada.\r\n"),
         (Trouble::NoRandom, "Generator liczb losowych"),
+        (Trouble::BadCrypto, "Kryptografia daje błędne wyniki."),
     ] {
         let mut session = Session::new(Locale::PlPl, "user", ("host", 22), (80, 24), None);
         session.typed(b"\r");

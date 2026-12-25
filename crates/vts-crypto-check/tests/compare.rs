@@ -8,7 +8,7 @@
 use std::hash::{BuildHasher, RandomState};
 
 use vts_crypto::bcrypt::Bcrypt;
-use vts_crypto::selftest::{EXPECTED, Hacl, ROUNDS, Suite, chain};
+use vts_crypto::selftest::{EXPECTED, EXPECTED_QUICK, Hacl, ROUNDS, Suite, chain};
 use vts_crypto::{Sha256, Sha512, x25519};
 use vts_crypto_check::Bsd;
 
@@ -73,6 +73,9 @@ fn self_test_value_is_the_same_everywhere() {
     let hacl = chain::<Hacl>(ROUNDS, || ());
     assert_eq!(hacl, chain::<Bsd>(ROUNDS, || ()));
     assert_eq!(hacl, EXPECTED, "is: {hacl:#04x?}");
+    let quick = chain::<Bsd>(1, || ());
+    assert_eq!(quick, EXPECTED_QUICK, "is: {quick:#04x?}");
+    assert!(vts_crypto::selftest::quick());
     // Longer, once.
     assert_eq!(chain::<Hacl>(300, || ()), chain::<Bsd>(300, || ()));
 }

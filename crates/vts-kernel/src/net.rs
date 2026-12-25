@@ -19,6 +19,7 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use vts_core::settings;
 use vts_crypto::random::Random;
+use vts_session::Trouble;
 use vts_usb::host::Host;
 use vts_usb::lan95xx::{self, Groups, Link};
 use xarxa::dns::{DnsClient, DnsQueryHandle, GetQueryResultError};
@@ -152,8 +153,8 @@ pub(crate) struct Network {
     queues: Rc<RefCell<Queues>>,
     /// Not before there is a random seed.
     running: Option<Running>,
-    /// Without an Ethernet address or random numbers the network stays off.
-    off: bool,
+    /// Why the network stays off: without an Ethernet address, random numbers or cryptography.
+    off: Option<Trouble>,
     settings: settings::Network,
     lookup: Option<&'static str>,
     ssh: Option<Ssh>,
@@ -183,7 +184,7 @@ impl Network {
                 to_send: VecDeque::with_capacity(QUEUE),
             })),
             running: None,
-            off: mac.is_none(),
+            off: mac.is_none().then_some(Trouble::NoAnswer),
             settings,
             lookup,
             ssh: None,
@@ -193,8 +194,8 @@ impl Network {
 
     pub(crate) fn set_ssh(&mut self, ssh: Ssh) {
         self.ssh = Some(ssh);
-        if self.off {
-            self.turn_off();
+        if let Some(why) = self.off {
+            self.turn_off(why);
         }
     }
 
@@ -234,7 +235,7 @@ impl Network {
             Err(_) => {
                 let _ = write!(console::Log, "network: off, the stack refused it\r\n");
                 self.running = None;
-                self.off = true;
+                self.off = Some(Trouble::NoAnswer);
             }
         }
     }
@@ -262,14 +263,14 @@ impl Network {
             u32::from_le_bytes(number)
         };
         let Some(pool) = take_packets() else {
-            self.off = true;
+            self.off = Some(Trouble::NoAnswer);
             return;
         };
         let mut stack = Stack::with_random(pool, Box::new(numbers));
         let port = Box::new(Port(Rc::clone(&self.queues)));
         let Ok(iface) = stack.add_iface(port) else {
             let _ = write!(console::Log, "network: off, the stack refused it\r\n");
-            self.off = true;
+            self.off = Some(Trouble::NoAnswer);
             return;
         };
         configure(&mut stack, iface, &self.settings);
@@ -286,10 +287,11 @@ impl Network {
         });
     }
 
-    pub(crate) fn turn_off(&mut self) {
-        self.off = true;
+    /// Until the next boot.
+    pub(crate) fn turn_off(&mut self, why: Trouble) {
+        self.off = Some(why);
         if let Some(ssh) = &mut self.ssh {
-            ssh.session.trouble(vts_session::Trouble::NoRandom);
+            ssh.session.trouble(why);
         }
     }
 
@@ -303,7 +305,7 @@ impl Network {
         random: &mut Random,
         log: &mut impl Write,
     ) {
-        if self.off {
+        if self.off.is_some() {
             return;
         }
         if self.running.is_none() {
