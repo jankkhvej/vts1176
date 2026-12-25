@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use super::{KEYBOARD, MAIN_LOOP, REPORT, Test, keys, must, same};
 use crate::command::sha256;
 use crate::pattern::{check, escape};
-use crate::qemu::Boot;
+use crate::qemu::{self, Boot};
 use crate::temp::TempDir;
 use crate::{Result, at, card, fat32, release, root};
 
@@ -257,7 +257,14 @@ pub(super) fn release_card(t: &mut Test<'_>) -> Result<()> {
     fs::write(&card, &made)?;
     let mut said = fsck(&card)?;
 
-    let boot = Boot::new("vts.run=sd-bench vts.mode=hello", "sd-bench: done").seconds(40);
+    // The kernel of a release has no `sd-bench`, but it reads `config.txt` at each boot.
+    let bench = t.image != qemu::release_image();
+    let boot = if bench {
+        Boot::new("vts.run=sd-bench vts.mode=hello", "sd-bench: done")
+    } else {
+        Boot::new("vts.mode=hello", "settings: no terminal.toml")
+    }
+    .seconds(40);
     let mut text = t.boot(&boot.with(&["-drive", &drive(&card)]))?;
     let boot = Boot::new("vts.mode=hello", "setup: closed\r\n")
         .seconds(40)
@@ -269,15 +276,23 @@ pub(super) fn release_card(t: &mut Test<'_>) -> Result<()> {
     said.extend(fsck(&card)?);
 
     let mut want = vec!["fat: FAT32, 253 MB in clusters of 2048 bytes".to_string()];
-    want.extend(
-        files
-            .iter()
-            .map(|(name, data)| format!(r"sd-bench: {}, {} bytes\n", escape(name), data.len())),
-    );
+    let config = files.iter().find(|(name, _)| name == "config.txt");
+    let config = config.ok_or("no config.txt on the card")?;
     want.push(format!(
-        r"sd-bench: kernel.img, \d+ KB/s, SHA-256 {}",
-        sha256(t.image)?
+        r"fat: config.txt, {} bytes, read in",
+        config.1.len()
     ));
+    if bench {
+        want.extend(
+            files
+                .iter()
+                .map(|(name, data)| format!(r"sd-bench: {}, {} bytes\n", escape(name), data.len())),
+        );
+        want.push(format!(
+            r"sd-bench: kernel.img, \d+ KB/s, SHA-256 {}",
+            sha256(t.image)?
+        ));
+    }
     want.push("settings: no terminal.toml, using the defaults".into());
     want.push(r"setup: open by itself\n".into());
     want.push(r"setup: closed\n".into());

@@ -57,6 +57,22 @@ pub(super) fn self_test(t: &mut Test<'_>) -> Result<()> {
     )
 }
 
+/// A release goes on with the terminal.
+pub(super) fn without_tests(t: &mut Test<'_>) -> Result<()> {
+    let boot = Boot::new("vts.run=fb-bench vts.fault=undefined", REPORT)
+        .seconds(30)
+        .with(&COUNTED);
+    let text = t.boot(&boot)?;
+    check(
+        &text,
+        &[
+            "vts.run=fb-bench: this is a release, without tests",
+            "vts.fault=undefined: this is a release, without tests",
+            IN_TIME,
+        ],
+    )
+}
+
 pub(super) fn one_page(t: &mut Test<'_>) -> Result<()> {
     let boot = Boot::new("vts.pages=1 vts.run=demo vts.mode=hello", REPORT)
         .seconds(30)

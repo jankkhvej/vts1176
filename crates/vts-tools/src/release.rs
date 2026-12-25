@@ -35,12 +35,12 @@ const FIRMWARE: [(&str, &str); 4] = [
     ),
 ];
 
-/// Make all files in `out` from the firmware's directory and `target/kernel.img`. Returns
+/// Make all files in `out` from the firmware's directory and `target/kernel-release.img`. Returns
 /// what is in `SHA256SUMS`.
 pub fn make(firmware: &Path, out: &Path) -> Result<String> {
     let version = version()?;
     let firmware = read_firmware(firmware)?;
-    let kernel = root().join("target/kernel.img");
+    let kernel = crate::qemu::release_image();
     let kernel = at(&kernel, fs::read(&kernel))?;
     if let Some(path) = path_inside(&kernel) {
         return Err(format!("kernel.img has the path {path} in it").into());

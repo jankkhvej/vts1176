@@ -18,14 +18,16 @@ usage: cargo run -p vts-tools -- COMMAND
       Boot target/kernel.img in QEMU, with the serial console on this terminal.
       Quit with Ctrl-A, then X. All other options go to QEMU, for example
       -d int,guest_errors
-  test [--image FILE] [--jobs N] [--repeat N] [--log] [NAME...]
+  test [--release] [--image FILE] [--jobs N] [--repeat N] [--log] [NAME...]
       Test target/kernel.img in QEMU: all tests or only the ones named, 4 at a
-      time. With --log also the console of those that pass. --list shows the names
+      time. With --log also the console of those that pass. --list shows the names.
+      With --release the kernel of a release, target/kernel-release.img, which has
+      no tests of its own
   card IMAGE DIRECTORY [MEGABYTES]
       Make the image of an SD card with macOS's own tools: a partition table and
       a FAT32 volume with the contents of a directory (512 MB)
   release FIRMWARE [OUT]
-      Make the files of a release from target/kernel.img, see `make release`
+      Make the files of a release from target/kernel-release.img, see `make release`
   vendor [--tree | --check]
       Vendor all crates again, write cargo-tree.txt and check the audits and
       third_party/. With --tree only write cargo-tree.txt, with --check only check
@@ -98,7 +100,13 @@ fn boot(args: &[String]) -> Result<ExitCode> {
 fn test(args: &[String]) -> Result<ExitCode> {
     let (mut image, mut jobs, mut repeat, mut logs) =
         (qemu::default_image(), suite::PARALLEL, 1, false);
-    let mut cases = suite::all();
+    let release = args.iter().any(|arg| arg == "--release");
+    let mut cases = if release {
+        image = qemu::release_image();
+        suite::for_release()
+    } else {
+        suite::all()
+    };
     let mut names: Vec<&String> = vec![];
     let mut args = args.iter();
     while let Some(arg) = args.next() {
@@ -115,6 +123,7 @@ fn test(args: &[String]) -> Result<ExitCode> {
             "--jobs" => jobs = number(value()?)?,
             "--repeat" => repeat = number(value()?)?,
             "--log" => logs = true,
+            "--release" => {}
             "--list" => {
                 cases
                     .iter()

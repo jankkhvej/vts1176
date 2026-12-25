@@ -148,7 +148,8 @@ Command Line Tools: `minifb` compiles a few Objective-C files.
 ```sh
 make quick                     # while working: formatting, Clippy, links in comments, tests
 make check                     # before a merge: also the kernel in QEMU
-make release-check             # before a release: also Miri, slow tests and dependencies (needs network)
+make release-check             # before a release: also the kernel of a release, Miri, slow tests
+                               # and dependencies (needs network)
 make miri                      # unsafe code of the forks in Miri, which notices wrong use of memory
 cargo build                    # core and desktop harness (host)
 cargo test
@@ -171,6 +172,7 @@ make qemu                      # the kernel in QEMU: boot checks (MMU, timer int
                                # computer's /usr/sbin/sshd
 make coverage                  # which code the tests on this computer never run
 make qemu TESTS="hang sd-files"  # only some of them; `cargo run -p vts-tools -- test --list` has the names
+make qemu-release              # the kernel of a release, which has no tests of its own, in QEMU
 make release FIRMWARE=DIR      # the files of a release: SD card image, kernel.img, licences
 cargo run -p vts-tools -- board --address 192.168.2.1 --key test.key --out result.json
                                # an SSH host that examines the terminal on a real board; without

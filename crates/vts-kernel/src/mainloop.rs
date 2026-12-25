@@ -51,10 +51,9 @@ use crate::display::{self, FbCopy, FbDisplay};
 use crate::fb::{self, Framebuffer};
 use crate::files::Files;
 use crate::input::Input;
-use crate::keytest::{self, KeyTest};
 use crate::once::TakeOnce;
-use crate::ramtest::Watch;
 use crate::setup::Setup;
+use crate::tests::{self, KeyTest, Watch};
 use crate::text::{self, Line};
 use crate::{console, heap, led, note, ssh, surface, timer, uart, usb, watchdog};
 
@@ -268,7 +267,7 @@ struct Picture {
 
 impl Picture {
     /// With the boot log's framebuffer, or a new one. Without any it says so and falls
-    /// back to the display test's own framebuffer handling.
+    /// back to restarts.
     fn new(
         fb: Option<Framebuffer>,
         copy: FbCopy,
@@ -287,7 +286,7 @@ impl Picture {
             Ok(fb) => fb,
             Err(e) => {
                 let _ = write!(console::Log, "main loop: no framebuffer ({e:?})\r\n");
-                crate::demo::run("main loop had no framebuffer", 0, "", "", None)
+                no_picture()
             }
         };
         let window = large.then_some(display::Window { size, rotation });
@@ -350,7 +349,7 @@ impl Picture {
                 size.0,
                 size.1
             );
-            crate::demo::run("main loop had no grid", 0, "", "", Some(display.fb))
+            no_picture()
         };
         let (cols, rows) = renderer.size();
         let cell_px = (normal.width() as u16, normal.height() as u16);
@@ -406,7 +405,7 @@ pub(crate) struct Start<'a> {
     pub(crate) settings: &'a Settings<'a>,
     pub(crate) problems: &'a Problems<'a>,
     pub(crate) setup: Box<Setup>,
-    pub(crate) key_test: bool,
+    pub(crate) key_test: Option<KeyTest>,
     pub(crate) ram_watch: Option<Watch>,
     /// Without a host the demo runs in its place.
     pub(crate) demo: bool,
@@ -546,7 +545,7 @@ impl<'a> MainLoop<'a> {
             (false, true) => (Part::Typing, false),
             (false, false) => (Part::Page, true),
         };
-        let key_test = from.key_test.then(|| KeyTest::new(start, 3 * STATUS_US));
+        let key_test = from.key_test;
         if !session && key_test.is_none() {
             let wait = if told { TYPING_US } else { DEMO_PART_US };
             let _ = timers.schedule(TimerId::DemoPart, start + wait);
@@ -1198,7 +1197,7 @@ impl<'a> MainLoop<'a> {
             let _ = write!(
                 l,
                 " {} {pages}p | state avg {}.{} max {}.{} ms, full {}.{} ms, {}/s | parse {} KB/s, waited {}/s | over R{} P{} F{} | heap {} KB | {} s",
-                turn.map_or(self.demo.part.name(), keytest::name),
+                turn.map_or(self.demo.part.name(), tests::turn_name),
                 avg.0,
                 avg.1,
                 max.0,
@@ -1278,6 +1277,18 @@ impl<'a> MainLoop<'a> {
             log_files(&mut self.serial, &self.last.files);
         }
     }
+}
+
+/// There is no terminal without a picture, and the serial log has said why. Perhaps there is one
+/// after a restart, so try that now and then.
+fn no_picture() -> ! {
+    let _ = write!(console::Log, "main loop: restart in a minute\r\n");
+    for _ in 0..60 {
+        watchdog::kick();
+        timer::delay_ms(1000);
+    }
+    note::set(Reason::Restart(note::phase()));
+    watchdog::restart()
 }
 
 /// Say what is wrong in `terminal.toml`. False: nothing.
