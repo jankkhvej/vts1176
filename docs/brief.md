@@ -559,6 +559,12 @@ The MVP is done when a cold boot lands in an SSH session on a host from `termina
      - The host cannot read it (`OSC 52 ; c ; ?` gets no answer): what is there may come from elsewhere.
      - Shift+Insert pastes, only into an open session, never into a question for a password, and does not repeat when held. As in xterm, line ends become CR; control characters except Tab are left out, the 8-bit ones too, so no text can end the marks of mode 2004 by itself. Without that mode, a line end in the text is an Enter at the shell; that is so in every terminal, and there is no question before it.
      - A paste goes out at most 4 KB at a time, as fast as the host takes it (`vts_session`, `paste.rs`). Keys that are typed meanwhile come after it. Ctrl+C drops the part that is not sent yet and closes the marks.
+   - USB mouse (25 Dec 2026, `vts_usb::hid::mouse`, `vts_core::mouse`): mice with a boot interface (HID 1.11, 4.3), which nearly all have.
+     - The boot protocol has no wheel, so the report descriptor is read, too, and when a mouse is found in it, the mouse sends its own reports. If it gives no descriptor or a strange one, the boot protocol is used: movement and three buttons.
+     - Four keyboards and mice at most, each with a channel of the controller. The receiver of a wireless set takes two, and if one place is left, it is for the keyboard. Several mice are one: movement adds up, and a button is down as long as one of them holds it.
+     - Events have their own short queue. Movement adds up in its last place, so a mouse can fill neither this queue nor that of the keys.
+     - The pointer is one cell in inverse video, as text consoles have it. It is laid over the screen like the layout names, so the renderer draws nothing new and the grid is not touched. One step of the mouse is one pixel, without acceleration. A key press hides it, movement shows it again.
+     - Movement or a click turns the screen on. That click goes nowhere, as with keys.
 2. Unicode: UTF-8 everywhere, wide characters, combining marks, TTF and OTF fonts via fontdue with a glyph cache (Noto Sans Mono, monochrome Noto Emoji), a second font from the card for characters the main font lacks (Nerd Font icons, prompt arrows), and the full Unicode range beyond the bitmap font.
 3. kitty keyboard protocol (progressive enhancement flags, key release events).
 4. Advertise `TERM=xterm-kitty` with fallback to `xterm-256color` when the host lacks the terminfo. Setting chosen in the setup menu.
