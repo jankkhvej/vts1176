@@ -26,6 +26,7 @@ pub mod layoutbar;
 pub mod memory;
 pub mod mouse;
 pub mod mousereport;
+pub mod mouseselect;
 pub mod render;
 pub mod sample;
 pub mod screen;
@@ -150,6 +151,18 @@ impl PartialEq for Cell {
         let fg_attrs = |c: &Cell| u32::from_ne_bytes([c.fg.r, c.fg.g, c.fg.b, c.attrs.0]);
         let bg = |c: &Cell| u32::from_ne_bytes([c.bg.r, c.bg.g, c.bg.b, 0]);
         self.ch == other.ch && fg_attrs(self) == fg_attrs(other) && bg(self) == bg(other)
+    }
+}
+
+impl Cell {
+    /// The cell in inverse video. One whose text is hidden shows, too.
+    pub fn inverse(self) -> Cell {
+        let (fg, bg) = if self.fg == self.bg {
+            (self.fg, self.bg.inverse())
+        } else {
+            (self.bg, self.fg)
+        };
+        Cell { fg, bg, ..self }
     }
 }
 

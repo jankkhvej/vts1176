@@ -71,12 +71,12 @@ compare: with the pinned tools, the same source gives the same file.
 If the picture is turned or too small, change rotation, font or display mode in the menu. If there
 is no picture at all, the boot log on the serial console helps (see [Building](#building)).
 
-Limits of this version: one host, no selecting with the mouse yet, characters of Latin, Greek and
-Cyrillic only. The settings and the SSH key are on the card, so whoever has the card has them; give the key
+Limits of this version: one host, characters of Latin, Greek and Cyrillic only. The settings and the SSH key are on the card, so whoever has the card has them; give the key
 a passphrase.
 
-Shift+Insert pastes what a program on the host has put into the terminal's clipboard with OSC 52, as
-tmux and Neovim can. Hosts cannot read the clipboard.
+Select text by dragging with the left mouse button, a word with a double click and a line with a
+triple click. It is copied when you let go. The middle button and Shift+Insert paste it. Programs on
+the host can fill the clipboard, too, with OSC 52, as tmux and Neovim do, but cannot read it.
 
 Programs such as tmux, Vim and htop can use the mouse. In others that fill the screen, `less` for
 example, the wheel sends cursor keys. With Shift held the mouse belongs to the terminal.

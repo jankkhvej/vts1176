@@ -569,6 +569,11 @@ The MVP is done when a cold boot lands in an SSH session on a host from `termina
      - With Shift held, or with the setup menu open, nothing new is reported. A button belongs until its release to the one who got its press, so no program is left with a button that hangs.
      - Movement is reported once per cell and only while 512 bytes find room in the queue to the host, presses and the wheel while there is room outside the part that is kept for keys. Releases of what was reported always go out.
      - Without mouse mode the wheel sends three cursor keys per notch on the alternate screen (mode 1007, on by default as in Alacritty), so it works in `less` and `man`.
+   - Selecting with the mouse (25 Dec 2026, `vts_core::mouseselect`; the selection itself is the engine's): dragging, a double click for a word or a pair of brackets, a triple click for a line with those it goes on in. Letting go copies, the middle button pastes, as in xterm. A click alone copies nothing and leaves the clipboard as it is.
+     - A copied line has no line end, unlike in xterm and Alacritty: pasted into a shell without bracketed paste it would run at once.
+     - The selection follows its text when that scrolls, and goes away when something is written on one of its lines (added in the fork, which only knew clearing). Otherwise the marked text and the copied one could differ.
+     - It is shown in inverse video. Only the rows where it changes are drawn again.
+     - Fixed in the fork: a wide character that wrapped was copied from the line before instead of the next one.
 2. Unicode: UTF-8 everywhere, wide characters, combining marks, TTF and OTF fonts via fontdue with a glyph cache (Noto Sans Mono, monochrome Noto Emoji), a second font from the card for characters the main font lacks (Nerd Font icons, prompt arrows), and the full Unicode range beyond the bitmap font.
 3. kitty keyboard protocol (progressive enhancement flags, key release events).
 4. Advertise `TERM=xterm-kitty` with fallback to `xterm-256color` when the host lacks the terminfo. Setting chosen in the setup menu.
