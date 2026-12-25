@@ -1732,7 +1732,15 @@ impl Control {
     ) -> Option<Result<usize, Failure>> {
         match outcome {
             Outcome::Stall => return Some(Err(Failure::Stall)),
-            Outcome::Nak => self.retry_at = now + RETRY_US,
+            Outcome::Nak => {
+                // Whether the controller ever stops in the middle is not known. The device
+                // would go on after what it has sent, but that data is not given to us: start
+                // again.
+                if self.stage == Stage::Data && ctl.packets_moved(CONTROL_CHANNEL) > 0 {
+                    (self.stage, self.pid, self.pos) = (Stage::Setup, Pid::Setup, 0);
+                }
+                self.retry_at = now + RETRY_US;
+            }
             Outcome::Error => {
                 self.errors += 1;
                 if self.errors >= MAX_ERRORS {

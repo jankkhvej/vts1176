@@ -14,7 +14,9 @@ use core::ptr::addr_of_mut;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use vts_board::intc::Irq;
-use vts_usb::dwc2::{self, Next, Part, gahbcfg, gint, grstctl, gusbcfg, hcfg, hcint, hprt, reg};
+use vts_usb::dwc2::{
+    self, Next, Part, Stopping, gahbcfg, gint, grstctl, gusbcfg, hcfg, hcint, hprt, reg,
+};
 use vts_usb::host::CHANNELS;
 use vts_usb::host::net::{RX_CHANNEL, TX_CHANNEL, capacity};
 use vts_usb::{Controller, Dir, Endpoint, MAX_TRANSFER, Outcome, Pid, RootPort, Speed};
@@ -143,8 +145,20 @@ struct Started {
     len: usize,
 }
 
+/// A channel that was told to stop.
+#[derive(Clone, Copy, Default)]
+struct Stop {
+    /// When it was told last.
+    told: u64,
+    /// It is in the log.
+    logged: bool,
+}
+
 pub(crate) struct Usb {
     started: [Started; CHANNELS],
+    stops: [Stop; CHANNELS],
+    /// A channel that did not halt in time, for the log.
+    stuck: Option<usize>,
     received: [usize; CHANNELS],
     moved: [u32; CHANNELS],
 }
@@ -235,6 +249,8 @@ pub(crate) fn init() -> Result<(Usb, Info), InitError> {
     };
     let usb = Usb {
         started: [nothing; CHANNELS],
+        stops: [Stop::default(); CHANNELS],
+        stuck: None,
         received: [0; CHANNELS],
         moved: [0; CHANNELS],
     };
@@ -318,6 +334,43 @@ pub(crate) fn on_alarm() {
     cpu::dmb();
 }
 
+impl Usb {
+    /// A channel that did not halt in time since the last call.
+    pub(crate) fn take_stuck(&mut self) -> Option<usize> {
+        self.stuck.take()
+    }
+
+    /// A channel is wanted that was told to stop and has not reported that it did. Without this
+    /// it would be lost for good if the interrupt never comes.
+    fn look_after(&mut self, ch: usize) {
+        let was_masked = cpu::irq_masked();
+        cpu::disable_irq();
+        // Unless the interrupt came just now.
+        if STATE[ch].load(Ordering::Relaxed) == state::STOPPING {
+            cpu::dmb();
+            let character = read(reg::hcchar(ch));
+            let now = timer::now();
+            let next = dwc2::stopping(character, now - self.stops[ch].told);
+            match next {
+                Stopping::Wait => {}
+                Stopping::Halted => STATE[ch].store(state::IDLE, Ordering::Relaxed),
+                Stopping::TellAgain => {
+                    write(reg::hcchar(ch), character | dwc2::CHANNEL_DISABLE);
+                    self.stops[ch].told = now;
+                }
+            }
+            if next != Stopping::Wait && !self.stops[ch].logged {
+                self.stops[ch].logged = true;
+                self.stuck = Some(ch);
+            }
+            cpu::dmb();
+        }
+        if !was_masked {
+            cpu::enable_irq();
+        }
+    }
+}
+
 impl Controller for Usb {
     fn root_port(&mut self) -> RootPort {
         cpu::dmb();
@@ -350,6 +403,9 @@ impl Controller for Usb {
         out: &[u8],
         in_len: usize,
     ) -> bool {
+        if STATE[ch].load(Ordering::Relaxed) == state::STOPPING {
+            self.look_after(ch);
+        }
         if STATE[ch].load(Ordering::Relaxed) != state::IDLE {
             return false;
         }
@@ -463,6 +519,10 @@ impl Controller for Usb {
             if character & dwc2::CHANNEL_ENABLE != 0 {
                 // It halts a little later, with an interrupt.
                 STATE[ch].store(state::STOPPING, Ordering::Relaxed);
+                self.stops[ch] = Stop {
+                    told: timer::now(),
+                    logged: false,
+                };
                 write(reg::hcchar(ch), character | dwc2::CHANNEL_DISABLE);
             } else {
                 STATE[ch].store(state::IDLE, Ordering::Relaxed);

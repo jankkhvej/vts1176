@@ -333,6 +333,32 @@ pub const SPLIT_WAIT_US: u32 = 125;
 /// translator may first finish other work; this allows about 5 ms.
 const MAX_COMPLETE_SPLITS: u8 = 40;
 
+/// A channel that was told to stop halts within a few (micro)frames. After this time without
+/// its interrupt, look what is wrong.
+pub const HALT_TIME_US: u64 = 10_000;
+
+/// What to do with a channel that was told to stop and has not reported that it did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stopping {
+    /// It still has time.
+    Wait,
+    /// It has halted, and only the interrupt is missing: it can be used again.
+    Halted,
+    /// It is still on: tell it once more.
+    TellAgain,
+}
+
+/// Decide from HCCHAR, so long after the channel was told to stop.
+pub fn stopping(hcchar: u32, waited_us: u64) -> Stopping {
+    if waited_us < HALT_TIME_US {
+        Stopping::Wait
+    } else if hcchar & CHANNEL_ENABLE == 0 {
+        Stopping::Halted
+    } else {
+        Stopping::TellAgain
+    }
+}
+
 /// Decide from HCINT at the halt.
 pub fn after_halt(part: Part, int: u32) -> Next {
     use hcint::*;
@@ -377,6 +403,17 @@ mod tests {
             max_packet: 8,
             tt,
         }
+    }
+
+    #[test]
+    fn a_channel_that_does_not_halt() {
+        let on = CHANNEL_ENABLE | CHANNEL_DISABLE;
+        for hcchar in [0, on] {
+            assert_eq!(stopping(hcchar, 0), Stopping::Wait);
+            assert_eq!(stopping(hcchar, HALT_TIME_US - 1), Stopping::Wait);
+        }
+        assert_eq!(stopping(on, HALT_TIME_US), Stopping::TellAgain);
+        assert_eq!(stopping(CHANNEL_DISABLE, HALT_TIME_US), Stopping::Halted);
     }
 
     #[test]

@@ -48,6 +48,8 @@ struct Dev {
     refuses_lights: bool,
     /// NAKs this many control packets first.
     naks: u32,
+    /// Breaks the next control read off after this many packets, with a NAK.
+    nak_after: Option<u32>,
     resets: u32,
     net: Box<NetDev>,
     /// Answers anything.
@@ -134,6 +136,7 @@ impl Bus {
             lights: Vec::new(),
             refuses_lights: false,
             naks: 0,
+            nak_after: None,
             resets: 0,
             net: Box::default(),
             liar: None,
@@ -417,6 +420,7 @@ impl Bus {
             d.toggle = pid.after(1);
             return (done(8), r.to_vec());
         }
+        self.moved[CONTROL_CHANNEL] = 0;
         if pid != Pid::Setup && self.devs[i].naks > 0 {
             self.devs[i].naks -= 1;
             return (Outcome::Nak, vec![]);
@@ -459,6 +463,11 @@ impl Bus {
         }
         let has_data = d.setup[6] > 0 && !sends;
         if dir == Dir::In && has_data {
+            if let Some(packets) = d.nak_after.take() {
+                d.sent += packets as usize * max;
+                self.moved[CONTROL_CHANNEL] = packets;
+                return (Outcome::Nak, vec![]);
+            }
             let rest = &d.reply[d.sent..];
             let part = rest[..rest.len().min(in_len)].to_vec();
             d.sent += part.len();
@@ -919,6 +928,20 @@ fn keyboard_that_stops_answering_is_reset() {
     w.run_ms(1000);
     assert_eq!(w.host.keyboards(), 1);
     assert_eq!(w.bus.devs[k].resets, resets + 1);
+}
+
+#[test]
+fn a_nak_in_the_middle_of_a_control_read_starts_it_again() {
+    // Without one, too, to know how many resets there always are.
+    for packets in [None, Some(0), Some(1), Some(2)] {
+        let mut w = World::new();
+        let k = w.bus.plug(What::Keyboard, Speed::Low, None);
+        w.bus.devs[k].nak_after = packets;
+        w.run_ms(2000);
+        assert_eq!(w.bus.devs[k].nak_after, None);
+        assert_eq!(w.host.keyboards(), 1);
+        assert_eq!((w.failures(), w.bus.devs[k].resets), (0, 2));
+    }
 }
 
 #[test]

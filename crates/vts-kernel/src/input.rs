@@ -470,6 +470,10 @@ impl Input {
     /// The next USB event as a line for the serial log.
     pub(crate) fn event_line(&mut self) -> Option<Line> {
         let mut l = Line::new();
+        if let Some(ch) = self.usb.as_mut().and_then(Usb::take_stuck) {
+            let _ = write!(l, "usb: channel {ch} did not halt in time\r\n");
+            return Some(l);
+        }
         let _ = match self.host.event()? {
             Event::Attached {
                 at,
