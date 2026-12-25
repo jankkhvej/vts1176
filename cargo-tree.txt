@@ -12,18 +12,18 @@ vts-alacritty v0.26.0 (./crates/vts-alacritty)
     ├── log v0.4.35
     └── memchr v2.8.4
 
-vts-board v0.1.1 (./crates/vts-board)
+vts-board v0.1.2 (./crates/vts-board)
 
-vts-core v0.1.1 (./crates/vts-core)
+vts-core v0.1.2 (./crates/vts-core)
 
-vts-core v0.1.1 (./crates/vts-core)
+vts-core v0.1.2 (./crates/vts-core)
 
-vts-crypto v0.1.1 (./crates/vts-crypto)
+vts-crypto v0.1.2 (./crates/vts-crypto)
 
-vts-crypto-check v0.1.1 (./crates/vts-crypto-check)
-└── vts-crypto v0.1.1 (./crates/vts-crypto)
+vts-crypto-check v0.1.2 (./crates/vts-crypto-check)
+└── vts-crypto v0.1.2 (./crates/vts-crypto)
 
-vts-desktop v0.1.1 (./crates/vts-desktop)
+vts-desktop v0.1.2 (./crates/vts-desktop)
 ├── minifb v0.29.1
 │   ├── raw-window-handle v0.6.2
 │   └── web-time v1.1.0
@@ -31,65 +31,65 @@ vts-desktop v0.1.1 (./crates/vts-desktop)
 │   └── cc v1.14.0
 │       ├── find-msvc-tools v0.1.18
 │       └── shlex v2.0.1
-├── vts-core v0.1.1 (./crates/vts-core)
-└── vts-term v0.1.1 (./crates/vts-term)
+├── vts-core v0.1.2 (./crates/vts-core)
+└── vts-term v0.1.2 (./crates/vts-term)
     ├── vts-alacritty v0.26.0 (./crates/vts-alacritty) (*)
-    └── vts-core v0.1.1 (./crates/vts-core)
+    └── vts-core v0.1.2 (./crates/vts-core)
 
-vts-fat v0.1.1 (./crates/vts-fat)
-└── vts-crypto v0.1.1 (./crates/vts-crypto)
+vts-fat v0.1.2 (./crates/vts-fat)
+└── vts-crypto v0.1.2 (./crates/vts-crypto)
 
-vts-files v0.1.1 (./crates/vts-files)
-├── vts-core v0.1.1 (./crates/vts-core)
-├── vts-crypto v0.1.1 (./crates/vts-crypto)
-├── vts-fat v0.1.1 (./crates/vts-fat) (*)
-└── vts-sd v0.1.1 (./crates/vts-sd)
+vts-files v0.1.2 (./crates/vts-files)
+├── vts-core v0.1.2 (./crates/vts-core)
+├── vts-crypto v0.1.2 (./crates/vts-crypto)
+├── vts-fat v0.1.2 (./crates/vts-fat) (*)
+└── vts-sd v0.1.2 (./crates/vts-sd)
 
-vts-kernel v0.1.1 (./crates/vts-kernel)
+vts-kernel v0.1.2 (./crates/vts-kernel)
 ├── rlsf v0.2.3
 │   ├── cfg-if v1.0.5
 │   ├── const-default v1.0.0
 │   └── rustversion v1.0.23 (proc-macro)
-├── vts-board v0.1.1 (./crates/vts-board)
-├── vts-core v0.1.1 (./crates/vts-core)
-├── vts-crypto v0.1.1 (./crates/vts-crypto)
-├── vts-fat v0.1.1 (./crates/vts-fat) (*)
-├── vts-files v0.1.1 (./crates/vts-files) (*)
-├── vts-sd v0.1.1 (./crates/vts-sd)
-├── vts-session v0.1.1 (./crates/vts-session)
+├── vts-board v0.1.2 (./crates/vts-board)
+├── vts-core v0.1.2 (./crates/vts-core)
+├── vts-crypto v0.1.2 (./crates/vts-crypto)
+├── vts-fat v0.1.2 (./crates/vts-fat) (*)
+├── vts-files v0.1.2 (./crates/vts-files) (*)
+├── vts-sd v0.1.2 (./crates/vts-sd)
+├── vts-session v0.1.2 (./crates/vts-session)
 │   ├── base64 v0.22.1
-│   ├── vts-core v0.1.1 (./crates/vts-core)
-│   ├── vts-crypto v0.1.1 (./crates/vts-crypto)
-│   ├── vts-files v0.1.1 (./crates/vts-files) (*)
+│   ├── vts-core v0.1.2 (./crates/vts-core)
+│   ├── vts-crypto v0.1.2 (./crates/vts-crypto)
+│   ├── vts-files v0.1.2 (./crates/vts-files) (*)
 │   └── vts-sunset v0.6.0 (./crates/vts-sunset)
-│       └── vts-crypto v0.1.1 (./crates/vts-crypto)
-├── vts-setup v0.1.1 (./crates/vts-setup)
-│   ├── vts-core v0.1.1 (./crates/vts-core)
-│   ├── vts-crypto v0.1.1 (./crates/vts-crypto)
-│   ├── vts-files v0.1.1 (./crates/vts-files) (*)
-│   └── vts-session v0.1.1 (./crates/vts-session) (*)
+│       └── vts-crypto v0.1.2 (./crates/vts-crypto)
+├── vts-setup v0.1.2 (./crates/vts-setup)
+│   ├── vts-core v0.1.2 (./crates/vts-core)
+│   ├── vts-crypto v0.1.2 (./crates/vts-crypto)
+│   ├── vts-files v0.1.2 (./crates/vts-files) (*)
+│   └── vts-session v0.1.2 (./crates/vts-session) (*)
 ├── vts-sunset v0.6.0 (./crates/vts-sunset) (*)
-├── vts-term v0.1.1 (./crates/vts-term) (*)
-├── vts-usb v0.1.1 (./crates/vts-usb)
-│   └── vts-core v0.1.1 (./crates/vts-core)
+├── vts-term v0.1.2 (./crates/vts-term) (*)
+├── vts-usb v0.1.2 (./crates/vts-usb)
+│   └── vts-core v0.1.2 (./crates/vts-core)
 └── vts-xarxa v0.15.0 (./crates/vts-xarxa)
     └── bitflags v2.13.2
 [build-dependencies]
-└── vts-core v0.1.1 (./crates/vts-core)
+└── vts-core v0.1.2 (./crates/vts-core)
 
-vts-sd v0.1.1 (./crates/vts-sd)
+vts-sd v0.1.2 (./crates/vts-sd)
 
-vts-session v0.1.1 (./crates/vts-session) (*)
+vts-session v0.1.2 (./crates/vts-session) (*)
 
-vts-setup v0.1.1 (./crates/vts-setup) (*)
+vts-setup v0.1.2 (./crates/vts-setup) (*)
 
 vts-sunset v0.6.0 (./crates/vts-sunset) (*)
 
-vts-term v0.1.1 (./crates/vts-term) (*)
+vts-term v0.1.2 (./crates/vts-term) (*)
 
-vts-tools v0.1.1 (./crates/vts-tools)
+vts-tools v0.1.2 (./crates/vts-tools)
 
-vts-usb v0.1.1 (./crates/vts-usb) (*)
+vts-usb v0.1.2 (./crates/vts-usb) (*)
 
 vts-vte v0.15.0 (./crates/vts-vte) (*)
 
@@ -109,16 +109,16 @@ vts-alacritty v0.26.0 (./crates/vts-alacritty)
     ├── log v0.4.35
     └── memchr v2.8.4
 
-vts-board v0.1.1 (./crates/vts-board)
+vts-board v0.1.2 (./crates/vts-board)
 
-vts-core v0.1.1 (./crates/vts-core)
+vts-core v0.1.2 (./crates/vts-core)
 
-vts-crypto v0.1.1 (./crates/vts-crypto)
+vts-crypto v0.1.2 (./crates/vts-crypto)
 
-vts-crypto-check v0.1.1 (./crates/vts-crypto-check)
-└── vts-crypto v0.1.1 (./crates/vts-crypto)
+vts-crypto-check v0.1.2 (./crates/vts-crypto-check)
+└── vts-crypto v0.1.2 (./crates/vts-crypto)
 
-vts-desktop v0.1.1 (./crates/vts-desktop)
+vts-desktop v0.1.2 (./crates/vts-desktop)
 ├── minifb v0.29.1
 │   ├── raw-window-handle v0.6.2
 │   └── web-time v1.1.0
@@ -126,44 +126,44 @@ vts-desktop v0.1.1 (./crates/vts-desktop)
 │   └── cc v1.14.0
 │       ├── find-msvc-tools v0.1.18
 │       └── shlex v2.0.1
-├── vts-core v0.1.1 (./crates/vts-core)
-└── vts-term v0.1.1 (./crates/vts-term)
+├── vts-core v0.1.2 (./crates/vts-core)
+└── vts-term v0.1.2 (./crates/vts-term)
     ├── vts-alacritty v0.26.0 (./crates/vts-alacritty) (*)
-    └── vts-core v0.1.1 (./crates/vts-core)
+    └── vts-core v0.1.2 (./crates/vts-core)
 
-vts-fat v0.1.1 (./crates/vts-fat)
-└── vts-crypto v0.1.1 (./crates/vts-crypto)
+vts-fat v0.1.2 (./crates/vts-fat)
+└── vts-crypto v0.1.2 (./crates/vts-crypto)
 
-vts-files v0.1.1 (./crates/vts-files)
-├── vts-core v0.1.1 (./crates/vts-core)
-├── vts-crypto v0.1.1 (./crates/vts-crypto)
-├── vts-fat v0.1.1 (./crates/vts-fat) (*)
-└── vts-sd v0.1.1 (./crates/vts-sd)
+vts-files v0.1.2 (./crates/vts-files)
+├── vts-core v0.1.2 (./crates/vts-core)
+├── vts-crypto v0.1.2 (./crates/vts-crypto)
+├── vts-fat v0.1.2 (./crates/vts-fat) (*)
+└── vts-sd v0.1.2 (./crates/vts-sd)
 
-vts-sd v0.1.1 (./crates/vts-sd)
+vts-sd v0.1.2 (./crates/vts-sd)
 
-vts-session v0.1.1 (./crates/vts-session)
+vts-session v0.1.2 (./crates/vts-session)
 ├── base64 v0.22.1
-├── vts-core v0.1.1 (./crates/vts-core)
-├── vts-crypto v0.1.1 (./crates/vts-crypto)
-├── vts-files v0.1.1 (./crates/vts-files) (*)
+├── vts-core v0.1.2 (./crates/vts-core)
+├── vts-crypto v0.1.2 (./crates/vts-crypto)
+├── vts-files v0.1.2 (./crates/vts-files) (*)
 └── vts-sunset v0.6.0 (./crates/vts-sunset)
-    └── vts-crypto v0.1.1 (./crates/vts-crypto)
+    └── vts-crypto v0.1.2 (./crates/vts-crypto)
 
-vts-setup v0.1.1 (./crates/vts-setup)
-├── vts-core v0.1.1 (./crates/vts-core)
-├── vts-crypto v0.1.1 (./crates/vts-crypto)
-├── vts-files v0.1.1 (./crates/vts-files) (*)
-└── vts-session v0.1.1 (./crates/vts-session) (*)
+vts-setup v0.1.2 (./crates/vts-setup)
+├── vts-core v0.1.2 (./crates/vts-core)
+├── vts-crypto v0.1.2 (./crates/vts-crypto)
+├── vts-files v0.1.2 (./crates/vts-files) (*)
+└── vts-session v0.1.2 (./crates/vts-session) (*)
 
 vts-sunset v0.6.0 (./crates/vts-sunset) (*)
 
-vts-term v0.1.1 (./crates/vts-term) (*)
+vts-term v0.1.2 (./crates/vts-term) (*)
 
-vts-tools v0.1.1 (./crates/vts-tools)
+vts-tools v0.1.2 (./crates/vts-tools)
 
-vts-usb v0.1.1 (./crates/vts-usb)
-└── vts-core v0.1.1 (./crates/vts-core)
+vts-usb v0.1.2 (./crates/vts-usb)
+└── vts-core v0.1.2 (./crates/vts-core)
 
 vts-vte v0.15.0 (./crates/vts-vte) (*)
 
