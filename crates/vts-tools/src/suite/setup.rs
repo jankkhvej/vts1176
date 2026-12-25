@@ -120,7 +120,7 @@ mv "{out}.new" "{out}"
         &format!("\x1b[200~{line}\x1b[201~"),
     )?;
     let added = fs::read_to_string(home.join(".ssh/authorized_keys")).unwrap_or_default();
-    same("authorized_keys", &added, &format!("\n{line}\n"))
+    same("authorized_keys", &added, &format!("{line}\n"))
 }
 
 /// Without a host the menu opens by itself, the host is typed there and saved, and the terminal

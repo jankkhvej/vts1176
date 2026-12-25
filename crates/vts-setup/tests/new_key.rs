@@ -525,7 +525,7 @@ fn the_command_adds_the_line() {
     let command = user.menu.take_typing().unwrap();
     assert!(command.is_ascii() && !command.contains(|c: char| c.is_control()));
     let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("type-key home");
-    for shell in ["sh", "bash", "zsh", "tcsh"] {
+    for shell in ["sh", "bash", "zsh", "tcsh", "csh", "dash", "ksh"] {
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).unwrap();
         let run = || {
@@ -537,16 +537,19 @@ fn the_command_adds_the_line() {
         let file = home.join(".ssh/authorized_keys");
         let mode = |p: &std::path::Path| p.metadata().unwrap().permissions().mode() & 0o777;
         run();
-        assert_eq!(
-            std::fs::read_to_string(&file).unwrap(),
-            format!("\n{line}\n")
-        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), format!("{line}\n"));
         assert_eq!((mode(&home.join(".ssh")), mode(&file)), (0o700, 0o600));
-        // Behind a line without an end.
-        std::fs::write(&file, "ssh-ed25519 other").unwrap();
-        run();
-        let both = format!("ssh-ed25519 other\n{line}\n");
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), both);
+        // Behind a line without an end, behind one with it, and in an empty file.
+        for (before, between) in [
+            ("ssh-ed25519 other", "\n"),
+            ("ssh-ed25519 other\n", ""),
+            ("", ""),
+        ] {
+            std::fs::write(&file, before).unwrap();
+            run();
+            let both = format!("{before}{between}{line}\n");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), both, "{shell}");
+        }
     }
     std::fs::remove_dir_all(&home).unwrap();
 }
