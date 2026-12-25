@@ -39,6 +39,9 @@ errors passed on to the sockets.
   are enough to compute all later ports, ids and sequence numbers.
 - The DNS client takes a new port for each lookup, a new id for each server, and
   answers only from the server that was asked last.
+- CUBIC calculates with whole numbers. The ARM1176's floating point unit needs
+  support code for some values, which the kernel does not have.
+- Local ports come from 1024 and up (RFC 6056, 3.2), upstream's from 49152.
 - No build script: the limits in `src/config.rs` are constants.
 - The tests of the parts that stay are kept, except seven tests of the whole
   stack that need raw sockets. They use the stack's own generator instead of

@@ -1,3 +1,7 @@
+// Modified for VTS1176: whole numbers in place of `f64`. The ARM1176's floating point unit needs
+// support code for some values (subnormal numbers), which our kernel does not have.
+#![cfg_attr(not(test), deny(clippy::float_arithmetic))]
+
 use crate::{
     tcp::RttEstimator,
     time::{Duration, Instant},
@@ -7,10 +11,13 @@ use super::Controller;
 
 // Constants for the Cubic congestion control algorithm.
 // See RFC 9438.
-const BETA_CUBIC: f64 = 0.7;
-const C: f64 = 0.4;
-// RFC 9438 §4.3: α_cubic = 3(1-β)/(1+β). ~0.5294 for β=0.7.
-const ALPHA_CUBIC: f64 = 3.0 * (1.0 - BETA_CUBIC) / (1.0 + BETA_CUBIC);
+// β_cubic = 0.7 is in `reduced`, C = 0.4 in `recompute_k` and `w_cubic`.
+// RFC 9438 §4.3: α_cubic = 3(1-β)/(1+β) = 9/17 for β=0.7, as numerator and denominator.
+const ALPHA_CUBIC: (u64, u64) = (9, 17);
+// `w_est` is in parts of a byte, because an ACK may add less than one.
+const W_EST_ONE: u64 = 1024;
+// Times beyond this (17 minutes) count as this, so that the cube of a difference fits.
+const MAX_MS: u64 = 1_000_000;
 
 const DEFAULT_MSS: usize = 1024;
 
@@ -21,8 +28,8 @@ pub struct Cubic {
     mss: usize,
     ssthresh: usize,
     rwnd: usize,
-    k: f64,            // cubic curve offset in seconds; depends only on w_max and mss
-    w_est: f64,        // RFC 9438 §4.3 reno-friendly window, integrated per ACK
+    k: u64,            // cubic curve offset in milliseconds; depends only on w_max and mss
+    w_est: u64,        // in 1/W_EST_ONE bytes; RFC 9438 §4.3 reno-friendly window, integrated per ACK
     cwnd_prior: usize, // cwnd at the most recent congestion event; gates α_cubic
 
     recovery_start: Option<Instant>,
@@ -42,8 +49,8 @@ impl Cubic {
             mss: DEFAULT_MSS,
             rwnd: 64 * DEFAULT_MSS,
             ssthresh: usize::MAX,
-            k: 0.0,
-            w_est: (DEFAULT_MSS * 2) as f64,
+            k: 0,
+            w_est: (DEFAULT_MSS * 2) as u64 * W_EST_ONE,
             cwnd_prior: DEFAULT_MSS * 2,
 
             recovery_start: None,
@@ -57,9 +64,17 @@ impl Cubic {
 
     // K = cbrt(w_max * (1 - beta) / C) ^ 1/3
     fn recompute_k(&mut self) {
-        let c_as_bytes = C * self.mss as f64;
-        let k3 = (self.w_max as f64) * (1.0 - BETA_CUBIC) / c_as_bytes;
-        self.k = cube_root(k3);
+        // (1 - beta) / C is 3/4, and a second cubed is 10^9 milliseconds cubed.
+        self.k = cube_root(self.w_max as u64 * 750_000_000 / self.mss.max(1) as u64);
+    }
+
+    // RFC 9438 §4.2: W_cubic(t) = C(t - K)^3 + w_max in bytes, `t` in milliseconds since the
+    // start of the recovery phase.
+    fn w_cubic(&self, t: u64) -> u64 {
+        let d = t.min(MAX_MS) as i64 - self.k.min(MAX_MS) as i64;
+        // C is 4/10. In two steps, so that it fits: up to 10^12, times up to 4 * 65535.
+        let growth = d * d * d / 1_000_000 * (4 * self.mss as i64) / 10_000;
+        (self.w_max as u64).saturating_add_signed(growth)
     }
 
     // RFC 9438 §4.2: subtract the most recent idle period from t by sliding
@@ -103,7 +118,7 @@ impl Controller for Cubic {
         if self.in_fast_recovery {
             self.in_fast_recovery = false;
             self.cwnd = self.ssthresh;
-            self.w_est = self.cwnd as f64;
+            self.w_est = self.cwnd as u64 * W_EST_ONE;
             return;
         } else if self.cwnd < self.ssthresh {
             // Slow start: increase `cwnd` by 1 MSS per ACK.
@@ -117,8 +132,8 @@ impl Controller for Cubic {
             None => {
                 // RFC 9438 §4.8: set W_max = cwnd and K = 0 at start of CA
                 self.w_max = self.cwnd;
-                self.k = 0.0;
-                self.w_est = self.cwnd as f64;
+                self.k = 0;
+                self.w_est = self.cwnd as u64 * W_EST_ONE;
                 self.recovery_start = Some(now);
                 now
             }
@@ -128,24 +143,23 @@ impl Controller for Cubic {
         let Some(t) = now.checked_duration_since(recovery_start) else {
             return;
         };
-        let t = t.as_millis();
+        let t = u64::from(t.as_millis());
+        let cwnd = self.cwnd.max(1) as u64;
 
         // RFC 9438 §4.3: use cubic function to get suggested cwnd.
-        // W_cubic(t) = C(t - K)^3 + w_max, evaluated at the current time t.
-        let c_as_bytes = C * self.mss as f64;
-        let w_cubic = c_as_bytes * cube(t as f64 / 1000.0 - self.k) + self.w_max as f64;
+        let w_cubic = self.w_cubic(t);
 
         // RFC 9438 §4.3: advance our reno-like suggested cwnd.
         // When cwnd exceeds prior cwnd, change α_cubic to match Reno's AIMD.
         let w_est = {
-            let alpha = if self.w_est >= self.cwnd_prior as f64 {
-                1.0
+            let (num, den) = if self.w_est >= self.cwnd_prior as u64 * W_EST_ONE {
+                (1, 1)
             } else {
                 ALPHA_CUBIC
             };
 
-            self.w_est += alpha * self.mss as f64 * segment as f64 / self.cwnd as f64;
-            self.w_est
+            self.w_est += self.mss as u64 * segment as u64 * W_EST_ONE * num / (cwnd * den);
+            self.w_est / W_EST_ONE
         };
 
         // RFC 9438 §4.3: use the suggested window that grows fastest.
@@ -159,15 +173,15 @@ impl Controller for Cubic {
             // Floor srtt at 1ms to ensure sub-ms RTTs don't ruin the lookahead.
             let srtt = rtt.smoothed_rtt().max(Duration::from_millis(1));
 
-            let t_ahead = (t as f64 + srtt.as_millis() as f64) / 1000.0;
-            let raw = c_as_bytes * cube(t_ahead - self.k) + self.w_max as f64;
-            raw.min(1.5 * self.cwnd as f64) // clamp to avoid increasing faster than slow-start would
+            let raw = self.w_cubic(t + u64::from(srtt.as_millis()));
+            raw.min(cwnd + cwnd / 2) // clamp to avoid increasing faster than slow-start would
         };
 
         // TODO: clamps to 0 on small w_cubic_target (i.e. close to plateau)
         // add additional counter (linux `cwnd_cnt`?) to track "lost" bytes
-        let increment = (w_cubic_target as usize).saturating_sub(self.cwnd) * segment / self.cwnd;
-        self.cwnd = (self.cwnd + increment).min(self.rwnd).max(self.mss);
+        // In 64 bits: half of a very large window times a segment is more than 32.
+        let increment = w_cubic_target.saturating_sub(cwnd) * segment as u64 / cwnd;
+        self.cwnd = (self.cwnd + increment as usize).min(self.rwnd).max(self.mss);
     }
 
     fn on_dup_ack(&mut self, _now: Instant, len: usize, _in_flight: usize) {
@@ -195,12 +209,13 @@ impl Controller for Cubic {
             // If loss happened at a smaller cwnd than before, it indicates a new flow.
             // Reduce the cubic plateau more than usual to create headroom.
             self.w_max = if self.cwnd < self.w_max {
-                ((self.cwnd as f64) * (1.0 + BETA_CUBIC) / 2.0) as usize
+                // (1 + beta) / 2
+                (self.cwnd as u64 * 17 / 20) as usize
             } else {
                 self.cwnd
             };
 
-            self.ssthresh = ((in_flight as f64 * BETA_CUBIC) as usize).max(2 * self.mss);
+            self.ssthresh = reduced(in_flight).max(2 * self.mss);
             self.cwnd = self.ssthresh.min(self.rwnd).saturating_add(3 * self.mss);
 
             self.recovery_start = Some(now);
@@ -214,7 +229,7 @@ impl Controller for Cubic {
         // already been retransmitted by the timer (no new data was ACKed since
         // the previous RTO), ssthresh is held constant.
         if !self.in_rto_recovery {
-            self.ssthresh = ((in_flight as f64 * BETA_CUBIC) as usize).max(2 * self.mss);
+            self.ssthresh = reduced(in_flight).max(2 * self.mss);
             self.in_rto_recovery = true;
         }
 
@@ -239,71 +254,21 @@ impl Controller for Cubic {
     }
 }
 
-/// Efficient cube root using f64 bit tricks and Newton-Raphson.
-///
-/// a = mantissa * 2^e
-///
-/// cbrt(a) = cbrt(mantissa * 2^e)
-/// cbrt(a) = cbrt(mantissa) * cbrt(2^e)
-/// -> cbrt(2^e) = 2^(e/3)
-///     -> e = 3q + r
-///   -> 2^(e/3) = 2^(3q + r)
-///   -> 2^(e/3) = 2^q * 2^(r/3)
-/// cbrt(a) = cbrt(mantissa) * 2^q * 2^(r/3)
-///
-/// Floats are constructed from a mantissa and expontnet component.
-/// Cbrt of a float can be achieved by cbrt of these two components.
-///
-/// The mantissa is always between 1 and 2, putting the cbrt between 1
-/// and 1.2599. The slope of the curve between those two points is
-/// almost a straight line, so a linear interpolatoin between those
-/// two points gives an error less than 2%.
-///
-///
-/// The exponent `e` of `2^e` has two parts, tt's quotient and remainder: `e = 3q + r`.
-/// Which means cbrt `2^e` is cbrt `2^3q * 2^r` which becomes `2^q * 2^(r/3)`.
-///
-/// The remainder operation means `r` can only be 0, 1, or 2, so we can calaculate
-/// `2^(r/3)` ahead of time.
-///
-/// Multiplying everything gets us a pretty close answer to the true cbrt.
-/// `cbrt(a) = cbrt(mantissa) * 2^q * 2^(r/3)`
-///
-/// One or two Newton-Raphson iterations reduce any error enough not to matter.
-// `f64::powi` lives in std, not core.
-fn cube(x: f64) -> f64 {
-    x * x * x
+/// The window after a loss: beta_cubic = 0.7 of it.
+fn reduced(window: usize) -> usize {
+    (window as u64 * 7 / 10) as usize
 }
 
-fn cube_root(a: f64) -> f64 {
-    if !(a >= f64::MIN_POSITIVE && a.is_finite()) {
-        return 0.0;
-    }
-
-    const POW2_REM_OVER_3: [f64; 3] = [1.0, 1.2599210498948732, 1.5874010519681994];
-
-    // decompose a into IEEE-754 components
-    let bits = a.to_bits();
-
-    // extract mantissa, get rough cbrt using linear interpolation
-    let m = f64::from_bits((bits & 0x000F_FFFF_FFFF_FFFF) | 0x3FF0_0000_0000_0000);
-    let cbrt_m = m * 0.2599 + 0.7401;
-
-    // extract exponent, break into quotient and remainder
-    // e = 3q + r where r ∈ {0, 1, 2}
-    let e = (((bits >> 52) & 0x7FF) as i64) - 1023;
-    let q = e.div_euclid(3);
-    let r = e.rem_euclid(3) as usize;
-
-    // calculate 2^q efficiently by constructing f64 from bits
-    let pow2q = f64::from_bits(((q + 1023) as u64) << 52);
-
-    // add cbrt mantissa and other component back in:
-    // cbrt mantiassa * 2^q * 2^(r/3)
-    let x = cbrt_m * pow2q * POW2_REM_OVER_3[r];
-
-    // a single iteration should bring us close enough
-    (2.0 * x + a / (x * x)) / 3.0
+/// The cube root, rounded down: bit by bit from the top, 22 of them.
+fn cube_root(a: u64) -> u64 {
+    // The cube of 2^22 does not fit; the root of `u64::MAX` is 2642245.
+    (0..22).rev().fold(0u64, |root, bit| {
+        let next = root | 1 << bit;
+        match next.checked_pow(3) {
+            Some(cube) if cube <= a => next,
+            _ => root,
+        }
+    })
 }
 
 #[cfg(test)]
@@ -378,7 +343,7 @@ mod test {
         // ssthresh = flight_size * beta_cubic, cwnd = ssthresh + 3*MSS, recovery_start = now.
         // w_max = cwnd since the prior w_max (initial 2*MSS) is below cwnd.
         let in_flight = initial_cwnd / 2;
-        let expected_ssthresh = (in_flight as f64 * BETA_CUBIC) as usize;
+        let expected_ssthresh = reduced(in_flight);
         cubic.on_loss(Instant::from_millis(0), in_flight);
         assert_eq!(cubic.ssthresh, expected_ssthresh);
         assert_eq!(cubic.cwnd, expected_ssthresh + 3 * MSS);
@@ -447,7 +412,7 @@ mod test {
         // First RTO reduces ssthresh based on the flight size.
         cubic.on_rto(Instant::from_millis(0), MSS * 32);
         let ssthresh = cubic.ssthresh;
-        assert_eq!(ssthresh, (32.0 * MSS as f64 * BETA_CUBIC) as usize);
+        assert_eq!(ssthresh, reduced(32 * MSS));
 
         // Until new data is ACKed, further RTOs are retransmissions of the
         // same segment and must hold ssthresh constant instead of collapsing
@@ -459,7 +424,7 @@ mod test {
         // and reduces ssthresh again.
         ack(&mut cubic, MSS, Instant::from_millis(2));
         cubic.on_rto(Instant::from_millis(3), MSS * 4);
-        assert_eq!(cubic.ssthresh, (4.0 * MSS as f64 * BETA_CUBIC) as usize);
+        assert_eq!(cubic.ssthresh, reduced(4 * MSS));
     }
 
     #[test]
@@ -476,7 +441,7 @@ mod test {
         let w_max_before_rto = cubic.w_max;
         let inflight = cubic.window();
         cubic.on_rto(Instant::from_millis(0), inflight);
-        assert_eq!(cubic.ssthresh, (inflight as f64 * BETA_CUBIC) as usize);
+        assert_eq!(cubic.ssthresh, reduced(inflight));
         assert_eq!(cubic.window(), MSS);
         assert!(!cubic.in_fast_recovery);
         assert_eq!(cubic.recovery_start, None);
@@ -530,7 +495,7 @@ mod test {
         let rto_cwnd = cubic.window();
         cubic.on_rto(Instant::from_millis(time), rto_cwnd);
         assert_eq!(cubic.window(), MSS);
-        assert_eq!(cubic.ssthresh, (rto_cwnd as f64 * BETA_CUBIC) as usize);
+        assert_eq!(cubic.ssthresh, reduced(rto_cwnd));
 
         // slow start again until cwnd reaches new ssthresh
         while cubic.window() < cubic.ssthresh {
@@ -547,7 +512,7 @@ mod test {
         let cwnd_at_ca_entry = cubic.window();
         ack(&mut cubic, MSS, Instant::from_millis(time));
         assert_eq!(cubic.w_max, cwnd_at_ca_entry);
-        assert_eq!(cubic.k, 0.0);
+        assert_eq!(cubic.k, 0);
         assert!(cubic.window() >= cwnd_at_ca_entry);
     }
 
@@ -570,7 +535,7 @@ mod test {
         // dup ACKs: ssthresh = cwnd * beta, cwnd = ssthresh + 3*MSS, recovery_start = now
         time += 1;
         let loss_cwnd = cubic.window();
-        let expected_ssthresh = (loss_cwnd as f64 * BETA_CUBIC) as usize;
+        let expected_ssthresh = reduced(loss_cwnd);
         cubic.on_loss(Instant::from_millis(time), loss_cwnd);
         assert_eq!(cubic.ssthresh, expected_ssthresh);
         assert_eq!(cubic.window(), expected_ssthresh + 3 * MSS);
@@ -613,27 +578,92 @@ mod test {
 
     #[test]
     fn test_cube_root() {
-        let mut max_err = 0.0;
-        let mut max_err_at = 0;
-        let mut max_err_expected = 0.0;
-        let mut max_err_found = 0.0;
+        for a in (0..2_000_000).step_by(99).chain([7, 8, 26, 27, u64::MAX - 1, u64::MAX]) {
+            let root = u128::from(cube_root(a));
+            assert!(root.pow(3) <= a.into() && (root + 1).pow(3) > a.into(), "{a}: {root}");
+        }
+    }
 
-        for i in (1..1_000_000).step_by(99) {
-            let found = cube_root(i as f64);
-            let expected = (i as f64).cbrt();
-            let err = (found - expected).abs() / expected;
+    /// RFC 9438 §4.3: where the cubic curve is slower, 9/17 of a segment more in each round trip,
+    /// and a whole one once the window of the last loss is reached.
+    #[test]
+    fn grows_like_reno_on_short_ways() {
+        let mut cubic = Cubic::new();
+        cubic.set_mss(MSS);
+        cubic.set_remote_window(1000 * MSS);
+        cubic.cwnd = 100 * MSS;
+        cubic.on_loss(Instant::from_millis(0), 100 * MSS);
+        ack(&mut cubic, MSS, Instant::from_millis(0));
+        assert_eq!(cubic.window(), 70 * MSS);
+        let round_trip = |cubic: &mut Cubic| {
+            for _ in 0..cubic.window() / MSS {
+                ack(cubic, MSS, Instant::from_millis(1));
+            }
+        };
+        for _ in 0..34 {
+            round_trip(&mut cubic);
+        }
+        assert!((87 * MSS..=88 * MSS).contains(&cubic.window()), "{}", cubic.window());
+        for _ in 0..23 {
+            round_trip(&mut cubic);
+        }
+        let window = cubic.window();
+        assert!((99 * MSS..=101 * MSS).contains(&window), "{window}");
+        for _ in 0..20 {
+            round_trip(&mut cubic);
+        }
+        assert!((window + 19 * MSS..=window + 21 * MSS).contains(&cubic.window()));
+    }
 
-            if err > max_err {
-                max_err = err;
-                max_err_at = i;
-                max_err_found = found;
-                max_err_expected = expected;
+    /// The same curve as with the formulas of RFC 9438 in floating point.
+    #[test]
+    fn curve_as_in_floating_point() {
+        let mut cubic = Cubic::new();
+        for mss in [1, 536, 1024, 1460, 65535] {
+            for w_max in [0, 1, mss, 10 * mss, 64 * 1024, 16 << 20, 1 << 30] {
+                cubic.w_max = w_max;
+                cubic.set_mss(mss);
+                let c = 0.4 * mss as f64;
+                let k = (w_max as f64 * 0.3 / c).cbrt();
+                assert!((cubic.k as f64 / 1000.0 - k).abs() <= 0.001, "k for {w_max} {mss}");
+                for t in [0, 1, 20, 999, 5_000, 60_000, 600_000] {
+                    // With the same K, because a millisecond more or less is a lot far away from it.
+                    let expected = c * (t as f64 / 1000.0 - cubic.k as f64 / 1000.0).powi(3) + w_max as f64;
+                    let got = cubic.w_cubic(t) as f64;
+                    // The cube is cut to a thousandth of a second cubed.
+                    let error = 1.0 + 0.001 * c + expected.abs() * 1e-9;
+                    assert!(
+                        (got - expected.max(0.0)).abs() <= error,
+                        "{got}, not {expected}, at {t} for {w_max} {mss}"
+                    );
+                }
             }
         }
+    }
 
-        assert!(
-            max_err < 0.0005,
-            "cube_root({max_err_at}) = {max_err_found}, expected ~{max_err_expected}, rel err {max_err:.3e}"
-        );
+    /// Nothing that a host can bring about overflows: windows of up to 1 GB, any size of segment,
+    /// long pauses.
+    #[test]
+    fn extreme_values() {
+        for mss in [1, 48, 1460, 65535] {
+            let mut cubic = Cubic::new();
+            cubic.set_mss(mss);
+            cubic.set_remote_window(1 << 30);
+            // The clock starts again at 0 after 2^32 ms.
+            for start in [0u32, u32::MAX - 500] {
+                cubic.cwnd = 1 << 30;
+                cubic.on_loss(Instant::from_millis(start), 1 << 30);
+                for t in [0, 1, 1000, 5_000_000, 2_000_000_000] {
+                    for _ in 0..3 {
+                        let now = Instant::from_millis(start.wrapping_add(t));
+                        cubic.on_ack(now, 1 << 30, 1, &rtte());
+                        let window = cubic.window();
+                        assert!((mss..=1 << 30).contains(&window), "{window}");
+                    }
+                }
+                cubic.on_rto(Instant::from_millis(start), 0);
+                assert_eq!(cubic.window(), mss);
+            }
+        }
     }
 }
