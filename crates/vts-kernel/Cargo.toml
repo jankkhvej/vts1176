@@ -12,6 +12,11 @@ path = "src/main.rs"
 test = false
 bench = false
 
+[features]
+default = ["tests"]
+# The tests and benches that the command line can start (src/tests.rs). A release has none.
+tests = []
+
 [dependencies]
 # The heap: TLSF (two-level segregated fit), constant-time calls, merges
 # free blocks.

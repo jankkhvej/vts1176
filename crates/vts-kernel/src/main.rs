@@ -31,25 +31,35 @@
 #![no_main]
 #![warn(clippy::expect_used, clippy::panic, clippy::string_slice)] // each would restart the board
 #![warn(clippy::multiple_unsafe_ops_per_block)]
+#![cfg_attr(
+    not(feature = "tests"),
+    allow(dead_code, reason = "some helpers are only for the tests")
+)]
 
 extern crate alloc;
 
 mod boottags;
 mod console;
 mod cpu;
+#[cfg(feature = "tests")]
 mod cryptobench;
+#[cfg(feature = "tests")]
 mod demo;
 mod display;
+#[cfg(feature = "tests")]
 mod edid;
 mod engine;
 mod exceptions;
+#[cfg(feature = "tests")]
 mod faulttest;
 mod fb;
+#[cfg(feature = "tests")]
 mod fbbench;
 mod files;
 mod heap;
 mod input;
 mod irq;
+#[cfg(feature = "tests")]
 mod keytest;
 mod led;
 mod mailbox;
@@ -59,13 +69,17 @@ mod mmu;
 mod net;
 mod note;
 mod once;
+#[cfg(feature = "tests")]
 mod pan;
+#[cfg(feature = "tests")]
 mod ramtest;
 mod rng;
 mod sd;
 mod setup;
 mod ssh;
 mod surface;
+#[cfg_attr(not(feature = "tests"), path = "no_tests.rs")]
+mod tests;
 mod text;
 mod timer;
 mod uart;
@@ -104,7 +118,7 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     let mut card = sd::init();
     let file = load_settings(card.as_mut().filter(|c| c.info().is_some()));
     hold_log(&boot);
-    run_tests(&boot, &mut card);
+    tests::run(&boot, &mut card);
     run_terminal(&boot, card, file, crypto_ok)
 }
 
@@ -174,9 +188,7 @@ fn start_hardware(boot_tags: usize) -> Boot {
         last,
         last_reset: last_reset_line(last, found, pm_at_entry.rsts),
     };
-    if boot.runs("ram-test") {
-        ramtest::look(ram_end, boot.reserved);
-    }
+    tests::look_at_ram(&boot);
     start_memory(&boot);
     let _ = write!(console::Log, "{}\r\n", boot.last_reset.as_str());
     let _ = write!(
@@ -307,78 +319,6 @@ fn hold_log(boot: &Boot) {
     }
 }
 
-/// The tests and benches of `vts.run` and `vts.fault` that come before the terminal. Most of
-/// them never return.
-#[inline(never)]
-fn run_tests(boot: &Boot, card: &mut Option<sd::Card>) {
-    // A fault test runs once per power-on: after the reset it causes (the
-    // watchdog restarts the stopped board), and after any later one, the
-    // boot carries on to the display test.
-    if let Some(name) = boot.arg("vts.fault") {
-        if note::fault_test_done() {
-            let _ = write!(
-                console::Log,
-                "fault test {name}: skipped, one already ran since power-on\r\n"
-            );
-            faulttest::check_cleared(name);
-        } else {
-            note::mark_fault_test_done();
-            faulttest::run(name);
-        }
-    }
-    match boot.arg("vts.run") {
-        Some("ram-test") if note::boot() <= ramtest::RESTARTS => {
-            ramtest::run(card.take(), boot.ram_end, boot.reserved)
-        }
-        Some("display-test") => {
-            let mode = boot
-                .arg("vts.mode")
-                .unwrap_or("not set (no vts.mode in cmdline.txt)");
-            demo::run(
-                mode,
-                boot.tags,
-                boot.kind,
-                boot.last_reset.as_str(),
-                console::take_framebuffer(),
-            )
-        }
-        Some("crypto-bench") => cryptobench::run(),
-        Some("sd-bench") => {
-            if let Some(card) = card.as_mut().filter(|c| c.info().is_some()) {
-                sd::bench(card);
-            }
-        }
-        Some("pan-test") => {
-            pan::run(console::take_framebuffer(), false);
-            cpu::halt()
-        }
-        _ => {}
-    }
-}
-
-/// The benches that draw on the framebuffer. What is left of it is for the terminal.
-#[inline(never)]
-fn run_benches(boot: &Boot, fb: Option<fb::Framebuffer>) -> Option<fb::Framebuffer> {
-    match boot.arg("vts.run") {
-        Some("fb-bench") => {
-            fbbench::run(fb, None);
-            cpu::halt()
-        }
-        // One boot for a whole board test: the bench (results held for a
-        // photo), one pass of the pan test, then the main loop.
-        Some("all") => {
-            // vts.hold, if set, also sets how long the results stay.
-            let hold = boot
-                .arg("vts.hold")
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(ALL_BENCH_HOLD_S);
-            pan::run(fbbench::run(fb, Some(hold)), true);
-            None
-        }
-        _ => fb,
-    }
-}
-
 /// How spans reach the framebuffer: load/store-multiple bursts by
 /// default, plain memcpy to compare.
 fn copy_method(boot: &Boot) -> FbCopy {
@@ -446,7 +386,7 @@ fn run_terminal(
     let fb = console::take_framebuffer();
     // A bench keeps it.
     let has_screen = fb.is_some();
-    let fb = run_benches(boot, fb);
+    let fb = tests::run_benches(boot, fb);
     let problems = match &file {
         Ok(file) => settings::parse(file).1,
         Err(problems) => problems.clone(),
@@ -454,9 +394,9 @@ fn run_terminal(
     let file = file.as_deref().unwrap_or_default();
     let words = words(boot);
     let settings = words.settings(file);
-    let key_test = boot.runs("key-test");
+    let key_test = tests::key_test(boot);
     // That test needs the demo's text.
-    let host = if key_test {
+    let host = if key_test.is_some() {
         None
     } else {
         ssh::Config::new(&words, &settings)
@@ -488,10 +428,6 @@ fn run_terminal(
         load_seed(card, &mut input);
     }
     input.set_ssh(host);
-    let ram_watch = match boot.arg("vts.run") {
-        Some("ram-watch" | "ram-test") => ramtest::Watch::new(),
-        _ => None,
-    };
     let setup = setup::Setup::new(core::str::from_utf8(file).unwrap_or(""), words);
     mainloop::run(mainloop::Start {
         fb,
@@ -499,12 +435,12 @@ fn run_terminal(
         // vts.pages=1 draws on the visible screen, to compare.
         two_pages: boot.arg("vts.pages") != Some("1"),
         input,
-        files: card.map(|c| files::Files::new(c, boot.runs("sd-write-test"))),
+        files: card.map(|c| files::Files::new(c, tests::sd_write(boot))),
         settings: &settings,
         problems: &problems,
         setup,
         key_test,
-        ram_watch,
+        ram_watch: tests::ram_watch(boot),
         // All tests show it, too, if there is no host.
         demo: boot.arg("vts.run").is_some(),
         self_test,
@@ -577,10 +513,6 @@ fn load_seed(card: &mut sd::Card, input: &mut input::Input) {
         }
     }
 }
-
-/// How long `vts.run=all` keeps the bench's results on the screen
-/// (unless `vts.hold` is set).
-const ALL_BENCH_HOLD_S: u32 = 90;
 
 /// One line about how the last run ended, for the log and the screen.
 /// `found` says which copies of the note held it (see note.rs), `rsts` is the reset status
@@ -764,7 +696,7 @@ fn progress(out: &mut impl Write, phase: Phase, step: u8, stage: u8) -> core::fm
         return Ok(());
     }
     write!(out, ", step {step}")?;
-    match demo::stage_name(stage) {
+    match tests::stage_name(stage) {
         Some(name) => write!(out, " ({name})"),
         None => Ok(()),
     }

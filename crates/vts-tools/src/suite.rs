@@ -68,6 +68,38 @@ pub struct Case {
     run: Run,
 }
 
+/// Tests that use tests of the kernel's own (`vts.run`), which a release does not have. Those
+/// with a deliberate fault do so, too.
+const NEED_TESTS: [&str; 14] = [
+    "whole-board-test",
+    "ram-test",
+    "sd-write",
+    "ram-watch",
+    "key-test",
+    "hang",
+    "sd-write-pulled",
+    "sd-files",
+    "sd-card-sdhc",
+    "sd-card-sdsc",
+    "sd-card-pulled",
+    "fb-bench",
+    "crypto-bench",
+    "display-test",
+];
+
+/// The tests for the kernel of a release.
+pub fn for_release() -> Vec<Case> {
+    let mut cases = all();
+    let is_fault = |case: &Case| faults::REPORTS.iter().any(|(name, _)| *name == case.name);
+    cases.retain(|case| !is_fault(case) && !NEED_TESTS.contains(&case.name));
+    cases.push(Case {
+        name: "without-tests",
+        title: "tests asked for that a release does not have",
+        run: boots::without_tests,
+    });
+    cases
+}
+
 /// All tests, the longest first.
 pub fn all() -> Vec<Case> {
     let cases: [(&str, &str, Run); 40] = [
@@ -353,6 +385,8 @@ mod tests {
         names.sort_unstable();
         names.dedup();
         assert_eq!(names.len(), 52);
+        assert!(NEED_TESTS.iter().all(|name| names.contains(name)));
+        assert_eq!(for_release().len(), 27);
     }
 
     #[test]

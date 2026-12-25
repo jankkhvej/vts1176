@@ -27,6 +27,11 @@ pub fn default_image() -> PathBuf {
     root().join("target/kernel.img")
 }
 
+/// The kernel of a release: `scripts/build-kernel.sh release`.
+pub fn release_image() -> PathBuf {
+    root().join("target/kernel-release.img")
+}
+
 /// ATAG_CORE, ATAG_CMDLINE, ATAG_NONE.
 fn atags(cmdline: &str) -> Vec<u8> {
     let mut text = cmdline.as_bytes().to_vec();
