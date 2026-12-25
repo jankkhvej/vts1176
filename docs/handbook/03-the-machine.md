@@ -315,7 +315,7 @@ So two conclusions stand at the beginning of the whole design. The renderer must
 
 ### Caches, in one paragraph
 
-RAM is much slower than the processor. So the processor keeps copies of what it used recently in a small, fast memory of its own, the *cache*. It works in pieces of 32 bytes, called *lines*. This chip has one cache of 16 KB for instructions and one for data (the sizes are from the project's brief). Usually nobody notices a cache, except by the speed. It becomes visible when somebody else reads the same RAM, such as the graphics processor or the USB controller. The processor has put a new value into its cache, and the other one still sees the old value in the RAM. [Chapter 7](07-memory-and-caches.md) is about that.
+RAM is much slower than the processor. So the processor keeps copies of what it used recently in a small, fast memory of its own, the *cache*. It works in pieces of 32 bytes, called *lines*. This chip has one cache of 16 KiB for instructions and one for data (the sizes are from the project's brief). Usually nobody notices a cache, except by the speed. It becomes visible when somebody else reads the same RAM, such as the graphics processor or the USB controller. The processor has put a new value into its cache, and the other one still sees the old value in the RAM. [Chapter 7](07-memory-and-caches.md) is about that.
 
 ## How the processor learns that something has happened
 

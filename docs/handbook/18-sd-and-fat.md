@@ -318,7 +318,7 @@ In the tests, `R` is [a simulated controller with a card](https://github.com/jan
 
 **Without it** the error paths would be untested, as no real card fails on request. And as `vts-sd` has the line `#![forbid(unsafe_code)]`, it is certain that all access goes through the trait.
 
-**Also used in** the USB driver ([chapter 16](16-usb-host-driver.md)) and the disk below.
+**Also used in** the USB driver ([chapter 15b](15b-usb-controller.md)) and the disk below.
 
 ## The file system: from blocks to names
 
@@ -397,7 +397,7 @@ But there is a second danger. The volume keeps one block in memory, so that the 
 }
 ```
 
-After 256 looks at the same block, `pause` gives the others a turn. We shall see how in chapter 19.
+After 256 looks at the same block, `pause` gives the others a turn. [Chapter 19](19-async-without-a-runtime.md) shows how. (`self.block` is a `Secret`, a buffer that is wiped when it is dropped, and `expose` gives access to its bytes: see [chapter 21b](21b-secrets-and-randomness.md#secrets-that-vanish).)
 
 ### Names
 

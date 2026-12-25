@@ -117,7 +117,7 @@ enum Job {
 
 **Without it:** you would have a number for the state and a handful of fields beside it, of which only some are valid at any time. A comment would have to say which.
 
-**Also used in:** the LAN9512 ([chapter 16b](16b-ethernet-over-usb.md)), and the kernel's side of the SSH connection ([chapter 22](22-ssh.md)).
+**Also used in:** the LAN9512 ([chapter 16b](16b-ethernet-over-usb.md)), and the kernel's side of the SSH connection ([chapter 22b](22b-ssh-login-and-shell.md#the-states-around-it)).
 
 `match` on a `Step` has to handle every variant. If somebody adds one and forgets to say what it does, the driver does not compile.
 
@@ -357,6 +357,7 @@ These short pauses are too short for the main loop, which may be busy with a pic
 What to notice:
 
 - The first line has a trap in it. The bit `COMPLETE` after a *start*-split says only that the hub has accepted the form. Whoever reads it as "done" gets an empty report each time.
+- Four errors end the attempt. `AHB_ERROR` is a failure on the bus inside the chip, over which the controller reaches the RAM. `TRANSACTION_ERROR` covers damaged or missing packets, and `BABBLE` a device that goes on talking when its time is over. `TOGGLE_ERROR` is a packet of the wrong colour ([chapter 15](15-usb.md)).
 - `Part::CompleteSplit(n)` counts the attempts inside the state. With each NYET, `n + 1` moves into the next state.
 - `match` arms can have a condition: `Part::StartSplit if int & ACK != 0`. The last arm, `_`, says that everything unexpected is an error.
 

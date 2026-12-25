@@ -42,11 +42,11 @@ Do not try to remember the details. Each step names the chapter that explains it
 | Step | What happens | Chapter |
 | --- | --- | --- |
 | 1 | A USB keyboard never speaks first. The terminal asks it again and again whether anything has changed. This time the answer is a *report* of 8 bytes that says "the key with number 4 is down". | [15](15-usb.md), [16](16-usb-host-driver.md) |
-| 2 | The USB controller, a piece of hardware, writes the report into memory by itself. Then it raises an *interrupt*, a signal that makes the processor run a short function at once. | [8](08-interrupts-and-time.md), [16](16-usb-host-driver.md) |
+| 2 | The USB controller, a piece of hardware, writes the report into memory by itself. Then it raises an *interrupt*, a signal that makes the processor run a short function at once. | [8](08-interrupts-and-time.md), [15b](15b-usb-controller.md) |
 | 3 | The program compares the report with the last one and derives an event: key 4 was pressed. The event waits in a queue. | [17](17-keyboard.md) |
 | 4 | In the next turn of the main loop, the active keyboard layout turns key 4 into a character: `a` on an English layout, `ф` on a Ukrainian one. The character becomes bytes. | [17](17-keyboard.md) |
 | 5 | The SSH client puts the bytes into a packet and encrypts it. | [21](21-cryptography.md), [22](22-ssh.md) |
-| 6 | The TCP/IP code cuts the encrypted stream into network packets. They leave through the Ethernet chip. On this board that chip is itself a USB device, so the letter leaves on the bus on which it came. | [16b](16b-ethernet-over-usb.md), [20](20-ethernet-to-tcp.md) |
+| 6 | The TCP/IP code cuts the encrypted stream into network packets. They leave through the Ethernet chip. On this board that chip is itself a USB device, so the letter leaves on the bus on which it came. | [16b](16b-ethernet-over-usb.md), [20](20-ethernet-to-tcp.md), [20b](20b-tcp.md) |
 | 7 | The host echoes the letter. A packet comes back the same way and is decrypted. | [20](20-ethernet-to-tcp.md), [22](22-ssh.md) |
 | 8 | The parser looks at the decrypted bytes. Some are commands, such as "from now on in red". This one is a plain letter. | [13](13-escape-sequences-and-grid.md) |
 | 9 | The letter is stored in a *cell* of a grid, at the position of the cursor. | [13](13-escape-sequences-and-grid.md) |

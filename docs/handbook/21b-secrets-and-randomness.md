@@ -291,7 +291,7 @@ flowchart LR
   before --> after --> done
 ```
 
-`drop` runs once, for the owner at place B. Place A is on the stack, in the frame of a function that has ended. The comment at `Secret` says so honestly: 'Rust may still copy the bytes when a value is moved'. This is no theory. According to the project's brief, a search through the whole memory in QEMU found such a copy of the seed file.
+`drop` runs once, for the owner at place B. Place A is on the stack, in the frame of a function that has ended. The comment at `Secret` says so honestly: "Rust may still copy the bytes when a value is moved". This is no theory. According to the project's brief, a search through the whole memory in QEMU found such a copy of the seed file.
 
 Two habits help. First, a secret is made where it will stay:
 
@@ -328,9 +328,9 @@ It takes a large array on the stack. Since it is called from the same place as t
 
 ### Rust note: MaybeUninit
 
-**Looks like** a complicated way to say 'an array'.
+**Looks like** a complicated way to say "an array".
 
-**Really is** a type for memory that has no value yet. In Rust each variable has to have a valid value before it is read. To read memory that was never written is undefined behaviour, and not merely 'some random number': the compiler may assume that it does not happen. `MaybeUninit<u32>` is a box of the size of a `u32` that may be empty. It makes no promise about its content, so it is allowed to exist without one.
+**Really is** a type for memory that has no value yet. In Rust each variable has to have a valid value before it is read. To read memory that was never written is undefined behaviour, and not merely "some random number": the compiler may assume that it does not happen. `MaybeUninit<u32>` is a box of the size of a `u32` that may be empty. It makes no promise about its content, so it is allowed to exist without one.
 
 An ordinary `[0; WORDS]` would also work here, but the compiler would first fill the array with zeros in the usual way, and then the loop would write them again. The compiler may also leave out the first filling, as nobody reads those zeros. With `uninit()` nothing is written until the volatile loop does it.
 

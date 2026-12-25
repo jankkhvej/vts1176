@@ -37,9 +37,9 @@ Take a secret *key* and make a long row of numbers from it that looks like noise
 | noise again | `0x9a` | `0x41` | the same |
 | text | `0x6c` | `0x73` | `ls` |
 
-The *stream cipher* used here is ChaCha20 ([RFC 8439, section 2.4](https://www.rfc-editor.org/rfc/rfc8439.txt)). Besides the key it takes a *nonce*, a 'number used once'. Each packet has another nonce, and so gets other noise.
+The *stream cipher* used here is ChaCha20 ([RFC 8439, section 2.4](https://www.rfc-editor.org/rfc/rfc8439.txt)). Besides the key it takes a *nonce*, a "number used once". Each packet has another nonce, and so gets other noise.
 
-The word 'once' is meant strictly. If two texts are encrypted with the same noise, a listener can XOR both results. The noise cancels out, and what remains is one text XOR the other. From this both can often be found.
+The word "once" is meant strictly. If two texts are encrypted with the same noise, a listener can XOR both results. The noise cancels out, and what remains is one text XOR the other. From this both can often be found.
 
 A cipher hides the text, but it does not protect it. Whoever flips a bit on the wire flips the same bit in the text. If they know that the text is `ls`, they can turn it into something else without knowing the key.
 
@@ -53,7 +53,7 @@ Cipher and seal need a key that both sides know. How do they get it?
 
 This is the tool that surprises most people. Two parties talk in public, and at the end both know a number that no listener knows. A toy version with small numbers:
 
-1. Both know a public rule: 'multiply 5 by itself so many times, and keep the remainder after division by 23'.
+1. Both know a public rule: "multiply 5 by itself so many times, and keep the remainder after division by 23".
 2. The terminal chooses a secret: 6. It calculates 5⁶ = 15,625, remainder **8**, and sends the 8.
 3. The host chooses a secret: 15. It calculates 5¹⁵, remainder **19**, and sends the 19.
 4. The terminal calculates 19⁶, remainder **2**. The host calculates 8¹⁵, remainder **2**.
@@ -188,7 +188,7 @@ pub fn x25519(secret: &[u8; 32], public: &[u8; 32]) -> Option<Secret<32>> {
 }
 ```
 
-This is the trap with the 0 from above. The C function returns `false` if the result is all zeros. A C programmer can overlook that. Here the secret is inside an `Option`. To get at it, the caller has to deal with `None`, and [RFC 8731, section 3](https://www.rfc-editor.org/rfc/rfc8731.txt) says what to do then: end the connection.
+`Secret`, `quiet` and `wipe_stack` make sure that no copy of the secret stays behind ([chapter 21b](21b-secrets-and-randomness.md#secrets-that-vanish)). The rest is the trap with the 0 from above. The C function returns `false` if the result is all zeros. A C programmer can overlook that. Here the secret is inside an `Option`. To get at it, the caller has to deal with `None`, and [RFC 8731, section 3](https://www.rfc-editor.org/rfc/rfc8731.txt) says what to do then: end the connection.
 
 `small_order(public)` in the function before is a similar case. There are a few public keys for which one can make signatures that fit many messages. The crate has [a list of them](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/lib.rs#L246-L269), and such keys are refused.
 
@@ -247,7 +247,7 @@ A struct that both sides use, the state of a hash, [is compared as well](https:/
 
 What the check cannot see: whether a parameter with the right type has the right *meaning*. `Hacl_Ed25519_verify` has two parameters of the type `*const u8` in a row at its end. If the names were exchanged, the types would agree. That is what the tests are for.
 
-The script understands only the plain form of Rust in this one file. When it meets anything else, it stops with 'not understood'. This is a good habit for small tools: refuse, and do not guess.
+The script understands only the plain form of Rust in this one file. When it meets anything else, it stops with "not understood". This is a good habit for small tools: refuse, and do not guess.
 
 ### One compiler, and no other
 
@@ -272,39 +272,11 @@ Why so strict? The proof is about the C code. The processor runs machine code. A
 
 ## Rust note: one text, two types
 
-**Looks like** a function with dollar signs:
+**Looks like** a function with dollar signs: `macro_rules! hash { ... }` in [`sha2.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/sha2.rs#L5-L27).
 
-[`crates/vts-crypto/src/sha2.rs`, lines 5 to 27](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/sha2.rs#L5-L27)
+**Really is** a *declarative macro*, a template for code. SHA-256 and SHA-512 work in the same way, but with words of 4 or 8 bytes, blocks of 64 or 128, and different C functions. The compiler writes both types from one text. [Chapter 5b](05b-rust-at-compile-time.md#code-that-writes-code) shows this macro and how to read it.
 
-```rust
-macro_rules! hash {
-    ($name:ident, $oneshot:ident, $doc:literal, $word:ty, $block:literal, $out:literal,
-     $init:ident, $update:ident, $digest:ident) => {
-        #[doc = $doc]
-        /// Its state is wiped when dropped: it may have hashed secrets.
-        pub struct $name {
-            state: [$word; 8],
-            buf: [u8; $block],
-            total_len: u64,
-        }
-
-        impl $name {
-            /// The hash of nothing so far.
-            pub fn new() -> Self {
-                let mut state = [0; 8];
-                // SAFETY: writes eight words.
-                unsafe { ffi::$init(state.as_mut_ptr()) };
-                $name {
-                    state,
-                    buf: [0; $block],
-                    total_len: 0,
-                }
-            }
-```
-
-**Really is** a *declarative macro*, a template for code. SHA-256 and SHA-512 work in the same way, but with words of 4 or 8 bytes, blocks of 64 or 128, and different C functions. `macro_rules! hash` describes the common text. In the pattern, `$name:ident` means 'here comes a name, call it `$name`', `$word:ty` a type and `$block:literal` a number. The file ends with two calls of `hash!`, and the compiler writes both types from them, before it checks anything.
-
-**Without it** there would be two copies of 60 lines, and one day a correction would be made in only one of them. A generic type would be another way. It would need a trait that lists the C functions for each word size, which is more text and not less.
+**Without it** there would be two copies of 60 lines, and one day a correction would be made in only one of them.
 
 **Also used in** the SSH client, where a macro makes the table of all messages ([chapter 22](22-ssh.md#rust-note-a-table-that-writes-code)).
 
@@ -431,7 +403,7 @@ Hardly any. Both force the caller to deal with the failure, and there is only on
 <details>
 <summary>Answer</summary>
 
-The type of the function in the header has changed: a number and an address have exchanged places. The claim in `declarations.c` is false, clang stops with 'is declared differently in Rust', and no kernel is built.
+The type of the function in the header has changed: a number and an address have exchanged places. The claim in `declarations.c` is false, clang stops with "is declared differently in Rust", and no kernel is built.
 
 </details>
 

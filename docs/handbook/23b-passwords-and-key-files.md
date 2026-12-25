@@ -63,7 +63,7 @@ impl Drop for Password {
 ```
 
 - `Vec::with_capacity(256)` was called at the beginning. A `Vec` that never exceeds its capacity never moves, so there is only one place to wipe.
-- Slice patterns decide what a key means. `[0x1b, ..]` is 'begins with the escape character, whatever follows': arrow and function keys.
+- Slice patterns decide what a key means. `[0x1b, ..]` is "begins with the escape character, whatever follows": arrow and function keys.
 - `if self.0.len() + bytes.len() <= MAX_PASSWORD`: a character that does not fit completely is not accepted at all.
 - `drop` is the clever part. Suppose you have typed `secret1` and deleted the `1`. The `Vec` now has the length 6, but the 7th byte still lies behind it in memory. `resize` extends the length to all 256 bytes, and then `wipe` erases the whole place.
 
@@ -130,7 +130,7 @@ impl<'a> Reader<'a> {
 }
 ```
 
-`Reader` holds the part of the file that has not been read. Each function takes something from the front and moves on. `split_at_checked` returns `None` if there is not enough. `?` turns that into the error `NotAKey`. So no function can read beyond the end, and no other code in this file has to think about lengths. If somebody writes a length of 4 billion into the file, the answer is 'this is not a key'.
+`Reader` holds the part of the file that has not been read. Each function takes something from the front and moves on. `split_at_checked` returns `None` if there is not enough. `?` turns that into the error `NotAKey`. So no function can read beyond the end, and no other code in this file has to think about lengths. If somebody writes a length of 4 billion into the file, the answer is "this is not a key".
 
 `fn string(&mut self) -> Result<&'a [u8], Problem>`: the result borrows from the *file* (`'a`), not from the reader. So one can keep the public key and continue reading. Nothing is copied.
 
@@ -298,7 +298,7 @@ The passphrase is wiped as soon as the calculation has started, and its hash whe
 
 That is a decision between comfort and protection. Whoever can read the memory of the running terminal can take the key. Whoever has only the card still needs the passphrase, if there is one.
 
-An empty passphrase means: 'without the key, please'. Then the password is next. That is also the way if there is no key file.
+An empty passphrase means: "without the key, please". Then the password is next. That is also the way if there is no key file.
 
 ## Why it is done this way
 

@@ -79,7 +79,7 @@ Outside `crates/`, the C code of the cryptography is in `third_party/`, the font
 
 ## Who may know whom
 
-An arrow in the next diagram means "uses". It shows the crates that end up in `kernel.img`. To keep it readable, two things are left out: `vts-kernel` uses every crate shown except `vts-alacritty` and `vts-vte` directly, and four crates (`vts-fat`, `vts-files`, `vts-session`, `vts-setup`) also use `vts-crypto`.
+An arrow in the next diagram means "uses". It shows the crates that end up in `kernel.img`. To keep it readable, two things are left out: `vts-kernel` directly uses every crate shown except `vts-alacritty` and `vts-vte`, and four crates (`vts-fat`, `vts-files`, `vts-session`, `vts-setup`) also use `vts-crypto`.
 
 ```mermaid
 flowchart TD

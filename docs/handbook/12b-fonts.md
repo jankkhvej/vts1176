@@ -125,7 +125,7 @@ The type of these four is `&'static [u8]`: a reference to bytes that are there f
 
 **Without it** the kernel would need the SD card, a file system and error handling before it could print its first letter. The first letters might well be the message that the SD card does not work.
 
-**Also used in** the desktop harness, whose sister macro `include_str!` takes in the font files as text.
+**Also used in** the program for the Mac, `vts-desktop`, whose sister macro `include_str!` takes in the font files as text.
 
 ### Finding a glyph
 

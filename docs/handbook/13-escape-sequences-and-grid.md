@@ -23,7 +23,7 @@ Most bytes are text. The byte `1B`, called *escape* or ESC, announces that a com
 | `6D` | `m` | the *final byte*: which command it is |
 | `41` | `A` | text again |
 
-The final byte `m` means "change the look of the text that follows", a command called *SGR*. The number 31 stands for red. The standard [ECMA-48](https://ecma-international.org/publications-and-standards/standards/ecma-48/) defines it in section 8.3.117. The sequence draws nothing: it is like taking a red pen into the hand.
+The final byte `m` means "change the look of the text that follows", a command called *SGR*, "select graphic rendition". The number 31 stands for red. The standard [ECMA-48](https://ecma-international.org/publications-and-standards/standards/ecma-48/) defines it in section 8.3.117. The sequence draws nothing: it is like taking a red pen into the hand.
 
 ### A table of cells
 
@@ -47,7 +47,7 @@ flowchart TB
 
 A first attempt could wait until a whole command is in memory and then compare it with a list. But a packet may end anywhere, even inside a number. The program would have to keep the beginning and start over each time.
 
-The parser remembers something smaller instead: *what it is in the middle of*. That is a *state machine*. It is always in one of a few states. Each byte is looked at once, and the pair of state and byte decides what to do and which state comes next. The states follow a well-known [description of DEC terminals](https://vt100.net/emu/dec_ansi_parser) by Paul Williams. The diagram shows the most important ones.
+The parser remembers something smaller instead: *what it is in the middle of*. That is a *state machine*. It is always in one of a few states. Each byte is looked at once, and the pair of state and byte decides what to do and which state comes next. The states follow a well-known [description](https://vt100.net/emu/dec_ansi_parser) by Paul Williams of the terminals made by the company DEC. The diagram shows the most important ones.
 
 ```mermaid
 stateDiagram-v2
@@ -305,7 +305,7 @@ A position has two numbers, and they are often exchanged by mistake. Here they a
 pub struct Line(pub i32);
 ```
 
-A struct around one value is a *newtype*. In memory it is the number and nothing else. For the compiler, `Line(3)` and `Column(3)` have nothing in common, and `grid[column]` in the place of `grid[line]` does not compile. `Line` is signed: 0 is the top of the screen, and -1 is the newest line that has scrolled away.
+These are two newtypes ([chapter 4](04-rust-to-read.md#a-name-around-one-value)). For the compiler, `Line(3)` and `Column(3)` have nothing in common, and `grid[column]` in the place of `grid[line]` does not compile. `Line` is signed: 0 is the top of the screen, and -1 is the newest line that has scrolled away.
 
 ### Scrolling without moving
 
@@ -551,7 +551,7 @@ On a desktop, Alacritty runs the parser in a thread of its own and protects the 
 
 ## Try it
 
-- Escape sequences in the desktop harness: [lab 11](labs/11-escape-sequences.md), steps 1 to 3.
+- Escape sequences in the program for the Mac, `vts-desktop`: [lab 11](labs/11-escape-sequences.md), steps 1 to 3.
 
 **1.** The screen has 128 columns, and the host sends exactly 128 letters to an empty line. Where is the cursor? What happens at letter 129?
 

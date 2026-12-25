@@ -136,7 +136,7 @@ fn start_memory(boot: &Boot) {
 
 **Clearing.** The heap of the previous run may have held keys, and RAM survives a restart. So all of it is overwritten with zeros. That is a matter of security, and also makes errors repeatable. `clear` does more than its region: it covers every place where an *earlier* heap can have been, even if the device tree lay elsewhere then. Afterwards the whole data cache is cleaned, for zeros in the cache do not erase anything in the RAM.
 
-**Testing.** The test does not try each cell. That would take too long. It asks a more modest question: is this RAM grossly broken?
+**Testing.** The test does not try each cell. That would take too long. It asks a more modest question: is this RAM grossly broken? You have seen this function in [chapter 4b](04b-rust-for-many-types.md#closures), as an example of closures. Here is what it does for the memory:
 
 [`crates/vts-board/src/ramsample.rs`, lines 44 to 61](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/ramsample.rs#L44-L61)
 
@@ -217,7 +217,7 @@ static HEAP: KernelHeap = KernelHeap {
 };
 ```
 
-`#[global_allocator]` marks the one static to which all of `alloc` turns. `Vec`, `Box`, `String` and `Arc` contain no reference to this kernel. The compiler connects them.
+`#[global_allocator]` marks the one static to which all of `alloc` turns. `Vec`, `Box` and `String` contain no reference to this kernel. The compiler connects them.
 
 The type must implement the trait `GlobalAlloc`, and there is a snag. Its methods take `&self`, a *shared* reference. An allocator changes its lists with every call. So the lists are in an `UnsafeCell`, and something else must ensure that no two calls work on them at once:
 

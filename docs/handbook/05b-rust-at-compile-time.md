@@ -108,7 +108,7 @@ error[E0080]: evaluation panicked: assertion failed: N <= MAX_WORDS
   |             ^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `call::<48>::{constant#1}` failed here
 ```
 
-The author of the call gets the message, on their own computer. No caller has to handle an error 'message too long', because the function needs no such error.
+The author of the call gets the message, on their own computer. No caller has to handle an error "message too long", because the function needs no such error.
 
 ### Tables that calculate themselves
 
@@ -251,11 +251,11 @@ The third time in this story is the *build script*, a program of its own that ru
 
 ## Common misreadings
 
-**'`const fn` means that the function always runs at compile time.'** It means that it can. In a constant it must. Anywhere else it is an ordinary function.
+**"`const fn` means that the function always runs at compile time."** It means that it can. In a constant it must. Anywhere else it is an ordinary function.
 
-**'`const _` is dead code.'** It produces no code, and that is the point. It is a condition for the build.
+**"`const _` is dead code."** It produces no code, and that is the point. It is a condition for the build.
 
-**'A `match` without arms does nothing.'** It says that this place cannot be reached, and the compiler has verified it.
+**"A `match` without arms does nothing."** It says that this place cannot be reached, and the compiler has verified it.
 
 ## Summary
 

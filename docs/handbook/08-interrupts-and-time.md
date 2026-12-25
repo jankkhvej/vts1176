@@ -217,7 +217,7 @@ irq_entry:
 What to notice:
 
 - IRQ mode has its own `sp`, so `push` uses the interrupt stack. The interrupted function's stack is not touched.
-- Not all registers are saved. The calling convention divides them into two groups. Some may be changed by any function (`r0` to `r3`, `r12`, `lr`, half of the floating-point registers). The others must be preserved by whoever uses them, and so `irq_handler` does that by itself.
+- Not all registers are saved. The calling convention (AAPCS in the comment) divides them into two groups. Some may be changed by any function (`r0` to `r3`, `r12`, `lr`, half of the floating-point registers). The others must be preserved by whoever uses them, and so `irq_handler` does that by itself.
 - In an ordinary call the *caller* saves the first group if it still needs it. The interrupted code did not call anybody. So the entry code does it on its behalf.
 - `sub lr, lr, #4`: the hardware stores an address that is four bytes too far. This is a leftover of how the processor fetches instructions in advance (TRM, 2.12.2).
 - `movs pc, lr` does two things at once. It jumps back, and the letter `s` with `pc` as the target also restores the old status register. The mode and the mask change back in the same step.
@@ -260,7 +260,7 @@ What to notice:
 
 - **The loop has a limit.** Several sources can be pending, so the handler looks again after each. But a faulty device could keep signalling for ever. After 16 rounds the handler returns, so no loop inside it is endless. This does not help against a signal that never stops: the processor takes the next interrupt at once, and in the end the watchdog restarts the board ([chapter 9](09-faults-and-watchdog.md)).
 - **Unknown sources are switched off.** If nobody can acknowledge a signal, it would come again at once, without end. This is called an *interrupt storm*. The handler disables the source at the controller. The lines left out here count it and remember the first one for the log.
-- **`load` and then `store`** would be wrong on a machine with several cores: two of them could read the same old value. Here there is one core, and a handler is not interrupted by another. The `AtomicU32` is still needed. Every part of the program can reach a static, so safe Rust allows a change only through a type that is made for sharing. The counter of unknown sources next to this one is in fact read by the main program ([chapter 5](05-rust-without-a-system.md#a-counter-and-an-interrupt)).
+- **`load` and then `store`** would be wrong on a machine with several cores: two of them could read the same old value. Here there is one core, and a handler is not interrupted by another. The `AtomicU32` is still needed. Safe Rust allows a change to a static only through a type that is made for sharing ([chapter 5](05-rust-without-a-system.md#a-counter-and-an-interrupt)).
 
 The timer's own handler is two statements long. It acknowledges and counts:
 
@@ -332,17 +332,7 @@ pub fn compare(deadline: u64, now: u64) -> Arm {
 }
 ```
 
-The second answers a question *after* the register has been written: has the counter already passed the value?
-
-[`crates/vts-board/src/systimer.rs`, lines 38 to 40](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/systimer.rs#L38-L40)
-
-```rust
-pub fn missed(value: u32, clo: u32) -> bool {
-    clo.wrapping_sub(value).cast_signed() >= 0
-}
-```
-
-`wrapping_sub` subtracts without complaint if the result would be below zero. Read as a signed number, the difference is negative as long as the value lies ahead, even if the counter wraps from `0xFFFF_FFFF` to 0 in between. A direct comparison `clo >= value` would fail at that point.
+The second, [`missed`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/systimer.rs#L38-L40), answers a question *after* the register has been written: has the counter already passed the value? A direct comparison `clo >= value` would fail when the counter wraps from `0xFFFF_FFFF` to 0. [Chapter 4b](04b-rust-for-many-types.md#arithmetic-that-may-not-wrap) shows the function and how it goes round.
 
 ### Sleep, all together
 
@@ -419,21 +409,7 @@ It sets an alarm for one millisecond ahead, and *polls* the controller until the
 
 The main loop has several things to do at fixed times: a status line every second, a light that is switched twice a second. It does not need a compare channel for each. A small list is enough, and the sleep goes to the earliest entry.
 
-[`crates/vts-board/src/timerq.rs`, lines 37 to 45](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/timerq.rs#L37-L45)
-
-```rust
-    /// Fire `id` at time `at`, replacing an earlier deadline of `id`.
-    pub fn schedule(&mut self, id: T, at: u64) -> Result<(), Full> {
-        let slot = match self.position(id) {
-            Some(i) => i,
-            None => self.entries.iter().position(Option::is_none).ok_or(Full)?,
-        };
-        self.entries[slot] = Some(Entry { at, id });
-        Ok(())
-    }
-```
-
-`TimerQueue<T, N>` is an array of `N` places, each empty or holding a time and a name. `ok_or(Full)?` turns "no free place" into an error for the caller. Nothing is allocated, nothing can grow. With four entries, a search through all of them is faster than any clever structure would be.
+The list is `TimerQueue<T, N>`, an array of `N` places, each empty or holding a time and a name. [Chapter 4b](04b-rust-for-many-types.md#one-timer-from-request-to-expiry) reads its code line by line. Nothing is allocated, and nothing can grow. With four entries, a search through all of them is faster than any clever structure would be.
 
 The names are an `enum`, [`TimerId`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L118-L127). This is unlike `setTimeout` in JavaScript: no function is stored, only a name. The main loop asks `pop_expired` and decides in a `match` what to do. So everything still happens at one place, in a known order.
 
@@ -468,7 +444,7 @@ It calls `sleep_unless` in a loop: wake up, see to USB and the network, sleep ag
 
 **"A masked interrupt is lost."** It is delayed. The device keeps its signal until somebody acknowledges it. What can be lost is a *second* event of the same kind in the meantime, as there is only one bit.
 
-**"`sleep_until` sleeps until the time given."** At the latest until then. Any interrupt ends it.
+**"`sleep_unless` sleeps until the time given."** At the latest until then. Any interrupt ends it.
 
 **"Atomics make this safe against interrupts."** Only for a single value. If a handler and the main loop share two values that belong together, the order in which they are written matters, or interrupts have to be masked.
 

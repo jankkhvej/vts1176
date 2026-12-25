@@ -14,7 +14,7 @@ A keyboard does not know what is printed on its keys, and it does not say that a
 
 A keyboard's *report* is a photograph of the keys. It shows what is down at this moment. If you want to know what happened, you have to compare two photographs.
 
-The terminal asks each keyboard for the simplest format, the *boot protocol*. It was made for the start-up software of PCs, the BIOS, and its layout is fixed ([HID 1.11](https://www.usb.org/sites/default/files/hid1_11.pdf), appendix B.1):
+The terminal asks each keyboard for the simplest format, the *boot protocol*. It was made for the start-up software of PCs, the BIOS, and its layout is fixed. The standard is called *HID*, for human interface devices ([HID 1.11](https://www.usb.org/sites/default/files/hid1_11.pdf), appendix B.1):
 
 | Byte | Content |
 | --- | --- |

@@ -96,7 +96,7 @@ impl fmt::Debug for Name {
 
 ### One version for each type, or one for all
 
-A function can accept "anything with this trait" in two ways. (`draw` is invented and not in the project; `enforce` is shortened.)
+A function can accept "anything with this trait" in two ways. (`draw` is invented and not in the project; `enforce` is shortened. `Display` here is not the trait for printing from above. It is the project's own trait with the same name, for a screen that takes pixels, see [chapter 12](12-framebuffer.md).)
 
 ```rust
 fn draw<D: Display>(display: &mut D)         // generic
@@ -316,7 +316,7 @@ Tests stand at the end of the file that they test, in `mod tests` with `#[cfg(te
 
 The project could have been written with fewer rules. A language with a garbage collector needs a runtime, memory in reserve, and pauses at moments that the program does not choose. The terminal has a budget of milliseconds for each round of its main loop. With ownership, memory is given back at a place that you can point to.
 
-Something is deliberately absent. The four crates named at the top of this chapter do not read a clock, do not touch a device and do not wait. Time comes in as a number, `now`; bytes come in as slices; results go out as values. That makes them testable on any computer. It also draws the border at which [chapter 5](05-rust-without-a-system.md) begins.
+Something is deliberately absent. The crates named at the top of this chapter do not read a clock, do not touch a device and do not wait. Time comes in as a number, `now`; bytes come in as slices; results go out as values. That makes them testable on any computer. It also draws the border at which [chapter 5](05-rust-without-a-system.md) begins.
 
 ## Common misreadings
 

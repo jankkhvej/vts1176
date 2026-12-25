@@ -292,7 +292,7 @@ There are two ways to show half a picture, and they need two remedies.
 
 ### The text changes while it is drawn
 
-Suppose the time runs out after row 20, the parser then scrolls the text, and drawing goes on at row 21. The screen would show two moments at once, and one line would be missing or double. So the main loop has a rule: *while a state is not completely drawn, the parser does not run.* In the next round the renderer gets the parser's time as well, 13 ms in place of 8. The host's bytes wait in their buffer, and [chapter 20](20-ethernet-to-tcp.md) shows how that slows the sender.
+Suppose the time runs out after row 20, the parser then scrolls the text, and drawing goes on at row 21. The screen would show two moments at once, and one line would be missing or double. So the main loop has a rule: *while a state is not completely drawn, the parser does not run.* In the next round the renderer gets the parser's time as well, 13 ms in place of 8. The host's bytes wait in their buffer, and [chapter 20b](20b-tcp.md#the-window-how-a-slow-reader-slows-a-fast-writer) shows how that slows the sender.
 
 Under a flood of text the renderer therefore skips states. Nobody could read them, and the last one is always shown.
 

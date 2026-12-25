@@ -281,7 +281,7 @@ What to notice:
 - **Without it** the compiler would demand a value of some type at the end, and callers would need code for a case that cannot happen.
 - **Also used in** `cpu::halt`, `watchdog::restart`, `mainloop::run`, the panic handler and the fault handler.
 
-There is a consequence that surprises people. A function that never returns never cleans up. Its local variables stay on the stack as long as the machine runs. This is why `start_hardware` is a function of its own, marked `#[inline(never)]`: when it returns, its stack space is free again. According to [the project's brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L83), such changes brought the permanent frames from 35.9 KB down to 16.4 KB of a 64 KB stack.
+There is a consequence that surprises people. A function that never returns never cleans up. Its local variables stay on the stack as long as the machine runs. This is why `start_hardware` is a function of its own, marked `#[inline(never)]`: when it returns, its stack space is free again. [Chapter 11](11-main-loop.md#rust-note-a-stack-frame-that-never-ends) gives the numbers.
 
 ## The order of the start
 
@@ -327,24 +327,7 @@ const DIVISOR_X64: u32 = (UART_CLOCK_HZ * 4 + BAUD / 2) / BAUD;
 
 The result is 1,667, which is 26 × 64 + 3. `init` writes 26 into one register and 3 into the other. The division happens while the kernel is compiled; the running program contains only the finished numbers. (The rule is in [BCM2835 ARM Peripherals](https://datasheets.raspberrypi.com/bcm2835/bcm2835-peripherals.pdf), chapter 13, p. 183.)
 
-Sending a byte shows a habit that runs through the whole kernel:
-
-[`crates/vts-kernel/src/uart.rs`, lines 40 to 49](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/uart.rs#L40-L49)
-
-```rust
-/// Poll `FR` until `mask` bits are clear. Returns false after SPIN_LIMIT
-/// polls.
-fn wait_clear(mask: u32) -> bool {
-    for _ in 0..SPIN_LIMIT {
-        if read(FR) & mask == 0 {
-            return true;
-        }
-    }
-    false
-}
-```
-
-Before a byte is written, the code asks whether the queue in the hardware has room. A loop "until there is room" could last for ever if the port were broken. A fault in the least important part would then stop the machine. So the loop has a limit, and a byte that cannot be sent is dropped.
+Before a byte is written, the code asks whether the queue in the hardware has room. A loop "until there is room" could last for ever if the port were broken. A fault in the least important part would then stop the machine. So the loop has a limit, and a byte that cannot be sent is dropped. The function is `wait_clear` in [chapter 5](05-rust-without-a-system.md#version-5-the-projects-functions).
 
 ### The boot data
 
@@ -399,7 +382,7 @@ The build has four stages, all in [`scripts/build-kernel.sh`](https://github.com
 
 1. `cargo kernel` compiles. This is not a Cargo command but an alias, defined in [`.cargo/config.toml`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/.cargo/config.toml#L4-L13). For this target no ready-made standard library exists, so `core` and `alloc` are compiled from source as a part of the build (`-Zbuild-std`).
 2. [`crates/vts-kernel/build.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/build.rs) runs on your computer during that build. It hands `link.ld` to the linker and packs the fonts.
-3. [`scripts/check-frames.sh`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/scripts/check-frames.sh) looks at the finished machine code for functions that need too much stack. Chapter 9 says why.
+3. [`scripts/check-frames.sh`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/scripts/check-frames.sh) looks at the finished machine code for functions that need too much stack. [Chapter 26](26-build-and-release.md#hardware-note-a-guard-that-can-be-jumped-over) says why.
 4. `llvm-objcopy -O binary` strips everything a loader would have read. What is left is the flat image.
 
 ## Why it is done this way
@@ -423,7 +406,7 @@ The build has four stages, all in [`scripts/build-kernel.sh`](https://github.com
 | --- | --- |
 | [`console.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/console.rs#L66-L90) | `Log` accepts formatted text. It sends each line to the serial port and, once there is one, to the screen. The last 48 lines are kept, so that those from before the screen can be painted later |
 | [`led.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/led.rs#L1-L9) | Makes the green light blink from the main loop. A light that stays the same says that the loop has stopped, even without a cable |
-| [`crates/vts-kernel/src/rng.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/rng.rs), [`crates/vts-board/src/rng.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/rng.rs) | Start and read the hardware random number generator. The public datasheet does not describe it, so offsets and order are taken from FreeBSD's driver. [Chapter 21](21-cryptography.md) uses the numbers |
+| [`crates/vts-kernel/src/rng.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/rng.rs), [`crates/vts-board/src/rng.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/rng.rs) | Start and read the hardware random number generator. The public datasheet does not describe it, so offsets and order are taken from FreeBSD's driver. [Chapter 21b](21b-secrets-and-randomness.md) uses the numbers |
 | [`crates/vts-kernel/src/boottags.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/boottags.rs) | Decides which of the two forms of boot data is present. If `r2` is 0, which has been seen, it looks at the usual address `0x100` |
 | [`crates/vts-kernel/src/tests.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/tests.rs), [`crates/vts-kernel/src/no_tests.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/no_tests.rs) | The same module in two versions. The build for users has the second one, without the built-in tests. [Chapter 25](25-testing.md) tells more |
 

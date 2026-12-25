@@ -1,6 +1,6 @@
 # 23. The session: whom do you trust?
 
-Between the SSH client and the person at the keyboard there is one more part. It asks the questions, understands the answers, reads files from the card, and says in plain language what went wrong. It also has a duty that is often overlooked: nobody but the terminal itself may ask a question in the terminal's name. A host that could draw a false 'Password:' on the screen would get your password without breaking any cipher.
+Between the SSH client and the person at the keyboard there is one more part. It asks the questions, understands the answers, reads files from the card, and says in plain language what went wrong. It also has a duty that is often overlooked: nobody but the terminal itself may ask a question in the terminal's name. A host that could draw a false "Password:" on the screen would get your password without breaking any cipher.
 
 **You need:** [chapter 22](22-ssh.md), [chapter 22b](22b-ssh-login-and-shell.md), [chapter 19](19-async-without-a-runtime.md) (jobs). **Code:** [`crates/vts-session/src/lib.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs), [`known_hosts.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/known_hosts.rs) next to it, [`crates/vts-kernel/src/input.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/input.rs).
 
@@ -12,7 +12,7 @@ SSH tells us that the host owns a certain key. How does the terminal find out wh
 
 ### The first meeting
 
-You are to meet a business partner whom you know only by telephone. Somebody comes and says: 'It is me.' Their passport is genuine, but you do not know what name should be in it. So you call a common friend, who describes the passport to you. It fits, and you write down its number. At each later meeting you compare the number. If one day it is another one, you do not shrug your shoulders. You leave.
+You are to meet a business partner whom you know only by telephone. Somebody comes and says: "It is me." Their passport is genuine, but you do not know what name should be in it. So you call a common friend, who describes the passport to you. It fits, and you write down its number. At each later meeting you compare the number. If one day it is another one, you do not shrug your shoulders. You leave.
 
 This is how SSH works. The passport is the host key. The number is its *fingerprint*, a hash of the key. The notebook is the file `known_hosts`. The procedure is called *trust on first use*: the first time a person has to check, from then on the machine does.
 
@@ -38,13 +38,13 @@ flowchart TB
   c -->|"the outcome"| s
 ```
 
-The session knows none of its neighbours. It has functions, and somebody else calls them. This is the sans-IO style of the last chapter, one level higher. Keys come in as bytes, the text for the screen goes out as bytes. If the session needs a file, it cannot open it. It lays a *job* on the table: 'read `known_hosts`'. The kernel fetches it, has the card do it, and brings the *outcome* a few frames later.
+The session knows none of its neighbours. It has functions, and somebody else calls them. This is the sans-IO style of the last chapter, one level higher. Keys come in as bytes, the text for the screen goes out as bytes. If the session needs a file, it cannot open it. It lays a *job* on the table: "read `known_hosts`". The kernel fetches it, has the card do it, and brings the *outcome* a few frames later.
 
 Therefore 51 tests of whole sessions run on a Mac within moments, with a host, a keyboard and a card that do not exist. And in the whole crate `unsafe` is [forbidden](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L21): `#![forbid(unsafe_code)]`.
 
 ## Where it is, in four small types
 
-A common way to write such a program is a single list of states: 'waits for host key', 'reads file', 'waits for password' and so on. Here several things can be under way at the same time. The user is asked for a password, and a text from the host arrives. So there are several small types:
+A common way to write such a program is a single list of states: "waits for host key", "reads file", "waits for password" and so on. Here several things can be under way at the same time. The user is asked for a password, and a text from the host arrives. So there are several small types:
 
 | Type | Question | Values |
 | --- | --- | --- |
@@ -155,7 +155,7 @@ flowchart TB
 
 Three decisions are worth a closer look.
 
-**No way round the block.** With another key, there is no question 'Do you want to go on anyway?' People press Y at such questions. Whoever knows why the key has changed opens the setup menu and has the old one forgotten ([chapter 24](24-settings-and-menu.md)). That takes a moment longer, and this is intended.
+**No way round the block.** With another key, there is no question "Do you want to go on anyway?" People press Y at such questions. Whoever knows why the key has changed opens the setup menu and has the old one forgotten ([chapter 24](24-settings-and-menu.md)). That takes a moment longer, and this is intended.
 
 **Read again before saving.** Between the question and the Y, minutes can pass. Perhaps there is another card in the slot by now, with a `known_hosts` of its own. If the terminal wrote its old copy, it would destroy the lines of that file. So `Check::Read { accepted: true }` reads once more and looks again.
 
@@ -202,7 +202,7 @@ The usual way is recursion: at a star, try all possibilities. With `*a*a*a*a*b` 
 
 ## Text from a stranger
 
-A host may send text before the login, a *banner*, for example 'Authorised persons only'. It must be shown. But a terminal obeys control characters ([chapter 13](13-escape-sequences-and-grid.md)). A hostile host could clear the screen and write:
+A host may send text before the login, a *banner*, for example "Authorised persons only". It must be shown. But a terminal obeys control characters ([chapter 13](13-escape-sequences-and-grid.md)). A hostile host could clear the screen and write:
 
 ```text
 Passphrase (empty: log in without the key) for id_ed25519:
@@ -260,13 +260,13 @@ Once the shell is open, the whole screen belongs to the host. That is the purpos
 
 ## The shell is open
 
-From now on everything typed goes to the host. The buffer for it holds 1,024 bytes. That is enough for a person, but the terminal itself also 'types': a program on the host can ask 'where is the cursor?', and the answer goes the same way as the keys. A hostile program could ask a thousand times and never read. Then the buffer would be full of answers, and there would be no room for your Ctrl+C.
+From now on everything typed goes to the host. The buffer for it holds 1,024 bytes. That is enough for a person, but the terminal itself also "types": a program on the host can ask "where is the cursor?", and the answer goes the same way as the keys. A hostile program could ask a thousand times and never read. Then the buffer would be full of answers, and there would be no room for your Ctrl+C.
 
 Therefore [`room_for_answers`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L425-L432) leaves 256 bytes for keys alone. This helps against answers, not against everything: if the host takes nothing for long enough, the keys themselves fill the buffer. A key that does not fit is dropped completely and counted. Half an arrow key would be worse than none.
 
 ### Rust note: a trait that the kernel does not use
 
-In `vts-core` there is a description of 'something that carries bytes to and from a host':
+In `vts-core` there is a description of "something that carries bytes to and from a host":
 
 [`crates/vts-core/src/lib.rs`, lines 229 to 239](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/lib.rs#L229-L239)
 
@@ -288,7 +288,7 @@ pub trait Transport {
 
 **Really is** used only by the desktop version. There [`Pty`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-desktop/src/pty.rs#L173-L200) implements it, with a local shell instead of SSH. The kernel calls the functions of `Session` directly. It needs more than reading and writing: jobs for the card, the reason of a failure, the end of a frame. An interface so wide would fit only one implementation.
 
-**Without it**, the desktop version would work just as well with an ordinary type. The trait documents a contract: 'Never waits', 'how many were accepted'.
+**Without it**, the desktop version would work just as well with an ordinary type. The trait documents a contract: "Never waits", "how many were accepted".
 
 **Also used in** the same way: `Keyboard` in the same file. When you read a Rust project, always ask who implements a trait, and who calls it. The answer can be: nobody here.
 
@@ -299,7 +299,7 @@ A session ends for many reasons: `exit`, a dead network, a host with a changed k
 1. The last output of the host is still shown.
 2. If the shell was open, the modes of the terminal are reset. Perhaps the connection broke in the middle of an editor, with a hidden cursor, mouse reports and a second screen. The constant [`RESET`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L72-L79) switches all of it back. The text on the screen stays.
 3. Question, key work and open jobs are dropped. A job that is already with the card cannot be called back. A note makes sure that its outcome is ignored.
-4. A message in the user's language appears, and 'Enter: connect again'.
+4. A message in the user's language appears, and "Enter: connect again".
 
 When the farewell message has been sent, `self.runner = None` drops the whole SSH client. Its keys are wiped by their `Drop`. According to the [brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md#L239), a pulled network cable led to the message after 16 seconds on the board.
 
@@ -340,7 +340,7 @@ OpenSSH asks for the same reason, and with a changed key it refuses as well, unl
 
 - The session knows neither network, screen nor card. It has functions, and jobs that others carry out.
 - The first fingerprint must be compared by a person. After that, `known_hosts` does it.
-- Another key blocks the connection. There is no 'go on anyway'.
+- Another key blocks the connection. There is no "go on anyway".
 - Text of the host loses its control characters and gets a mark on every row.
 - When the shell is open, the host controls the screen. Only the setup menu is certainly ours.
 

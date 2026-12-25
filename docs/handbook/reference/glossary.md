@@ -8,7 +8,7 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 | --- | --- | --- |
 | abort | A way to end after a panic in which nothing is cleaned up: no `drop` runs. The board's target always uses it. | [5](../05-rust-without-a-system.md) |
 | acknowledge | Tell a device that its signal has been seen, so that it stops signalling. | [8](../08-interrupts-and-time.md) |
-| acknowledgement (ACK) | 'I have everything up to here.' | [20b](../20b-tcp.md) |
+| acknowledgement (ACK) | "I have everything up to here." | [20b](../20b-tcp.md) |
 | ACK (USB) | "Received." | [15](../15-usb.md) |
 | address | The number of a byte in memory, or of a register of a device. | [3](../03-the-machine.md) |
 | address line | One wire of the memory address. If it is broken, two addresses lead to the same cell. | [10](../10-heap.md) |

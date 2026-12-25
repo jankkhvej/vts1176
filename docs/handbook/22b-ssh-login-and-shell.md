@@ -28,7 +28,7 @@ The *window* of SSH works like that. When a channel is opened, each side says ho
 | the host sends 16,384 bytes | 49,152 |
 | it sends 16,384 more | 32,768 |
 | it sends 100 more | 32,668 |
-| the terminal has read all, and says 'plus 32,868' | 65,536 |
+| the terminal has read all, and says "plus 32,868" | 65,536 |
 
 ## Logging in
 
@@ -55,7 +55,7 @@ stateDiagram-v2
   PasswordSent --> Done: success
 ```
 
-Offering a key takes two rounds. First the public key is sent without a signature: 'would you take this one?' Only after a yes does the slow calculation of the signature happen.
+Offering a key takes two rounds. First the public key is sent without a signature: "would you take this one?" Only after a yes does the slow calculation of the signature happen.
 
 This function decides which question comes next:
 
@@ -105,7 +105,7 @@ pub fn sign(&mut self, sess_id: &[u8; 32], s: &mut TrafSend) -> Result<bool> {
 Line by line:
 
 - `let State::Sign(key) = &self.state else { return Ok(false); }` takes the key out of the state, or leaves the function. The call is made in each step and does nothing in every other state.
-- The message begins with the session id. That is the 'word of this visit'.
+- The message begins with the session id. That is the "word of this visit".
 - Then follow the number 50, the user name, the service and the public key, as [section 7 of RFC 4252](https://www.rfc-editor.org/rfc/rfc4252#section-7) prescribes. So the signature cannot be used for another user either.
 - `.enc(&mut message)` writes a value in SSH's format. The trait `SSHEncode` has this one function, and the target can be a `Vec`, a buffer or a hash. The same code that writes a message can therefore feed the exchange hash.
 
@@ -113,7 +113,7 @@ The key is an `Arc<SigningKey>`. *Arc* is a pointer that counts its owners. The 
 
 ### A message with several meanings
 
-Message 60 means 'yes, I would take this key' after a key, and 'your password has expired' after a password. Its number alone does not say which. So the state decides:
+Message 60 means "yes, I would take this key" after a key, and "your password has expired" after a password. Its number alone does not say which. So the state decides:
 
 [`crates/vts-sunset/src/cliauth.rs`, lines 168 to 182](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/cliauth.rs#L168-L182)
 
@@ -149,7 +149,7 @@ SSH can carry several *channels* in one connection. This client opens one. Then 
 
 | Request | Contents |
 | --- | --- |
-| `pty-req` | 'give me a terminal' of type `xterm-256color`, with so many columns and rows |
+| `pty-req` | "give me a terminal" of type `xterm-256color`, with so many columns and rows |
 | `env` | the variable `LANG`, for the language |
 | `shell` | start the login shell |
 
@@ -227,7 +227,7 @@ flowchart TB
 
 The parser gets only a limited time in each frame. If text arrives faster than that, the buffer for the screen fills up to 32 KiB. Then the packet in SSH's buffer is no longer emptied, and `input` takes no more bytes. TCP's buffer fills up, and its window closes. The host's machine can send no more, and there the operating system stops the program `yes`.
 
-No part of this chain knows about the others. Each only refuses to take more than it can hold. That is called *back pressure*. And in the meantime Ctrl+C gets through, because the way to the host is a different one. It stays open as long as the host takes data.
+No part of this chain knows about the others. Each only refuses to take more than it can hold. That is the back-pressure of [chapter 11](11-main-loop.md#the-brake-the-parser-waits-for-the-renderer). And in the meantime Ctrl+C gets through, because the way to the host is a different one. It stays open as long as the host takes data.
 
 ### We to the host
 
@@ -337,7 +337,7 @@ The brief also reports a test of the tests: 23 checks in the code were broken on
 
 ## In larger systems
 
-OpenSSH's client can log in with several keys, with certificates, or through an *agent*, a program that keeps the key and only gives out signatures. It can share one connection between many sessions. Back pressure exists in every system with streams, from Unix pipes to message queues, and it is often forgotten until a queue fills the memory.
+OpenSSH's client can log in with several keys, with certificates, or through an *agent*, a program that keeps the key and only gives out signatures. It can share one connection between many sessions. Back-pressure exists in every system with streams, from Unix pipes to message queues, and it is often forgotten until a queue fills the memory.
 
 ## The rest of the crate
 
@@ -348,7 +348,7 @@ OpenSSH's client can log in with several keys, with certificates, or through an 
 | [`namelist.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/namelist.rs) | Lists of names with commas, and the first common name. |
 | [`sshnames.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/sshnames.rs) | The names and numbers of the protocol. |
 | [`traffic.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/traffic.rs) | The buffers: one packet in, encrypted bytes out, and the queue for what must wait. |
-| [`error.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/error.rs) | All errors. Each is final, apart from 'no room' and wrong use. |
+| [`error.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/error.rs) | All errors. Each is final, apart from "no room" and wrong use. |
 
 ## Summary
 

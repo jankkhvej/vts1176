@@ -91,7 +91,7 @@ What to notice:
 
 The compiler never converts between them silently. Adding a `u16` to a `u32` is an error. There are three ways to convert, and the choice tells you what the author knew:
 
-- `u32::from(x)`: always fits. If it could fail, this would not compile.
+- `u32::from(x)`: always fits. If it could fail, this would not compile. (`::` leads into a type or module: this is the function `from` that belongs to `u32`.)
 - `u16::try_from(x)`: may fail, so the result has to be checked.
 - `x as u16`: cuts off what does not fit. If `x` is a `u32` with the value 70,000, the result is 4464. (Written directly, `70_000 as u16` is refused: the compiler sees that the number does not fit.)
 
@@ -311,7 +311,7 @@ pub fn combine(hi_before: u32, lo: u32, hi_after: u32) -> Option<u64> {
 
 The timer has 64 bits but is read in halves of 32. If the high half changed between two reads, the low half has started again from 0, and the combination would be wrong by 71 minutes. The function answers `None`. `(condition).then(|| value)` gives `Some(value)` if the condition is true, and otherwise `None`. The part `|| value` is a small function without a name; see [Closures](04b-rust-for-many-types.md#closures).
 
-You cannot forget the check. This example, not in the project, tries to calculate with an `Option` directly:
+You cannot forget the check. This example, not in the project, tries to calculate with an `Option` directly. (The `!` in `println!` marks a [macro](04b-rust-for-many-types.md#macros-and-attributes). This one prints a line, and later `vec!` makes a list.)
 
 ```rust
 fn next_deadline() -> Option<u64> {

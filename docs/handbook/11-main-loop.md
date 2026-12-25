@@ -130,7 +130,7 @@ A limit on the number of bytes is not a limit on time. The sequence `ESC [ 65535
 
 ## The brake: the parser waits for the renderer
 
-Now to the empty phase in the example. Look at the frame of the parser phase, without the parts for the demo and the menu:
+Now to the empty phase in the example. Look at the beginning of the parser phase, without the parts for the demo and the menu:
 
 [`crates/vts-kernel/src/mainloop.rs`, lines 767 to 787](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L767-L787)
 
@@ -166,7 +166,7 @@ flowchart TB
   win --> host["The host's program<br/>has to wait"]
 ```
 
-This is *back-pressure*: a slow receiver slows the sender, and nothing in between has to grow. SSH and TCP both have a mechanism for it, a *window* that says how many bytes the other side may still send ([chapter 20](20-ethernet-to-tcp.md), [chapter 22](22-ssh.md)). No text is lost, and no queue needs unlimited memory.
+This is *back-pressure*: a slow receiver slows the sender, and nothing in between has to grow. SSH and TCP both have a mechanism for it, a *window* that says how many bytes the other side may still send ([chapter 20b](20b-tcp.md#the-window-how-a-slow-reader-slows-a-fast-writer), [chapter 22b](22b-ssh-login-and-shell.md#who-may-send-how-much)). No text is lost, and no queue needs unlimited memory.
 
 The time that the parser does not use goes to the renderer. This is the decision at the start of `render`:
 
@@ -458,34 +458,11 @@ impl<'a> MainLoop<'a> {
 
 **Without it** the program works, and the stack is fuller. The brief gives the numbers: when this struct, the input side and the setup menu moved to the heap, the frames of `kernel_main` and the loop [went from 35.9 KB to 16.4 KB](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L83) of the 64 KB stack.
 
-**Also used in** [`load_seed`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L496-L505), for a related reason: a secret is wiped where it was, and no copy of it stays in a frame that never ends.
+**Also used in** [`load_seed`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L500-L515), for a related reason: a secret is wiped where it was, and no copy of it stays in a frame that never ends.
 
 ### Rust note: a test that vanishes
 
-The struct has a field `key_test: Option<KeyTest>`, and several phases ask for it. In a release there are no tests. Yet there is no `#[cfg]` at these places. In a release, another file defines the type:
-
-[`crates/vts-kernel/src/no_tests.rs`, lines 53 to 62](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/no_tests.rs#L53-L62)
-
-```rust
-pub(crate) enum KeyTest {}
-
-impl KeyTest {
-    pub(crate) fn frame(&mut self, _now: u64) -> Option<Turn> {
-        match *self {}
-    }
-
-    pub(crate) fn turn(&self) -> Option<Turn> {
-        match *self {}
-    }
-```
-
-**Looks like** an enum somebody forgot to fill.
-
-**Really is** a type of which *no value can exist*, so `Option<KeyTest>` can only be `None`. [Chapter 5b](05b-rust-at-compile-time.md#rust-note-a-type-without-values) explains this and the empty `match`.
-
-**Without it** every place would need `#[cfg(feature = "tests")]`, and the loop would be harder to read.
-
-**Also used in** the same file, for `Watch`.
+The struct has a field `key_test: Option<KeyTest>`, and several phases ask for it. In a release there are no tests, and yet there is no `#[cfg]` at these places. There, `KeyTest` is a type of which no value can exist, so the field can only be `None`. [Chapter 5b](05b-rust-at-compile-time.md#rust-note-a-type-without-values) shows how.
 
 ## Why it is done this way
 

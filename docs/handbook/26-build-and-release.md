@@ -79,6 +79,8 @@ stack: the largest frame is 25216 bytes, the guard 32768
 target/kernel.img: 1335316 bytes, sha256 61a78030b057820cafb7642e579573a6a6233e8c2fbf6ec4e3f38f6eefd31bae
 ```
 
+This is the build with the tests inside. The file of a release, without them, has about 1.2 MB.
+
 ### Hardware note: a guard that can be jumped over
 
 What is the first of these two lines about?
@@ -335,7 +337,6 @@ Companies often keep copies of foreign packages on servers of their own, and the
 
 - Build the kernel twice and compare the sums: [lab 2](labs/02-inside-the-kernel-image.md), steps 1 and 8.
 - Change one byte in `vendor/` in a copy, and see which check notices: [lab 2](labs/02-inside-the-kernel-image.md), step 9.
-
 - Make the guard smaller than the largest frame: [lab 17](labs/17-break-the-machine.md), step 1.
 
 1. Somebody changes a file in `vendor/` *and* the list of checksums next to it. Does `cargo build` notice? Does `make vendor-check`?

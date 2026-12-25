@@ -453,7 +453,6 @@ Large programs often have layers of settings: for the system, for the user, for 
 
 - The setup menu on the Mac with a directory as the card, and the comments that survive: [lab 13](labs/13-menu-and-settings.md), steps 1 to 4.
 - A settings file full of mistakes, in QEMU: [lab 13](labs/13-menu-and-settings.md), steps 5 to 7.
-
 - Take one Polish text away and read the compiler's message: [lab 13](labs/13-menu-and-settings.md), step 8.
 
 1. The file has `[terminl]` in place of `[terminal]`, with six settings below it. How many remarks appear?

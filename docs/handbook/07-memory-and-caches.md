@@ -486,7 +486,7 @@ In Rust terms: a device that writes to memory holds a mutable reference that the
 - **It looks like** an address outside the RAM.
 - **It really is** the same RAM, as seen by the other parts of the chip. They use *bus addresses*. The upper two bits of a bus address choose the way to the memory: through a second cache of 128 KiB, which belongs mainly to the graphics processor, or around it (BCM2835 ARM Peripherals, 1.2 and the footnote on p. 6).
 - **Where the value comes from:** FreeBSD's driver, as the comment in the code says. The firmware wiki asks for the *physical* address on this channel. The kernel sends the bus address, and this works on the board and in QEMU.
-- **Also used in** the USB driver ([chapter 16](16-usb-host-driver.md)), whose controller reads and writes memory by itself and needs bus addresses.
+- **Also used in** the USB driver ([chapter 15b](15b-usb-controller.md)), whose controller reads and writes memory by itself and needs bus addresses.
 
 The ARM core has no second cache of its own. But by default its accesses pass through this one ([Raspberry Pi documentation, `disable_l2cache`](https://www.raspberrypi.com/documentation/computers/legacy_config_txt.html)). Cleaning the processor's cache does not empty the second one. For a message to the graphics processor that does not matter, as it looks in the same place. For data that has to survive a restart it does, as [chapter 9](09-faults-and-watchdog.md) tells.
 

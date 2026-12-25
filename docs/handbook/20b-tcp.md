@@ -12,9 +12,9 @@ Packets are lost, doubled and swapped, and anybody can write any sender on them.
 
 ### Pages with numbers
 
-You send a book to a friend, page by page, in single letters. Every page has a number. The friend writes back: 'I have everything up to page 36. There is room on my desk for 20 more.' If you hear nothing, you send the page again. If a page arrives twice, your friend throws the second away. If page 38 arrives before 37, it is put aside.
+You send a book to a friend, page by page, in single letters. Every page has a number. The friend writes back: "I have everything up to page 36. There is room on my desk for 20 more." If you hear nothing, you send the page again. If a page arrives twice, your friend throws the second away. If page 38 arrives before 37, it is put aside.
 
-*TCP*, the Transmission Control Protocol, does this with bytes ([RFC 9293](https://www.rfc-editor.org/rfc/rfc9293.txt)). Each byte has a *sequence number*. The answer 'I have everything up to here' is an *acknowledgement*, ACK for short. The room on the desk is the *window*.
+*TCP*, the Transmission Control Protocol, does this with bytes ([RFC 9293](https://www.rfc-editor.org/rfc/rfc9293.txt)). Each byte has a *sequence number*. The answer "I have everything up to here" is an *acknowledgement*, ACK for short. The room on the desk is the *window*.
 
 Follow the key press from chapter 20, with small numbers. SSH has made 36 bytes of it.
 
@@ -28,7 +28,7 @@ If the first packet is lost, the host says nothing. After a moment the terminal 
 
 ### Three messages to begin
 
-Both sides choose a number at which their counting starts, and tell each other. This is the *three-way handshake* ([RFC 9293, section 3.5](https://www.rfc-editor.org/rfc/rfc9293.txt)). SYN stands for 'synchronise'.
+Both sides choose a number at which their counting starts, and tell each other. This is the *three-way handshake* ([RFC 9293, section 3.5](https://www.rfc-editor.org/rfc/rfc9293.txt)). SYN stands for "synchronise".
 
 ```mermaid
 sequenceDiagram
@@ -139,7 +139,7 @@ It is checked while the kernel is compiled ([chapter 5b](05b-rust-at-compile-tim
 
 When should a segment be sent again? Too early means useless traffic, too late means a long pause. TCP measures how long an answer usually takes, and how much that varies, and derives a time limit from both. In this stack it starts with 1 s and stays between 200 ms and 60 s. Each failure doubles it.
 
-There is a quicker sign. If later segments arrive and one in the middle is missing, the other side repeats its last ACK. Three such repeats mean 'something is missing here'. The stack then sends the missing part without waiting for the limit.
+There is a quicker sign. If later segments arrive and one in the middle is missing, the other side repeats its last ACK. Three such repeats mean "something is missing here". The stack then sends the missing part without waiting for the limit.
 
 How much may be on its way at once also depends on the network in between, about which nobody tells us anything. The *congestion control* finds out: it sends more and more until something is lost, and then goes back. The method used here is called CUBIC. The library calculated it with floating-point numbers. The floating-point unit of this processor needs help from software for some very small numbers, and the kernel has no such software. So the fork [calculates with whole numbers](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/tcp/congestion/cubic.rs).
 
@@ -165,15 +165,15 @@ if segment_in_window && repr.control == TcpControl::Rst && segment_start != wind
 }
 ```
 
-What if a real host has restarted and guesses its number slightly wrong? Then the terminal answers with a *challenge ACK*: 'I am here, and I expect number 5037'. The real host replies to this with an exact reset. A stranger with a forged address never sees the challenge. And the challenge itself is sent once a second at most, so nobody can use it to make the terminal send masses of packets.
+What if a real host has restarted and guesses its number slightly wrong? Then the terminal answers with a *challenge ACK*: "I am here, and I expect number 5037". The real host replies to this with an exact reset. A stranger with a forged address never sees the challenge. And the challenge itself is sent once a second at most, so nobody can use it to make the terminal send masses of packets.
 
 ### Other forged messages
 
 | Message | What it could do | What is required |
 | --- | --- | --- |
 | SYN in an open connection | restart it | never obeyed; a challenge ACK |
-| ICMP 'host not reachable' | end the connection | it must quote a sequence number that is under way, and it only ends a connection that is not open yet |
-| ICMP 'packet too big' | make us send tiny packets | the same, and there is a lower limit for the size |
+| ICMP "host not reachable" | end the connection | it must quote a sequence number that is under way, and it only ends a connection that is not open yet |
+| ICMP "packet too big" | make us send tiny packets | the same, and there is a lower limit for the size |
 
 *ICMP* is the protocol for messages about the network itself. The last row belongs to *path MTU discovery*. A router somewhere on the way may take only smaller packets, and says so. The stack [then uses the smaller size](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/tcp/path_mtu.rs#L28-L67) for this connection, and tries the larger one again after 10 minutes. Some routers drop large packets and say nothing. The project does not search for that case.
 

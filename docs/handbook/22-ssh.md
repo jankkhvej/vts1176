@@ -51,7 +51,7 @@ sequenceDiagram
   Note over T,H: 94 DATA in both directions
 ```
 
-NEWKEYS means 'my next packet uses the new keys'. The host can say so right after its reply. The terminal says it only when it has checked the host.
+NEWKEYS means "my next packet uses the new keys". The host can say so right after its reply. The terminal says it only when it has checked the host.
 
 The first part, up to 21, is called the *key exchange*. Its order is no accident. First the keys, so that the login is already hidden. The proof of the host comes before the login, so that nobody tells their password to a stranger.
 
@@ -77,7 +77,7 @@ They can offer their *own* host key and sign with that. This signature is right.
 
 ## An SSH client that knows no network
 
-Most network programs contain a line that waits for data. This one cannot wait. So the SSH client is built as a machine that does nothing by itself. This style is called *sans-IO*, 'without input and output'. These are its three most important functions, shown here without their bodies:
+Most network programs contain a line that waits for data. This one cannot wait. So the SSH client is built as a machine that does nothing by itself. This style is called *sans-IO*, "without input and output". These are its three most important functions, shown here without their bodies:
 
 ```rust
 pub fn input(&mut self, bytes: &[u8]) -> Result<usize>    // bytes from the network
@@ -408,7 +408,7 @@ macro_rules! messagetypes {
         }
 ```
 
-Read `$( ... )*` as 'repeat for each line of the table'. `$name`, `$number` and `$category` stand for the parts of the line. `$(<$life>)?` means 'if there is a lifetime'. The first block makes this out of it:
+Read `$( ... )*` as "repeat for each line of the table". `$name`, `$number` and `$category` stand for the parts of the line. `$(<$life>)?` means "if there is a lifetime". The first block makes this out of it:
 
 ```rust
 pub enum Packet<'a> {

@@ -42,7 +42,7 @@ The two bytes at 4 and 5 look like waste. They are a favour to later code. The h
 
 The chip has 20 KB of memory for incoming frames. The driver reads the next load only after everything from the last one has been taken. If the program is busy, frames wait in the chip. If the chip is full, it drops what comes next.
 
-Dropping sounds bad. But something has to be dropped if more arrives than can be processed, and this is the best place for it. It costs no processor time and no memory of the program, and TCP is made to send lost data again ([chapter 20](20-ethernet-to-tcp.md)). This way of slowing down the sender by not taking anything is called *back-pressure*.
+Dropping sounds bad. But something has to be dropped if more arrives than can be processed, and this is the best place for it. It costs no processor time and no memory of the program, and TCP is made to send lost data again ([chapter 20b](20b-tcp.md)). This is one more case of the back-pressure of [chapter 11](11-main-loop.md#the-brake-the-parser-waits-for-the-renderer).
 
 ```mermaid
 flowchart LR

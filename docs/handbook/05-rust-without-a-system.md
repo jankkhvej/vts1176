@@ -2,7 +2,7 @@
 
 The terminal starts with nothing beneath it: no operating system, no `main`, no memory allocator, and devices that are reached through plain addresses. The compiler cannot check what a device does. So there are places in the kernel where a person has to promise something, and the word `unsafe` marks them. When one of these promises is wrong, the person at the terminal sees garbage, a frozen screen or a restart, often far from the mistake. This chapter shows how the project keeps such places few, small and provable.
 
-**You need:** [chapter 3](03-the-machine.md) for registers of devices, memory-mapped addresses and interrupts, and [chapter 4](04-rust-to-read.md) for ownership and borrowing. **Code:** [`vts-kernel/src/mmio.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mmio.rs), [`vts-kernel/src/once.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/once.rs), [`vts-kernel/src/cpu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/cpu.rs), [`vts-kernel/src/uart.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/uart.rs), [`vts-kernel/src/main.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs).
+**You need:** [chapter 3](03-the-machine.md) for registers of devices, memory-mapped addresses and interrupts, and [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) for ownership, borrowing and traits. **Code:** [`vts-kernel/src/mmio.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mmio.rs), [`vts-kernel/src/once.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/once.rs), [`vts-kernel/src/cpu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/cpu.rs), [`vts-kernel/src/uart.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/uart.rs), [`vts-kernel/src/main.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs).
 
 ## The question
 
@@ -20,7 +20,7 @@ The art is to build the light switch: a function that is unsafe inside, and that
 
 ### What the promise protects
 
-If a promise is broken, the result is *undefined behaviour*. This does not mean 'a crash'. The compiler builds the program on the assumption that certain things never happen: two exclusive references to one value, a `bool` that is neither 0 nor 1, an access to memory that is gone. If one of them happens after all, nothing that the program does is predictable, also in lines that look correct ([Reference, Behavior considered undefined](https://doc.rust-lang.org/reference/behavior-considered-undefined.html)). A safe wrapper has to make this impossible for every caller, including one who has not read the comment.
+If a promise is broken, the result is *undefined behaviour*. This does not mean "a crash". The compiler builds the program on the assumption that certain things never happen: two exclusive references to one value, a `bool` that is neither 0 nor 1, an access to memory that is gone. If one of them happens after all, nothing that the program does is predictable, also in lines that look correct ([Reference, Behavior considered undefined](https://doc.rust-lang.org/reference/behavior-considered-undefined.html)). A safe wrapper has to make this impossible for every caller, including one who has not read the comment.
 
 ### A worked example: one address
 
@@ -65,40 +65,22 @@ extern crate alloc;
 | Layer | Contains | Needs |
 | --- | --- | --- |
 | `core` | numbers, `Option`, slices, iterators, atomics | nothing |
-| `alloc` | `Vec`, `String`, `Box` | something that hands out memory |
+| `alloc` | `Vec`, `String`, `Box` (one value on the heap) | something that hands out memory |
 | `std` | the two above, and files, threads, network, clock | an operating system |
 
 A normal program gets `std`. With `no_std` it gets `core` ([Reference, Preludes](https://doc.rust-lang.org/reference/names/preludes.html#the-no_std-attribute)). `extern crate alloc;` asks for the middle layer by name. The project then has to say who hands out memory, and [chapter 10](10-heap.md) does. This is why you read `use core::fmt::Write;` in the kernel where other Rust programs say `std::fmt`. It is the same thing.
 
 Most of the project's crates are `no_std` too. Where their tests need the full library, two lines add it for the tests only: `#[cfg(test)] extern crate std;`.
 
-**`#![no_main]`** says that there is no function `main`. On a desktop, a piece of start-up code from the system calls `main`. Without this attribute the compiler refuses the kernel with the error E0601: there is no `main`. The real entry is a piece of assembly, `_start`, and it calls this function:
+**`#![no_main]`** says that there is no function `main`. On a desktop, a piece of start-up code from the system calls `main`. Without this attribute the compiler refuses the kernel with the error E0601: there is no `main`. The real entry is a piece of assembly, `_start`, and it calls a function that begins like this:
 
-[`crates/vts-kernel/src/main.rs`, lines 108 to 123](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L108-L123)
+[`crates/vts-kernel/src/main.rs`, line 112](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L112)
 
 ```rust
-/// Called from `_start` with interrupts masked, the stack set, `.bss`
-/// cleared and VFP enabled. `boot_tags` is the r2 value from the firmware:
-/// the ATAG list address (or a device tree, which we do not use yet).
-#[unsafe(no_mangle)]
 extern "C" fn kernel_main(boot_tags: usize) -> ! {
-    let boot = start_hardware(boot_tags);
-    log_command_line(&boot);
-    start_watchdog(&boot);
-    check_engine(boot.last);
-    let crypto_ok = crypto_check();
-    let mut card = sd::init();
-    let file = load_settings(card.as_mut().filter(|c| c.info().is_some()));
-    hold_log(&boot);
-    tests::run(&boot, &mut card);
-    run_terminal(&boot, card, file, crypto_ok)
-}
 ```
 
-What to notice:
-
-- The type after the arrow is `!`, called *never*. The function does not return. There is nothing to which it could return.
-- `extern "C"` and `#[unsafe(no_mangle)]` let assembly find and call it. They are explained [below](#assembly-and-extern-c).
+The type after the arrow is `!`, called *never*. The function does not return, as there is nothing to which it could return. `extern "C"` lets assembly call it, and is explained [below](#assembly-and-extern-c). [Chapter 6](06-power-on.md#the-first-function-in-rust) shows the whole function.
 
 ### The target, and building the library
 
@@ -290,7 +272,7 @@ pub(crate) fn write(reg: Reg, value: u32) {
 }
 ```
 
-These functions are safe. The whole contract:
+These functions are safe. (The *MMU* in the comment is the unit that translates and protects addresses, see [chapter 7](07-memory-and-caches.md).) The whole contract:
 
 | | |
 | --- | --- |
@@ -325,7 +307,7 @@ pub(crate) fn write_byte(byte: u8) {
 }
 ```
 
-`wait_clear` also shows a habit of the project: waiting for a device has a limit. After 100,000 attempts the function gives up, and the character is dropped.
+The *FIFO* in the comment is the queue in the device: first in, first out. `wait_clear` also shows a habit of the project: waiting for a device has a limit. After 100,000 attempts the function gives up, and the character is dropped.
 
 ### What volatile does not do
 
@@ -375,7 +357,7 @@ The project's checks insist on two habits. [One setting](https://github.com/jank
 
 An interrupt handler gets no arguments. If it wants to tell the main program something, both have to know a place in advance. Such a place is a *static*: a variable that exists as long as the program runs, at a fixed address. (A `const` is different. It is a value without a fixed address, inserted wherever it is used.)
 
-Everybody can reach a static at any time. That contradicts 'many readers or one writer', so Rust is strict here. This attempt, not in the project, uses `Cell`, a library type whose content can be changed through a shared reference:
+Everybody can reach a static at any time. That contradicts "many readers or one writer", so Rust is strict here. This attempt, not in the project, uses `Cell`, a library type whose content can be changed through a shared reference:
 
 ```text
 error[E0277]: `Cell<u32>` cannot be shared between threads safely
@@ -388,7 +370,7 @@ error[E0277]: `Cell<u32>` cannot be shared between threads safely
   = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock` or `std::sync::atomic::AtomicU32` instead
 ```
 
-*`Sync`* is a trait without functions, a label: 'several threads may use a shared reference to this at the same time'. The compiler puts the label on types by itself, if all their parts have it. Each static needs it. This kernel has no threads, but the compiler does not know that, and an interrupt is similar enough: it comes in the middle of something else.
+*`Sync`* is a trait without functions, a label: "several threads may use a shared reference to this at the same time". The compiler puts the label on types by itself, if all their parts have it. Each static needs it. This kernel has no threads, but the compiler does not know that, and an interrupt is similar enough: it comes in the middle of something else.
 
 `Cell` is one of the types with *interior mutability*: they can be changed although only a shared reference exists. All of them are built on one basic type, `UnsafeCell`. Rust normally assumes that data behind a `&T` does not change. `UnsafeCell` lifts this assumption for its content, and leaves it to the author to prevent chaos ([core, `UnsafeCell`](https://doc.rust-lang.org/core/cell/struct.UnsafeCell.html)).
 
@@ -440,7 +422,7 @@ The difference is visible in the machine code. This is what the pinned compiler 
 
 `ldrex` and `strex` are the *exclusive* instructions: the store succeeds only if nobody came in between, otherwise the program tries again.
 
-`Ordering::Relaxed` says that this access gives no promise about the order of *other* accesses around it. For a counter that is enough. Stronger orderings, `Acquire` and `Release`, say: 'whoever sees this value also sees everything that was written before it'. You find them in the heap.
+`Ordering::Relaxed` says that this access gives no promise about the order of *other* accesses around it. For a counter that is enough. Stronger orderings, `Acquire` and `Release`, say: "whoever sees this value also sees everything that was written before it". You find them in the heap.
 
 Could the counter be a plain `static mut`, then, on a machine with one core? No. If an interrupt handler and the main program use the same variable without atomics, and one of them writes, the language calls this a data race, and that is undefined behaviour. The compiler could keep the variable in a register and never look again. The documentation of [`compiler_fence`](https://doc.rust-lang.org/core/sync/atomic/fn.compiler_fence.html) treats handlers on one core explicitly as such a case.
 
@@ -650,7 +632,7 @@ pub(crate) fn disable_irq() {
 
 - The text is assembly for the ARM processor. `{0}` is a placeholder. The compiler chooses a register for it, here one that is stored in `cpsr` afterwards: `out(reg) cpsr`. `in(reg)` would be the other direction.
 - The compiler does not understand the text. It believes what the operands and the *options* say. `nostack`: the stack is not used. `preserves_flags`: the flags of the last comparison survive. `nomem`: no memory is read or written.
-- **What is missing says something too.** `irq_masked` has `nomem`, the other two do not. So the compiler has to assume that `cpsid i` may read and write any memory, and it does not move memory accesses from one side of it to the other. That is wanted: what stands between `disable_irq` and `enable_irq` has to happen between them. If somebody 'tidied' and added `nomem`, the compiler could move an access out ([Reference, Inline assembly](https://doc.rust-lang.org/reference/inline-assembly.html#options)).
+- **What is missing says something too.** `irq_masked` has `nomem`, the other two do not. So the compiler has to assume that `cpsid i` may read and write any memory, and it does not move memory accesses from one side of it to the other. That is wanted: what stands between `disable_irq` and `enable_irq` has to happen between them. If somebody "tidied" and added `nomem`, the compiler could move an access out ([Reference, Inline assembly](https://doc.rust-lang.org/reference/inline-assembly.html#options)).
 
 A wrong list of operands or options is undefined behaviour. The result is an error in a different place, perhaps in the next version only.
 
@@ -692,7 +674,7 @@ What to notice:
 
 - The type is `!` again. Nobody returns from here, and there is no `recover` or `except`.
 - `let _ = write!(...)` ignores errors in writing the report. What else could be done with them?
-- The message has no file name and line. The build removes them, so that no paths get into the image. That is why the kernel records its current *phase*, and the report begins with 'panic while' (in the lines left out).
+- The message has no file name and line. The build removes them, so that no paths get into the image. That is why the kernel records its current *phase*, and the report begins with "panic while" (in the lines left out).
 
 **No `drop` runs.** On a desktop, a panic normally walks back through the callers and destroys their values. For this target a panic is set to *abort*, and there is no way back. A Go programmer should note the contrast to `defer`, which does run in a panic.
 
@@ -729,11 +711,11 @@ A second hook is `#[global_allocator]`. It marks the static that `Vec` and `Box`
 
 ## Common misreadings
 
-**'`unsafe` code is bad code.'** Without it there is no driver. The question is whether the promise is written down, and whether the caller can break it. A safe function that can be misused is worse than an `unsafe fn` with a clear contract.
+**"`unsafe` code is bad code."** Without it there is no driver. The question is whether the promise is written down, and whether the caller can break it. A safe function that can be misused is worse than an `unsafe fn` with a clear contract.
 
-**'`volatile` is for variables shared with an interrupt.'** In some other languages the word has such a meaning. In Rust it is for memory where the access itself has an effect. For sharing there are atomics. The documentation says that volatile accesses behave like ordinary ones as far as concurrency is concerned.
+**"`volatile` is for variables shared with an interrupt."** In some other languages the word has such a meaning. In Rust it is for memory where the access itself has an effect. For sharing there are atomics. The documentation says that volatile accesses behave like ordinary ones as far as concurrency is concerned.
 
-**'`Relaxed` means careless.'** It means that only this one number matters. Whether that is enough has to be argued each time.
+**"`Relaxed` means careless."** It means that only this one number matters. Whether that is enough has to be argued each time.
 
 ## Summary
 
@@ -752,7 +734,7 @@ A second hook is `#[global_allocator]`. It marks the static that `Vec` and `Box`
 <details>
 <summary>Answer</summary>
 
-Anybody could write `Reg(3)` and pass it to `read`. The function would still be called safe, but its promise 'an aligned address inside the peripheral block' would be false. The visibility of a field is a part of the proof.
+Anybody could write `Reg(3)` and pass it to `read`. The function would still be called safe, but its promise "an aligned address inside the peripheral block" would be false. The visibility of a field is a part of the proof.
 
 </details>
 

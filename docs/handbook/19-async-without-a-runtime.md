@@ -318,8 +318,7 @@ impl<R> Clone for Disk<R> {
 }
 ```
 
-- `Rc` is a counter with a value behind it. Each clone points to the same value, and when the last one goes, the value is dropped. It is made for one thread, and the compiler refuses to pass it to another.
-- `RefCell` moves the borrowing rules from compile time to run time. `borrow_mut()` hands out the right to change, and notes that it is out. If somebody asks for it a second time before it is back, the program panics.
+[Chapter 13](13-escape-sequences-and-grid.md#rust-note-two-owners-and-a-late-check) introduced the pair: `Rc` counts the owners of one value, and `RefCell` checks the borrowing rules while the program runs. If somebody calls `borrow_mut()` a second time before the first borrow is over, the program panics.
 
 And with this comes a trap. Look at the odd inner braces:
 

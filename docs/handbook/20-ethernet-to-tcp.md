@@ -118,7 +118,7 @@ if let Some(frame) = q.to_send.front()
 
 **Looks like** a pair of braces too many, around the loop that takes frames in.
 
-**Really is** the end of a loan. The queues have two owners: the kernel, and the stack, which reaches them through its driver. They share them as `Rc<RefCell<Queues>>`. [Chapter 13](13-escape-sequences-and-grid.md#rust-note-two-owners-and-a-late-check) introduced this pair: `Rc` counts the owners, and `RefCell` checks the rule 'one writer or many readers' while the program runs. `q` is the writer's loan. It must be over before `net.poll`, because the stack will borrow the same queues. A `RefCell` loan ends when `q` is dropped, and that is at the closing brace.
+**Really is** the end of a loan. The queues have two owners: the kernel, and the stack, which reaches them through its driver. They share them as `Rc<RefCell<Queues>>`. [Chapter 13](13-escape-sequences-and-grid.md#rust-note-two-owners-and-a-late-check) introduced this pair: `Rc` counts the owners, and `RefCell` checks the rule "one writer or many readers" while the program runs. `q` is the writer's loan. It must be over before `net.poll`, because the stack will borrow the same queues. A `RefCell` loan ends when `q` is dropped, and that is at the closing brace.
 
 **Without it** the program would compile. The first call of `net.poll` would then find the queues lent out, and that is a panic: a restart of the board. A small model of this function, built with the project's compiler, does exactly that: with the braces it runs, and without them it stops with `RefCell already borrowed`. This is the price of moving the check from the compiler to the running program.
 
@@ -262,7 +262,7 @@ pub fn pull_front(&mut self, n: usize) {
 
 `push_front(20)` makes the content 20 bytes longer at its front, and the IP header is written there. The payload stays where it is. The two `assert!` lines are the reason why the pointer arithmetic inside is safe: `headroom` and `len` can never point outside the buffer.
 
-Follow a ping, the packet that asks 'are you there?'. The answer is the same packet with another type and with sender and receiver exchanged. So the stack changes it in place:
+Follow a ping, the packet that asks "are you there?". The answer is the same packet with another type and with sender and receiver exchanged. So the stack changes it in place:
 
 [`crates/vts-xarxa/src/stack.rs`, lines 1408 to 1436](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/stack.rs#L1408-L1436)
 
@@ -363,7 +363,7 @@ pub(crate) fn keep(&self, buf: DriverBuf) -> Result<Buf, DriverBuf> {
 }
 ```
 
-The result is a `Buf`, and it differs from a `DriverBuf` only in its name. The queues in the stack store only `Buf`. And only the module `buffers` can make one. So a programmer cannot put a packet into a queue without this check: the types do not fit. This is the newtype pattern of [chapter 4](04-rust-to-read.md#a-name-around-one-value), used as a stamp: 'this one has been checked'.
+The result is a `Buf`, and it differs from a `DriverBuf` only in its name. The queues in the stack store only `Buf`. And only the module `buffers` can make one. So a programmer cannot put a packet into a queue without this check: the types do not fit. This is the newtype pattern of [chapter 4](04-rust-to-read.md#a-name-around-one-value), used as a stamp: "this one has been checked".
 
 ## One poll
 
@@ -423,7 +423,7 @@ The last row is a neat trick of the IPv6 standard. Each router on the way lowers
 
 ## Who is next on the way
 
-Suppose the terminal has the address 192.0.2.10 and wants to reach 192.0.2.1. For the frame it needs a hardware address. IPv4 asks everybody on the cable with *ARP*, the Address Resolution Protocol: 'Who has 192.0.2.1? Tell 192.0.2.10.' The owner answers with its hardware address ([RFC 826](https://www.rfc-editor.org/rfc/rfc826.txt)). IPv6 has the same in another form, *neighbour discovery*.
+Suppose the terminal has the address 192.0.2.10 and wants to reach 192.0.2.1. For the frame it needs a hardware address. IPv4 asks everybody on the cable with *ARP*, the Address Resolution Protocol: "Who has 192.0.2.1? Tell 192.0.2.10." The owner answers with its hardware address ([RFC 826](https://www.rfc-editor.org/rfc/rfc826.txt)). IPv6 has the same in another form, *neighbour discovery*.
 
 The answer is kept in a table with 8 places, [`State`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/neighbor.rs#L27-L56) for each:
 
@@ -468,7 +468,7 @@ The original library accepted an ACK at any time and from any server. A stranger
 
 ### IPv6: an address of one's own making
 
-With IPv6 no lender is needed. The router announces from time to time: 'this network is 2001:db8::/64'. These are the first 64 bits. The terminal adds 64 bits made from its hardware address. This is *stateless address autoconfiguration* ([RFC 4862](https://www.rfc-editor.org/rfc/rfc4862.txt)). It is practical, and it means that the second half of the address is the same in every network. Whoever sees it in two places knows that it is the same device.
+With IPv6 no lender is needed. The router announces from time to time: "this network is 2001:db8::/64". These are the first 64 bits. The terminal adds 64 bits made from its hardware address. This is *stateless address autoconfiguration* ([RFC 4862](https://www.rfc-editor.org/rfc/rfc4862.txt)). It is practical, and it means that the second half of the address is the same in every network. Whoever sees it in two places knows that it is the same device.
 
 Before the terminal uses such an address, it asks whether somebody else has it. This is *duplicate address detection*. Each address is in one of these states:
 
@@ -486,13 +486,13 @@ A sign that somebody else has the address leads to `Duplicate` from the earlier 
 
 Two details in [`dad.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/iface/dad.rs#L50-L74) show how such code is written with care. Silence only counts while the cable is plugged in, for a dead cable is always silent. And the question contains a random number. If a faulty switch sends our own question back to us, we recognise it, and do not take ourselves for the other owner.
 
-One more rule is about attacks. A router can also say 'this prefix is valid for 0 seconds'. If that were believed, one forged packet would take the address away and end the session. The standard has a [two-hour rule](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/iface/slaac.rs#L118-L128): an announcement cannot shorten the remaining time below two hours ([RFC 4862, section 5.5.3](https://www.rfc-editor.org/rfc/rfc4862.txt)).
+One more rule is about attacks. A router can also say "this prefix is valid for 0 seconds". If that were believed, one forged packet would take the address away and end the session. The standard has a [two-hour rule](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/iface/slaac.rs#L118-L128): an announcement cannot shorten the remaining time below two hours ([RFC 4862, section 5.5.3](https://www.rfc-editor.org/rfc/rfc4862.txt)).
 
 ## From a name to an address
 
 `terminal.toml` contains a name such as `server.example`. *DNS*, the Domain Name System, turns it into an address. The terminal sends one packet to the name server, and one comes back. The kernel asks for an IPv4 address first, and for an IPv6 address if there is none.
 
-The answer is not signed. Suppose somebody can send packets to the terminal but cannot see its questions. They send a stream of false answers: 'server.example is at my address'. To be believed, a false answer must arrive first and must fit the question. So the defence is to have many things that must fit:
+The answer is not signed. Suppose somebody can send packets to the terminal but cannot see its questions. They send a stream of false answers: "server.example is at my address". To be believed, a false answer must arrive first and must fit the question. So the defence is to have many things that must fit:
 
 | Must match | Possibilities |
 | --- | --- |
@@ -547,7 +547,7 @@ fn start(&mut self, random: &mut Random) {
     };
 ```
 
-`random.generator()` makes a cryptographic generator ([chapter 21b](21b-secrets-and-randomness.md)). `move` puts it into the closure `numbers`. From then on the closure owns it, and nobody else can use it. The stack receives a box with 'something that returns a number', and knows nothing about cryptography.
+`random.generator()` makes a cryptographic generator ([chapter 21b](21b-secrets-and-randomness.md)). `move` puts it into the closure `numbers`. From then on the closure owns it, and nobody else can use it. The stack receives a box with "something that returns a number", and knows nothing about cryptography.
 
 The first lines have another effect. As long as there are no random numbers, `start` returns without doing anything. The terminal would rather have no network than a predictable one.
 

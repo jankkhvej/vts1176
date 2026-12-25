@@ -379,7 +379,6 @@ Large projects can test on many real devices at once. Many use *fuzzers*, tools 
 
 - The first tests: the crates, and one boot in QEMU: [lab 1](labs/01-tools-and-tests.md), steps 1 to 3; [lab 5](labs/05-first-boot.md), step 1.
 - A deliberate fault, and the way from its address to the line in the code: [lab 7](labs/07-faults-on-purpose.md), steps 1 and 5.
-
 - Take a safeguard away and see which level notices: [lab 17](labs/17-break-the-machine.md), steps 1 to 6.
 
 1. A colleague forgets the barrier between two devices ([chapter 7](07-memory-and-caches.md)). Which levels can notice?
