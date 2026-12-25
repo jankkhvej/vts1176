@@ -214,7 +214,7 @@ Secrets after a crash (23 Dec 2026): RAM survives a reset, so each boot clears t
 - Two buffers of 35,000 bytes per connection come from the heap, once per connection; what waits for the end of a key exchange is limited to 4 KB.
 - New keys after 1 GB in one direction, as OpenSSH does for this cipher.
 - Each connection gets a random number generator of its own from `vts_crypto::random`, after a new block from the hardware, so that a running session never waits for the hardware again and tests can be repeated exactly.
-- `LANG` is sent with `env`, and the terminal modes turn on UTF-8 line editing (RFC 8160).
+- `LANG` and `COLORTERM` are sent with `env`, and the terminal modes turn on UTF-8 line editing (RFC 8160).
 
 Tested on the Mac: whole connections with a small server of the tests' own, 150,000 random scenarios with broken packets and hostile servers without a panic, and a session with OpenSSH 10.5's `sshd` that renews its keys several times while 6 MB arrive. 23 checks were broken on purpose, one at a time, and the tests noticed each.
 
@@ -552,6 +552,8 @@ The MVP is done when a cold boot lands in an SSH session on a host from `termina
 **Milestones after the MVP**, in order:
 
 1. Truecolor, bracketed paste, xterm title, USB mouse (HID boot protocol) with mouse reporting, and a clipboard: a local copy buffer filled by mouse selection or a keyboard copy mode, pasted with Shift+Insert, plus OSC 52 so the host can set it.
+   - Order (decided 25 Dec 2026): truecolor, clipboard, USB mouse with a pointer, mouse reports, selection with the mouse, copy mode, title. The clipboard comes before what fills it, and needs no new hardware.
+   - Truecolor (25 Dec 2026): the engine and the renderer had it from the start, but `TERM=xterm-256color` promises 256 colours only, so the session also sends `COLORTERM=truecolor`, the convention that programs look for. Debian's `sshd_config` accepts it ([sshd\_config(5)](https://manpages.debian.org/unstable/openssh-server/sshd_config.5.en.html): `AcceptEnv LANG LC_* COLORTERM NO_COLOR`); OpenSSH itself accepts no variables by default, and macOS only `LANG LC_*`, so there the user sets it in the shell's profile. The framebuffer stays at 16 bits per pixel (RGB565), so of a direct colour the top 5, 6 and 5 bits are shown and a smooth ramp has visible steps; 32 bits would double the memory traffic of every redraw. To be looked at again with the graphics protocol (milestone 6), where pictures need it more than text does.
 2. Unicode: UTF-8 everywhere, wide characters, combining marks, TTF and OTF fonts via fontdue with a glyph cache (Noto Sans Mono, monochrome Noto Emoji), a second font from the card for characters the main font lacks (Nerd Font icons, prompt arrows), and the full Unicode range beyond the bitmap font.
 3. kitty keyboard protocol (progressive enhancement flags, key release events).
 4. Advertise `TERM=xterm-kitty` with fallback to `xterm-256color` when the host lacks the terminfo. Setting chosen in the setup menu.

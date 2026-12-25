@@ -67,8 +67,8 @@ pub(super) fn host_at(sshd: &Sshd, port: u16) -> String {
 }
 
 /// Log in with a key made for this run. The script on the host writes down the terminal's size,
-/// `LANG` and `TERM`, sends more than a window of text, waits for a typed line and ends with
-/// status 7.
+/// `LANG`, `TERM` and `COLORTERM`, sends more than a window of text, waits for a typed line and
+/// ends with status 7.
 pub(super) fn session(t: &mut Test<'_>) -> Result<()> {
     let sshd = Sshd::new(SCRIPT)?;
     let boot = without_card(&sshd, &sshd.seed, CLOSED);
@@ -101,7 +101,7 @@ fn whole_session(
     must(!text.contains(&hex(&sshd.seed)), "a log without the key")?;
     must(!text.contains("key: 0x"), "a log without what is typed")?;
     let (columns, rows) = cells(&text, shown)?;
-    let want = format!("{lang}.UTF-8 xterm-256color {rows} {columns} ok");
+    let want = format!("{lang}.UTF-8 xterm-256color truecolor {rows} {columns} ok");
     same("text from the shell", &sshd.result(), &want)?;
     Ok(text)
 }

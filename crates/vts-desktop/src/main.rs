@@ -233,8 +233,13 @@ fn run(opts: Options) -> Result<(), String> {
         width: (u32::from(cols) * font.width()).min(u32::from(u16::MAX)) as u16,
         height: (u32::from(rows) * font.height()).min(u32::from(u16::MAX)) as u16,
     };
-    let mut pty = Pty::spawn(&shell, &["-l"], &[("TERM", "xterm-256color")], size)
-        .map_err(|e| format!("pty: {e}"))?;
+    let mut pty = Pty::spawn(
+        &shell,
+        &["-l"],
+        &[("TERM", "xterm-256color"), ("COLORTERM", "truecolor")],
+        size,
+    )
+    .map_err(|e| format!("pty: {e}"))?;
 
     let cell_px = (font.width() as u16, font.height() as u16);
     let mut screen = Alacritty::new(cols, rows, cell_px);

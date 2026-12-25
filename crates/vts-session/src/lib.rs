@@ -69,6 +69,8 @@ const TEXT: usize = 32 * 1024;
 const MAX_TEXT: usize = TEXT + 32 * 1024;
 
 const TERM: &str = "xterm-256color";
+/// `TERM` promises 256 colours only; programs look at this variable for more.
+const COLORTERM: &str = "truecolor";
 /// A session can end in the middle of a full-screen program: back to the main
 /// screen, all rows scroll, cursor on, plain text, plain keys, no mouse reports
 /// or bracketed paste, no line drawing characters, no newline mode (Return would
@@ -634,6 +636,7 @@ impl Session {
                     && let Err(e) = runner
                         .pty(TERM, cols, rows)
                         .and_then(|()| runner.env("LANG", lang))
+                        .and_then(|()| runner.env("COLORTERM", COLORTERM))
                         .and_then(|()| runner.shell())
                 {
                     return self.fail(e);
