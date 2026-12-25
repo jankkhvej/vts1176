@@ -61,7 +61,7 @@ impl Display for FbDisplay {
     fn size(&self) -> (u32, u32) {
         match self.window {
             Some(w) => w.size,
-            None => (self.fb.width, self.fb.height),
+            None => self.fb.size(),
         }
     }
 
@@ -72,15 +72,15 @@ impl Display for FbDisplay {
     fn write_span(&mut self, x: u32, y: u32, pixels: &[u16]) {
         // The renderer keeps spans on the screen; clip anyway, as the
         // writes below are raw.
-        if y >= self.fb.height || x >= self.fb.width {
+        if y >= self.fb.height() || x >= self.fb.width() {
             return;
         }
-        let n = pixels.len().min((self.fb.width - x) as usize);
+        let n = pixels.len().min((self.fb.width() - x) as usize);
         // This runs for each line of each cell, and overflow checks here
         // made a full redraw 20 % slower. After the test above no sum can
         // wrap: the pixel is inside the buffer, which fb::init checked.
-        let line = y.wrapping_mul(self.fb.pitch) as usize;
-        let at = (self.fb.base.wrapping_add(line)).wrapping_add(x as usize * 2);
+        let line = y.wrapping_mul(self.fb.pitch()) as usize;
+        let at = (self.fb.base().wrapping_add(line)).wrapping_add(x as usize * 2);
         // SAFETY: x < width, y < height and x + n <= width, and fb::init
         // checked that pitch >= width * 2, so all n pixels are inside the
         // buffer the firmware allocated for us; `at` is 2-byte aligned

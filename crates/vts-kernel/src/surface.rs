@@ -35,16 +35,16 @@ impl Surface<'_> {
     /// Logical width.
     pub(crate) fn width(&self) -> u32 {
         match self.rotation {
-            Rotation::R0 | Rotation::R180 => self.fb.width,
-            Rotation::R90 | Rotation::R270 => self.fb.height,
+            Rotation::R0 | Rotation::R180 => self.fb.width(),
+            Rotation::R90 | Rotation::R270 => self.fb.height(),
         }
     }
 
     /// Logical height.
     pub(crate) fn height(&self) -> u32 {
         match self.rotation {
-            Rotation::R0 | Rotation::R180 => self.fb.height,
-            Rotation::R90 | Rotation::R270 => self.fb.width,
+            Rotation::R0 | Rotation::R180 => self.fb.height(),
+            Rotation::R90 | Rotation::R270 => self.fb.width(),
         }
     }
 
@@ -54,7 +54,7 @@ impl Surface<'_> {
         if x >= self.width() || y >= self.height() {
             return;
         }
-        let (w, h) = (self.fb.width, self.fb.height);
+        let (w, h) = self.fb.size();
         let (px, py) = match self.rotation {
             Rotation::R0 => (x, y),
             Rotation::R90 => (w - 1 - y, x),

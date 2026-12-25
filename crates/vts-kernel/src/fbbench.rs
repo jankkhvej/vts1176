@@ -26,7 +26,7 @@
 use alloc::vec;
 use core::fmt::Write;
 use core::hint::black_box;
-use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
+use core::ptr::{read_volatile, write_volatile};
 
 use vts_board::resetnote::{Phase, Reason};
 use vts_core::render::{self, Fonts, GLYPH_SLOTS, Glyph, Renderer, Rotation};
@@ -96,7 +96,7 @@ impl Store {
 ///
 /// `dst..dst + len` is writable memory that nothing else uses.
 unsafe fn store(kind: Store, dst: usize, len: usize) {
-    let src = addr_of!(SOURCE).cast::<u8>();
+    let src = (&raw const SOURCE).cast::<u8>();
     // In all arms, writes stay inside dst..dst + len (the caller's contract),
     // reads inside SOURCE (offsets are taken modulo HOT and chunks never pass
     // its end); all addresses are aligned for their access size.
@@ -348,25 +348,30 @@ pub(crate) fn run(fb: Option<Framebuffer>, hold_s: Option<u32>) -> Option<Frameb
     let _ = write!(
         l,
         "fb-bench: framebuffer {}x{}, pitch {}, at {:#x}",
-        fbuf.width, fbuf.height, fbuf.pitch, fbuf.base
+        fbuf.width(),
+        fbuf.height(),
+        fbuf.pitch(),
+        fbuf.base()
     );
     results.add(l);
     results.add(crate::cpu_summary());
 
+    let source = &raw mut SOURCE;
     // SAFETY: the bench is the only user of SOURCE and HOT_TARGET, and
     // runs once (`run` never returns).
-    let (source, hot) = unsafe { (&mut (*addr_of_mut!(SOURCE)).0, addr_of_mut!(HOT_TARGET)) };
+    let source = unsafe { &mut (*source).0 };
+    let hot = &raw mut HOT_TARGET;
     for (i, b) in source.iter_mut().enumerate() {
         *b = i as u8;
     }
 
     // Stores: 1 MB, or the whole framebuffer if it is smaller (QEMU's
     // 640x480).
-    let fb_bytes = (fbuf.pitch * fbuf.height) as usize;
+    let fb_bytes = (fbuf.pitch() * fbuf.height()) as usize;
     store_line(
         &mut results,
         "framebuffer",
-        fbuf.base,
+        fbuf.base(),
         fb_bytes.min(MB) & !63,
         1,
     );
@@ -389,7 +394,7 @@ pub(crate) fn run(fb: Option<Framebuffer>, hold_s: Option<u32>) -> Option<Frameb
 
     // Full redraws of a screen of text, at the panel's rotation.
     let rotation = Rotation::R270;
-    let size = (fbuf.width, fbuf.height);
+    let size = fbuf.size();
     let (lw, _) = rotation.logical(size);
     let large = lw >= 1600;
     let normal = if large {
@@ -435,7 +440,7 @@ pub(crate) fn run(fb: Option<Framebuffer>, hold_s: Option<u32>) -> Option<Frameb
                 &mut screen,
                 &mut RamDisplay {
                     base: ram_buf.as_mut_ptr().cast(),
-                    pitch: fbuf.pitch,
+                    pitch: fbuf.pitch(),
                     size,
                 },
             );

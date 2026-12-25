@@ -29,8 +29,7 @@
 use alloc::boxed::Box;
 use alloc::string::String;
 use core::fmt::Write;
-use core::ptr::addr_of_mut;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::Ordering;
 
 use vts_board::phases::PhaseStats;
 use vts_board::resetnote::{Phase, Reason};
@@ -53,6 +52,7 @@ use crate::fb::{self, Framebuffer};
 use crate::files::Files;
 use crate::input::Input;
 use crate::keytest::{self, KeyTest};
+use crate::once::TakeOnce;
 use crate::ramtest::Watch;
 use crate::setup::Setup;
 use crate::text::{self, Line};
@@ -105,22 +105,14 @@ pub(crate) const ZERO_CELL: Cell = Cell {
     bg: Rgb { r: 0, g: 0, b: 0 },
     attrs: Attrs(0),
 };
-static mut SHADOW: [Cell; MAX_CELLS] = [ZERO_CELL; MAX_CELLS];
-static mut GLYPHS: [Glyph; GLYPH_SLOTS] = [Glyph::EMPTY; GLYPH_SLOTS];
-static BUFFERS_TAKEN: AtomicBool = AtomicBool::new(false);
+static SHADOW: TakeOnce<[Cell; MAX_CELLS]> = TakeOnce::new([ZERO_CELL; MAX_CELLS]);
+static GLYPHS: TakeOnce<[Glyph; GLYPH_SLOTS]> = TakeOnce::new([Glyph::EMPTY; GLYPH_SLOTS]);
 
 type Buffers = (&'static mut [Cell], &'static mut [Glyph]);
 
 /// The renderer's shadow and glyph buffers; `None` after the first call.
 fn take_buffers() -> Option<Buffers> {
-    if BUFFERS_TAKEN.swap(true, Ordering::Relaxed) {
-        return None;
-    }
-    // SAFETY: the flag above hands out the only reference, once.
-    let shadow = unsafe { &mut *addr_of_mut!(SHADOW) };
-    // SAFETY: as above.
-    let glyphs = unsafe { &mut *addr_of_mut!(GLYPHS) };
-    Some((shadow, glyphs))
+    Some((SHADOW.take()?, GLYPHS.take()?))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -379,7 +371,7 @@ impl Picture {
         // over it.
         let shown = display.fb.part(0, 0, size);
         console::show(&shown, surface_rotation(rotation));
-        let buffer = (display.fb.width, display.fb.height);
+        let buffer = display.fb.size();
         if display.window.is_some() && !renderer.use_buffer(buffer, &mut display) {
             // The one page is the first.
             let _ = display.move_window(0, 0);
@@ -1397,13 +1389,13 @@ fn two_page_framebuffer(
                 "main loop: asked for a virtual {}x{}, got {}x{} at {:#x}, window {}x{}\r\n",
                 asked.0,
                 asked.1,
-                f.width,
-                f.height,
-                f.base,
+                f.width(),
+                f.height(),
+                f.base(),
                 window.0,
                 window.1
             );
-            let got = if sideways { f.width } else { f.height };
+            let got = if sideways { f.width() } else { f.height() };
             if window == size && got >= 2 * long {
                 f.clear(0);
                 return (Some(f), true);

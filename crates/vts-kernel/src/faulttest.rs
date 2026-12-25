@@ -66,7 +66,7 @@ pub(crate) fn run(name: &str) {
             unsafe { write_volatile(p, 0) };
         }
         "rodata-write" => {
-            let p = core::ptr::addr_of!(CONSTANT) as *mut u32;
+            let p = (&raw const CONSTANT) as *mut u32;
             let _ = write!(
                 out,
                 "expect a permission fault writing constants at {p:#010x?}\r\n"
@@ -84,7 +84,7 @@ pub(crate) fn run(name: &str) {
             // SAFETY: the address of an instruction. Calling it is meant to
             // fault: data is execute-never.
             let f: extern "C" fn() =
-                unsafe { core::mem::transmute(core::ptr::addr_of_mut!(RETURN_INSN) as *const ()) };
+                unsafe { core::mem::transmute((&raw mut RETURN_INSN) as *const ()) };
             black_box(f)();
         }
         "stack-overflow" => {

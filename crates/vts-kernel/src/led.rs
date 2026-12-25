@@ -11,12 +11,12 @@
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use crate::cpu;
-use crate::mmio::{PERIPHERAL_BASE, read, write};
+use crate::mmio::{Reg, read, write};
 
-const GPIO: usize = PERIPHERAL_BASE + 0x20_0000;
-const GPFSEL1: usize = GPIO + 0x04;
-const GPSET0: usize = GPIO + 0x1c;
-const GPCLR0: usize = GPIO + 0x28;
+const GPIO: Reg = Reg::at(0x20_0000);
+const GPFSEL1: Reg = GPIO.plus(0x04);
+const GPSET0: Reg = GPIO.plus(0x1c);
+const GPCLR0: Reg = GPIO.plus(0x28);
 const PIN: u32 = 16;
 /// FSEL16 is bits 20:18 of GPFSEL1.
 const FSEL_SHIFT: u32 = (PIN - 10) * 3;

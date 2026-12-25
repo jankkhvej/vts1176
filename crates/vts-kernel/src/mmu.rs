@@ -19,19 +19,19 @@
 //! (ARM1176JZF-S TRM, ARM DDI 0301H, chapter 3).
 
 use core::arch::asm;
-use core::ptr::addr_of_mut;
 
 use vts_board::mmu::{self, L1Table, L2Table, MapError, Memory, Region};
 
 use crate::mailbox::MemorySplit;
-use crate::mmio::PERIPHERAL_BASE;
+use crate::mmio::{PERIPHERAL_BASE, PERIPHERAL_SIZE};
+use crate::once::TakeOnce;
 
 /// Coarse tables available. The kernel's own megabyte needs one; the rest
 /// are spare for odd firmware memory splits.
 const L2_TABLES: usize = 4;
 
-static mut L1: L1Table = L1Table::new();
-static mut L2: [L2Table; L2_TABLES] = [L2Table::new(); L2_TABLES];
+static TABLES: TakeOnce<(L1Table, [L2Table; L2_TABLES])> =
+    TakeOnce::new((L1Table::new(), [L2Table::new(); L2_TABLES]));
 
 unsafe extern "C" {
     static __text_start: u8;
@@ -53,13 +53,18 @@ unsafe extern "C" {
 /// Address of a linker symbol.
 macro_rules! sym {
     ($name:ident) => {
-        core::ptr::addr_of!($name) as u32
+        (&raw const $name) as u32
     };
 }
 
-/// Size of the peripheral block (BCM2835 ARM Peripherals, 1.2.3: bus
-/// addresses 0x7E00_0000 to 0x7EFF_FFFF).
-const PERIPHERAL_SIZE: u32 = 0x0100_0000;
+/// Why the MMU stays off.
+#[derive(Debug)]
+pub(crate) enum InitError {
+    /// The regions do not fit into the tables.
+    Map(#[expect(dead_code, reason = "shown by Debug")] MapError),
+    /// Called twice.
+    Taken,
+}
 
 /// The unmapped guard below the main (supervisor) stack, start and end, for
 /// the fault test.
@@ -115,22 +120,22 @@ fn regions(split: Option<&MemorySplit>) -> ([Region; 11], usize) {
         );
     }
     let peripherals = PERIPHERAL_BASE as u32;
-    add(peripherals, peripherals + PERIPHERAL_SIZE, Memory::Device);
+    add(
+        peripherals,
+        peripherals + PERIPHERAL_SIZE as u32,
+        Memory::Device,
+    );
     (list, n)
 }
 
 /// Build the map and turn on the MMU, the caches and branch prediction.
-/// Call once, early, with interrupts masked. Returns the number of coarse
-/// tables used.
-pub(crate) fn init(split: Option<&MemorySplit>) -> Result<usize, MapError> {
+/// For the start, with interrupts masked; a second call changes nothing. Returns the number of
+/// coarse tables used.
+pub(crate) fn init(split: Option<&MemorySplit>) -> Result<usize, InitError> {
     let (list, n) = regions(split);
-    // SAFETY: init runs once at boot, before anything else uses the
-    // tables, and nothing else ever takes references to them.
-    let l1 = unsafe { &mut *addr_of_mut!(L1) };
-    // SAFETY: as above.
-    let l2 = unsafe { &mut *addr_of_mut!(L2) };
+    let (l1, l2) = TABLES.take().ok_or(InitError::Taken)?;
     let l2_base = l2.as_ptr() as u32;
-    let used = mmu::build(l1, l2, l2_base, &list[..n])?;
+    let used = mmu::build(l1, l2, l2_base, &list[..n]).map_err(InitError::Map)?;
     // SAFETY: the map covers this code, its stack and its data with the
     // same addresses (identity), so execution continues unchanged when
     // the MMU comes on. The caches are invalidated first, while off, so no

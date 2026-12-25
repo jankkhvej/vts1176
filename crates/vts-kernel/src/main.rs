@@ -58,6 +58,7 @@ mod mmio;
 mod mmu;
 mod net;
 mod note;
+mod once;
 mod pan;
 mod ramtest;
 mod rng;
@@ -195,8 +196,12 @@ fn start_hardware(boot_tags: usize) -> Boot {
 
 /// Clear the RAM that the heap gets, try it and start the heap.
 fn start_memory(boot: &Boot) {
+    // Only this function asks for it.
+    let Some(mut free) = heap::free(boot.ram_end, boot.reserved) else {
+        return;
+    };
     let start = timer::now();
-    let cleared = heap::clear(boot.ram_end, boot.reserved);
+    let cleared = free.clear();
     let _ = write!(
         console::Log,
         "memory: {} MB cleared in {} ms\r\n",
@@ -204,7 +209,7 @@ fn start_memory(boot: &Boot) {
         (timer::now() - start) / 1000
     );
     let start = timer::now();
-    match heap::sample(boot.ram_end, boot.reserved) {
+    match free.sample() {
         Ok(n) => {
             let took = timer::now() - start;
             let _ = write!(console::Log, "memory: {n} samples fine, {took} us\r\n");
@@ -216,7 +221,7 @@ fn start_memory(boot: &Boot) {
             bad.at, bad.wrote, bad.read
         ),
     }
-    heap_check(boot.ram_end, boot.reserved);
+    heap_check(free);
 }
 
 /// The firmware puts many words of its own before cmdline.txt; only
@@ -692,8 +697,9 @@ pub fn cpu_summary() -> Line {
 }
 
 /// Give the heap its memory, try it once and log the result.
-fn heap_check(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) {
-    let Some((start, end)) = heap::init(arm_ram_end, reserved) else {
+fn heap_check(free: heap::Free) {
+    let has_tree = free.has_tree();
+    let Some((start, end)) = free.start() else {
         let _ = write!(console::Log, "heap: none (ARM memory size unknown)\r\n");
         return;
     };
@@ -715,7 +721,7 @@ fn heap_check(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) {
         if ok && s.in_use == 0 { "ok" } else { "FAILED" },
         s.peak,
         s.in_use,
-        if reserved.is_some() {
+        if has_tree {
             ", device tree kept out"
         } else {
             ""

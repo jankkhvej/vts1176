@@ -4,19 +4,19 @@
 //! section 6.2 (GPIO function select). Transmit only for now.
 
 use crate::cpu::dmb;
-use crate::mmio::{PERIPHERAL_BASE, read, write};
+use crate::mmio::{Reg, read, write};
 
-const GPFSEL1: usize = PERIPHERAL_BASE + 0x20_0004;
+const GPFSEL1: Reg = Reg::at(0x20_0004);
 
-const UART0: usize = PERIPHERAL_BASE + 0x20_1000;
-const DR: usize = UART0; // offset 0x00
-const FR: usize = UART0 + 0x18;
-const IBRD: usize = UART0 + 0x24;
-const FBRD: usize = UART0 + 0x28;
-const LCRH: usize = UART0 + 0x2c;
-const CR: usize = UART0 + 0x30;
-const IMSC: usize = UART0 + 0x38;
-const ICR: usize = UART0 + 0x44;
+const UART0: Reg = Reg::at(0x20_1000);
+const DR: Reg = UART0; // offset 0x00
+const FR: Reg = UART0.plus(0x18);
+const IBRD: Reg = UART0.plus(0x24);
+const FBRD: Reg = UART0.plus(0x28);
+const LCRH: Reg = UART0.plus(0x2c);
+const CR: Reg = UART0.plus(0x30);
+const IMSC: Reg = UART0.plus(0x38);
+const ICR: Reg = UART0.plus(0x44);
 
 const FR_BUSY: u32 = 1 << 3;
 const FR_TXFF: u32 = 1 << 5;

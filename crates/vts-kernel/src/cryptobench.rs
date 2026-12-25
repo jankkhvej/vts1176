@@ -15,7 +15,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt::Write;
 use core::hint::black_box;
-use core::ptr::{addr_of, read_volatile, write_volatile};
+use core::ptr::{read_volatile, write_volatile};
 
 use vts_board::resetnote::{Phase, Reason};
 use vts_crypto::bcrypt::Bcrypt;
@@ -55,7 +55,7 @@ struct Stack {
 #[inline(never)]
 fn stack_of(pieces: &[Piece], f: &mut dyn FnMut()) -> Stack {
     let here = 0u32;
-    let top = (addr_of!(here) as usize - NEAR) & !3;
+    let top = ((&raw const here) as usize - NEAR) & !3;
     let word = |depth: usize| (top - depth) as *mut u32;
     for depth in (4..=PAINTED).step_by(4) {
         // SAFETY: the main stack is 64 KB and little of it is in use here; this

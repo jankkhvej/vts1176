@@ -140,23 +140,23 @@ fn test(fb: Option<Framebuffer>, (pw, ph): (u32, u32), once: bool) -> Result<(),
     let _ = write!(
         console::Log,
         "pan: got a virtual {}x{}, pitch {} bytes, at {:#x}\r\n",
-        fbuf.width,
-        fbuf.height,
-        fbuf.pitch,
-        fbuf.base
+        fbuf.width(),
+        fbuf.height(),
+        fbuf.pitch(),
+        fbuf.base()
     );
     // A narrower buffer: cut the ring to what fits, but never below the
     // screen's lines (see the top of this file).
     let asked = (virt_w, slots);
-    let fits = (fbuf.width / line_px).saturating_sub(copied);
+    let fits = (fbuf.width() / line_px).saturating_sub(copied);
     if fits < slots {
         if fits < visible {
             let mut l = Line::new();
             let _ = write!(
                 l,
                 "pan test: got a virtual {}x{}, narrower than the {} needed for {visible} slots; stopped ({})",
-                fbuf.width,
-                fbuf.height,
+                fbuf.width(),
+                fbuf.height(),
                 (visible + copied) * line_px,
                 sizes.as_str()
             );
@@ -183,10 +183,10 @@ fn test(fb: Option<Framebuffer>, (pw, ph): (u32, u32), once: bool) -> Result<(),
     let _ = write!(
         summary[0],
         "pan test: display {pw}x{ph}, virtual {}x{} asked {}, pitch {}, {slots} slots of {line_px} px{}",
-        fbuf.width,
-        fbuf.height,
+        fbuf.width(),
+        fbuf.height(),
         asked.0,
-        fbuf.pitch,
+        fbuf.pitch(),
         if slots < asked.1 {
             " (ring cut to fit: the newest line is drawn while its slot is still at the top)"
         } else {

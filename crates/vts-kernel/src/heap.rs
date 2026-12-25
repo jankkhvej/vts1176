@@ -27,6 +27,7 @@ use vts_board::mmu::PAGE;
 use vts_board::ramsample::{self, Bad};
 
 use crate::cpu;
+use crate::once::TakeOnce;
 
 /// First level: 24 classes of powers of two from 16 bytes, so one free
 /// block (and one pool) can be up to 256 MB, more than the Pi's RAM.
@@ -109,7 +110,7 @@ impl KernelHeap {
 
 // SAFETY: every block comes from the TLSF pool, which hands out distinct
 // blocks of at least the requested size and alignment inside a region of
-// RAM that nothing else uses (see `init`). Blocks are given back with the
+// RAM that nothing else uses (see `Free`). Blocks are given back with the
 // alignment they were allocated with, as rlsf requires.
 unsafe impl GlobalAlloc for KernelHeap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
@@ -168,72 +169,87 @@ unsafe impl GlobalAlloc for KernelHeap {
 /// note.rs).
 pub(crate) const START: usize = 16 << 20;
 
-/// Overwrite all RAM that the heap of an earlier run can have used: RAM
-/// survives a reset, and the heap may have held keys. Arguments as in
-/// [`init`], which must come later. Returns the number of bytes.
-pub(crate) fn clear(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> usize {
-    let Some(end) = arm_ram_end else { return 0 };
-    let end = (end as usize).min(crate::boottags::RAM_END);
-    let mut cleared = 0;
-    for (from, to) in around(START, end, PAGE as usize, reserved) {
-        // SAFETY: whole pages of mapped RAM (see `init`), of which nothing is
-        // in use yet: they are above the kernel, its stacks and the note,
-        // and clear of the device tree.
-        unsafe { cpu::clear_bursts(from as *mut u8, to - from) };
-        cleared += to - from;
-    }
-    // Out of the cache, so that it is gone from the RAM too.
-    cpu::clean_whole_dcache();
-    cleared
+/// The RAM that the heap will get, and that nothing uses yet.
+pub(crate) struct Free {
+    /// Where the ARM's RAM ends, if the firmware has said.
+    end: Option<usize>,
+    /// A device tree that the firmware left in RAM (see `vts_board::heaprange`).
+    reserved: Option<(usize, usize)>,
 }
 
-/// Is the RAM that the heap gets in order? A quick look (`vts_board::ramsample`), after
-/// [`clear`] and before [`init`]. Returns how many samples were taken.
-pub(crate) fn sample(
-    arm_ram_end: Option<u32>,
-    reserved: Option<(usize, usize)>,
-) -> Result<usize, Bad> {
-    let ram_end = arm_ram_end.map_or(0, |end| (end as usize).min(crate::boottags::RAM_END));
-    let Some((start, end)) = heap_region(START, ram_end, PAGE as usize, reserved) else {
-        return Ok(0);
-    };
-    ramsample::test(
-        start,
-        end,
-        |at, word| {
-            // SAFETY: mapped RAM that nothing uses yet (see `init`), word aligned.
-            unsafe { write_volatile(at as *mut u32, word) };
-            cpu::clean_dcache(at, 4);
-        },
-        // SAFETY: as above.
-        |at| unsafe { read_volatile(at as *const u32) },
-    )
-}
+static FREE: TakeOnce<()> = TakeOnce::new(());
 
-/// Give the heap its memory: from [`START`] to `arm_ram_end`, clear of
-/// `reserved` (a device tree the firmware left in RAM, see
-/// `vts_board::heaprange`). `arm_ram_end` comes from the
-/// firmware and is mapped as RAM by mmu.rs. Without it the heap stays
-/// empty and every allocation fails. Returns the region, if any. Call once
-/// at boot, before anything allocates.
-pub(crate) fn init(
-    arm_ram_end: Option<u32>,
-    reserved: Option<(usize, usize)>,
-) -> Option<(usize, usize)> {
+/// The RAM for the heap; `None` after the first call. `arm_ram_end` comes from the firmware and
+/// is mapped as RAM by mmu.rs. Without it the heap stays empty and every allocation fails.
+pub(crate) fn free(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> Option<Free> {
+    FREE.take()?;
     // Not above the RAM the device-tree check covers (only QEMU's 512 MB
     // machine has more than the Pi 1's 256 MB).
-    let ram_end = (arm_ram_end? as usize).min(crate::boottags::RAM_END);
-    let (start, end) = heap_region(START, ram_end, PAGE as usize, reserved)?;
-    let block = core::ptr::slice_from_raw_parts_mut(start as *mut u8, end - start);
-    let block = NonNull::new(block)?;
-    HEAP.with(|h| {
-        // SAFETY: start..end is mapped RAM (mmu.rs maps the kernel's end to
-        // the end of the ARM's RAM), above the kernel, its stacks and the
-        // note, clear of the device tree, and nothing else uses it.
-        let len = unsafe { h.pool.insert_free_block_ptr(block) };
-        h.stats.size = len.map_or(0, |l| l.get());
-        (start, end)
-    })
+    let end = arm_ram_end.map(|end| (end as usize).min(crate::boottags::RAM_END));
+    Some(Free { end, reserved })
+}
+
+impl Free {
+    /// Overwrite all RAM that the heap of an earlier run can have used: RAM
+    /// survives a reset, and the heap may have held keys. Returns the number of bytes.
+    pub(crate) fn clear(&mut self) -> usize {
+        let Some(end) = self.end else { return 0 };
+        let mut cleared = 0;
+        for (from, to) in around(START, end, PAGE as usize, self.reserved) {
+            // SAFETY: whole pages of mapped RAM (see `free`), of which nothing is
+            // in use yet: they are above the kernel, its stacks and the note,
+            // and clear of the device tree, and the heap does not have them while `self` exists.
+            unsafe { cpu::clear_bursts(from as *mut u8, to - from) };
+            cleared += to - from;
+        }
+        // Out of the cache, so that it is gone from the RAM too.
+        cpu::clean_whole_dcache();
+        cleared
+    }
+
+    /// Is the RAM in order? A quick look (`vts_board::ramsample`). Returns how many samples were
+    /// taken.
+    pub(crate) fn sample(&mut self) -> Result<usize, Bad> {
+        let Some((start, end)) = self.region() else {
+            return Ok(0);
+        };
+        ramsample::test(
+            start,
+            end,
+            |at, word| {
+                // SAFETY: RAM that nothing uses yet (see `clear`), word aligned.
+                unsafe { write_volatile(at as *mut u32, word) };
+                cpu::clean_dcache(at, 4);
+            },
+            // SAFETY: as above.
+            |at| unsafe { read_volatile(at as *const u32) },
+        )
+    }
+
+    /// Give it to the heap. Returns the region, if there is any.
+    pub(crate) fn start(self) -> Option<(usize, usize)> {
+        let (start, end) = self.region()?;
+        let block = core::ptr::slice_from_raw_parts_mut(start as *mut u8, end - start);
+        let block = NonNull::new(block)?;
+        HEAP.with(|h| {
+            // SAFETY: start..end is mapped RAM (mmu.rs maps the kernel's end to
+            // the end of the ARM's RAM), above the kernel, its stacks and the
+            // note, clear of the device tree, and nothing else uses it: there is one `Free`,
+            // and it ends here.
+            let len = unsafe { h.pool.insert_free_block_ptr(block) };
+            h.stats.size = len.map_or(0, |l| l.get());
+            (start, end)
+        })
+    }
+
+    /// A device tree is kept out of it.
+    pub(crate) fn has_tree(&self) -> bool {
+        self.reserved.is_some()
+    }
+
+    fn region(&self) -> Option<(usize, usize)> {
+        heap_region(START, self.end?, PAGE as usize, self.reserved)
+    }
 }
 
 /// The heap's counters, unless the heap is in use right now (a fault or

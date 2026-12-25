@@ -14,8 +14,6 @@ use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::fmt::Write;
-use core::ptr::addr_of_mut;
-use core::sync::atomic::{AtomicBool, Ordering};
 
 use vts_core::settings;
 use vts_crypto::random::Random;
@@ -31,6 +29,7 @@ use xarxa::wire::{DnsType, IpAddr, IpCidr, Ipv4Cidr};
 use xarxa::{Stack, StaticPool};
 
 use crate::console;
+use crate::once::TakeOnce;
 use crate::ssh::{self, Ssh};
 use crate::text::Line;
 use crate::timer;
@@ -50,17 +49,7 @@ const SHORTEST: usize = 60;
 const POLL_US: u64 = 1_000_000;
 
 type Packets = StaticPool<LONGEST, BUFFERS>;
-static mut PACKETS: Packets = StaticPool::new();
-static TAKEN: AtomicBool = AtomicBool::new(false);
-
-/// The packet buffers, once.
-fn take_packets() -> Option<&'static mut Packets> {
-    if TAKEN.swap(true, Ordering::Relaxed) {
-        return None;
-    }
-    // SAFETY: only this call hands them out, and it does so once.
-    Some(unsafe { &mut *addr_of_mut!(PACKETS) })
-}
+static PACKETS: TakeOnce<Packets> = TakeOnce::new(StaticPool::new());
 
 /// What the adapter's side and the stack's side share.
 struct Queues {
@@ -262,7 +251,7 @@ impl Network {
             generator.fill(&mut number);
             u32::from_le_bytes(number)
         };
-        let Some(pool) = take_packets() else {
+        let Some(pool) = PACKETS.take() else {
             self.off = Some(Trouble::NoAnswer);
             return;
         };

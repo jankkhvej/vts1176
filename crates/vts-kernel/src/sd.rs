@@ -20,14 +20,14 @@ use vts_sd::{BLOCK, Error, Regs, Sd, Status, regs};
 use vts_session::seed_file;
 
 use crate::mailbox::{self, Clock, Device};
-use crate::mmio::{PERIPHERAL_BASE, read, write};
+use crate::mmio::{Reg, read, write};
 use crate::{console, cpu, note, timer, watchdog};
 
-const EMMC: usize = PERIPHERAL_BASE + regs::OFFSET;
-const GPIO: usize = PERIPHERAL_BASE + 0x20_0000;
+const EMMC: Reg = Reg::at(regs::OFFSET);
+const GPIO: Reg = Reg::at(0x20_0000);
 /// GPIO 40 to 49 and 50 to 53, three bits per pin.
-const GPFSEL4: usize = GPIO + 0x10;
-const GPFSEL5: usize = GPIO + 0x14;
+const GPFSEL4: Reg = GPIO.plus(0x10);
+const GPFSEL5: Reg = GPIO.plus(0x14);
 const PINS_4: u32 = 0o77 << 24;
 const PINS_5: u32 = 0o7777;
 /// ALT3 is 0b111, so all bits of the six pins are set.
@@ -38,11 +38,11 @@ pub(crate) struct Emmc;
 
 impl Regs for Emmc {
     fn read(&mut self, at: usize) -> u32 {
-        read(EMMC + at)
+        read(EMMC.plus(at))
     }
 
     fn write(&mut self, at: usize, value: u32) {
-        write(EMMC + at, value);
+        write(EMMC.plus(at), value);
     }
 
     fn wait_us(&mut self, us: u32) {
@@ -79,9 +79,9 @@ fn connect() -> Option<Card> {
     let _ = write!(
         console::Log,
         "sd: firmware left pins 53-48 at {functions:06o}, control {:#x} {:#x} {:#x}, clock {}/{} kHz (set/measured), power {}\r\n",
-        read(EMMC + regs::CONTROL0),
-        read(EMMC + regs::CONTROL1),
-        read(EMMC + regs::CONTROL2),
+        read(EMMC.plus(regs::CONTROL0)),
+        read(EMMC.plus(regs::CONTROL1)),
+        read(EMMC.plus(regs::CONTROL2)),
         clock.0.unwrap_or(0) / 1000,
         clock.1.unwrap_or(0) / 1000,
         if powered { "on" } else { "NOT ON" },
