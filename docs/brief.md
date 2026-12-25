@@ -521,6 +521,11 @@ Second unattended board test (morning of 25 Dec 2026, the same script and setup)
 - *Pings.* 300 to the IPv4 address (1472 bytes) and 300 to the IPv6 address (1200 bytes) were sent at the same time, 20 a second together. 329 were answered, in 1.9 ms on average: that is the limit of 10 echo replies a second, which both share (see Ping floods), and shows that IPv6 pings of this size work.
 - *As before.* The answers to 2,400 pieces of random output were right, 600 lines were whole, half of them under 2,000 packets a second, and there were no USB errors, damaged frames, lost log lines or lost answers.
 
+Board test of release 0.1.2 (25 Dec 2026): the kernel of the release, without test code, first with the same script as an update of the card, then from nothing with the released image.
+
+- *With the script.* All 32 checks passed. Large writes ran at 843 KB/s, small ones at 617 KB/s, and 22 full pages in 256 colours were drawn per second. The answer to a cursor position request took 15.8 ms (median), a full redraw 18.6 ms. 120 pings each to the IPv4 and the IPv6 address, 8 a second together, were all answered. One slice of the parser took 14.7 ms, in the random output; the run before had one over its budget there, too. Which sequence it is was not looked for.
+- *From nothing.* The menu opened by itself in the automatic mode (1366x768), and the change to 1536x2048 worked. After a login with the password an SSH key with a passphrase was made in the menu, which typed the command for it into the session. The next logins used the key, also after a power-off, when only the passphrase was asked for; unlocking took 4 s. No USB errors, damaged frames or dropped log lines.
+
 ## MVP scope and later milestones
 
 The MVP is done when a cold boot lands in an SSH session on a host from `terminal.toml`, typed on a USB keyboard and shown on the iPad panel.
