@@ -620,6 +620,13 @@ pub fn is_setup_key(ev: &KeyEvent, ctrl_shift_f3: bool) -> bool {
     }
 }
 
+/// Whether this is the paste key, Shift+Insert as in xterm. It is for the terminal and not for
+/// the host.
+pub fn is_paste_key(ev: &KeyEvent) -> bool {
+    let m = ev.modifiers;
+    ev.pressed && ev.usage == usage::INSERT && m.shift() && !m.ctrl() && !m.alt() && !m.gui()
+}
+
 /// Delay before a held key starts repeating.
 pub const REPEAT_DELAY_US: u64 = 500_000;
 /// Time between repeats: 30 per second, the cap from the robustness rules.

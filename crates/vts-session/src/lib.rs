@@ -25,6 +25,7 @@ extern crate alloc;
 pub mod key_file;
 pub mod known_hosts;
 mod password;
+mod paste;
 pub mod seed_file;
 
 use alloc::{boxed::Box, format, string::String, sync::Arc, vec::Vec};
@@ -44,6 +45,7 @@ use vts_files::{Done, Job, Outcome};
 use key_file::{KeyFile, Locked, Problem};
 use known_hosts::Found;
 pub use password::Password;
+use paste::Paste;
 
 /// Passwords in one connection, as in OpenSSH's client (`NumberOfPasswordPrompts`).
 const MAX_PASSWORDS: u8 = 3;
@@ -185,6 +187,8 @@ pub struct Session {
     /// A password that waits until it can be sent.
     submit: bool,
     typed: Vec<u8>,
+    /// A text from the clipboard on its way to the host, before what is in `typed`.
+    pasting: Option<Paste>,
     dropped: u32,
     /// Text for the screen, from the host and from us, and how much of it has
     /// been read.
@@ -229,6 +233,7 @@ impl Session {
             passwords_sent: 0,
             submit: false,
             typed: Vec::with_capacity(TYPED),
+            pasting: None,
             dropped: 0,
             text: Vec::new(),
             text_read: 0,
@@ -440,6 +445,12 @@ impl Session {
             // Nothing is asked yet.
             State::Connecting => {}
             State::Shell => {
+                // Ctrl+C is for a paste by mistake, too: the rest of it does not go out.
+                if bytes == b"\x03"
+                    && let Some(paste) = &mut self.pasting
+                {
+                    paste.stop();
+                }
                 if self.typed.len() + bytes.len() > TYPED {
                     self.dropped = self.dropped.wrapping_add(1);
                 } else {
@@ -473,6 +484,18 @@ impl Session {
         let dropped = self.dropped;
         self.typed([before, text, after].concat().as_bytes());
         self.dropped == dropped
+    }
+
+    /// Paste a text from the clipboard, as xterm does: line ends as Enter, and no other control
+    /// characters than Tab. It goes out as fast as the host takes it, and what is typed later
+    /// comes after it. False: there is no open session, the last one is still on its way, or
+    /// nothing is left of the text.
+    pub fn paste_copied(&mut self, text: &str, bracketed: bool) -> bool {
+        if !self.is_open() || self.pasting.is_some() {
+            return false;
+        }
+        self.pasting = Paste::new(&mut self.typed, text, bracketed);
+        self.pasting.is_some()
     }
 
     fn answer(&mut self, bytes: &[u8]) {
@@ -544,7 +567,19 @@ impl Session {
                 }
             }
         }
-        if self.state == State::Shell && !self.typed.is_empty() {
+        if self.state == State::Shell
+            && let Some(paste) = &mut self.pasting
+        {
+            match runner.send_data(paste.next()) {
+                Ok(n) => {
+                    if paste.sent(n) {
+                        self.pasting = None;
+                    }
+                }
+                Err(e) => return self.fail(e),
+            }
+        }
+        if self.state == State::Shell && self.pasting.is_none() && !self.typed.is_empty() {
             match runner.send_data(&self.typed) {
                 Ok(n) => {
                     self.typed.drain(..n);
@@ -977,6 +1012,7 @@ impl Session {
         self.job_taken = self.job_taken.map(|_| false);
         self.submit = false;
         self.typed.clear();
+        self.pasting = None;
         self.forget_connection();
         self.say("");
         self.say(text);

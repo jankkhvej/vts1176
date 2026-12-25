@@ -805,3 +805,36 @@ fn text_that_wraps_on_the_last_line_is_damage() {
     assert_eq!(text(&s), ["", "", "d  abc"]);
     assert_eq!(spans(&mut s), [(2, 0, 5)]);
 }
+
+/// OSC 52: whole texts only, no answer to a host that wants to read, and one buffer for all the
+/// names that xterm has.
+#[test]
+fn the_host_fills_the_clipboard() {
+    let mut s = engine(20, 2);
+    assert_eq!(s.take_copied(), None);
+    for name in ["c", "p", "s", ""] {
+        s.feed(std::format!("\x1b]52;{name};xbzFgsSHIGFiYwo=\x07").as_bytes());
+        assert_eq!(s.take_copied().as_deref(), Some("żłć abc\n"), "{name}");
+        assert_eq!(s.take_copied(), None);
+    }
+    s.feed(b"\x1b]52;c;\x1b\\");
+    assert_eq!(s.take_copied().as_deref(), Some(""));
+    // Not base64, not UTF-8, and a question.
+    for wrong in ["a", "%%%%", "/w==", "?"] {
+        s.feed(std::format!("\x1b]52;c;{wrong}\x07").as_bytes());
+        assert_eq!(s.take_copied(), None, "{wrong}");
+    }
+    let mut buf = [0; 100];
+    assert_eq!(s.take_reply(&mut buf), 0);
+
+    if cfg!(miri) {
+        return; // It would take minutes.
+    }
+    // "aaa" in base64.
+    let long = |groups| ["\x1b]52;c;", &"YWFh".repeat(groups), "\x07"].concat();
+    s.feed(long(21_845).as_bytes());
+    assert_eq!(s.take_copied().map(|t| t.len()), Some(65_535));
+    s.feed(long(22_000).as_bytes());
+    assert_eq!(s.take_copied(), None);
+    assert_eq!(s.cursor(), Some((0, 0)), "nothing of it is text");
+}
