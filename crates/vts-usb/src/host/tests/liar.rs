@@ -144,6 +144,7 @@ fn reply(r: &mut Random, setup: [u8; 8], damage: usize) -> Vec<u8> {
             d
         }
         (0x80, 6) if v1 == 2 => configuration(r),
+        (0x81, 6) => crate::hid::mouse::tests::NUMBERED.to_vec(),
         (0xa0, 6) => vec![9, 0x29, r.of(&[0, 1, 2, 4, 7, 8, 255]), 0, 0, 1, 0, 0, 0xff],
         (0xa3, 0) => {
             let mut status = r.of(&[
@@ -189,7 +190,11 @@ fn reply(r: &mut Random, setup: [u8; 8], damage: usize) -> Vec<u8> {
 fn configuration(r: &mut Random) -> Vec<u8> {
     const KEYBOARD: [u8; 16] = [9, 4, 1, 0, 1, 3, 1, 1, 0, 7, 5, 0x81, 3, 8, 0, 10];
     const HUB: [u8; 16] = [9, 4, 0, 0, 1, 9, 0, 0, 0, 7, 5, 0x81, 3, 1, 0, 12];
-    let parts: [&[u8]; 8] = [
+    const MOUSE: [u8; 25] = [
+        9, 4, 2, 0, 1, 3, 1, 2, 0, 9, 0x21, 0x11, 1, 0, 1, 0x22, 82, 0, 7, 5, 0x82, 3, 8, 0, 10,
+    ];
+    let parts: [&[u8]; 9] = [
+        &MOUSE,
         &HUB,
         &HUB,
         &KEYBOARD,
@@ -253,6 +258,8 @@ fn frames(r: &mut Random, in_len: usize) -> Vec<u8> {
 struct Seen {
     hubs: usize,
     keyboards: usize,
+    mice: usize,
+    clicks: usize,
     networks: usize,
     behind_it: usize,
     deepest: usize,
@@ -290,6 +297,7 @@ fn run(w: &mut World, honest: Option<usize>, ms: u64, seen: &mut Seen) -> u64 {
         w.events.extend(core::iter::from_fn(|| w.host.event()));
         w.keys
             .extend(core::iter::from_fn(|| w.host.key()).map(|k| (k.usage, k.pressed)));
+        w.mouse.extend(core::iter::from_fn(|| w.host.mouse()));
         while let Some(frame) = w.host.receive(&w.bus) {
             assert!((net::MIN_FRAME..=net::MAX_FRAME).contains(&frame.len()));
             seen.frames += 1;
@@ -344,7 +352,7 @@ fn session(seed: u64, seen: &mut Seen) -> u64 {
     let longest = run(&mut w, neighbour, time, seen);
     // Transfers through the hub's translator that never end hold up the others, one after the
     // other at worst: a poll of each other keyboard and a request.
-    let limit = (MAX_KEYBOARDS as u64 - 1) * POLL_TIMEOUT_US + CONTROL_TIMEOUT_US + 50 * MS;
+    let limit = (MAX_INPUTS as u64 - 1) * POLL_TIMEOUT_US + CONTROL_TIMEOUT_US + 50 * MS;
     assert!(longest < limit, "a report waited {longest} µs");
 
     let its_place = at.map_or(At::Root, |_| At::Hub(1, 2));
@@ -355,6 +363,11 @@ fn session(seed: u64, seen: &mut Seen) -> u64 {
                 match role {
                     Role::Hub { .. } if at != At::Root || on_the_root => seen.hubs += 1,
                     Role::Keyboard => seen.keyboards += 1,
+                    Role::Mouse => seen.mice += 1,
+                    Role::KeyboardAndMouse => {
+                        seen.keyboards += 1;
+                        seen.mice += 1;
+                    }
                     Role::Network => seen.networks += 1,
                     _ => {}
                 }
@@ -392,6 +405,10 @@ fn session(seed: u64, seen: &mut Seen) -> u64 {
     down[29] = 0;
     assert_eq!(down, [0; 256], "a key is still held");
     assert_eq!(w.host.dropped_keys(), 0);
+    let last = w.mouse.last().map_or(0, |e| e.buttons);
+    assert_eq!((w.host.mice(), last), (0, 0), "a button is still held");
+    seen.clicks += w.mouse.iter().filter(|e| e.buttons != 0).count();
+    w.mouse.clear();
     seen.keys += w.keys.iter().filter(|(usage, _)| *usage != 29).count();
     w.keys.clear();
     let new = w.bus.plug(What::Keyboard, Speed::Full, at);
@@ -425,6 +442,8 @@ fn a_liar_does_no_harm() {
     let enough = [
         seen.hubs * 10,
         seen.keyboards * 10,
+        seen.mice * 20,
+        seen.clicks * 10,
         seen.networks * 40,
         seen.behind_it * 10,
         seen.failures,

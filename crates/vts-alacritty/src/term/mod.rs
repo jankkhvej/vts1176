@@ -645,7 +645,10 @@ impl<T> Term<T> {
             && grid_line[line_length - 1].flags.contains(Flags::LEADING_WIDE_CHAR_SPACER)
             && include_wrapped_wide
         {
-            text.push(self.grid[line - 1i32][Column(0)].c);
+            // Modified for VTS1176: it is on the next line, upstream looks at the one before.
+            if line < self.bottommost_line() {
+                text.push(self.grid[line + 1i32][Column(0)].c);
+            }
         }
 
         text
@@ -1103,6 +1106,17 @@ impl<T> Term<T> {
         self.damage_cursor();
     }
 
+    /// The text of the cursor's line changes: a selection there is not what the user selected.
+    ///
+    /// Added for VTS1176.
+    #[inline(always)]
+    fn deselect_line(&mut self) {
+        if self.selection.is_some() {
+            let line = self.grid.cursor.point.line;
+            self.selection = self.selection.take().filter(|s| !s.intersects_range(line..=line));
+        }
+    }
+
     /// Write `c` to the cell at the cursor position.
     #[inline(always)]
     fn write_at_cursor(&mut self, c: char) {
@@ -1207,6 +1221,7 @@ impl<T: EventListener> Handler for Term<T> {
             }
 
             self.grid[line][column].push_zerowidth(c);
+            self.deselect_line();
             return;
         }
 
@@ -1214,6 +1229,7 @@ impl<T: EventListener> Handler for Term<T> {
         if self.grid.cursor.input_needs_wrap {
             self.wrapline();
         }
+        self.deselect_line();
 
         // If in insert mode, first shift cells to the right.
         let columns = self.columns();
@@ -1237,6 +1253,7 @@ impl<T: EventListener> Handler for Term<T> {
                     self.write_at_cursor(' ');
                     self.grid.cursor.template.flags.remove(Flags::LEADING_WIDE_CHAR_SPACER);
                     self.wrapline();
+                    self.deselect_line();
                 } else {
                     // Prevent out of bounds crash when linewrapping is disabled.
                     self.grid.cursor.input_needs_wrap = true;
@@ -1274,6 +1291,7 @@ impl<T: EventListener> Handler for Term<T> {
     #[inline]
     fn decaln(&mut self) {
         trace!("Decalnning");
+        self.selection = None;
 
         for line in (0..self.screen_lines()).map(Line::from) {
             for column in 0..self.columns() {
@@ -1319,6 +1337,7 @@ impl<T: EventListener> Handler for Term<T> {
 
     #[inline]
     fn insert_blank(&mut self, count: usize) {
+        self.deselect_line();
         let cursor = &self.grid.cursor;
         let bg = cursor.template.bg;
 
@@ -1653,6 +1672,7 @@ impl<T: EventListener> Handler for Term<T> {
 
     #[inline]
     fn erase_chars(&mut self, count: usize) {
+        self.deselect_line();
         let cursor = &self.grid.cursor;
 
         trace!("Erasing chars: count={}, col={}", count, cursor.point.column);
@@ -1673,6 +1693,7 @@ impl<T: EventListener> Handler for Term<T> {
 
     #[inline]
     fn delete_chars(&mut self, count: usize) {
+        self.deselect_line();
         let columns = self.columns();
         let cursor = &self.grid.cursor;
         let bg = cursor.template.bg;

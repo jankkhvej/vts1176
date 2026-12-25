@@ -71,9 +71,15 @@ compare: with the pinned tools, the same source gives the same file.
 If the picture is turned or too small, change rotation, font or display mode in the menu. If there
 is no picture at all, the boot log on the serial console helps (see [Building](#building)).
 
-Limits of this version: one host, no mouse, no clipboard, characters of Latin, Greek and Cyrillic
-only. The settings and the SSH key are on the card, so whoever has the card has them; give the key
+Limits of this version: one host, characters of Latin, Greek and Cyrillic only. The settings and the SSH key are on the card, so whoever has the card has them; give the key
 a passphrase.
+
+Select text by dragging with the left mouse button, a word with a double click and a line with a
+triple click. It is copied when you let go. The middle button and Shift+Insert paste it. Programs on
+the host can fill the clipboard, too, with OSC 52, as tmux and Neovim do, but cannot read it.
+
+Programs such as tmux, Vim and htop can use the mouse. In others that fill the screen, `less` for
+example, the wheel sends cursor keys. With Shift held the mouse belongs to the terminal.
 
 Programs can use direct colours (the screen shows them with 16 bits per pixel). `TERM` is
 `xterm-256color` and does not say so; the terminal sends `COLORTERM=truecolor` for that. Current
@@ -84,7 +90,7 @@ Debian and Ubuntu servers take it. On other hosts add `AcceptEnv COLORTERM` to
 
 - Raspberry Pi 1 Model B (rev 1, BCM2835, 256 MB). No other Pi models are targeted.
 - HDMI display (developed against a 2048x1536 iPad panel with a driver board).
-- USB keyboard.
+- USB keyboard; a USB mouse if you like.
 - Ethernet to the network with a DHCP server and an SSH host.
 - Optional: 3.3 V USB-serial cable on GPIO 14/15 for boot logs.
 

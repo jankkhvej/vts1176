@@ -38,6 +38,8 @@ use vts_core::bell::Bell;
 use vts_core::hold::Hold;
 use vts_core::idle::Idle;
 use vts_core::keyboard::KeyModes;
+use vts_core::mousereport::MouseModes;
+use vts_core::mouseselect::Action;
 use vts_core::render::{self, Fonts, GLYPH_SLOTS, Glyph, Renderer, Rotation};
 use vts_core::screen::Screen;
 use vts_core::selftest::SelfTest;
@@ -480,6 +482,8 @@ struct MainLoop<'a> {
     input: Box<Input>,
     /// Bytes from the keyboard on their way to the host.
     typed: Typed,
+    /// What Shift+Insert pastes. The host can put a text there, 64 KB at most.
+    clipboard: String,
     files: Option<Files>,
     setup: Box<Setup>,
     two_pages: bool,
@@ -524,6 +528,7 @@ impl<'a> MainLoop<'a> {
         let mut input = from.input;
         let (cols, rows) = picture.renderer.size();
         let mut screen = Alacritty::new(cols, rows, picture.cell_px);
+        input.resize_pointer((cols, rows), picture.cell_px);
         screen.set_theme(settings.theme);
         screen.set_cursor(settings.cursor);
         watchdog::set_timeout(watchdog::TIMEOUT_MS);
@@ -558,6 +563,7 @@ impl<'a> MainLoop<'a> {
             heap_limit: heap::stats().map_or(usize::MAX, |s| memory::heap_limit(s.size)),
             input,
             typed: Typed::new(),
+            clipboard: String::new(),
             files: from.files,
             setup: from.setup,
             two_pages: from.two_pages,
@@ -627,6 +633,28 @@ impl<'a> MainLoop<'a> {
             .keys(modes, in_menu, &mut self.idle, &mut self.serial, &mut |b| {
                 self.typed.push(b.as_bytes());
             });
+        let mouse_modes = if self.input.is_session_open() {
+            self.screen.mouse_modes()
+        } else {
+            MouseModes::default()
+        };
+        let mut paste = pressed.paste;
+        self.input.mouse(
+            mouse_modes,
+            in_menu,
+            &mut self.idle,
+            &mut self.serial,
+            &mut |action| match action {
+                Action::Start(unit, place) => self.screen.select(unit, place),
+                Action::To(place) => self.screen.select_to(place),
+                Action::Copy => {
+                    if let Some(text) = self.screen.selected_text() {
+                        self.clipboard = text;
+                    }
+                }
+                Action::Paste => paste = true,
+            },
+        );
         if in_menu {
             self.typed.give(|key| self.setup.typed(key));
             if pressed.setup {
@@ -635,6 +663,10 @@ impl<'a> MainLoop<'a> {
             }
         } else if self.session {
             self.typed.give(|key| self.input.send_to_host(key));
+            if paste {
+                self.input
+                    .paste_copied(&self.clipboard, self.screen.bracketed_paste());
+            }
         } else if pressed.any && !pressed.setup && self.key_test.is_none() {
             if self.demo.part != Part::Typing {
                 self.demo.part = Part::Typing;
@@ -710,10 +742,12 @@ impl<'a> MainLoop<'a> {
             RENDER_BUDGET_US + PARSER_BUDGET_US
         };
         let deadline = start + u64::from(budget);
-        let mut shown = self.input.over(match self.setup.screen() {
+        let (pointer, bar) = self.input.overlays();
+        let mut pointed = pointer.over(match self.setup.screen() {
             Some(menu) => menu,
             None => &mut self.screen,
         });
+        let mut shown = bar.over(&mut pointed);
         let out =
             picture
                 .renderer
@@ -784,6 +818,9 @@ impl<'a> MainLoop<'a> {
             self.demo_lines(start, end);
         } else {
             self.win.waits += 1;
+        }
+        if let Some(text) = self.screen.take_copied() {
+            self.clipboard = text;
         }
         if self.screen.take_bell() {
             self.bell.ring(timer::now());
@@ -993,6 +1030,7 @@ impl<'a> MainLoop<'a> {
             self.screen.set_cell_px(picture.cell_px);
             self.setup.resize(size, picture.cell_px);
             self.input.resize(size);
+            self.input.resize_pointer(size, picture.cell_px);
             // The demo's page has the old size.
             self.demo.page_pending = !self.session;
             self.drawing.done = true;
@@ -1237,7 +1275,7 @@ impl<'a> MainLoop<'a> {
         let log_drops = self.serial.dropped;
         let _ = write!(
             self.serial,
-            "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames), updates held in {} frames, {} cut; frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {} keyboard(s), {} usb interrupts; network avg {} max {} us ({} overruns); text on the display after avg {} max {} us; heap {} KB, {} lines trimmed, {} flashes, {} timer overflows, {log_drops} log drops, {} answers dropped\r\n",
+            "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames), updates held in {} frames, {} cut; frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {} keyboard(s), {} mice, {} usb interrupts; network avg {} max {} us ({} overruns); text on the display after avg {} max {} us; heap {} KB, {} lines trimmed, {} flashes, {} timer overflows, {log_drops} log drops, {} answers dropped\r\n",
             r.average_us(),
             r.max_us,
             r.runs,
@@ -1260,6 +1298,7 @@ impl<'a> MainLoop<'a> {
             w.input.max_us,
             w.input.overruns,
             self.input.keyboards(),
+            self.input.mice(),
             usb::INTERRUPTS.load(Ordering::Relaxed),
             w.network.average_us(),
             w.network.max_us,

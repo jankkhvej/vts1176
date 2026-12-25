@@ -1,17 +1,21 @@
 //! The `alacritty_terminal` fork behind [`Screen`].
 
 use alloc::rc::Rc;
+use alloc::string::String;
 use core::cell::RefCell;
 use core::time::Duration;
 
 use vts_alacritty::event::{Event, EventListener, WindowSize};
 use vts_alacritty::grid::Dimensions;
-use vts_alacritty::index::{Column, Line};
+use vts_alacritty::index::{Column, Line, Point, Side};
+use vts_alacritty::selection::{Selection, SelectionRange, SelectionType};
 use vts_alacritty::term::cell::Flags;
 use vts_alacritty::term::color::Colors;
-use vts_alacritty::term::{self, Config, Term, TermDamage, TermMode};
+use vts_alacritty::term::{self, Config, Osc52, Term, TermDamage, TermMode};
 use vts_alacritty::vte::ansi::{self, NamedColor, Processor, Timeout};
 use vts_core::keyboard::KeyModes;
+use vts_core::mousereport::{Encoding, MouseModes, Tracking};
+use vts_core::mouseselect::{Place, Unit};
 use vts_core::screen::{self, Color, Damage, Screen, Style, Theme};
 use vts_core::{Cell, CursorShape, CursorStyle, Rgb};
 
@@ -26,6 +30,8 @@ pub struct Alacritty {
     parser: Processor<NoSync>,
     shared: Rc<RefCell<Shared>>,
     theme: Theme,
+    /// The selection as [`Screen::take_damage`] has last seen it, which is what is drawn.
+    selected: Option<SelectionRange>,
 }
 
 /// State the event listener writes and the adapter reads. The listener only
@@ -39,6 +45,8 @@ struct Shared {
     /// For hosts that ask for a colour.
     theme: Theme,
     bell: bool,
+    /// What the host has put into the clipboard (OSC 52).
+    copied: Option<String>,
 }
 
 struct Listener(Rc<RefCell<Shared>>);
@@ -72,7 +80,9 @@ impl EventListener for Listener {
                 s.replies.push(text.as_bytes());
             }
             Event::Bell => s.bell = true,
-            // Title, clipboard and the rest are not used yet.
+            // There is one buffer for the clipboard and the selections of X11.
+            Event::ClipboardStore(_, text) => s.copied = Some(text),
+            // The title and the rest are not used yet.
             _ => {}
         }
     }
@@ -120,6 +130,9 @@ fn clamp_size(cols: u16, rows: u16) -> (u16, u16) {
 fn config(cursor: CursorStyle) -> Config {
     Config {
         scrolling_history: SCROLLBACK,
+        // A host can fill the clipboard. It cannot read it, because what is there may come from
+        // elsewhere.
+        osc52: Osc52::OnlyCopy,
         default_cursor_style: ansi::CursorStyle {
             shape: match cursor.shape {
                 CursorShape::Block => ansi::CursorShape::Block,
@@ -149,6 +162,7 @@ impl Alacritty {
             parser: Processor::new(),
             shared,
             theme: Theme::DEFAULT,
+            selected: None,
         }
     }
 
@@ -162,6 +176,77 @@ impl Alacritty {
     /// Has the host sent a bell since the last call?
     pub fn take_bell(&mut self) -> bool {
         core::mem::take(&mut self.shared.borrow_mut().bell)
+    }
+
+    /// What the host has put into the clipboard since the last call. An empty text empties it.
+    pub fn take_copied(&mut self) -> Option<String> {
+        self.shared.borrow_mut().copied.take()
+    }
+
+    /// Begin a new selection. It follows its text when that scrolls, and goes away when it changes.
+    pub fn select(&mut self, unit: Unit, place: Place) {
+        let kind = match unit {
+            Unit::Cells => SelectionType::Simple,
+            Unit::Words => SelectionType::Semantic,
+            Unit::Lines => SelectionType::Lines,
+        };
+        let (point, side) = self.point(place);
+        self.term.selection = Some(Selection::new(kind, point, side));
+    }
+
+    /// The selection goes to this place now.
+    pub fn select_to(&mut self, place: Place) {
+        let (point, side) = self.point(place);
+        if let Some(selection) = &mut self.term.selection {
+            selection.update(point, side);
+        }
+    }
+
+    /// The selected text, if there is any. A line comes without its end, so that pasting it into
+    /// a shell does not run it.
+    pub fn selected_text(&self) -> Option<String> {
+        let mut text = self.term.selection_to_string()?;
+        if text.ends_with('\n') {
+            text.pop();
+        }
+        Some(text).filter(|t| !t.is_empty())
+    }
+
+    fn point(&self, place: Place) -> (Point, Side) {
+        let (cols, rows) = self.size();
+        let (col, row) = place.at;
+        let line = Line(row.min(rows - 1).into());
+        let side = if place.right { Side::Right } else { Side::Left };
+        (Point::new(line, Column(col.min(cols - 1).into())), side)
+    }
+
+    /// The first and the last selected cell of a row. Of a wide character both.
+    fn selected_cells(&self, range: Option<SelectionRange>, row: u16) -> Option<(u16, u16)> {
+        let SelectionRange { start, end, .. } = range?;
+        let line = Line(row.into());
+        let last = self.term.last_column();
+        if line < start.line || line > end.line {
+            return None;
+        }
+        // The screen may be narrower than it was.
+        let mut from = if line == start.line {
+            start.column.min(last)
+        } else {
+            Column(0)
+        };
+        let mut to = if line == end.line {
+            end.column.min(last)
+        } else {
+            last
+        };
+        let cells = &self.term.grid()[line];
+        if from.0 > 0 && cells[from].flags.contains(Flags::WIDE_CHAR_SPACER) {
+            from -= 1;
+        }
+        if to < last && cells[to].flags.contains(Flags::WIDE_CHAR) {
+            to += 1;
+        }
+        Some((from.0 as u16, to.0 as u16))
     }
 
     /// The size of a cell in pixels has changed (another font).
@@ -282,6 +367,30 @@ impl Screen for Alacritty {
         self.term.mode().contains(TermMode::BRACKETED_PASTE)
     }
 
+    fn mouse_modes(&self) -> MouseModes {
+        let mode = self.term.mode();
+        MouseModes {
+            tracking: if mode.contains(TermMode::MOUSE_MOTION) {
+                Tracking::All
+            } else if mode.contains(TermMode::MOUSE_DRAG) {
+                Tracking::Drag
+            } else if mode.contains(TermMode::MOUSE_REPORT_CLICK) {
+                Tracking::Clicks
+            } else {
+                Tracking::Off
+            },
+            encoding: if mode.contains(TermMode::SGR_MOUSE) {
+                Encoding::Sgr
+            } else if mode.contains(TermMode::UTF8_MOUSE) {
+                Encoding::Utf8
+            } else {
+                Encoding::Bytes
+            },
+            wheel_keys: mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL),
+            app_cursor: mode.contains(TermMode::APP_CURSOR),
+        }
+    }
+
     fn end_update(&mut self) {
         self.term.end_sync_update();
     }
@@ -302,7 +411,11 @@ impl Screen for Alacritty {
             return Cell::default();
         }
         let c = &self.term.grid()[Line(i32::from(row))][Column(col as usize)];
-        self.resolve(c)
+        let cell = self.resolve(c);
+        match self.selected_cells(self.selected, row) {
+            Some((from, to)) if (from..=to).contains(&col) => cell.inverse(),
+            _ => cell,
+        }
     }
 
     fn cells(&self, col: u16, row: u16, out: &mut [Cell]) {
@@ -319,7 +432,7 @@ impl Screen for Alacritty {
         // when they change, and take the last result otherwise.
         let mut last = &line[0];
         let mut resolved = self.resolve(last);
-        for (c, out) in line.iter().zip(inside) {
+        for (c, out) in line.iter().zip(inside.iter_mut()) {
             if c.fg != last.fg || c.bg != last.bg || c.flags != last.flags {
                 resolved = self.resolve(c);
                 last = c;
@@ -328,6 +441,11 @@ impl Screen for Alacritty {
                 ch: shown_char(c),
                 ..resolved
             };
+        }
+        if let Some((from, to)) = self.selected_cells(self.selected, row) {
+            for (_, cell) in (col..).zip(inside).filter(|(c, _)| (from..=to).contains(c)) {
+                *cell = cell.inverse();
+            }
         }
     }
 
@@ -345,6 +463,22 @@ impl Screen for Alacritty {
             }
         }
         self.term.reset_damage();
+        let selection = self.term.selection.as_ref();
+        let now = selection.and_then(|s| s.to_range(&self.term));
+        if now == self.selected {
+            return;
+        }
+        // Where text has scrolled, everything is damaged already.
+        for row in 0..self.size().1 {
+            let was = self.selected_cells(self.selected, row);
+            let is = self.selected_cells(now, row);
+            if was != is {
+                for (left, right) in [was, is].into_iter().flatten() {
+                    mark(Damage::Span { row, left, right });
+                }
+            }
+        }
+        self.selected = now;
     }
 
     fn take_scrolled(&mut self) -> i32 {

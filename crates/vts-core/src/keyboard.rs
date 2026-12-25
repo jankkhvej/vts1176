@@ -428,7 +428,7 @@ impl KeyEncoder {
 
     /// Modifiers as the host sees them: on layouts with AltGr, Right Alt
     /// is not Alt.
-    fn host_modifiers(&self, m: Modifiers) -> Modifiers {
+    pub fn host_modifiers(&self, m: Modifiers) -> Modifiers {
         if self.layout().has_altgr() {
             Modifiers(m.0 & !Modifiers::RIGHT_ALT)
         } else {
@@ -618,6 +618,13 @@ pub fn is_setup_key(ev: &KeyEvent, ctrl_shift_f3: bool) -> bool {
         usage::F3 => ev.pressed && f3,
         _ => false,
     }
+}
+
+/// Whether this is the paste key, Shift+Insert as in xterm. It is for the terminal and not for
+/// the host.
+pub fn is_paste_key(ev: &KeyEvent) -> bool {
+    let m = ev.modifiers;
+    ev.pressed && ev.usage == usage::INSERT && m.shift() && !m.ctrl() && !m.alt() && !m.gui()
 }
 
 /// Delay before a held key starts repeating.

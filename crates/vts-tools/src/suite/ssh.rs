@@ -427,6 +427,84 @@ echo "$line" >> "{out}"
     )
 }
 
+/// The host puts a text into the clipboard that is far longer than the queue for keys, and
+/// Shift+Insert gives it back, with the marks of a paste around it.
+pub(super) fn clipboard(t: &mut Test<'_>) -> Result<()> {
+    let text: String = (1..=3000).map(|n| format!("{n}\r")).collect();
+    let want = format!("\x1b[200~{text}\x1b[201~k");
+    let script = r#"#!/bin/sh
+stty raw -echo
+printf '\033]52;c;%s\007\033[?2004h' "$(seq 1 3000 | base64 | tr -d '\n')"
+head -c {length} > "{out}.new"
+mv "{out}.new" "{out}"
+"#;
+    let sshd = Sshd::new(&script.replace("{length}", &want.len().to_string()))?;
+    let boot = accept(without_card(&sshd, &sshd.seed, CLOSED))
+        .wait("ssh: session open")
+        .wait(REPORT)
+        .on(REPORT, keys("shift-insert k"));
+    let text = t.boot(&boot)?;
+    check(&text, &[r"ssh: session open\n", r"ssh: session closed\n"])?;
+    must(sshd.result() == want, "the whole text back, then the key")
+}
+
+/// A program that wants to know of clicks, the wheel and movement with a button held.
+pub(super) fn mouse(t: &mut Test<'_>) -> Result<()> {
+    let script = r#"#!/bin/sh
+stty -echo
+printf '\033[?1002h\033[?1006h'
+IFS= read -r line
+printf '%s\n' "$line" > "{out}"
+"#;
+    let sshd = Sshd::new(script)?;
+    let boot = accept(without_card(&sshd, &sshd.seed, CLOSED))
+        .with(&["-device", "usb-mouse,port=1.3"])
+        .wait("ssh: session open")
+        // QEMU puts movement that follows at once into the report of the button.
+        .on(REPORT, "mouse_button 1")
+        .on(
+            REPORT,
+            ["mouse_move 64 0", "mouse_button 0", "mouse_move 0 0 1"].join("\n"),
+        )
+        .on(REPORT, keys("ret"));
+    let text = t.boot(&boot)?;
+    check(&text, &[r"ssh: session open\n", r"ssh: session closed\n"])?;
+    let sent = sshd.result();
+    let numbers: Vec<u16> = sent
+        .split(|c: char| !c.is_ascii_digit())
+        .filter_map(|n| n.parse().ok())
+        .collect();
+    let [_, x, y, _, to, ..] = numbers[..] else {
+        return Err(format!("no reports: {sent:?}").into());
+    };
+    let want = format!("\x1b[<0;{x};{y}M\x1b[<32;{to};{y}M\x1b[<0;{to};{y}m\x1b[<64;{to};{y}M\n");
+    same("press, movement, release, wheel", &sent, &want)?;
+    must(to == x + 8, "64 pixels are 8 cells")
+}
+
+/// A double click on a word, wherever the pointer is, and a click with the middle button, which
+/// pastes the word.
+pub(super) fn mouse_select(t: &mut Test<'_>) -> Result<()> {
+    let script = r#"#!/bin/sh
+stty -echo
+yes "$(printf '%070d' 0)" | head -n 60
+IFS= read -r line
+printf '%s\n' "$line" > "{out}"
+"#;
+    let sshd = Sshd::new(script)?;
+    // 4 is the middle button here.
+    let clicks = [1, 0, 1, 0, 4, 0].map(|buttons| format!("mouse_button {buttons}"));
+    let boot = accept(without_card(&sshd, &sshd.seed, CLOSED))
+        .with(&["-device", "usb-mouse,port=1.3"])
+        .wait("ssh: session open")
+        .on(REPORT, clicks.join("\n"))
+        .on(REPORT, keys("ret"));
+    let text = t.boot(&boot)?;
+    check(&text, &[r"ssh: session open\n", r"ssh: session closed\n"])?;
+    let want = format!("{}\n", "0".repeat(70));
+    same("the word", &sshd.result(), &want)
+}
+
 /// Output from the host turns the screen on, and a key is sent as always then.
 pub(super) fn screen_off_host(t: &mut Test<'_>) -> Result<()> {
     let script = r#"#!/bin/sh

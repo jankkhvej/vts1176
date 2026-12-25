@@ -5,6 +5,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use std::format;
 
+use vts_core::mouseselect::{Place, Unit};
 use vts_core::screen::{self, Damage, Screen};
 use vts_core::{Attrs, Cell};
 
@@ -671,6 +672,40 @@ fn bracketed_paste_is_on_while_the_host_wants_it() {
     assert!(!s.bracketed_paste());
 }
 
+#[test]
+fn what_the_host_wants_of_the_mouse() {
+    use vts_core::mousereport::{Encoding, Tracking};
+    let mut s = engine(10, 2);
+    let modes = |s: &mut Alacritty, on: &str| {
+        s.feed(std::format!("\x1b[?{on}").as_bytes());
+        s.mouse_modes()
+    };
+    for (on, tracking) in [
+        ("0h", Tracking::Off),
+        ("1000h", Tracking::Clicks),
+        ("1002h", Tracking::Drag),
+        ("1003h", Tracking::All),
+        ("1003l", Tracking::Off),
+    ] {
+        assert_eq!(modes(&mut s, on).tracking, tracking, "{on}");
+    }
+    for (on, encoding) in [
+        ("0h", Encoding::Bytes),
+        ("1005h", Encoding::Utf8),
+        ("1006h", Encoding::Sgr),
+        ("1006l", Encoding::Bytes),
+    ] {
+        assert_eq!(modes(&mut s, on).encoding, encoding, "{on}");
+    }
+    assert!(!s.mouse_modes().wheel_keys);
+    assert!(modes(&mut s, "1049h").wheel_keys);
+    assert!(!modes(&mut s, "1007l").wheel_keys);
+    assert!(modes(&mut s, "1007h").wheel_keys);
+    assert!(!s.mouse_modes().app_cursor);
+    assert!(modes(&mut s, "1h").app_cursor);
+    assert!(!modes(&mut s, "1049l").wheel_keys);
+}
+
 /// It may stop before that, but gets on each time.
 fn to_update_end(s: &mut Alacritty, bytes: &[u8]) -> (usize, bool) {
     let mut used = 0;
@@ -804,4 +839,181 @@ fn text_that_wraps_on_the_last_line_is_damage() {
     s.feed(b"abcd");
     assert_eq!(text(&s), ["", "", "d  abc"]);
     assert_eq!(spans(&mut s), [(2, 0, 5)]);
+}
+
+fn place(col: u16, row: u16, right: bool) -> Place {
+    Place {
+        at: (col, row),
+        right,
+    }
+}
+
+/// Select from the left of one cell to the right of another.
+fn select(s: &mut Alacritty, unit: Unit, from: (u16, u16), to: (u16, u16)) -> Option<String> {
+    s.select(unit, place(from.0, from.1, false));
+    s.select_to(place(to.0, to.1, true));
+    s.selected_text()
+}
+
+#[test]
+fn selected_text() {
+    let mut s = engine(12, 4);
+    s.feed("one two  \r\nżółw a\u{301} 漢字\r\n(a (b) c)".as_bytes());
+    let mut take = |unit, from, to| select(&mut s, unit, from, to);
+    assert_eq!(take(Unit::Cells, (1, 0), (1, 0)).as_deref(), Some("n"));
+    let two = take(Unit::Cells, (4, 0), (3, 1));
+    assert_eq!(two.as_deref(), Some("two\nżółw"));
+    // Backwards: from the left of the w to the right of the first t.
+    let back = take(Unit::Cells, (5, 0), (3, 0));
+    assert_eq!(back.as_deref(), Some("t"));
+    assert_eq!(take(Unit::Words, (5, 0), (5, 0)).as_deref(), Some("two"));
+    let words = take(Unit::Words, (5, 0), (1, 1));
+    assert_eq!(words.as_deref(), Some("two\nżółw"));
+    let all = take(Unit::Words, (0, 2), (0, 2));
+    assert_eq!(all.as_deref(), Some("(a (b) c)"));
+    // Half of a wide character is all of it.
+    assert_eq!(take(Unit::Cells, (8, 1), (9, 1)).as_deref(), Some("漢字"));
+    // A line without its end.
+    let line = take(Unit::Lines, (3, 1), (3, 1));
+    assert_eq!(line.as_deref(), Some("żółw a\u{301} 漢字"));
+    assert_eq!(take(Unit::Lines, (0, 3), (0, 3)), None);
+    // Off the screen.
+    assert_eq!(take(Unit::Cells, (99, 99), (99, 99)), None);
+
+    // A click alone selects nothing.
+    s.select(Unit::Cells, place(1, 0, false));
+    assert_eq!(s.selected_text(), None);
+}
+
+/// Lines that go on in the next one are one.
+#[test]
+fn selected_text_that_wraps() {
+    let mut s = engine(5, 4);
+    s.feed("abcdefgh\r\nab漢字".as_bytes());
+    let line = select(&mut s, Unit::Lines, (1, 1), (1, 1));
+    assert_eq!(line.as_deref(), Some("abcdefgh"));
+    let word = select(&mut s, Unit::Words, (4, 0), (4, 0));
+    assert_eq!(word.as_deref(), Some("abcdefgh"));
+    // The cell before a wide character that had no room stands for it.
+    assert_eq!(text(&s), ["abcde", "fgh", "ab漢", "字"]);
+    let wide = select(&mut s, Unit::Cells, (0, 2), (4, 2));
+    assert_eq!(wide.as_deref(), Some("ab漢字"));
+}
+
+/// The cells that are drawn as selected, one string per row.
+fn marked(s: &mut Alacritty) -> Vec<String> {
+    s.take_damage(&mut |_| {});
+    let (cols, rows) = s.size();
+    let mark = |col, row| {
+        let cell = s.cell(col, row);
+        assert_ne!(cell.fg, cell.bg);
+        if cell.bg == s.background() { '.' } else { '#' }
+    };
+    let row = |row| (0..cols).map(|col| mark(col, row)).collect();
+    (0..rows).map(row).collect()
+}
+
+#[test]
+fn the_selection_is_drawn() {
+    let mut s = engine(6, 3);
+    s.feed("abcdef\r\na漢b\r\nc".as_bytes());
+    s.take_damage(&mut |_| {});
+    // The cursor's cell counts as changed each time.
+    let spans = |s: &mut Alacritty| {
+        let mut spans = spans(s);
+        assert_eq!(spans.remove(0), (2, 1, 1));
+        spans
+    };
+    assert_eq!(spans(&mut s), []);
+    s.select(Unit::Cells, place(4, 0, false));
+    assert_eq!(spans(&mut s), []);
+    s.select_to(place(1, 1, true));
+    // Both halves of the wide character.
+    assert_eq!(spans(&mut s), [(0, 4, 5), (1, 0, 2)]);
+    assert_eq!(marked(&mut s), ["....##", "###...", "......"]);
+    // Only the rows where it changes.
+    s.select_to(place(3, 1, true));
+    assert_eq!(spans(&mut s), [(1, 0, 2), (1, 0, 3)]);
+    s.select(Unit::Cells, place(0, 2, false));
+    assert_eq!(spans(&mut s), [(0, 4, 5), (1, 0, 3)]);
+    assert_eq!(marked(&mut s), ["......"; 3]);
+    // From the right half on.
+    select(&mut s, Unit::Cells, (2, 1), (3, 1));
+    assert_eq!(marked(&mut s), ["......", ".###..", "......"]);
+}
+
+#[test]
+fn the_selection_follows_its_text() {
+    let mut s = engine(6, 3);
+    s.feed(b"one\r\ntwo\r\nend");
+    select(&mut s, Unit::Words, (0, 1), (0, 1));
+    assert_eq!(marked(&mut s), ["......", "###...", "......"]);
+    s.feed(b"\r\n");
+    assert_eq!(marked(&mut s), ["###...", "......", "......"]);
+    s.feed(b"more\r\n");
+    assert_eq!(marked(&mut s), ["......"; 3]);
+    assert_eq!(s.selected_text().as_deref(), Some("two"));
+}
+
+#[test]
+fn the_selection_goes_when_its_text_changes() {
+    for (input, stays) in [
+        (&b"x"[..], false),
+        (b"\x1b[3;1Hx", true),
+        (b"\x1b[2;5Hx", false),
+        (b"\x1b[2;4H\xcc\x81", false),
+        (b"\x1b[@", false),
+        (b"\x1b[P", false),
+        (b"\x1b[X", false),
+        (b"\x1b[K", false),
+        (b"\x1b[J", false),
+        (b"\x1b#8", false),
+        (b"\x1b[?1049h", false),
+        (b"\x1bc", false),
+        // Over the end of the line before, a wide character that has no room there.
+        (b"\x1b[1;6H\xe6\xbc\xa2", false),
+        (b"\x1b[3;1H\x1b[K\x1b[31m", true),
+        (b"\x1b[1;1H", true),
+    ] {
+        let mut s = engine(6, 3);
+        s.feed(b"one\r\ntwo\r\nend\x1b[2;1H");
+        select(&mut s, Unit::Words, (0, 1), (0, 1));
+        s.feed(input);
+        assert_eq!(s.selected_text().is_some(), stays, "{input:?}");
+        let marks = marked(&mut s).concat().contains('#');
+        assert_eq!(marks, stays, "{input:?}");
+    }
+}
+
+/// OSC 52: whole texts only, no answer to a host that wants to read, and one buffer for all the
+/// names that xterm has.
+#[test]
+fn the_host_fills_the_clipboard() {
+    let mut s = engine(20, 2);
+    assert_eq!(s.take_copied(), None);
+    for name in ["c", "p", "s", ""] {
+        s.feed(std::format!("\x1b]52;{name};xbzFgsSHIGFiYwo=\x07").as_bytes());
+        assert_eq!(s.take_copied().as_deref(), Some("żłć abc\n"), "{name}");
+        assert_eq!(s.take_copied(), None);
+    }
+    s.feed(b"\x1b]52;c;\x1b\\");
+    assert_eq!(s.take_copied().as_deref(), Some(""));
+    // Not base64, not UTF-8, and a question.
+    for wrong in ["a", "%%%%", "/w==", "?"] {
+        s.feed(std::format!("\x1b]52;c;{wrong}\x07").as_bytes());
+        assert_eq!(s.take_copied(), None, "{wrong}");
+    }
+    let mut buf = [0; 100];
+    assert_eq!(s.take_reply(&mut buf), 0);
+
+    if cfg!(miri) {
+        return; // It would take minutes.
+    }
+    // "aaa" in base64.
+    let long = |groups| ["\x1b]52;c;", &"YWFh".repeat(groups), "\x07"].concat();
+    s.feed(long(21_845).as_bytes());
+    assert_eq!(s.take_copied().map(|t| t.len()), Some(65_535));
+    s.feed(long(22_000).as_bytes());
+    assert_eq!(s.take_copied(), None);
+    assert_eq!(s.cursor(), Some((0, 0)), "nothing of it is text");
 }

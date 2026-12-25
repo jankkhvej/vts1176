@@ -8,10 +8,15 @@ use alloc::sync::Arc;
 use core::fmt::Write;
 
 use vts_core::KeyEvent;
+use vts_core::Modifiers;
 use vts_core::idle::Idle;
-use vts_core::keyboard::{Autorepeat, KeyBytes, KeyEncoder, KeyModes, Layout, is_setup_key};
-use vts_core::layoutbar::{LayoutBar, Overlay};
-use vts_core::screen::Screen;
+use vts_core::keyboard::{
+    Autorepeat, KeyBytes, KeyEncoder, KeyModes, Layout, is_paste_key, is_setup_key,
+};
+use vts_core::layoutbar::LayoutBar;
+use vts_core::mouse::Pointer;
+use vts_core::mousereport::{Around, MouseModes, Reporter};
+use vts_core::mouseselect::{Action, Selector};
 use vts_core::selftest::{Part, SelfTest};
 use vts_core::settings::Settings;
 use vts_core::strings::Locale;
@@ -33,6 +38,8 @@ use crate::{console, mailbox, rng, timer};
 
 /// Key events handled per frame at most; the rest waits in the queue.
 const KEYS_PER_FRAME: usize = 16;
+/// The same for the mouse. Movement adds up while it waits.
+const MOUSE_PER_FRAME: usize = 16;
 
 /// What happened on the keyboard.
 #[derive(Default)]
@@ -40,6 +47,8 @@ pub(crate) struct Pressed {
     pub any: bool,
     /// The setup key. What was typed after it comes with the next call.
     pub setup: bool,
+    /// The paste key. As with the setup key.
+    pub paste: bool,
 }
 
 pub(crate) struct Input {
@@ -47,10 +56,15 @@ pub(crate) struct Input {
     host: Host,
     encoder: KeyEncoder,
     bar: LayoutBar,
+    pointer: Pointer,
+    reporter: Reporter,
+    selector: Selector,
+    /// The modifier keys that are held.
+    modifiers: Modifiers,
     repeat: Autorepeat,
     /// Ctrl+Shift+F3 is a setup key, too.
     setup_f3: bool,
-    /// `vts.keylog=on`: key usages go to the serial log. For tests; it
+    /// `vts.keylog=on`: key usages and the mouse go to the serial log. For tests; it
     /// shows everything that is typed.
     keylog: bool,
     pub presses: u32,
@@ -106,6 +120,10 @@ impl Input {
             host,
             encoder,
             bar: LayoutBar::default(),
+            pointer: Pointer::default(),
+            reporter: Reporter::default(),
+            selector: Selector::default(),
+            modifiers: Modifiers::default(),
             repeat: Autorepeat::default(),
             setup_f3: settings.setup_f3,
             keylog,
@@ -226,6 +244,14 @@ impl Input {
     pub(crate) fn paste(&mut self, text: &str, bracketed: bool) {
         if let Some(ssh) = self.network.ssh() {
             ssh.session.paste(text, bracketed);
+            self.network.wake();
+        }
+    }
+
+    /// Text from the clipboard (see `Session::paste_copied`).
+    pub(crate) fn paste_copied(&mut self, text: &str, bracketed: bool) {
+        if let Some(ssh) = self.network.ssh() {
+            ssh.session.paste_copied(text, bracketed);
             self.network.wake();
         }
     }
@@ -404,12 +430,14 @@ impl Input {
                 let _ = log_key(&mut line, &ev);
                 let _ = log.write_str(line.as_str());
             }
+            self.modifiers = ev.modifiers;
             if !idle.key(&ev, now) {
                 continue;
             }
             self.repeat.on_event(&ev, now);
             if ev.pressed {
                 pressed.any = true;
+                self.pointer.hide();
                 self.presses = self.presses.wrapping_add(1);
             }
             // The encoder sees the setup key, too: Ctrl+Shift+F3 is not Ctrl+Shift.
@@ -417,6 +445,11 @@ impl Input {
             if is_setup_key(&ev, self.setup_f3) {
                 self.repeat.stop();
                 pressed.setup = true;
+                break;
+            }
+            if is_paste_key(&ev) {
+                self.repeat.stop();
+                pressed.paste = true;
                 break;
             }
             if !bytes.is_empty() {
@@ -444,9 +477,66 @@ impl Input {
         pressed
     }
 
-    /// The screen with what a layout switch shows over it.
-    pub(crate) fn over<'a>(&'a mut self, screen: &'a mut dyn Screen) -> Overlay<'a> {
-        self.bar.over(screen)
+    /// What the mouse has done: the pointer follows, and the host is told what it wants to
+    /// know. `ours`: something of the terminal's own is on the screen. What the rest means for the
+    /// selection goes to `act`.
+    pub(crate) fn mouse(
+        &mut self,
+        modes: MouseModes,
+        ours: bool,
+        idle: &mut Idle,
+        log: &mut impl Write,
+        act: &mut dyn FnMut(Action),
+    ) {
+        let now = timer::now();
+        let modifiers = self.encoder.host_modifiers(self.modifiers);
+        if self.host.mice() == 0 {
+            self.pointer.hide();
+        }
+        for _ in 0..MOUSE_PER_FRAME {
+            let Some(ev) = self.host.mouse() else {
+                break;
+            };
+            if self.keylog {
+                let mut line = Line::new();
+                let _ = write!(
+                    line,
+                    "mouse: buttons {:#04x}, by {} {}, wheel {}\r\n",
+                    ev.buttons, ev.dx, ev.dy, ev.wheel
+                );
+                let _ = log.write_str(line.as_str());
+            }
+            if idle.mouse(&ev, now) {
+                self.pointer.moved(&ev);
+                let around = Around {
+                    at: self.pointer.at(),
+                    modifiers,
+                    modes,
+                    ours,
+                    room: self.room_for_answers(),
+                };
+                let mut reporter = self.reporter;
+                reporter.event(&ev, around, &mut |bytes| self.send_to_host(bytes));
+                self.reporter = reporter;
+                if !ours {
+                    self.selector
+                        .event(self.reporter.ours(), self.pointer.place(), now, act);
+                }
+            }
+        }
+        if ours {
+            self.selector.stop(self.reporter.ours());
+        }
+    }
+
+    /// The screen has another size, or its cells.
+    pub(crate) fn resize_pointer(&mut self, size: (u16, u16), cell_px: (u16, u16)) {
+        self.pointer.resize(size, cell_px);
+    }
+
+    /// What is drawn over the screen: the pointer, and above it what a layout switch shows.
+    pub(crate) fn overlays(&mut self) -> (&mut Pointer, &mut LayoutBar) {
+        (&mut self.pointer, &mut self.bar)
     }
 
     /// What the self-test wants to know. A device that is not there may still come.
@@ -468,6 +558,10 @@ impl Input {
 
     pub(crate) fn keyboards(&self) -> usize {
         self.host.keyboards()
+    }
+
+    pub(crate) fn mice(&self) -> usize {
+        self.host.mice()
     }
 
     pub(crate) fn dropped_keys(&self) -> u32 {
@@ -503,6 +597,8 @@ impl Input {
                 match role {
                     Role::Hub { ports } => write!(l, "hub with {ports} ports\r\n"),
                     Role::Keyboard => write!(l, "keyboard\r\n"),
+                    Role::Mouse => write!(l, "mouse\r\n"),
+                    Role::KeyboardAndMouse => write!(l, "keyboard and mouse\r\n"),
                     Role::Network => write!(l, "network adapter\r\n"),
                     Role::Unused => write!(l, "no driver\r\n"),
                 }
