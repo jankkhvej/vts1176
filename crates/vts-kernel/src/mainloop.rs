@@ -39,6 +39,7 @@ use vts_core::hold::Hold;
 use vts_core::idle::Idle;
 use vts_core::keyboard::KeyModes;
 use vts_core::mousereport::MouseModes;
+use vts_core::mouseselect::Action;
 use vts_core::render::{self, Fonts, GLYPH_SLOTS, Glyph, Renderer, Rotation};
 use vts_core::screen::Screen;
 use vts_core::selftest::SelfTest;
@@ -637,8 +638,23 @@ impl<'a> MainLoop<'a> {
         } else {
             MouseModes::default()
         };
-        self.input
-            .mouse(mouse_modes, in_menu, &mut self.idle, &mut self.serial);
+        let mut paste = pressed.paste;
+        self.input.mouse(
+            mouse_modes,
+            in_menu,
+            &mut self.idle,
+            &mut self.serial,
+            &mut |action| match action {
+                Action::Start(unit, place) => self.screen.select(unit, place),
+                Action::To(place) => self.screen.select_to(place),
+                Action::Copy => {
+                    if let Some(text) = self.screen.selected_text() {
+                        self.clipboard = text;
+                    }
+                }
+                Action::Paste => paste = true,
+            },
+        );
         if in_menu {
             self.typed.give(|key| self.setup.typed(key));
             if pressed.setup {
@@ -647,7 +663,7 @@ impl<'a> MainLoop<'a> {
             }
         } else if self.session {
             self.typed.give(|key| self.input.send_to_host(key));
-            if pressed.paste {
+            if paste {
                 self.input
                     .paste_copied(&self.clipboard, self.screen.bracketed_paste());
             }

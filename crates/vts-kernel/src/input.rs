@@ -16,6 +16,7 @@ use vts_core::keyboard::{
 use vts_core::layoutbar::LayoutBar;
 use vts_core::mouse::Pointer;
 use vts_core::mousereport::{Around, MouseModes, Reporter};
+use vts_core::mouseselect::{Action, Selector};
 use vts_core::selftest::{Part, SelfTest};
 use vts_core::settings::Settings;
 use vts_core::strings::Locale;
@@ -57,6 +58,7 @@ pub(crate) struct Input {
     bar: LayoutBar,
     pointer: Pointer,
     reporter: Reporter,
+    selector: Selector,
     /// The modifier keys that are held.
     modifiers: Modifiers,
     repeat: Autorepeat,
@@ -120,6 +122,7 @@ impl Input {
             bar: LayoutBar::default(),
             pointer: Pointer::default(),
             reporter: Reporter::default(),
+            selector: Selector::default(),
             modifiers: Modifiers::default(),
             repeat: Autorepeat::default(),
             setup_f3: settings.setup_f3,
@@ -475,13 +478,15 @@ impl Input {
     }
 
     /// What the mouse has done: the pointer follows, and the host is told what it wants to
-    /// know. `ours`: something of the terminal's own is on the screen.
+    /// know. `ours`: something of the terminal's own is on the screen. What the rest means for the
+    /// selection goes to `act`.
     pub(crate) fn mouse(
         &mut self,
         modes: MouseModes,
         ours: bool,
         idle: &mut Idle,
         log: &mut impl Write,
+        act: &mut dyn FnMut(Action),
     ) {
         let now = timer::now();
         let modifiers = self.encoder.host_modifiers(self.modifiers);
@@ -513,7 +518,14 @@ impl Input {
                 let mut reporter = self.reporter;
                 reporter.event(&ev, around, &mut |bytes| self.send_to_host(bytes));
                 self.reporter = reporter;
+                if !ours {
+                    self.selector
+                        .event(self.reporter.ours(), self.pointer.place(), now, act);
+                }
             }
+        }
+        if ours {
+            self.selector.stop(self.reporter.ours());
         }
     }
 

@@ -482,6 +482,29 @@ printf '%s\n' "$line" > "{out}"
     must(to == x + 8, "64 pixels are 8 cells")
 }
 
+/// A double click on a word, wherever the pointer is, and a click with the middle button, which
+/// pastes the word.
+pub(super) fn mouse_select(t: &mut Test<'_>) -> Result<()> {
+    let script = r#"#!/bin/sh
+stty -echo
+yes "$(printf '%070d' 0)" | head -n 60
+IFS= read -r line
+printf '%s\n' "$line" > "{out}"
+"#;
+    let sshd = Sshd::new(script)?;
+    // 4 is the middle button here.
+    let clicks = [1, 0, 1, 0, 4, 0].map(|buttons| format!("mouse_button {buttons}"));
+    let boot = accept(without_card(&sshd, &sshd.seed, CLOSED))
+        .with(&["-device", "usb-mouse,port=1.3"])
+        .wait("ssh: session open")
+        .on(REPORT, clicks.join("\n"))
+        .on(REPORT, keys("ret"));
+    let text = t.boot(&boot)?;
+    check(&text, &[r"ssh: session open\n", r"ssh: session closed\n"])?;
+    let want = format!("{}\n", "0".repeat(70));
+    same("the word", &sshd.result(), &want)
+}
+
 /// Output from the host turns the screen on, and a key is sent as always then.
 pub(super) fn screen_off_host(t: &mut Test<'_>) -> Result<()> {
     let script = r#"#!/bin/sh

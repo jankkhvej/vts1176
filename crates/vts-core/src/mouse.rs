@@ -5,6 +5,7 @@
 //! [`Pointed`] gives the renderer the screen's cells with the pointer's in its place.
 
 use crate::keyboard::KeyModes;
+use crate::mouseselect::Place;
 use crate::screen::{Damage, Screen};
 use crate::{Cell, CursorStyle, Rgb};
 
@@ -81,6 +82,15 @@ impl Pointer {
         (cell(self.x, self.cell_px.0), cell(self.y, self.cell_px.1))
     }
 
+    /// The place under the pointer for a selection.
+    pub fn place(&self) -> Place {
+        let width = u32::from(self.cell_px.0.max(1));
+        Place {
+            at: self.at(),
+            right: self.x % width >= width / 2,
+        }
+    }
+
     fn cell(&self) -> Option<(u16, u16)> {
         self.shown.then(|| self.at())
     }
@@ -100,16 +110,6 @@ pub struct Pointed<'a> {
     screen: &'a mut dyn Screen,
 }
 
-fn inverse(cell: Cell) -> Cell {
-    // A cell of one colour (hidden text) would not show it.
-    let (fg, bg) = if cell.fg == cell.bg {
-        (cell.fg, cell.bg.inverse())
-    } else {
-        (cell.bg, cell.fg)
-    };
-    Cell { fg, bg, ..cell }
-}
-
 impl Screen for Pointed<'_> {
     fn feed(&mut self, bytes: &[u8]) {
         self.screen.feed(bytes);
@@ -126,7 +126,7 @@ impl Screen for Pointed<'_> {
     fn cell(&self, col: u16, row: u16) -> Cell {
         let cell = self.screen.cell(col, row);
         if self.pointer.cell() == Some((col, row)) {
-            inverse(cell)
+            cell.inverse()
         } else {
             cell
         }
@@ -139,7 +139,7 @@ impl Screen for Pointed<'_> {
             && let Some(i) = at.checked_sub(col)
             && let Some(cell) = out.get_mut(usize::from(i))
         {
-            *cell = inverse(*cell);
+            *cell = cell.inverse();
         }
     }
 
@@ -268,6 +268,12 @@ mod tests {
         assert_eq!(p.at(), (0, 0));
         p.moved(&by(1, 1));
         assert_eq!(p.at(), (1, 1));
+        let place = |right| Place { at: (1, 1), right };
+        assert_eq!(p.place(), place(false));
+        p.moved(&by(3, 0));
+        assert_eq!(p.place(), place(false));
+        p.moved(&by(1, 0));
+        assert_eq!(p.place(), place(true));
         p.moved(&by(i16::MAX, i16::MAX));
         assert_eq!(p.at(), (9, 3));
         // A smaller screen, and a larger font.
@@ -331,11 +337,11 @@ mod tests {
     #[test]
     fn it_shows_on_a_cell_of_one_colour() {
         let grey = Rgb { r: 9, g: 9, b: 9 };
-        let cell = inverse(Cell {
+        let cell = Cell {
             fg: grey,
             bg: grey,
             ..Cell::default()
-        });
-        assert_ne!(cell.bg, grey);
+        };
+        assert_ne!(cell.inverse().bg, grey);
     }
 }

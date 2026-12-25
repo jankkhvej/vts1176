@@ -7,6 +7,7 @@
 //!
 //! `VTS_SESSIONS=100000 cargo test --release -p vts-term --test random_input` runs more.
 
+use vts_core::mouseselect::{Place, Unit};
 use vts_core::screen::{Damage, Screen};
 use vts_core::{Cell, CursorShape, CursorStyle};
 use vts_term::{Alacritty, REPLY_LIMIT};
@@ -225,6 +226,7 @@ struct Seen {
     partial: usize,
     held: usize,
     bells: usize,
+    selected: usize,
 }
 
 fn session(seed: u64, seen: &mut Seen) {
@@ -271,6 +273,8 @@ fn session(seed: u64, seen: &mut Seen) {
                 );
             }
         }
+        // What is drawn as selected is what it was then.
+        whole.take_damage(&mut |_| {});
         assert!(
             now == picture(&whole),
             "input in pieces gives another screen"
@@ -282,6 +286,9 @@ fn session(seed: u64, seen: &mut Seen) {
         assert_eq!(split.is_updating(), whole.is_updating());
         assert_eq!(split.scrollback_lines(), whole.scrollback_lines());
         assert_eq!(split.dropped_replies(), whole.dropped_replies());
+        let selected = split.selected_text();
+        assert_eq!(selected, whole.selected_text());
+        seen.selected += usize::from(selected.is_some());
         let bell = split.take_bell();
         assert_eq!(bell, whole.take_bell());
         seen.bells += usize::from(bell);
@@ -323,6 +330,19 @@ fn session(seed: u64, seen: &mut Seen) {
             }
             _ => {}
         }
+        if r.one_in(2) {
+            // Also a place that is not on the screen.
+            let mut place = || Place {
+                at: (r.below(45) as u16, r.below(25) as u16),
+                right: r.one_in(2),
+            };
+            let (from, to) = (place(), place());
+            let unit = r.of(&[Unit::Cells, Unit::Words, Unit::Lines]);
+            for s in [&mut whole, &mut split] {
+                s.select(unit, from);
+                s.select_to(to);
+            }
+        }
     }
 }
 
@@ -346,6 +366,7 @@ fn random_sessions() {
         seen.partial,
         seen.held * 10,
         seen.bells,
+        seen.selected * 2,
     ];
     // A few sessions alone say little.
     let few = count < 1000;
