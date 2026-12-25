@@ -9,7 +9,9 @@ use core::fmt::Write;
 
 use vts_core::KeyEvent;
 use vts_core::idle::Idle;
-use vts_core::keyboard::{Autorepeat, KeyBytes, KeyEncoder, KeyModes, Layout, is_setup_key};
+use vts_core::keyboard::{
+    Autorepeat, KeyBytes, KeyEncoder, KeyModes, Layout, is_paste_key, is_setup_key,
+};
 use vts_core::layoutbar::{LayoutBar, Overlay};
 use vts_core::screen::Screen;
 use vts_core::selftest::{Part, SelfTest};
@@ -40,6 +42,8 @@ pub(crate) struct Pressed {
     pub any: bool,
     /// The setup key. What was typed after it comes with the next call.
     pub setup: bool,
+    /// The paste key. As with the setup key.
+    pub paste: bool,
 }
 
 pub(crate) struct Input {
@@ -226,6 +230,14 @@ impl Input {
     pub(crate) fn paste(&mut self, text: &str, bracketed: bool) {
         if let Some(ssh) = self.network.ssh() {
             ssh.session.paste(text, bracketed);
+            self.network.wake();
+        }
+    }
+
+    /// Text from the clipboard (see `Session::paste_copied`).
+    pub(crate) fn paste_copied(&mut self, text: &str, bracketed: bool) {
+        if let Some(ssh) = self.network.ssh() {
+            ssh.session.paste_copied(text, bracketed);
             self.network.wake();
         }
     }
@@ -417,6 +429,11 @@ impl Input {
             if is_setup_key(&ev, self.setup_f3) {
                 self.repeat.stop();
                 pressed.setup = true;
+                break;
+            }
+            if is_paste_key(&ev) {
+                self.repeat.stop();
+                pressed.paste = true;
                 break;
             }
             if !bytes.is_empty() {

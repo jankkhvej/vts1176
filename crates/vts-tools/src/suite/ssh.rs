@@ -427,6 +427,27 @@ echo "$line" >> "{out}"
     )
 }
 
+/// The host puts a text into the clipboard that is far longer than the queue for keys, and
+/// Shift+Insert gives it back, with the marks of a paste around it.
+pub(super) fn clipboard(t: &mut Test<'_>) -> Result<()> {
+    let text: String = (1..=3000).map(|n| format!("{n}\r")).collect();
+    let want = format!("\x1b[200~{text}\x1b[201~k");
+    let script = r#"#!/bin/sh
+stty raw -echo
+printf '\033]52;c;%s\007\033[?2004h' "$(seq 1 3000 | base64 | tr -d '\n')"
+head -c {length} > "{out}.new"
+mv "{out}.new" "{out}"
+"#;
+    let sshd = Sshd::new(&script.replace("{length}", &want.len().to_string()))?;
+    let boot = accept(without_card(&sshd, &sshd.seed, CLOSED))
+        .wait("ssh: session open")
+        .wait(REPORT)
+        .on(REPORT, keys("shift-insert k"));
+    let text = t.boot(&boot)?;
+    check(&text, &[r"ssh: session open\n", r"ssh: session closed\n"])?;
+    must(sshd.result() == want, "the whole text back, then the key")
+}
+
 /// Output from the host turns the screen on, and a key is sent as always then.
 pub(super) fn screen_off_host(t: &mut Test<'_>) -> Result<()> {
     let script = r#"#!/bin/sh

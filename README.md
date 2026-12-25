@@ -71,9 +71,12 @@ compare: with the pinned tools, the same source gives the same file.
 If the picture is turned or too small, change rotation, font or display mode in the menu. If there
 is no picture at all, the boot log on the serial console helps (see [Building](#building)).
 
-Limits of this version: one host, no mouse, no clipboard, characters of Latin, Greek and Cyrillic
+Limits of this version: one host, no mouse, characters of Latin, Greek and Cyrillic
 only. The settings and the SSH key are on the card, so whoever has the card has them; give the key
 a passphrase.
+
+Shift+Insert pastes what a program on the host has put into the terminal's clipboard with OSC 52, as
+tmux and Neovim can. Hosts cannot read the clipboard.
 
 Programs can use direct colours (the screen shows them with 16 bits per pixel). `TERM` is
 `xterm-256color` and does not say so; the terminal sends `COLORTERM=truecolor` for that. Current

@@ -32,6 +32,11 @@
 // newer clippy versions flag upstream code.
 #![cfg_attr(not(feature = "std"), no_std)]
 
+// Added for VTS1176, for `osc_long`.
+#[cfg(not(feature = "std"))]
+extern crate alloc;
+#[cfg(not(feature = "std"))]
+use alloc::vec::Vec;
 use core::mem::MaybeUninit;
 use core::str;
 
@@ -47,6 +52,9 @@ pub use params::{Params, ParamsIter};
 const MAX_INTERMEDIATES: usize = 2;
 const MAX_OSC_PARAMS: usize = 16;
 const MAX_OSC_RAW: usize = 1024;
+/// Added for VTS1176: OSC 52 (clipboard) may be longer, up to this: 64 KB of text in base64.
+/// A longer one is dropped whole, because a text that is cut is worse than none.
+pub const MAX_OSC_CLIPBOARD: usize = (64 * 1024usize).div_ceil(3) * 4 + 16;
 
 /// Parser for raw _VTE_ protocol which delegates actions to a [`Perform`]
 ///
@@ -63,6 +71,12 @@ pub struct Parser<const OSC_RAW_BUF_SIZE: usize = MAX_OSC_RAW> {
     param: u16,
     #[cfg(not(feature = "std"))]
     osc_raw: ArrayVec<u8, OSC_RAW_BUF_SIZE>,
+    /// Added for VTS1176: all of an OSC 52 that did not fit into `osc_raw`; empty otherwise.
+    #[cfg(not(feature = "std"))]
+    osc_long: Vec<u8>,
+    /// Added for VTS1176: the sequence was longer than `osc_long` may be.
+    #[cfg(not(feature = "std"))]
+    osc_too_long: bool,
     #[cfg(feature = "std")]
     osc_raw: Vec<u8>,
     osc_params: [(usize, usize); MAX_OSC_PARAMS],
@@ -427,7 +441,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
             0x3B => {
                 #[cfg(not(feature = "std"))]
                 {
-                    if self.osc_raw.is_full() {
+                    if self.osc_raw.is_full() && !self.is_osc_long() {
                         return;
                     }
                 }
@@ -522,7 +536,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
     /// Add OSC param separator.
     #[inline]
     fn action_osc_put_param(&mut self) {
-        let idx = self.osc_raw.len();
+        let idx = self.osc_bytes().len();
 
         let param_idx = self.osc_num_params;
         match param_idx {
@@ -548,15 +562,61 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
         #[cfg(not(feature = "std"))]
         {
             if self.osc_raw.is_full() {
-                return;
+                return self.osc_put_long(byte);
             }
         }
         self.osc_raw.push(byte);
     }
 
+    /// Added for VTS1176: what the sequence has so far.
+    #[inline]
+    fn osc_bytes(&self) -> &[u8] {
+        #[cfg(not(feature = "std"))]
+        if !self.osc_long.is_empty() {
+            return &self.osc_long;
+        }
+        &self.osc_raw
+    }
+
+    /// Added for VTS1176: the sequence may go on behind `osc_raw`.
+    #[cfg(not(feature = "std"))]
+    fn is_osc_long(&self) -> bool {
+        // The separators are not in `osc_raw`.
+        self.osc_num_params > 0 && self.osc_params[0] == (0, 2) && self.osc_raw.starts_with(b"52")
+    }
+
+    /// Added for VTS1176: one more byte when `osc_raw` is full.
+    #[cfg(not(feature = "std"))]
+    #[cold]
+    fn osc_put_long(&mut self, byte: u8) {
+        if !self.is_osc_long() || self.osc_too_long {
+            return;
+        }
+        if self.osc_long.is_empty() {
+            self.osc_long.extend_from_slice(&self.osc_raw);
+        }
+        if self.osc_long.len() < MAX_OSC_CLIPBOARD {
+            self.osc_long.push(byte);
+        } else {
+            self.osc_too_long = true;
+            self.osc_long = Vec::new();
+        }
+    }
+
     fn osc_end<P: Perform>(&mut self, performer: &mut P, byte: u8) {
+        #[cfg(not(feature = "std"))]
+        if core::mem::take(&mut self.osc_too_long) {
+            self.osc_raw.clear();
+            self.osc_num_params = 0;
+            return;
+        }
         self.action_osc_put_param();
         self.osc_dispatch(performer, byte);
+        #[cfg(not(feature = "std"))]
+        {
+            // The memory goes, too.
+            self.osc_long = Vec::new();
+        }
         self.osc_raw.clear();
         self.osc_num_params = 0;
     }
@@ -582,7 +642,7 @@ impl<const OSC_RAW_BUF_SIZE: usize> Parser<OSC_RAW_BUF_SIZE> {
 
         for (i, slice) in slices.iter_mut().enumerate().take(self.osc_num_params) {
             let indices = self.osc_params[i];
-            *slice = MaybeUninit::new(&self.osc_raw[indices.0..indices.1]);
+            *slice = MaybeUninit::new(&self.osc_bytes()[indices.0..indices.1]);
         }
 
         // SAFETY: the loop above has written the first `osc_num_params` slices (more than
@@ -1035,7 +1095,8 @@ mod tests {
     #[test]
     fn exceed_max_buffer_size() {
         const NUM_BYTES: usize = MAX_OSC_RAW + 100;
-        const INPUT_START: &[u8] = b"\x1b]52;s";
+        // Modified for VTS1176: 2 instead of 52, which may be longer.
+        const INPUT_START: &[u8] = b"\x1b]2;s";
         const INPUT_END: &[u8] = b"\x07";
 
         let mut dispatcher = Dispatcher::default();
@@ -1054,7 +1115,7 @@ mod tests {
         match &dispatcher.dispatched[0] {
             Sequence::Osc(params, _) => {
                 assert_eq!(params.len(), 2);
-                assert_eq!(params[0], b"52");
+                assert_eq!(params[0], b"2");
 
                 #[cfg(feature = "std")]
                 assert_eq!(params[1].len(), NUM_BYTES + INPUT_END.len());
@@ -1063,6 +1124,64 @@ mod tests {
                 assert_eq!(params[1].len(), MAX_OSC_RAW - params[0].len());
             },
             _ => panic!("expected osc sequence"),
+        }
+    }
+
+    /// Added for VTS1176.
+    #[test]
+    #[cfg(not(feature = "std"))]
+    fn long_clipboard_sequences_are_whole_or_dropped() {
+        let head = b"52c".len();
+        // Miri is slow, and there is no unsafe code that depends on the length.
+        let most = if cfg!(miri) { 3 } else { usize::MAX };
+        for (len, there) in [
+            (MAX_OSC_RAW - head - 1, true),
+            (MAX_OSC_RAW - head, true),
+            (MAX_OSC_RAW - head + 1, true),
+            (MAX_OSC_CLIPBOARD - head, true),
+            (MAX_OSC_CLIPBOARD - head + 1, false),
+            (2 * MAX_OSC_CLIPBOARD, false),
+        ]
+        .into_iter()
+        .take(most)
+        {
+            let mut dispatcher = Dispatcher::default();
+            let mut parser = Parser::new();
+            parser.advance(&mut dispatcher, b"\x1b]52;c;");
+            for part in vec![b'a'; len].chunks(1000) {
+                parser.advance(&mut dispatcher, part);
+            }
+            // The next sequence is as always.
+            parser.advance(&mut dispatcher, b"\x07\x1b]2;x\x07");
+            let got: Vec<_> = dispatcher
+                .dispatched
+                .iter()
+                .map(|s| match s {
+                    Sequence::Osc(params, _) => params.iter().map(Vec::len).collect::<Vec<_>>(),
+                    _ => panic!("expected osc sequence"),
+                })
+                .collect();
+            let want = if there { vec![vec![2, 1, len], vec![1, 1]] } else { vec![vec![1, 1]] };
+            assert_eq!(got, want, "{len}");
+            assert_eq!(parser.osc_long.capacity(), 0);
+        }
+    }
+
+    /// Added for VTS1176.
+    #[test]
+    #[cfg(not(feature = "std"))]
+    fn separators_in_a_long_clipboard_sequence() {
+        let mut dispatcher = Dispatcher::default();
+        let mut parser = Parser::new();
+        parser.advance(&mut dispatcher, b"\x1b]52;c;");
+        parser.advance(&mut dispatcher, &[b'a'; 2 * MAX_OSC_RAW]);
+        parser.advance(&mut dispatcher, b";bb\x07");
+        match &dispatcher.dispatched[..] {
+            [Sequence::Osc(params, _)] => {
+                let lengths: Vec<_> = params.iter().map(Vec::len).collect();
+                assert_eq!(lengths, [2, 1, 2 * MAX_OSC_RAW, 2]);
+            },
+            _ => panic!("expected one osc sequence"),
         }
     }
 
@@ -1350,7 +1469,8 @@ mod tests {
     fn exceed_fixed_osc_buffer_size() {
         const OSC_BUFFER_SIZE: usize = 32;
         const NUM_BYTES: usize = OSC_BUFFER_SIZE + 100;
-        const INPUT_START: &[u8] = b"\x1b]52;";
+        // Modified for VTS1176: 2 instead of 52, which may be longer.
+        const INPUT_START: &[u8] = b"\x1b]2;";
         const INPUT_END: &[u8] = b"\x07";
 
         let mut dispatcher = Dispatcher::default();
@@ -1369,7 +1489,7 @@ mod tests {
         match &dispatcher.dispatched[0] {
             Sequence::Osc(params, _) => {
                 assert_eq!(params.len(), 2);
-                assert_eq!(params[0], b"52");
+                assert_eq!(params[0], b"2");
                 assert_eq!(params[1].len(), OSC_BUFFER_SIZE - params[0].len());
                 for item in params[1].iter() {
                     assert_eq!(*item, b'a');

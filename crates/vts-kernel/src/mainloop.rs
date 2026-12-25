@@ -480,6 +480,8 @@ struct MainLoop<'a> {
     input: Box<Input>,
     /// Bytes from the keyboard on their way to the host.
     typed: Typed,
+    /// What Shift+Insert pastes. The host can put a text there, 64 KB at most.
+    clipboard: String,
     files: Option<Files>,
     setup: Box<Setup>,
     two_pages: bool,
@@ -558,6 +560,7 @@ impl<'a> MainLoop<'a> {
             heap_limit: heap::stats().map_or(usize::MAX, |s| memory::heap_limit(s.size)),
             input,
             typed: Typed::new(),
+            clipboard: String::new(),
             files: from.files,
             setup: from.setup,
             two_pages: from.two_pages,
@@ -635,6 +638,10 @@ impl<'a> MainLoop<'a> {
             }
         } else if self.session {
             self.typed.give(|key| self.input.send_to_host(key));
+            if pressed.paste {
+                self.input
+                    .paste_copied(&self.clipboard, self.screen.bracketed_paste());
+            }
         } else if pressed.any && !pressed.setup && self.key_test.is_none() {
             if self.demo.part != Part::Typing {
                 self.demo.part = Part::Typing;
@@ -784,6 +791,9 @@ impl<'a> MainLoop<'a> {
             self.demo_lines(start, end);
         } else {
             self.win.waits += 1;
+        }
+        if let Some(text) = self.screen.take_copied() {
+            self.clipboard = text;
         }
         if self.screen.take_bell() {
             self.bell.ring(timer::now());

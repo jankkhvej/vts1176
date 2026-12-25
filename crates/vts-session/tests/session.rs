@@ -123,7 +123,8 @@ impl User {
             self.server.out.drain(..n);
             let text = self.session.text().to_vec();
             self.session.consume_text(text.len());
-            self.screen += std::str::from_utf8(&text).unwrap();
+            // A packet can end inside a character.
+            self.screen += &String::from_utf8_lossy(&text);
             self.log += &self.session.take_log();
             moved |= !output.is_empty() || n > 0 || !text.is_empty();
             if !self.late
@@ -847,6 +848,35 @@ fn text_that_the_terminal_types() {
     assert_eq!(user.server.typed.len(), 19 + 13);
 }
 
+/// Far more than the queue for keys holds. Keys before and after it stay in their order.
+#[test]
+fn a_long_text_from_the_clipboard() {
+    let mut user = at_the_shell();
+    let text = "0123456789żółć\n".repeat(3000);
+    user.session.typed(b"a");
+    assert!(user.session.paste_copied(&text, true));
+    // One at a time.
+    assert!(!user.session.paste_copied("x", true));
+    user.session.typed(b"b");
+    user.run();
+    let want = format!("a\x1b[200~{}\x1b[201~b", text.replace('\n', "\r"));
+    assert!(user.server.typed == want.as_bytes());
+    assert!(!user.session.paste_copied("", true));
+    assert!(user.session.paste_copied("x", false));
+    user.run();
+    assert!(user.server.typed.ends_with(b"\x1b[201~bx"));
+}
+
+/// Ctrl+C before anything has gone out: only the marks are left, and the key.
+#[test]
+fn a_paste_that_is_stopped() {
+    let mut user = at_the_shell();
+    assert!(user.session.paste_copied("rm -r x\n", true));
+    user.session.typed(b"\x03");
+    user.run();
+    assert_eq!(user.server.typed, b"\x1b[200~\x1b[201~\x03");
+}
+
 #[test]
 fn it_types_nothing_where_something_is_asked() {
     let mut user = User::new(Locale::EnUs, None);
@@ -855,6 +885,7 @@ fn it_types_nothing_where_something_is_asked() {
         user.run();
         assert!(!user.session.is_open());
         assert!(!user.session.paste("y", false));
+        assert!(!user.session.paste_copied("y", false));
         user.types(answer);
     }
     user.sees("$ ");

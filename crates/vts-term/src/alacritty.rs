@@ -1,6 +1,7 @@
 //! The `alacritty_terminal` fork behind [`Screen`].
 
 use alloc::rc::Rc;
+use alloc::string::String;
 use core::cell::RefCell;
 use core::time::Duration;
 
@@ -9,7 +10,7 @@ use vts_alacritty::grid::Dimensions;
 use vts_alacritty::index::{Column, Line};
 use vts_alacritty::term::cell::Flags;
 use vts_alacritty::term::color::Colors;
-use vts_alacritty::term::{self, Config, Term, TermDamage, TermMode};
+use vts_alacritty::term::{self, Config, Osc52, Term, TermDamage, TermMode};
 use vts_alacritty::vte::ansi::{self, NamedColor, Processor, Timeout};
 use vts_core::keyboard::KeyModes;
 use vts_core::screen::{self, Color, Damage, Screen, Style, Theme};
@@ -39,6 +40,8 @@ struct Shared {
     /// For hosts that ask for a colour.
     theme: Theme,
     bell: bool,
+    /// What the host has put into the clipboard (OSC 52).
+    copied: Option<String>,
 }
 
 struct Listener(Rc<RefCell<Shared>>);
@@ -72,7 +75,9 @@ impl EventListener for Listener {
                 s.replies.push(text.as_bytes());
             }
             Event::Bell => s.bell = true,
-            // Title, clipboard and the rest are not used yet.
+            // There is one buffer for the clipboard and the selections of X11.
+            Event::ClipboardStore(_, text) => s.copied = Some(text),
+            // The title and the rest are not used yet.
             _ => {}
         }
     }
@@ -120,6 +125,9 @@ fn clamp_size(cols: u16, rows: u16) -> (u16, u16) {
 fn config(cursor: CursorStyle) -> Config {
     Config {
         scrolling_history: SCROLLBACK,
+        // A host can fill the clipboard. It cannot read it, because what is there may come from
+        // elsewhere.
+        osc52: Osc52::OnlyCopy,
         default_cursor_style: ansi::CursorStyle {
             shape: match cursor.shape {
                 CursorShape::Block => ansi::CursorShape::Block,
@@ -162,6 +170,11 @@ impl Alacritty {
     /// Has the host sent a bell since the last call?
     pub fn take_bell(&mut self) -> bool {
         core::mem::take(&mut self.shared.borrow_mut().bell)
+    }
+
+    /// What the host has put into the clipboard since the last call. An empty text empties it.
+    pub fn take_copied(&mut self) -> Option<String> {
+        self.shared.borrow_mut().copied.take()
     }
 
     /// The size of a cell in pixels has changed (another font).
