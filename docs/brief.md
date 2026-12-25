@@ -565,6 +565,10 @@ The MVP is done when a cold boot lands in an SSH session on a host from `termina
      - Events have their own short queue. Movement adds up in its last place, so a mouse can fill neither this queue nor that of the keys.
      - The pointer is one cell in inverse video, as text consoles have it. It is laid over the screen like the layout names, so the renderer draws nothing new and the grid is not touched. One step of the mouse is one pixel, without acceleration. A key press hides it, movement shows it again.
      - Movement or a click turns the screen on. That click goes nowhere, as with keys.
+   - Mouse reports (25 Dec 2026, `vts_core::mousereport`), written from xterm's documentation: modes 1000, 1002 and 1003 with the encodings 1006 (SGR), 1005 (UTF-8) and the old one with a byte for each number. Not X10 (9), highlighting (1001), urxvt (1015) and pixels (1016): xterm's documentation warns of 1001 and 1015, and 1006 does what programs need.
+     - With Shift held, or with the setup menu open, nothing new is reported. A button belongs until its release to the one who got its press, so no program is left with a button that hangs.
+     - Movement is reported once per cell and only while 512 bytes find room in the queue to the host, presses and the wheel while there is room outside the part that is kept for keys. Releases of what was reported always go out.
+     - Without mouse mode the wheel sends three cursor keys per notch on the alternate screen (mode 1007, on by default as in Alacritty), so it works in `less` and `man`.
 2. Unicode: UTF-8 everywhere, wide characters, combining marks, TTF and OTF fonts via fontdue with a glyph cache (Noto Sans Mono, monochrome Noto Emoji), a second font from the card for characters the main font lacks (Nerd Font icons, prompt arrows), and the full Unicode range beyond the bitmap font.
 3. kitty keyboard protocol (progressive enhancement flags, key release events).
 4. Advertise `TERM=xterm-kitty` with fallback to `xterm-256color` when the host lacks the terminfo. Setting chosen in the setup menu.

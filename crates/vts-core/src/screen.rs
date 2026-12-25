@@ -6,6 +6,7 @@
 //! engine underneath can change without touching them.
 
 use crate::keyboard::KeyModes;
+use crate::mousereport::MouseModes;
 use crate::{Attrs, Cell, CursorStyle, Rgb};
 
 /// Terminal state fed by host output.
@@ -38,6 +39,11 @@ pub trait Screen {
     /// The program on the host wants to know what is pasted and what is typed (mode 2004).
     fn bracketed_paste(&self) -> bool {
         false
+    }
+
+    /// What the host wants to know of the mouse.
+    fn mouse_modes(&self) -> MouseModes {
+        MouseModes::default()
     }
 
     /// Do not wait for the end of the update any longer.

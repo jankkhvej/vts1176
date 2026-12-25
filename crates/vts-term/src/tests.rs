@@ -671,6 +671,40 @@ fn bracketed_paste_is_on_while_the_host_wants_it() {
     assert!(!s.bracketed_paste());
 }
 
+#[test]
+fn what_the_host_wants_of_the_mouse() {
+    use vts_core::mousereport::{Encoding, Tracking};
+    let mut s = engine(10, 2);
+    let modes = |s: &mut Alacritty, on: &str| {
+        s.feed(std::format!("\x1b[?{on}").as_bytes());
+        s.mouse_modes()
+    };
+    for (on, tracking) in [
+        ("0h", Tracking::Off),
+        ("1000h", Tracking::Clicks),
+        ("1002h", Tracking::Drag),
+        ("1003h", Tracking::All),
+        ("1003l", Tracking::Off),
+    ] {
+        assert_eq!(modes(&mut s, on).tracking, tracking, "{on}");
+    }
+    for (on, encoding) in [
+        ("0h", Encoding::Bytes),
+        ("1005h", Encoding::Utf8),
+        ("1006h", Encoding::Sgr),
+        ("1006l", Encoding::Bytes),
+    ] {
+        assert_eq!(modes(&mut s, on).encoding, encoding, "{on}");
+    }
+    assert!(!s.mouse_modes().wheel_keys);
+    assert!(modes(&mut s, "1049h").wheel_keys);
+    assert!(!modes(&mut s, "1007l").wheel_keys);
+    assert!(modes(&mut s, "1007h").wheel_keys);
+    assert!(!s.mouse_modes().app_cursor);
+    assert!(modes(&mut s, "1h").app_cursor);
+    assert!(!modes(&mut s, "1049l").wheel_keys);
+}
+
 /// It may stop before that, but gets on each time.
 fn to_update_end(s: &mut Alacritty, bytes: &[u8]) -> (usize, bool) {
     let mut used = 0;

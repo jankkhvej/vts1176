@@ -25,6 +25,7 @@ pub mod layout;
 pub mod layoutbar;
 pub mod memory;
 pub mod mouse;
+pub mod mousereport;
 pub mod render;
 pub mod sample;
 pub mod screen;

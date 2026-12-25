@@ -8,12 +8,14 @@ use alloc::sync::Arc;
 use core::fmt::Write;
 
 use vts_core::KeyEvent;
+use vts_core::Modifiers;
 use vts_core::idle::Idle;
 use vts_core::keyboard::{
     Autorepeat, KeyBytes, KeyEncoder, KeyModes, Layout, is_paste_key, is_setup_key,
 };
 use vts_core::layoutbar::LayoutBar;
 use vts_core::mouse::Pointer;
+use vts_core::mousereport::{Around, MouseModes, Reporter};
 use vts_core::selftest::{Part, SelfTest};
 use vts_core::settings::Settings;
 use vts_core::strings::Locale;
@@ -54,6 +56,9 @@ pub(crate) struct Input {
     encoder: KeyEncoder,
     bar: LayoutBar,
     pointer: Pointer,
+    reporter: Reporter,
+    /// The modifier keys that are held.
+    modifiers: Modifiers,
     repeat: Autorepeat,
     /// Ctrl+Shift+F3 is a setup key, too.
     setup_f3: bool,
@@ -114,6 +119,8 @@ impl Input {
             encoder,
             bar: LayoutBar::default(),
             pointer: Pointer::default(),
+            reporter: Reporter::default(),
+            modifiers: Modifiers::default(),
             repeat: Autorepeat::default(),
             setup_f3: settings.setup_f3,
             keylog,
@@ -420,6 +427,7 @@ impl Input {
                 let _ = log_key(&mut line, &ev);
                 let _ = log.write_str(line.as_str());
             }
+            self.modifiers = ev.modifiers;
             if !idle.key(&ev, now) {
                 continue;
             }
@@ -466,9 +474,17 @@ impl Input {
         pressed
     }
 
-    /// What the mouse has done: the pointer follows.
-    pub(crate) fn mouse(&mut self, idle: &mut Idle, log: &mut impl Write) {
+    /// What the mouse has done: the pointer follows, and the host is told what it wants to
+    /// know. `ours`: something of the terminal's own is on the screen.
+    pub(crate) fn mouse(
+        &mut self,
+        modes: MouseModes,
+        ours: bool,
+        idle: &mut Idle,
+        log: &mut impl Write,
+    ) {
         let now = timer::now();
+        let modifiers = self.encoder.host_modifiers(self.modifiers);
         if self.host.mice() == 0 {
             self.pointer.hide();
         }
@@ -487,6 +503,16 @@ impl Input {
             }
             if idle.mouse(&ev, now) {
                 self.pointer.moved(&ev);
+                let around = Around {
+                    at: self.pointer.at(),
+                    modifiers,
+                    modes,
+                    ours,
+                    room: self.room_for_answers(),
+                };
+                let mut reporter = self.reporter;
+                reporter.event(&ev, around, &mut |bytes| self.send_to_host(bytes));
+                self.reporter = reporter;
             }
         }
     }

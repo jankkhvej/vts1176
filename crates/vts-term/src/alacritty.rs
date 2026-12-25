@@ -13,6 +13,7 @@ use vts_alacritty::term::color::Colors;
 use vts_alacritty::term::{self, Config, Osc52, Term, TermDamage, TermMode};
 use vts_alacritty::vte::ansi::{self, NamedColor, Processor, Timeout};
 use vts_core::keyboard::KeyModes;
+use vts_core::mousereport::{Encoding, MouseModes, Tracking};
 use vts_core::screen::{self, Color, Damage, Screen, Style, Theme};
 use vts_core::{Cell, CursorShape, CursorStyle, Rgb};
 
@@ -293,6 +294,30 @@ impl Screen for Alacritty {
 
     fn bracketed_paste(&self) -> bool {
         self.term.mode().contains(TermMode::BRACKETED_PASTE)
+    }
+
+    fn mouse_modes(&self) -> MouseModes {
+        let mode = self.term.mode();
+        MouseModes {
+            tracking: if mode.contains(TermMode::MOUSE_MOTION) {
+                Tracking::All
+            } else if mode.contains(TermMode::MOUSE_DRAG) {
+                Tracking::Drag
+            } else if mode.contains(TermMode::MOUSE_REPORT_CLICK) {
+                Tracking::Clicks
+            } else {
+                Tracking::Off
+            },
+            encoding: if mode.contains(TermMode::SGR_MOUSE) {
+                Encoding::Sgr
+            } else if mode.contains(TermMode::UTF8_MOUSE) {
+                Encoding::Utf8
+            } else {
+                Encoding::Bytes
+            },
+            wheel_keys: mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL),
+            app_cursor: mode.contains(TermMode::APP_CURSOR),
+        }
     }
 
     fn end_update(&mut self) {
