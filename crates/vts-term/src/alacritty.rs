@@ -86,7 +86,7 @@ impl EventListener for Listener {
             Event::Bell => s.bell = true,
             // There is one buffer for the clipboard and the selections of X11.
             Event::ClipboardStore(_, text) => s.copied = Some(text),
-            // The title and the rest are not used yet.
+            // The title is read when it is needed; the rest is not used.
             _ => {}
         }
     }
@@ -308,6 +308,13 @@ impl Alacritty {
             to += 1;
         }
         Some((from.0 as u16, to.0 as u16))
+    }
+
+    /// The window title that the host has set (OSC 0 and 2). It may have any characters in it,
+    /// also ones that control a terminal. Hosts cannot ask for it: the answer would be typed into
+    /// the program that runs there.
+    pub fn title(&self) -> &str {
+        self.term.title().unwrap_or_default()
     }
 
     /// The size of a cell in pixels has changed (another font).

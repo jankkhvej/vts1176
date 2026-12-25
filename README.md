@@ -85,6 +85,9 @@ leaves. Shift+Page Up and the wheel only look back; the next key you type goes b
 Programs such as tmux, Vim and htop can use the mouse. In others that fill the screen, `less` for
 example, the wheel sends cursor keys. With Shift held the mouse belongs to the terminal.
 
+The window title that a program sets is shown at the top of the setup menu, because all rows of the
+screen are the host's.
+
 Programs can use direct colours (the screen shows them with 16 bits per pixel). `TERM` is
 `xterm-256color` and does not say so; the terminal sends `COLORTERM=truecolor` for that. Current
 Debian and Ubuntu servers take it. On other hosts add `AcceptEnv COLORTERM` to

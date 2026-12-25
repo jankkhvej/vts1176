@@ -1037,8 +1037,14 @@ impl<'a> MainLoop<'a> {
 
     fn open_menu(&mut self, why: &str, picture: &mut Picture) {
         self.view.close(&mut self.screen);
+        // That of a session that is over says nothing any more.
+        let title = if self.input.is_session_open() {
+            self.screen.title()
+        } else {
+            ""
+        };
         self.setup
-            .open((self.cols, self.rows), picture.cell_px, why);
+            .open((self.cols, self.rows), picture.cell_px, why, title);
         picture.renderer.invalidate();
     }
 

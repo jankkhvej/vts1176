@@ -72,11 +72,19 @@ impl Setup {
         self.open.is_some()
     }
 
-    /// `why` is for the user, if the menu opens by itself.
-    pub(crate) fn open(&mut self, (cols, rows): (u16, u16), cell_px: (u16, u16), why: &str) {
+    /// `why` is for the user, if the menu opens by itself. `title` is the host's.
+    pub(crate) fn open(
+        &mut self,
+        (cols, rows): (u16, u16),
+        cell_px: (u16, u16),
+        why: &str,
+        title: &str,
+    ) {
         let draft = core::mem::take(&mut self.draft);
+        let mut menu = Menu::open(draft, (cols, rows), why);
+        menu.set_host_title(title);
         self.open = Some(Open {
-            menu: Menu::open(draft, (cols, rows), why),
+            menu,
             screen: Alacritty::new(cols, rows, cell_px),
             waiting: false,
             touched: false,

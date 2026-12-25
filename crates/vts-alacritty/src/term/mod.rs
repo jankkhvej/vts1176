@@ -48,13 +48,15 @@ pub const MIN_COLUMNS: usize = 2;
 pub const MIN_SCREEN_LINES: usize = 1;
 
 /// Max size of the window title stack.
-const TITLE_STACK_MAX_DEPTH: usize = 4096;
+///
+/// Modified for VTS1176: as in xterm. Upstream has 4096, which can take 4 MB.
+const TITLE_STACK_MAX_DEPTH: usize = 10;
 
 /// Default semantic escape characters.
 pub const SEMANTIC_ESCAPE_CHARS: &str = ",│`|:\"' ()[]{}<>\t";
 
 /// Max size of the keyboard modes.
-const KEYBOARD_MODE_STACK_MAX_DEPTH: usize = TITLE_STACK_MAX_DEPTH;
+const KEYBOARD_MODE_STACK_MAX_DEPTH: usize = 4096;
 
 /// Default tab interval, corresponding to terminfo `it` value.
 const INITIAL_TABSTOPS: usize = 8;
@@ -816,6 +818,13 @@ impl<T> Term<T> {
         if (region.end - region.start).0 as usize * 2 > self.screen_lines() {
             self.scrolled = self.scrolled.saturating_add(lines);
         }
+    }
+
+    /// The title that the host has set.
+    ///
+    /// Added for VTS1176.
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
     }
 
     /// Keep the view at the text that it shows, or go back to the end of the text. The other
@@ -3549,7 +3558,7 @@ mod tests {
         for _ in 0..4097 {
             term.push_title();
         }
-        assert_eq!(term.title_stack.len(), 4096);
+        assert_eq!(term.title_stack.len(), TITLE_STACK_MAX_DEPTH);
 
         // Title and title stack reset when terminal state is reset.
         term.push_title();

@@ -580,6 +580,10 @@ The MVP is done when a cold boot lands in an SSH session on a host from `termina
      - The host is not held up. The view stays at its text while more comes (a small change in the engine's grid, which did this only when scrolled back), until the 1,000 lines are full. When the program changes between the primary and the alternate screen, the view closes.
      - A notice in the corner says how many lines back this is, and in copy mode what the keys do.
      - What is drawn over the screen (pointer, layout names, this notice) are layers with one adapter (`vts_core::layer`).
+   - Window title (25 Dec 2026): OSC 0 and 2. All rows belong to the host, so it is shown only in the first row of the setup menu, while a session is open.
+     - The menu is the one place where everything is certain to be the terminal's own, so the title has "Title from the host:" before it, is cut to the row and loses its control characters.
+     - Hosts cannot ask for it (CSI 21 t): the answer would be typed into the program that runs there, and another program may have chosen the text.
+     - The stack of titles (CSI 22 t and 23 t) keeps ten, as in xterm; upstream's 4,096 could take 4 MB.
 2. Unicode: UTF-8 everywhere, wide characters, combining marks, TTF and OTF fonts via fontdue with a glyph cache (Noto Sans Mono, monochrome Noto Emoji), a second font from the card for characters the main font lacks (Nerd Font icons, prompt arrows), and the full Unicode range beyond the bitmap font.
 3. kitty keyboard protocol (progressive enhancement flags, key release events).
 4. Advertise `TERM=xterm-kitty` with fallback to `xterm-256color` when the host lacks the terminfo. Setting chosen in the setup menu.
