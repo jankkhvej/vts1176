@@ -74,14 +74,14 @@ impl NewKey {
     /// for an editor, 2 for a shell command that adds it to `authorized_keys`. Neither has an
     /// Enter: nobody here knows what runs on the host, so the user looks first.
     ///
-    /// The command goes to `sh`, so it does not matter which shell reads it. The empty line
-    /// keeps the key apart from a last line without an end, and sshd passes over it.
+    /// The command goes to `sh`, so it does not matter which shell reads it. As
+    /// OpenSSH's `ssh-copy-id` does, it ends the last line of the file first if it has no end.
     pub(crate) fn to_type(&self, bytes: &[u8]) -> Option<String> {
         match bytes {
             _ if self.line.is_empty() => None,
             b"1" => Some(self.line.clone()),
             b"2" => Some(format!(
-                "sh -c 'umask 077; mkdir -p ~/.ssh; printf \"\\n%s\\n\" \"{}\" >> ~/.ssh/authorized_keys'",
+                "sh -c 'umask 077; mkdir -p ~/.ssh; cd ~/.ssh && {{ [ -z \"$(tail -c 1 authorized_keys 2>/dev/null)\" ] || echo; echo \"{}\"; }} >> authorized_keys'",
                 self.line
             )),
             _ => None,
