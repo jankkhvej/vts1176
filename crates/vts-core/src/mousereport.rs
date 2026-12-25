@@ -104,8 +104,13 @@ pub struct Around {
 
 impl Reporter {
     /// Pass the reports for an event to `send`, one by one. Releases are always sent; the
-    /// rest only if there is room.
-    pub fn event(&mut self, event: &MouseEvent, around: Around, send: &mut dyn FnMut(&[u8])) {
+    /// rest only if there is room. Returns the notches of the wheel that are the terminal's.
+    pub fn event(
+        &mut self,
+        event: &MouseEvent,
+        around: Around,
+        send: &mut dyn FnMut(&[u8]),
+    ) -> i16 {
         let Around {
             at,
             modes,
@@ -132,8 +137,9 @@ impl Reporter {
                     send(key);
                     room -= key.len();
                 }
+                return 0;
             }
-            return;
+            return event.wheel;
         }
         let modifiers = around.modifiers;
         let modifiers = [
@@ -179,16 +185,18 @@ impl Reporter {
                 self.told |= bit;
             }
         }
-        if !ours {
-            let code = if event.wheel > 0 {
-                WHEEL_UP
-            } else {
-                WHEEL_DOWN
-            };
-            for _ in 0..notches(event) {
-                report(code, false, LONGEST);
-            }
+        if ours {
+            return event.wheel;
         }
+        let code = if event.wheel > 0 {
+            WHEEL_UP
+        } else {
+            WHEEL_DOWN
+        };
+        for _ in 0..notches(event) {
+            report(code, false, LONGEST);
+        }
+        0
     }
 
     /// Buttons that are down and belong to the terminal.
@@ -302,11 +310,15 @@ mod tests {
             ..MouseEvent::default()
         };
         let mut out = String::new();
-        r.event(&event, around, &mut |b| {
+        let left = r.event(&event, around, &mut |b| {
             assert!(b.len() <= LONGEST);
             out.push_str(&String::from_utf8_lossy(b).replace('\x1b', "^"));
             out.push(' ');
         });
+        // The wheel is somebody's, never of both.
+        let ours = around.ours || around.modifiers.shift();
+        let hosts = around.modes.wheel_keys || around.modes.tracking != Tracking::Off;
+        assert_eq!(left, if hosts && !ours { 0 } else { wheel });
         out
     }
 

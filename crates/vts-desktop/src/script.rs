@@ -29,6 +29,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use vts_core::keyboard::{KeyEncoder, KeyModes, Layout, SwitchKey, usage};
+use vts_core::layer::Layer;
 use vts_core::layoutbar::LayoutBar;
 use vts_core::render::{Fonts, GLYPH_SLOTS, Glyph, Renderer, Rotation};
 use vts_core::screen::Screen;

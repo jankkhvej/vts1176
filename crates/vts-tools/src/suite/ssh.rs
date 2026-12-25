@@ -505,6 +505,27 @@ printf '%s\n' "$line" > "{out}"
     same("the word", &sshd.result(), &want)
 }
 
+/// A line that has scrolled away is copied with the keyboard and pasted. The keys of copy mode
+/// do not reach the host.
+pub(super) fn copy_mode(t: &mut Test<'_>) -> Result<()> {
+    let script = r#"#!/bin/sh
+stty -echo
+seq 1 200
+IFS= read -r line
+printf '%s\n' "$line" > "{out}"
+"#;
+    let sshd = Sshd::new(script)?;
+    let boot = accept(without_card(&sshd, &sshd.seed, CLOSED))
+        .wait("ssh: session open")
+        .on(REPORT, keys("ctrl-shift-spc pgup pgup spc end ret"))
+        .on(REPORT, keys("shift-insert ret"));
+    let text = t.boot(&boot)?;
+    check(&text, &[r"ssh: session open\n", r"ssh: session closed\n"])?;
+    // The last of 30 rows is empty and the one above has 200, so the first has 172. Another
+    // page is 29 rows.
+    same("the line", &sshd.result(), &"143\n".to_string())
+}
+
 /// Output from the host turns the screen on, and a key is sent as always then.
 pub(super) fn screen_off_host(t: &mut Test<'_>) -> Result<()> {
     let script = r#"#!/bin/sh

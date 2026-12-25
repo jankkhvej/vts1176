@@ -135,6 +135,9 @@ pub struct Grid<T> {
     /// updates this offset accordingly.
     display_offset: usize,
 
+    /// Added for VTS1176: the displayed area stays stationary at the bottom of the screen, too.
+    held: bool,
+
     /// Maximum number of lines in history.
     max_scroll_limit: usize,
 }
@@ -145,6 +148,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
             raw: Storage::with_capacity(lines, columns),
             max_scroll_limit,
             display_offset: 0,
+            held: false,
             saved_cursor: Cursor::default(),
             cursor: Cursor::default(),
             lines,
@@ -173,6 +177,15 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
             self.display_offset = min(self.display_offset, self.history_size());
         }
         count
+    }
+
+    /// Added for VTS1176: from now on, or no longer, the displayed area stays at its text when more
+    /// is emitted. It goes back to the bottom of the screen in the second case.
+    pub fn hold_display(&mut self, held: bool) {
+        self.held = held;
+        if !held {
+            self.display_offset = 0;
+        }
     }
 
     pub fn scroll_display(&mut self, scroll: Scroll) {
@@ -308,7 +321,7 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
             //
             // Taken over from upstream for VTS1176 (alacritty commit 32edde84): only here, where
             // lines go into the history, and never beyond it.
-            if self.display_offset != 0 {
+            if self.display_offset != 0 || self.held {
                 self.display_offset = min(self.display_offset + positions, self.history_size());
             }
         } else {

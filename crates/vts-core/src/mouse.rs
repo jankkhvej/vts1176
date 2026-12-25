@@ -1,13 +1,12 @@
 //! The mouse: what it reports, and a pointer on the screen.
 //!
 //! The pointer is a cell in inverse video, as text consoles have it, so nothing is drawn between
-//! cells and the renderer needs to know nothing about it. It is never part of the screen:
-//! [`Pointed`] gives the renderer the screen's cells with the pointer's in its place.
+//! cells and the renderer needs to know nothing about it. It is a [`Layer`] over the screen.
 
-use crate::keyboard::KeyModes;
+use crate::Cell;
+use crate::layer::Layer;
 use crate::mouseselect::Place;
-use crate::screen::{Damage, Screen};
-use crate::{Cell, CursorStyle, Rgb};
+use crate::screen::Damage;
 
 /// The left button in [`MouseEvent::buttons`].
 pub const LEFT: u8 = 1 << 0;
@@ -94,61 +93,23 @@ impl Pointer {
     fn cell(&self) -> Option<(u16, u16)> {
         self.shown.then(|| self.at())
     }
-
-    /// The screen with the pointer over it.
-    pub fn over<'a>(&'a mut self, screen: &'a mut dyn Screen) -> Pointed<'a> {
-        Pointed {
-            pointer: self,
-            screen,
-        }
-    }
 }
 
-/// A [`Screen`] with a [`Pointer`] over it.
-pub struct Pointed<'a> {
-    pointer: &'a mut Pointer,
-    screen: &'a mut dyn Screen,
-}
-
-impl Screen for Pointed<'_> {
-    fn feed(&mut self, bytes: &[u8]) {
-        self.screen.feed(bytes);
-    }
-
-    fn size(&self) -> (u16, u16) {
-        self.screen.size()
-    }
-
-    fn resize(&mut self, cols: u16, rows: u16) {
-        self.screen.resize(cols, rows);
-    }
-
-    fn cell(&self, col: u16, row: u16) -> Cell {
-        let cell = self.screen.cell(col, row);
-        if self.pointer.cell() == Some((col, row)) {
-            cell.inverse()
-        } else {
-            cell
-        }
-    }
-
-    fn cells(&self, col: u16, row: u16, out: &mut [Cell]) {
-        self.screen.cells(col, row, out);
-        if let Some((at, r)) = self.pointer.cell()
+impl Layer for Pointer {
+    fn draw(&self, _: (u16, u16), col: u16, row: u16, cells: &mut [Cell]) {
+        if let Some((at, r)) = self.cell()
             && r == row
             && let Some(i) = at.checked_sub(col)
-            && let Some(cell) = out.get_mut(usize::from(i))
+            && let Some(cell) = cells.get_mut(usize::from(i))
         {
             *cell = cell.inverse();
         }
     }
 
-    fn take_damage(&mut self, mark: &mut dyn FnMut(Damage)) {
-        self.screen.take_damage(mark);
-        let now = self.pointer.cell();
-        if now != self.pointer.drawn {
-            let (cols, rows) = self.screen.size();
-            for (col, row) in [self.pointer.drawn, now].into_iter().flatten() {
+    fn take_damage(&mut self, (cols, rows): (u16, u16), mark: &mut dyn FnMut(Damage)) {
+        let now = self.cell();
+        if now != self.drawn {
+            for (col, row) in [self.drawn, now].into_iter().flatten() {
                 // The screen may be smaller now.
                 if col < cols && row < rows {
                     mark(Damage::Span {
@@ -158,49 +119,22 @@ impl Screen for Pointed<'_> {
                     });
                 }
             }
-            self.pointer.drawn = now;
+            self.drawn = now;
         }
     }
 
-    fn take_scrolled(&mut self) -> i32 {
-        self.screen.take_scrolled()
-    }
-
-    fn background(&self) -> Rgb {
-        self.screen.background()
-    }
-
     /// The pointer covers the cursor: both in inverse video would be neither.
-    fn cursor(&self) -> Option<(u16, u16)> {
-        self.screen
-            .cursor()
-            .filter(|c| self.pointer.cell() != Some(*c))
-    }
-
-    fn cursor_style(&self) -> CursorStyle {
-        self.screen.cursor_style()
-    }
-
-    fn key_modes(&self) -> KeyModes {
-        self.screen.key_modes()
-    }
-
-    fn take_reply(&mut self, buf: &mut [u8]) -> usize {
-        self.screen.take_reply(buf)
-    }
-
-    fn scrollback_lines(&self) -> usize {
-        self.screen.scrollback_lines()
-    }
-
-    fn drop_scrollback(&mut self, lines: usize) -> usize {
-        self.screen.drop_scrollback(lines)
+    fn cursor(&self, _: (u16, u16), below: Option<(u16, u16)>) -> Option<(u16, u16)> {
+        below.filter(|c| self.cell() != Some(*c))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Rgb;
+    use crate::keyboard::KeyModes;
+    use crate::screen::Screen;
     use alloc::vec::Vec;
 
     /// Black on white, the cursor in the first cell.

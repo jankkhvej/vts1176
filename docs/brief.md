@@ -574,6 +574,12 @@ The MVP is done when a cold boot lands in an SSH session on a host from `termina
      - The selection follows its text when that scrolls, and goes away when something is written on one of its lines (added in the fork, which only knew clearing). Otherwise the marked text and the copied one could differ.
      - It is shown in inverse video. Only the rows where it changes are drawn again.
      - Fixed in the fork: a wide character that wrapped was copied from the line before instead of the next one.
+   - Looking back and copy mode (25 Dec 2026, `vts_term::view`): two things with keys of their own.
+     - Shift+Page Up, Shift+Page Down and the wheel look back through the scrollback, as in xterm. Any other key goes to the host and the view back to the end, so nothing that is typed is lost. On the alternate screen, which has no scrollback, these keys are the program's.
+     - Ctrl+Shift+Space, as in Alacritty, opens copy mode. The arrows, Page Up, Page Down, Home and End move a cursor, Ctrl+Home and Ctrl+End go to the first line and the end; Space begins a selection, Enter copies and leaves, Escape and Ctrl+C leave. No key reaches the host meanwhile, and the middle button does not paste.
+     - The host is not held up. The view stays at its text while more comes (a small change in the engine's grid, which did this only when scrolled back), until the 1,000 lines are full. When the program changes between the primary and the alternate screen, the view closes.
+     - A notice in the corner says how many lines back this is, and in copy mode what the keys do.
+     - What is drawn over the screen (pointer, layout names, this notice) are layers with one adapter (`vts_core::layer`).
 2. Unicode: UTF-8 everywhere, wide characters, combining marks, TTF and OTF fonts via fontdue with a glyph cache (Noto Sans Mono, monochrome Noto Emoji), a second font from the card for characters the main font lacks (Nerd Font icons, prompt arrows), and the full Unicode range beyond the bitmap font.
 3. kitty keyboard protocol (progressive enhancement flags, key release events).
 4. Advertise `TERM=xterm-kitty` with fallback to `xterm-256color` when the host lacks the terminfo. Setting chosen in the setup menu.
