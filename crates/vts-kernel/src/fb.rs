@@ -27,12 +27,14 @@ pub(crate) const FALLBACK_SIZE: (u32, u32) = (1024, 768);
 /// 16 bits per pixel, RGB565 (see docs/brief.md, display plan).
 const DEPTH: u32 = 16;
 
+/// Memory of the GPU that is on the display, or a part of it. The functions that draw rely on
+/// the fields, so only this file sets them.
 pub(crate) struct Framebuffer {
-    pub base: usize,
-    pub width: u32,
-    pub height: u32,
+    base: usize,
+    width: u32,
+    height: u32,
     /// Bytes per line.
-    pub pitch: u32,
+    pitch: u32,
 }
 
 #[derive(Debug)]
@@ -164,6 +166,47 @@ pub(crate) fn release(_fb: Framebuffer) {
 }
 
 impl Framebuffer {
+    /// Put together again what [`base`](Self::base), [`size`](Self::size) and
+    /// [`pitch`](Self::pitch) said, for a fault report.
+    ///
+    /// # Safety
+    ///
+    /// All of it comes from one framebuffer that has not been released.
+    pub(crate) unsafe fn from_parts(
+        base: usize,
+        (width, height): (u32, u32),
+        pitch: u32,
+    ) -> Framebuffer {
+        Framebuffer {
+            base,
+            width,
+            height,
+            pitch,
+        }
+    }
+
+    pub(crate) fn base(&self) -> usize {
+        self.base
+    }
+
+    pub(crate) fn width(&self) -> u32 {
+        self.width
+    }
+
+    pub(crate) fn height(&self) -> u32 {
+        self.height
+    }
+
+    /// Width and height in pixels.
+    pub(crate) fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    /// Bytes per line, two or more for each pixel.
+    pub(crate) fn pitch(&self) -> u32 {
+        self.pitch
+    }
+
     /// The part of `size` pixels at (x, y), cut to the buffer.
     pub(crate) fn part(&self, x: u32, y: u32, size: (u32, u32)) -> Framebuffer {
         let (x, y) = (x.min(self.width), y.min(self.height));

@@ -12,7 +12,6 @@
 //! string table.
 
 use core::fmt::Write;
-use core::ptr::addr_of_mut;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::fb::{self, Framebuffer};
@@ -23,7 +22,7 @@ use crate::{cpu, note, timer, uart, watchdog};
 /// The boot log comes before the settings, so the rotation is a guess: a display that is
 /// higher than wide is the panel in its usual landscape mounting (brief, display plan).
 fn rotation_for(fb: &Framebuffer) -> Rotation {
-    if fb.height > fb.width {
+    if fb.height() > fb.width() {
         Rotation::R270
     } else {
         Rotation::R0
@@ -60,6 +59,10 @@ static mut BOOT_LOG: BootLog = BootLog {
     row: 0,
 };
 
+fn boot_log() -> *mut BootLog {
+    &raw mut BOOT_LOG
+}
+
 /// The boot log: each line goes to the serial console and, once
 /// [`init_screen`] has a framebuffer, to the screen. Lines end with `\n`;
 /// `\r` is dropped on the screen.
@@ -71,7 +74,7 @@ impl Write for Log {
         // SAFETY: single core; the boot log is used only by the main code
         // during boot (never from an interrupt or the fault handler), and
         // no reference to it outlives this call.
-        let log = unsafe { &mut *addr_of_mut!(BOOT_LOG) };
+        let log = unsafe { &mut *boot_log() };
         for part in s.split_inclusive('\n') {
             let (text, ends) = match part.strip_suffix('\n') {
                 Some(t) => (t, true),
@@ -176,7 +179,7 @@ pub(crate) fn init_screen() {
     };
     show(&fbuf, rotation_for(&fbuf));
     // SAFETY: as in `Log::write_str`.
-    let log = unsafe { &mut *addr_of_mut!(BOOT_LOG) };
+    let log = unsafe { &mut *boot_log() };
     log.fb = Some(fbuf);
     log.repaint();
 }
@@ -185,7 +188,7 @@ pub(crate) fn init_screen() {
 /// the screen keeps showing the log until that user draws.
 pub(crate) fn take_framebuffer() -> Option<Framebuffer> {
     // SAFETY: as in `Log::write_str`.
-    unsafe { (*addr_of_mut!(BOOT_LOG)).fb.take() }
+    unsafe { (*boot_log()).fb.take() }
 }
 
 /// How long the boot log and fault reports stay on the screen, from
@@ -230,7 +233,7 @@ pub(crate) fn hold_boot_log() {
         // kick (the lowest the countdown gets), so the last picture before
         // an unexpected reset shows them.
         // SAFETY: as in `Log::write_str`.
-        let log = unsafe { &*core::ptr::addr_of!(BOOT_LOG) };
+        let log = unsafe { &*boot_log() };
         if let Some(fb) = log.fb.as_ref() {
             let mut l = Line::new();
             let _ = write!(l, " | holding, {left} s left");
@@ -280,11 +283,11 @@ static TARGET_ROTATION: AtomicU32 = AtomicU32::new(0);
 /// released.
 pub(crate) fn show(fb: &Framebuffer, rotation: Rotation) {
     TARGET_BASE.store(0, Ordering::Relaxed);
-    TARGET_WIDTH.store(fb.width, Ordering::Relaxed);
-    TARGET_HEIGHT.store(fb.height, Ordering::Relaxed);
-    TARGET_PITCH.store(fb.pitch, Ordering::Relaxed);
+    TARGET_WIDTH.store(fb.width(), Ordering::Relaxed);
+    TARGET_HEIGHT.store(fb.height(), Ordering::Relaxed);
+    TARGET_PITCH.store(fb.pitch(), Ordering::Relaxed);
     TARGET_ROTATION.store(rotation.degrees(), Ordering::Relaxed);
-    TARGET_BASE.store(fb.base as u32, Ordering::Relaxed);
+    TARGET_BASE.store(fb.base() as u32, Ordering::Relaxed);
 }
 
 /// No framebuffer on the screen any more (it is being released).
@@ -324,11 +327,15 @@ impl Report {
             let _ = fb::set_off(false);
         }
         let base = TARGET_BASE.load(Ordering::Relaxed) as usize;
-        let fb = (first && base != 0).then(|| Framebuffer {
-            base,
-            width: TARGET_WIDTH.load(Ordering::Relaxed),
-            height: TARGET_HEIGHT.load(Ordering::Relaxed),
-            pitch: TARGET_PITCH.load(Ordering::Relaxed),
+        let fb = (first && base != 0).then(|| {
+            let size = (
+                TARGET_WIDTH.load(Ordering::Relaxed),
+                TARGET_HEIGHT.load(Ordering::Relaxed),
+            );
+            let pitch = TARGET_PITCH.load(Ordering::Relaxed);
+            // SAFETY: `show` has stored them all from one framebuffer, the base last, and `hide`
+            // clears the base before it is released.
+            unsafe { Framebuffer::from_parts(base, size, pitch) }
         });
         let rotation = match TARGET_ROTATION.load(Ordering::Relaxed) {
             90 => Rotation::R90,

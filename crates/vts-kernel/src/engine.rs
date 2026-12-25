@@ -80,7 +80,7 @@ fn in_use() -> usize {
     heap::stats().map_or(0, |s| s.in_use)
 }
 
-/// Run the check and log the results. Needs the heap (see `heap::init`).
+/// Run the check and log the results. Needs the heap (see `heap::Free`).
 #[inline(never)] // its screen must not stay on the stack
 pub(crate) fn check() {
     let Some(stats) = heap::stats().filter(|s| s.size > 0) else {

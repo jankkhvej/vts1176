@@ -172,7 +172,7 @@ pub(crate) fn run(
                 Size::Half => ((sw / 2) & !1, sh / 2),
             };
             if let Some(old) = current.take() {
-                if old.width != w || old.height != h {
+                if old.size() != (w, h) {
                     console::hide();
                     fb::release(old);
                 } else {
@@ -246,9 +246,9 @@ pub(crate) fn run(
                 step + 1,
                 i + 1,
                 rotation.degrees(),
-                fbuf.width,
-                fbuf.height,
-                fbuf.pitch,
+                fbuf.width(),
+                fbuf.height(),
+                fbuf.pitch(),
                 p.cell_width(),
                 p.cell_height(),
                 draw_ms
@@ -340,15 +340,15 @@ fn draw(p: &Painter<'_>, at: &Step, screen: &Screen, info: &Info<'_>) {
     );
     p.text(1, row, l.as_str(), GREY, BLACK);
     row += 1;
-    let scaling = if fb.width == signal.0 && fb.height == signal.1 {
+    let scaling = if fb.width() == signal.0 && fb.height() == signal.1 {
         "1:1, no GPU scaling"
     } else {
         "GPU scales it to the HDMI signal"
     };
     let l = line!(
         "Framebuffer: {}x{} RGB565, {}; rotation {} -> {}x{} logical",
-        fb.width,
-        fb.height,
+        fb.width(),
+        fb.height(),
         scaling,
         at.rotation.degrees(),
         s.width(),

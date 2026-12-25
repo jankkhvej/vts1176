@@ -27,7 +27,7 @@ unsafe extern "C" {
 
 /// Point the Vector Base Address Register at our table (TRM 3.2.43).
 pub(crate) fn init() {
-    let table = core::ptr::addr_of!(__vectors) as u32;
+    let table = (&raw const __vectors) as u32;
     // SAFETY: the table is 32-byte aligned code in .text (vectors.s) that
     // stays mapped and unchanged; SCTLR.V is clear, so VBAR is used.
     unsafe {

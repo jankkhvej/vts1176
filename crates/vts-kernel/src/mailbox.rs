@@ -5,20 +5,19 @@
 //! mailboxes", "Mailbox property interface") and FreeBSD
 //! `bcm2835_mbox.c` (BSD-2-Clause) for register offsets and flags.
 
-use core::ptr::addr_of_mut;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use crate::cpu::{self, dmb};
-use crate::mmio::{PERIPHERAL_BASE, read, write};
+use crate::mmio::{Reg, read, write};
 use crate::timer;
 
-const MBOX_BASE: usize = PERIPHERAL_BASE + 0xb880;
+const MBOX_BASE: Reg = Reg::at(0xb880);
 /// Mailbox 0 (GPU to ARM): read register.
-const MBOX_READ: usize = MBOX_BASE; // offset 0x00
+const MBOX_READ: Reg = MBOX_BASE; // offset 0x00
 /// Mailbox 0 status.
-const MBOX_STATUS: usize = MBOX_BASE + 0x18;
+const MBOX_STATUS: Reg = MBOX_BASE.plus(0x18);
 /// Mailbox 1 (ARM to GPU): write register.
-const MBOX_WRITE: usize = MBOX_BASE + 0x20;
+const MBOX_WRITE: Reg = MBOX_BASE.plus(0x20);
 
 const STATUS_FULL: u32 = 0x8000_0000;
 const STATUS_EMPTY: u32 = 0x4000_0000;
@@ -77,7 +76,7 @@ static PENDING: AtomicBool = AtomicBool::new(false);
 /// reported success in the header.
 pub(crate) fn call<const N: usize>(msg: &mut Message<N>) -> bool {
     const { assert!(N <= MAX_WORDS) };
-    let shared = addr_of_mut!(SHARED).cast::<u32>();
+    let shared = (&raw mut SHARED).cast::<u32>();
     let addr = shared as usize;
     let bus = arm_to_bus(addr);
     if PENDING.load(Ordering::Relaxed) && !wait_answer(bus, timer::now() + LATE_US) {

@@ -10,8 +10,7 @@
 //! order follows Plan 9 `usbdwc.c` (MIT) and FreeBSD `dwc_otg.c`
 //! (BSD-2-Clause).
 
-use core::ptr::addr_of_mut;
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use vts_board::intc::Irq;
 use vts_usb::dwc2::{
@@ -21,13 +20,14 @@ use vts_usb::host::CHANNELS;
 use vts_usb::host::net::{RX_CHANNEL, TX_CHANNEL, capacity};
 use vts_usb::{Controller, Dir, Endpoint, MAX_TRANSFER, Outcome, Pid, RootPort, Speed};
 
-use crate::mmio::{self, PERIPHERAL_BASE};
+use crate::mmio::{self, Reg};
+use crate::once::TakeOnce;
 use crate::{cpu, irq, mailbox, timer};
 
 /// USB controller interrupt (BCM2835 ARM Peripherals, 7.5).
 pub(crate) const IRQ: Irq = Irq::Gpu(9);
 
-const BASE: usize = PERIPHERAL_BASE + dwc2::OFFSET;
+const BASE: Reg = Reg::at(dwc2::OFFSET);
 const ALL_CHANNELS: u32 = (1 << CHANNELS) - 1;
 
 /// Longest wait for each step of the set-up.
@@ -86,21 +86,22 @@ const _: () = {
 /// The buffer of a channel; it is `capacity(ch)` bytes long.
 fn buffer(ch: usize) -> *mut u8 {
     match ch {
-        TX_CHANNEL => addr_of_mut!(TX_BUFFER).cast(),
-        RX_CHANNEL => addr_of_mut!(RX_BUFFER).cast(),
+        TX_CHANNEL => (&raw mut TX_BUFFER).cast(),
+        RX_CHANNEL => (&raw mut RX_BUFFER).cast(),
         // SAFETY: only the address is computed, and the index is checked.
-        _ => unsafe { addr_of_mut!(BUFFERS[ch]).cast() },
+        _ => unsafe { (&raw mut BUFFERS[ch]).cast() },
     }
 }
 
-static TAKEN: AtomicBool = AtomicBool::new(false);
+/// The controller and its buffers, for the one [`Usb`].
+static CONTROLLER: TakeOnce<()> = TakeOnce::new(());
 
 fn read(offset: usize) -> u32 {
-    mmio::read(BASE + offset)
+    mmio::read(BASE.plus(offset))
 }
 
 fn write(offset: usize, value: u32) {
-    mmio::write(BASE + offset, value);
+    mmio::write(BASE.plus(offset), value);
 }
 
 /// Poll until `done`, at most [`SETUP_US`]. Boot only.
@@ -166,7 +167,7 @@ pub(crate) struct Usb {
 /// Switch the controller on, reset it and put it into host mode with power
 /// on the root port. Takes about 60 ms; boot only.
 pub(crate) fn init() -> Result<(Usb, Info), InitError> {
-    if TAKEN.swap(true, Ordering::Relaxed) {
+    if CONTROLLER.take().is_none() {
         return Err(InitError::Taken);
     }
     if !mailbox::power_on(mailbox::Device::Usb) {

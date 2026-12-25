@@ -12,9 +12,9 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use vts_board::wdog;
 
 use crate::cpu;
-use crate::mmio::{PERIPHERAL_BASE, read, write};
+use crate::mmio::{Reg, read, write};
 
-const PM: usize = PERIPHERAL_BASE + wdog::PM_OFFSET;
+const PM: Reg = Reg::at(wdog::PM_OFFSET);
 
 /// Stall time before the reset, for the main loop (brief: 2 s).
 pub(crate) const TIMEOUT_MS: u32 = 2000;
@@ -51,8 +51,14 @@ pub(crate) fn kick() {
 
 /// Arm even if the watchdog is off (the hang test).
 pub(crate) fn arm() {
-    write(PM + wdog::WDOG, wdog::wdog(TIMEOUT.load(Ordering::Relaxed)));
-    write(PM + wdog::RSTC, wdog::rstc_arm(read(PM + wdog::RSTC)));
+    write(
+        PM.plus(wdog::WDOG),
+        wdog::wdog(TIMEOUT.load(Ordering::Relaxed)),
+    );
+    write(
+        PM.plus(wdog::RSTC),
+        wdog::rstc_arm(read(PM.plus(wdog::RSTC))),
+    );
     cpu::dmb();
 }
 
@@ -88,14 +94,14 @@ impl Registers {
 /// watchdog was started).
 pub(crate) fn registers() -> Registers {
     Registers {
-        rstc: read(PM + wdog::RSTC),
-        rsts: read(PM + wdog::RSTS),
-        wdog: read(PM + wdog::WDOG),
+        rstc: read(PM.plus(wdog::RSTC)),
+        rsts: read(PM.plus(wdog::RSTS)),
+        wdog: read(PM.plus(wdog::WDOG)),
     }
 }
 
 /// The reset status register, raw, for the boot log: what its bits mean
 /// after a watchdog reset is still to be learned on the board.
 pub(crate) fn reset_status() -> u32 {
-    read(PM + wdog::RSTS)
+    read(PM.plus(wdog::RSTS))
 }

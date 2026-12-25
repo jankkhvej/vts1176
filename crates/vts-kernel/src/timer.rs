@@ -9,15 +9,15 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use vts_board::intc::Irq;
 use vts_board::systimer::{self, Arm};
 
-use crate::mmio::{PERIPHERAL_BASE, read, write};
+use crate::mmio::{Reg, read, write};
 use crate::{cpu, irq};
 
-const BASE: usize = PERIPHERAL_BASE + 0x3000;
-const CS: usize = BASE;
-const CLO: usize = BASE + 0x04;
-const CHI: usize = BASE + 0x08;
-const C1: usize = BASE + 0x10;
-const C3: usize = BASE + 0x18;
+const BASE: Reg = Reg::at(0x3000);
+const CS: Reg = BASE;
+const CLO: Reg = BASE.plus(0x04);
+const CHI: Reg = BASE.plus(0x08);
+const C1: Reg = BASE.plus(0x10);
+const C3: Reg = BASE.plus(0x18);
 /// CS bit for channel 1.
 const MATCH_1: u32 = 1 << 1;
 /// CS bit for channel 3: set on a match, cleared by writing 1.

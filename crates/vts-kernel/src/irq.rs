@@ -10,10 +10,10 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use vts_board::intc::{self, Irq, reg};
 
 use crate::cpu;
-use crate::mmio::{PERIPHERAL_BASE, read, write};
+use crate::mmio::{Reg, read, write};
 use crate::{timer, usb};
 
-const BASE: usize = PERIPHERAL_BASE + 0xb000;
+const BASE: Reg = Reg::at(0xb000);
 
 /// Sources served per interrupt at most: no unbounded loop even if a
 /// source keeps asserting.
@@ -48,32 +48,32 @@ pub(crate) fn first_stray() -> Option<Irq> {
 /// The next pending source, without serving it. For polling with IRQs
 /// masked (the boot check in timer.rs).
 pub(crate) fn pending() -> Option<Irq> {
-    let basic = read(BASE + reg::PENDING_BASIC);
+    let basic = read(BASE.plus(reg::PENDING_BASIC));
     intc::next_pending(
         basic,
-        || read(BASE + reg::PENDING_1),
-        || read(BASE + reg::PENDING_2),
+        || read(BASE.plus(reg::PENDING_1)),
+        || read(BASE.plus(reg::PENDING_2)),
     )
 }
 
 /// All sources off, FIQ off. Call before IRQs are unmasked on the CPU.
 pub(crate) fn init() {
-    write(BASE + reg::FIQ_CONTROL, 0);
-    write(BASE + reg::DISABLE_1, u32::MAX);
-    write(BASE + reg::DISABLE_2, u32::MAX);
-    write(BASE + reg::DISABLE_BASIC, u32::MAX);
+    write(BASE.plus(reg::FIQ_CONTROL), 0);
+    write(BASE.plus(reg::DISABLE_1), u32::MAX);
+    write(BASE.plus(reg::DISABLE_2), u32::MAX);
+    write(BASE.plus(reg::DISABLE_BASIC), u32::MAX);
     cpu::dmb();
 }
 
 pub(crate) fn enable(irq: Irq) {
     let (offset, mask) = intc::control(irq, true);
-    write(BASE + offset, mask);
+    write(BASE.plus(offset), mask);
     cpu::dmb();
 }
 
 pub(crate) fn disable(irq: Irq) {
     let (offset, mask) = intc::control(irq, false);
-    write(BASE + offset, mask);
+    write(BASE.plus(offset), mask);
     cpu::dmb();
 }
 
