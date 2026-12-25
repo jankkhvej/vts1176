@@ -9,10 +9,10 @@
 **1. Boot.**
 
 ```sh
-scripts/run-qemu.sh
+scripts/run-qemu.sh -display cocoa
 ```
 
-A window shows the imitated monitor. The serial log appears in your terminal (long lines are cut here):
+A window shows the screen of the imitated board. The serial log appears in your terminal (long lines are cut here):
 
 ```text
 VTS1176 0.1.2
@@ -52,7 +52,7 @@ There is no card, no keyboard and no host, and the terminal says so. It opens it
 **3. End it:** Ctrl+A, then X. **Boot again, with a page of samples** in place of a host:
 
 ```sh
-scripts/run-qemu.sh --cmdline "vts.run=demo"
+scripts/run-qemu.sh --cmdline "vts.run=demo" -display cocoa
 ```
 
 On the board, these words stand in the file `cmdline.txt` on the SD card.

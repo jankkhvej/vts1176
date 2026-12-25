@@ -2,7 +2,7 @@
 
 **Goal:** crash the kernel in several ways, take the report apart, and find the line of code that did it.
 
-**You need:** [lab 2](02-inside-the-kernel-image.md). **Chapters:** [7](../07-memory-and-caches.md), [9](../09-faults-and-watchdog.md), [10](../10-heap.md). **Wait:** seconds for each fault. The kernel for tests has all faults built in; a released one has none.
+**You need:** [lab 2](02-inside-the-kernel-image.md). **Chapters:** [7](../07-memory-and-caches.md), [9](../09-faults-and-watchdog.md), [10](../10-heap.md), [25](../25-testing.md). **Wait:** seconds for each fault. The kernel for tests has all faults built in; a released one has none.
 
 End QEMU after each step with Ctrl+A, then X.
 

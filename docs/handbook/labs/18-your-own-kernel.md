@@ -95,7 +95,7 @@ stopped.
 +    out.put("\x1b[H\x1b[2J\x1b[1mVTS1176\x1b[m \x1b[1;32mchanged by me\x1b[m, \x1b[4:3mand curly\x1b[m, this page is fed to the terminal engine\r\n\r\n");
 ```
 
-Build, and boot with `vts.run=demo`. The first line has bold green text now, and a wavy underline.
+Build, and boot with `--cmdline "vts.run=demo" -display cocoa`. The first line has bold green text now, and a wavy underline.
 
 **6. Let the strict reader look at it.** The project's own rules for the kernel are checked with:
 

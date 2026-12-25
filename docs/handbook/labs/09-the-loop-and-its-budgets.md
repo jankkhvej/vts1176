@@ -62,7 +62,7 @@ main loop: render avg 733 max 1012 us (21 runs, 0 overruns), ...
 - With the small budget, the maximum stays close to 1,000. The renderer stopped, and finished the picture in the next frame. That is why there are more runs. Nothing was left out.
 - It goes a little over 1,000, because the renderer looks at the clock only [between pieces of its work](../14-renderer.md#stopping-in-time).
 - `0 overruns`, although the maximum is above the budget. The loop counts an overrun only when it is more than 1 ms late, see [chapter 11](../11-main-loop.md#is-the-promise-kept).
-- One report of the second run shows a much larger maximum, 4,659. It comes from a picture that did not fit into one frame. While a picture is unfinished, the parser waits, and [its budget goes to the renderer](../11-main-loop.md#the-brake-the-parser-waits-for-the-renderer).
+- In each run, the first report with lines of text shows a much larger maximum: 4,880 with the big budget, 4,659 with the small one. Here the page gives way to the lines, and more has to be drawn than usual. The small budget is exceeded, because the parser waits while a picture is unfinished, and [its budget goes to the renderer](../11-main-loop.md#the-brake-the-parser-waits-for-the-renderer). The table leaves these reports out.
 
 ## If it fails
 

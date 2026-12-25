@@ -2,7 +2,7 @@
 
 **Goal:** break seven rules of Rust in the real code of the terminal, one at a time, and read what the compiler answers. The seventh mistake gets past it.
 
-**You need:** [lab 2](02-inside-the-kernel-image.md). **Chapters:** [4](../04-rust-to-read.md), [5](../05-rust-without-a-system.md), [5b](../05b-rust-at-compile-time.md), [19](../19-async-without-a-runtime.md). **Wait:** a minute in all.
+**You need:** [lab 2](02-inside-the-kernel-image.md). **Chapters:** [4](../04-rust-to-read.md), [5](../05-rust-without-a-system.md), [5b](../05b-rust-at-compile-time.md), [19](../19-async-without-a-runtime.md), [20b](../20b-tcp.md). **Wait:** a minute in all.
 
 Before each command, say what you expect. After each step, run `git restore .`.
 

@@ -4,7 +4,7 @@
 
 **You need:** [lab 1](01-tools-and-tests.md), paper. **Wait:** seconds for each step.
 
-**Chapters:** [4](../04-rust-to-read.md), [7](../07-memory-and-caches.md), [8](../08-interrupts-and-time.md), [10](../10-heap.md), [15b](../15b-usb-controller.md).
+**Chapters:** [4b](../04b-rust-for-many-types.md), [7](../07-memory-and-caches.md), [8](../08-interrupts-and-time.md), [10](../10-heap.md), [15b](../15b-usb-controller.md).
 
 The tests go into the module `tests` at the end of the file that is named, next to the others. Run `git restore .` after each step.
 

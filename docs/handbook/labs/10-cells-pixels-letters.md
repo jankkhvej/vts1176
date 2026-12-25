@@ -19,7 +19,7 @@ $B/llvm-nm -C $E | grep SHADOW
 **2. Boot the sample page,** wait until you see it, and open the monitor with Ctrl+A, then C.
 
 ```sh
-scripts/run-qemu.sh --cmdline "vts.run=demo"
+scripts/run-qemu.sh --cmdline "vts.run=demo" -display cocoa
 ```
 
 **3. Print the first two cells,** 24 bytes. The page begins with `VTS1176`.

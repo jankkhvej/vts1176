@@ -9,7 +9,7 @@
 **1. Boot with a keyboard** on the first port. `vts.keylog=on` writes every key into the log, which only works when no host is set.
 
 ```sh
-scripts/run-qemu.sh --cmdline "vts.run=demo vts.keylog=on vts.layouts=ua,pl" -device usb-kbd,usb_version=2,port=1
+scripts/run-qemu.sh --cmdline "vts.run=demo vts.keylog=on vts.layouts=ua,pl" -device usb-kbd,usb_version=2,port=1 -display cocoa
 ```
 
 ```text
@@ -58,7 +58,7 @@ The window shows `привітаą`. Leave with `quit`.
 scripts/run-qemu.sh --cmdline "vts.run=demo vts.keylog=on" -device usb-hub,port=1 -device usb-kbd,id=k,port=1.2
 ```
 
-In the monitor, hold the key for 4 seconds, and type the second line at once:
+In the monitor, hold the key for 4 seconds, and type the second line before they are over:
 
 ```text
 sendkey a 4000
@@ -123,7 +123,7 @@ VTS_SESSIONS=10000 cargo test --locked --release -p vts-usb liar -- --nocapture
 
 - **No line `usb: ... keyboard`:** compare the option `-device` with step 1, letter by letter.
 - **The key log is silent:** `vts.run=demo` or `vts.keylog=on` is missing, or a host is set.
-- **`device_del` came too late in step 4:** then you see the "up" before the disappearance and learn nothing. Try a longer time in `sendkey`.
+- **`device_del` came too late in step 4:** then you see the "up" before the disappearance and learn nothing. Try a longer time in `sendkey`. If you see neither "down" nor "up", the lines came too fast one after the other, for example because you pasted both.
 - **Step 6 with only a few sessions fails:** that is the counter. A few sessions do not reach enough.
 
 ## Clean up

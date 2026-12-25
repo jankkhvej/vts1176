@@ -15,7 +15,7 @@ You do not need a Raspberry Pi. The kernel runs in QEMU, a program that imitates
 | [3. The compiler says no](03-the-compiler-says-no.md) | ownership, `unsafe`, `match`, constants, `.await` | a minute | [4](../04-rust-to-read.md), [5](../05-rust-without-a-system.md), [5b](../05b-rust-at-compile-time.md), [19](../19-async-without-a-runtime.md), [20b](../20b-tcp.md) |
 | [4. Volatile in machine code](04-volatile-in-machine-code.md) | what the compiler removes | seconds | [5](../05-rust-without-a-system.md), [21b](../21b-secrets-and-randomness.md) |
 | [5. First boot](05-first-boot.md) | boot log, picture, device registers | a minute | [3](../03-the-machine.md), [6](../06-power-on.md), [8](../08-interrupts-and-time.md) |
-| [6. Calculate, then test](06-calculate-then-test.md) | timers, addresses, broken RAM, a USB register | seconds | [4](../04-rust-to-read.md), [7](../07-memory-and-caches.md), [8](../08-interrupts-and-time.md), [10](../10-heap.md), [15b](../15b-usb-controller.md) |
+| [6. Calculate, then test](06-calculate-then-test.md) | timers, addresses, broken RAM, a USB register | seconds | [4b](../04b-rust-for-many-types.md), [7](../07-memory-and-caches.md), [8](../08-interrupts-and-time.md), [10](../10-heap.md), [15b](../15b-usb-controller.md) |
 | [7. Faults on purpose](07-faults-on-purpose.md) | fault reports, a full heap, a hang | a minute | [7](../07-memory-and-caches.md), [9](../09-faults-and-watchdog.md), [10](../10-heap.md), [25](../25-testing.md) |
 | [8. Stop at an interrupt](08-stop-at-an-interrupt.md) | debugger | a minute | [6](../06-power-on.md), [8](../08-interrupts-and-time.md) |
 | [9. The loop and its budgets](09-the-loop-and-its-budgets.md) | the report of the main loop | a few minutes | [11](../11-main-loop.md) |
@@ -97,6 +97,10 @@ You can also copy the tree. If you use `rsync`, write the pattern with a slash: 
 
 > [!IMPORTANT]
 > QEMU imitates what the board does, not how long it takes. Nothing in these labs tells you how fast the terminal is. The caches in QEMU's log are not those of the board either.
+
+## The screen of the imitated board
+
+The script `scripts/run-qemu.sh` shows the serial log and opens no window. To see the screen as well, add `-display cocoa` at the end of the command. The labs do so where there is something to look at.
 
 ## Ending QEMU
 
