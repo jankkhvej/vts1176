@@ -62,7 +62,7 @@ test systimer::tests::my_wrap ... ok
 ...
 ```
 
-Now put the obvious-looking `clo >= value` into `missed`, and run `cargo test --locked -p vts-board missed`:
+Now put the tempting `clo >= value` into `missed`, and run `cargo test --locked -p vts-board missed`:
 
 ```text
 ...
@@ -70,7 +70,7 @@ test systimer::tests::missed_handles_wrap ... FAILED
 ...
 ```
 
-**3. Translate an address.** The region from `0x2_0000` to `0x2_4000` is read-only, and each address maps to itself. Take the address `0x2_1234`, and work out with [chapter 7](../07-memory-and-caches.md) which entry of the first table it uses, which of the second, and what the last 12 bits do. Then ask the project's own tables. Add this to `crates/vts-board/src/mmu.rs`:
+**3. Translate an address.** The region from `0x2_0000` to `0x2_4000` is read-only, and each address maps to itself. Take the address `0x2_1234`. With [chapter 7](../07-memory-and-caches.md), work out which entry of the first table it uses, and which of the second. What do the last 12 bits do? Then ask the project's own tables. Add this to `crates/vts-board/src/mmu.rs`:
 
 ```rust
 // not in the project
@@ -147,11 +147,11 @@ If you are wrong, the message shows both numbers, but in decimal. Convert the di
 
 ## What to notice
 
-- In step 1 the result for two equal times is decided by the place in the array, not by urgency. Nothing in the kernel may depend on it.
+- In step 1 the result for two equal times is decided by the place in the array, not by urgency. Code that uses the queue must not depend on it.
 - In step 2 the wrong version is correct for 72 minutes, except near the end. A test on a real board could run for an hour and find nothing.
 - In step 3, `0x0002121f` begins with `0x00021`, the number of the page. The rest are permissions.
 - In step 4 the address in the report is not that of the broken wire. The report says only where the memory gave a wrong answer.
-- All five functions take numbers and return numbers. The part that touches registers is elsewhere, and small.
+- None of the five functions touches a register. The code that does is elsewhere, and small.
 
 ## If it fails
 

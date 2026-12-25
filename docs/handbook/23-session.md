@@ -346,7 +346,7 @@ OpenSSH asks for the same reason, and with a changed key it refuses as well, unl
 
 ## Try it
 
-LAB: connect in QEMU to a host, then change its key and connect again
+- Connect in QEMU to a host, then change its key and connect again: [lab 15](labs/15-network-and-ssh.md), step 4.
 
 **1.** The card is taken out, and you connect to a host that was found in the file ten minutes ago. What happens? And after switching off and on?
 

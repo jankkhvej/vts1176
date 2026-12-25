@@ -125,14 +125,14 @@ assertion `left == right` failed
 
 ## What to notice
 
-- In step 2 the cursor stays *on* the last letter after 20 digits. The line break comes only with the next one. [Chapter 13](../13-escape-sequences-and-grid.md#the-last-column) explains this rule from the 1970s.
-- In step 3 the `A` turns green. The cell holds "colour 1", not "red".
+- In step 2 the cursor stays *on* the last letter after 20 digits. The line break comes only with the next one. [Chapter 13](../13-escape-sequences-and-grid.md#the-last-column) explains this rule.
+- In step 3 the `A` turns green. The cell in the engine's grid holds "colour 1", not "red". Only the renderer's copy has red, green and blue.
 - In step 6 the terminal knows the right text. Only the message "columns 4 to 19 are new" was lost, so nobody drew them. On a real screen the letters would appear later, as if by chance, when something else redraws that line. Such mistakes are hard to find by looking.
-- In step 8 the picture is right, and step 5 finds nothing. The renderer has forgotten what is on the screen, so it draws too much. Four tests notice, because they count the work and not only the result.
+- In step 8 the picture is right, and step 5 finds nothing. The renderer has forgotten what is on the screen, so it draws too much. Four tests notice. One of them counts the rows that were written: 8 in place of 2. Another one uses two pages, as the kernel does, and there the picture is wrong as well.
 
 ## If it fails
 
-- **`printf` prints the backslashes:** the script needs `\033`, one backslash. Do not use quotation marks in it.
+- **Quotation marks appear on the screen:** there is no shell that would remove them. Leave them out of the script.
 - **The text file is empty:** `wait 300` was too short for a busy computer. Take 1000.
 
 ## Clean up

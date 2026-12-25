@@ -583,9 +583,8 @@ A desktop system lets the adapter write frames directly into the memory of the s
 
 ## Try it
 
-LAB: watch the terminal get an address in QEMU, and capture the frames
-
-LAB: send a false DNS answer in a test
+- Watch the terminal get an address in QEMU, and capture the frames: [lab 15](labs/15-network-and-ssh.md), steps 1 and 2.
+- Send a false DNS answer in a test: [lab 15](labs/15-network-and-ssh.md), step 9.
 
 **1.** `transmit` returns `Result<(), DriverBuf>`. What would be lost with `Result<(), Full>`?
 

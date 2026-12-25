@@ -134,7 +134,6 @@ _with_volatile:
 - For ordinary memory that is correct, and fast. For a device it is fatal. Suppose that `p` is the data register of a serial port: the first letter would never be sent, and the received letter never read.
 - `device` has all four accesses, in their order.
 - No warning appeared. The compiler cannot know that an address belongs to a device.
-
 - In `with_plain`, nothing at all happens after the call. The key stays on the stack, because the compiler saw that nobody reads the zeros. [`wipe` in `vts-crypto`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/lib.rs#L43-L50) is therefore the volatile version. The reasons are in [chapter 21b](../21b-secrets-and-randomness.md#secrets-that-vanish).
 
 In the project, all accesses to device registers go through [two functions in `mmio.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mmio.rs#L30-L42), so nobody can forget it.

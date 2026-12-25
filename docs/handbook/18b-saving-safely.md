@@ -268,9 +268,8 @@ Databases and file systems have the same problem, and there are two widespread a
 
 ## Try it
 
-LAB: record the writes of a save, and look at the disk after each of them
-
-LAB: exchange two writes in a copy of the code, and see which test notices
+- Record the writes of a save, and look at the disk after each of them: [lab 14](labs/14-card-and-files.md), steps 7 and 8.
+- Exchange two writes in a copy of the code, and see which test notices: [lab 17](labs/17-break-the-machine.md), step 5.
 
 1. Somebody moves the line `self.point(&slot, new)` in front of `self.store(bytes)`, and passes the clusters that will be used. What does a power cut leave?
 2. Why does write 15 come after write 14? What would happen if they were exchanged?

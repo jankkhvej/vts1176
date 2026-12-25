@@ -295,9 +295,8 @@ In the kernel, [the rest of `net.rs`](https://github.com/jankkhvej/vts1176/blob/
 
 ## Try it
 
-LAB: change the size of the window and see the build stop
-
-LAB: a flood of pings in a test, with and without separate buckets
+- Change the size of the window and see the build stop: [lab 3](labs/03-the-compiler-says-no.md), step 6.
+- A flood of pings in a test, with and without separate buckets: [lab 15](labs/15-network-and-ssh.md), step 8.
 
 **1.** The parser stops for a second because the screen is being redrawn. The host goes on writing. How many bytes from the host are at most in the terminal's buffers?
 

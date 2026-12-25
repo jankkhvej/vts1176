@@ -432,9 +432,8 @@ A server has thousands of futures and a runtime with a list of those that were w
 
 ## Try it
 
-LAB: keep a borrow across an `.await`, and read the panic
-
-LAB: make a job, poll it by hand in a test, and count the polls
+- Keep a borrow across an `.await`, and read the panic: [lab 3](labs/03-the-compiler-says-no.md), step 7.
+- Make a job, poll it by hand in a test, and count the polls: [lab 14](labs/14-card-and-files.md), step 10.
 
 1. `files.start(who, job)` returns `Ok(())`. How many blocks have been written at this moment?
 2. In the example `sum`, what would have to be stored if the last line were only `second`?

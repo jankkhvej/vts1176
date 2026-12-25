@@ -360,9 +360,8 @@ OpenSSH's client can log in with several keys, with certificates, or through an 
 
 ## Try it
 
-LAB: repeat one scenario of a hostile server by its number
-
-LAB: print without end in QEMU and press Ctrl+C
+- Repeat one scenario of a hostile server by its number: [lab 15](labs/15-network-and-ssh.md), step 7.
+- Print without end in QEMU and press Ctrl+C: [lab 15](labs/15-network-and-ssh.md), step 5.
 
 **1.** A dishonest host H1 gets your signature. At the same moment it opens a connection to host H2 and wants to log in there as you. Why does that fail?
 

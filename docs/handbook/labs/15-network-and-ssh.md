@@ -53,7 +53,7 @@ tcpdump -nr ../work/net.pcap
 
 The time at the beginning of each line was left out. Find: the four steps of DHCP, the question for a hardware address before the first real packet, and the name lookup. Then find the terminal asking whether somebody else already has its IPv6 address.
 
-**3. Log in.** This test starts the SSH server that belongs to macOS (`/usr/sbin/sshd`) on a free port of your own computer, with keys made for this one run. You do not have to switch on "Remote Login".
+**3. Log in.** This test starts the SSH server that belongs to macOS (`/usr/sbin/sshd`) on a free port of your own computer. The keys are made for this one run. You do not have to switch on "Remote Login".
 
 ```sh
 cargo run -q -p vts-tools -- test --log ssh-session

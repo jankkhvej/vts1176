@@ -57,7 +57,7 @@ scripts/run-qemu.sh --cmdline "vts.run=demo"
 
 On the board, these words stand in the file `cmdline.txt` on the SD card.
 
-![The demonstration page of the terminal: text styles such as bold, italic, underlined and struck through, the 256 colours as coloured blocks, letters in four scripts, line drawing characters, and a status line at the bottom.](images/demo-page.png)
+![The demonstration page of the terminal: text styles such as bold, italic, underlined and struck through, the 256 colours as coloured blocks, text in Latin, Cyrillic and Greek letters, line drawing characters, and a status line at the bottom.](images/demo-page.png)
 
 **4. Take a picture yourself.** Press Ctrl+A, then C. The prompt `(qemu)` appears. Type:
 
@@ -96,7 +96,7 @@ screendump ../work/demo.png -f png
 
 - In step 5 the difference of the two numbers is the number of microseconds between your two commands. The counter runs without any help from the kernel.
 - In step 6 you see the same number as in the log, `usb: DWC2 0x4f54294a`. The kernel read it from the same address. The upper half is the letters `OT` in ASCII, the sign of this kind of controller.
-- Reading a register can change something. The data register of the serial port gives each received byte only once. If you read it in the monitor, the kernel does not get it any more.
+- Reading a register can change something. The data register of the serial port gives each received byte only once. Whoever reads it first takes the byte away from everybody else.
 
 ## If it fails
 

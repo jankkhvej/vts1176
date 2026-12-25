@@ -253,7 +253,7 @@ A desktop system plans bandwidth for sound and video, loads drivers when a devic
 
 ## Try it
 
-LAB: watch a keyboard appear on the bus in QEMU, and read the key events in the serial log.
+- Watch a keyboard appear on the bus in QEMU, and read the key events in the serial log: [lab 12](labs/12-keyboard-on-the-bus.md), steps 1 and 2.
 
 1. The host reads three packets that start with `DATA1`. All arrive. Which colour does it expect next?
 2. A keyboard is asked every 8 ms, and nobody types for a minute. How many errors does the driver count?

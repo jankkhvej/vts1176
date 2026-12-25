@@ -121,7 +121,7 @@ VTS_SESSIONS=10000 cargo test --locked --release -p vts-usb liar -- --nocapture
 
 ## If it fails
 
-- **No line `usb: ... keyboard`:** look at the option `-device`. The port has to be there, otherwise QEMU adds a hub of its own.
+- **No line `usb: ... keyboard`:** compare the option `-device` with step 1, letter by letter.
 - **The key log is silent:** `vts.run=demo` or `vts.keylog=on` is missing, or a host is set.
 - **`device_del` came too late in step 4:** then you see the "up" before the disappearance and learn nothing. Try a longer time in `sendkey`.
 - **Step 6 with only a few sessions fails:** that is the counter. A few sessions do not reach enough.

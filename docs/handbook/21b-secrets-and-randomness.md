@@ -464,9 +464,8 @@ An operating system collects random events from many devices and gives all progr
 
 ## Try it
 
-LAB: compile the two versions of `wipe` and compare the machine code
-
-LAB: search the stack for a secret with `vts.run=crypto-bench` in QEMU
+- Compile the two versions of `wipe` and compare the machine code: [lab 4](labs/04-volatile-in-machine-code.md), step 4.
+- Search the stack for a secret with `vts.run=crypto-bench` in QEMU: [lab 16](labs/16-secrets-and-keys.md), step 3.
 
 **1.** The hardware generator is replaced by one that always gives the same 1,024 bytes, which look random. Which check notices, and when?
 

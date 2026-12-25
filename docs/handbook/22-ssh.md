@@ -535,9 +535,8 @@ The last `if` asks for `recv_seq() != 1`. The KEXINIT that is being handled was 
 
 ## Try it
 
-LAB: watch a login in QEMU and match the log to the sequence diagram
-
-LAB: change one byte of the key exchange in a test and predict the error
+- Watch a login in QEMU and match the log to the sequence diagram: [lab 15](labs/15-network-and-ssh.md), step 3.
+- Change one byte of the key exchange in a test and predict the error: [lab 15](labs/15-network-and-ssh.md), step 6.
 
 **1.** A person in the middle changes one name in the server's KEXINIT on its way to you. The lists are not encrypted. When does it come to light?
 

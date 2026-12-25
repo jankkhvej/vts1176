@@ -464,7 +464,7 @@ Desktop terminals often let the graphics processor draw: the glyphs are in its m
 
 ## Try it
 
-LAB: the renderer's two pictures, and the panel on its side
+- The renderer's two pictures, and the panel on its side: [lab 11](labs/11-escape-sequences.md), steps 4 to 8.
 
 **1.** You type one letter at a prompt. How many cells does the renderer read at least, and how many does it draw?
 

@@ -536,9 +536,8 @@ An operating system interrupts programs, so a busy one cannot stop the others. I
 
 ## Try it
 
-LAB: read the timings of the loop in the serial log, and find the overrun counters
-
-LAB: change a budget or the slice size in a copy, and compare the log
+- Read the timings of the loop in the serial log, and find the overrun counters: [lab 9](labs/09-the-loop-and-its-budgets.md), steps 1 to 3.
+- Change a budget in a copy, and compare the log: [lab 9](labs/09-the-loop-and-its-budgets.md), steps 4 and 5.
 
 1. The host sends text without end, and you press Ctrl+C. How does the key get out, although text is waiting everywhere?
 2. What would happen if `begin` did not call `watchdog::kick`, and a timer interrupt did it instead?

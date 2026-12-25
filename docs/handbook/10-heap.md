@@ -325,9 +325,8 @@ An operating system has at least two layers. The kernel gives pages to each proc
 
 ## Try it
 
-LAB: fill the heap in QEMU and check the numbers of the report
-
-LAB: give `ramsample::test` a RAM with a broken address line, on the Mac
+- Fill the heap in QEMU and check the numbers of the report: [lab 7](labs/07-faults-on-purpose.md), step 7.
+- Give `ramsample::test` a RAM with a broken address line, on the Mac: [lab 6](labs/06-calculate-then-test.md), step 4.
 
 1. A `Vec<u8>` with capacity 100 is requested. How many bytes does its block take?
 

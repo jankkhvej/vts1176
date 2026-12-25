@@ -394,7 +394,7 @@ On a desktop computer, programs do not see the framebuffer. They draw into buffe
 
 ## Try it
 
-LAB: pixels in memory
+- Pixels in memory: [lab 10](labs/10-cells-pixels-letters.md), step 4.
 
 **1.** A buffer has a pitch of 8192 bytes. What does the kernel write, and to which offset, to set pixel (3, 2) to pure green?
 

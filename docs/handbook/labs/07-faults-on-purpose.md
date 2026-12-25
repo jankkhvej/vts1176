@@ -49,6 +49,7 @@ scripts/run-qemu.sh --cmdline "vts.fault=stack-overflow"
 ```
 
 ```text
+...
 fault test stack-overflow: expect a translation fault in the guard 0x00237000..0x0023f000
 
 *** data abort at pc 0x000fcdc8, in supervisor mode

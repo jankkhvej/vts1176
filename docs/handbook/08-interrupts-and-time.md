@@ -488,9 +488,8 @@ Operating systems with many programs use the timer interrupt to take the process
 
 ## Try it
 
-LAB: find the line about the 10 ms sleep in the boot log, and break the numbers of the timer in a copy of the code to see the fallback
-
-LAB: write a test for `systimer::missed` near the wrap of the counter
+- Find the line about the 10 ms sleep in the boot log, and break the numbers of the timer in a copy of the code to see the fallback: [lab 5](labs/05-first-boot.md), step 2; [lab 17](labs/17-break-the-machine.md), step 3.
+- Write a test for `systimer::missed` near the wrap of the counter: [lab 6](labs/06-calculate-then-test.md), step 2.
 
 1. In `sleep_unless`, why is `read(CLO)` compared again, although `compare` has already rejected times that are too near?
 

@@ -330,7 +330,7 @@ On a computer, `ssh-agent` keeps unlocked keys, and special chips or security ke
 
 ## Try it
 
-LAB: make a key with `ssh-keygen` in the terminal's format and read it with the test
+- Make a key with `ssh-keygen` in the terminal's format and read it with the test: [lab 16](labs/16-secrets-and-keys.md), steps 4 and 5.
 
 **1.** Why does `Drop` for `Password` call `resize` and not only `wipe`?
 

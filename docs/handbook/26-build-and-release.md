@@ -333,11 +333,10 @@ Companies often keep copies of foreign packages on servers of their own, and the
 
 ## Try it
 
-LAB: build the kernel twice and compare the sums
+- Build the kernel twice and compare the sums: [lab 2](labs/02-inside-the-kernel-image.md), steps 1 and 8.
+- Change one byte in `vendor/` in a copy, and see which check notices: [lab 2](labs/02-inside-the-kernel-image.md), step 9.
 
-LAB: change one byte in `vendor/` in a copy, and see which check notices
-
-LAB: make the guard smaller than the largest frame
+- Make the guard smaller than the largest frame: [lab 17](labs/17-break-the-machine.md), step 1.
 
 1. Somebody changes a file in `vendor/` *and* the list of checksums next to it. Does `cargo build` notice? Does `make vendor-check`?
 2. Why may a crate for the desktop program be only partly read, although it runs on the developer's computer?

@@ -655,7 +655,7 @@ And a slice can be matched by its beginning. When a user types a password, arrow
 
 ## Try it
 
-LAB: breaking the rules of ownership on purpose
+- Breaking the rules of ownership on purpose: [lab 3](labs/03-the-compiler-says-no.md), steps 1 and 7.
 
 **1.** `fn arg<'a>(cmdline: &'a str, key: &str) -> Option<&'a str>`. A caller builds the key in a temporary `String`, calls `arg`, and drops the `String`. May they use the result afterwards?
 

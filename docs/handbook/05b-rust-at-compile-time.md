@@ -266,7 +266,7 @@ The third time in this story is the *build script*, a program of its own that ru
 
 ## Try it
 
-LAB: a wrong register that does not compile
+- A wrong register that does not compile: [lab 3](labs/03-the-compiler-says-no.md), step 5.
 
 **1.** In the first listing, what is the largest round number of bytes that `RECEIVE` could have if `RX_FIFO` were 20,000?
 

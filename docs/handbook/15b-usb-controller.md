@@ -342,7 +342,7 @@ A desktop system supports many kinds of controllers behind one interface. Its co
 
 ## Try it
 
-LAB: calculate `HCCHAR` by hand and let a test of `dwc2.rs` check it.
+- Calculate `HCCHAR` by hand and let a test of `dwc2.rs` check it: [lab 6](labs/06-calculate-then-test.md), step 5.
 
 1. A colleague removes `clean_dcache` from `start` for IN transfers: "we are going to throw the cache away afterwards anyway". What can go wrong?
 2. Why does `cancel` not set the channel to `IDLE`?

@@ -64,7 +64,7 @@ error: failed to run custom build command for `vts-crypto v0.1.2 (...)`
 ## What to notice
 
 - The kernel itself is not among the tested crates. It builds only for the board, and QEMU tests it. Everything that can be separated from the hardware has been moved out of it.
-- The build does not try to manage with a different compiler. Whether the machine code of the cryptography leaks secrets through its branches was checked for one version, so any other one would make that check worthless. [Chapter 21](../21-cryptography.md) has the details.
+- The build does not try to manage with a different compiler. The machine code of the cryptography was checked for branches that leak secrets, but only as this one version makes it. [Chapter 21](../21-cryptography.md) has the details.
 
 ## If it fails
 

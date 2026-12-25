@@ -461,9 +461,8 @@ The processor starts with these faults masked (TRM, 2.12.11). The kernel unmasks
 
 ## Try it
 
-LAB: cause each fault in QEMU and decode the status by hand
-
-LAB: let the kernel hang and read the note on the second boot
+- Cause each fault in QEMU and decode the status by hand: [lab 7](labs/07-faults-on-purpose.md), steps 1 to 6.
+- Let the kernel hang and read the note on the second boot: [lab 7](labs/07-faults-on-purpose.md), step 8.
 
 1. A report says `DFSR 0x5` and `read of 0x30000000`. What happened?
 

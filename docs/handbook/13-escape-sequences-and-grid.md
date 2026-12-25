@@ -551,7 +551,7 @@ On a desktop, Alacritty runs the parser in a thread of its own and protects the 
 
 ## Try it
 
-LAB: escape sequences in the desktop harness
+- Escape sequences in the desktop harness: [lab 11](labs/11-escape-sequences.md), steps 1 to 3.
 
 **1.** The screen has 128 columns, and the host sends exactly 128 letters to an empty line. Where is the cursor? What happens at letter 129?
 

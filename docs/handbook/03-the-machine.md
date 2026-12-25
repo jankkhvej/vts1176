@@ -385,9 +385,8 @@ An operating system gives each program an address space of its own, and only the
 
 ## Try it
 
-LAB: read a device register in QEMU and take its fields apart
-
-LAB: print the 12 bytes of a cell on your own computer
+- Read a device register in QEMU and take its fields apart: [lab 5](labs/05-first-boot.md), steps 5 to 7.
+- Read the 12 bytes of a real cell in QEMU: [lab 10](labs/10-cells-pixels-letters.md), steps 1 to 3.
 
 1. The serial port's flag register reads `0x90`. Bit 7 means "nothing left to send", bit 5 "send queue full", bit 4 "nothing received", and bit 3 "busy". What is the port doing?
 

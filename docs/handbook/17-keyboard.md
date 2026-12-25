@@ -420,9 +420,8 @@ A desktop system reads complete report descriptors, loads layouts from files and
 
 ## Try it
 
-LAB: switch on the key log in QEMU, type, and watch usages and layouts.
-
-LAB: change one line of a layout table and see which test notices.
+- Switch on the key log in QEMU, type, and watch usages and layouts: [lab 12](labs/12-keyboard-on-the-bus.md), steps 1 to 3.
+- Change one line of a layout table and see which test notices: [lab 12](labs/12-keyboard-on-the-bus.md), step 5.
 
 1. The last report was `00 00 04 05 ...`, the new one is `00 00 05 06 ...`. Which events follow, in which order?
 2. Which bytes does Shift+F5 send? F5 is `ESC [ 15 ~`.

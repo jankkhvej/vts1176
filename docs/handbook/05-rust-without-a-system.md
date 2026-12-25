@@ -745,7 +745,7 @@ A second hook is `#[global_allocator]`. It marks the static that `Vec` and `Box`
 
 ## Try it
 
-LAB: volatile or not, in machine code
+- Volatile or not, in machine code: [lab 4](labs/04-volatile-in-machine-code.md), steps 1 to 3.
 
 **1.** `Reg` has a private field. What would change if it were `pub struct Reg(pub usize)`?
 

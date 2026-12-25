@@ -483,9 +483,8 @@ A desktop system does the same enumeration, and then has to choose among many dr
 
 ## Try it
 
-LAB: pull out a keyboard in QEMU while a key is held, plug it in again, and read the log.
-
-LAB: run the lying device with more sessions.
+- Pull out a keyboard in QEMU while a key is held, plug it in again, and read the log: [lab 12](labs/12-keyboard-on-the-bus.md), step 4.
+- Run the lying device with more sessions: [lab 12](labs/12-keyboard-on-the-bus.md), step 6.
 
 1. Two new keyboards are plugged in at the same moment. Why does the driver not talk to both at address 0?
 2. A device sends this configuration: a correct first block, then `00 00 00`. What does the driver do?

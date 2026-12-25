@@ -437,9 +437,8 @@ The build has four stages, all in [`scripts/build-kernel.sh`](https://github.com
 
 ## Try it
 
-LAB: boot the kernel in QEMU and explain each line of the log
-
-LAB: compare the first bytes of `kernel.img` with the disassembly
+- Boot the kernel in QEMU and explain each line of the log: [lab 5](labs/05-first-boot.md), steps 1 and 2.
+- Compare the first bytes of `kernel.img` with the disassembly: [lab 2](labs/02-inside-the-kernel-image.md), steps 3 and 4.
 
 1. What would happen if `KEEP(*(.text.boot))` stood after `*(.text .text.*)`?
 

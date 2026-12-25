@@ -108,7 +108,7 @@ The first line is the salt, which is different in every file, and the number of 
 
 ## If it fails
 
-- **`unknown cipher` or an unknown option from `ssh-keygen`:** another version comes first in your `PATH`. Use `/usr/bin/ssh-keygen`.
+- **`Invalid OpenSSH-format cipher` from `ssh-keygen`:** another version comes first in your `PATH`. Use `/usr/bin/ssh-keygen`.
 - **`No such file or directory` in step 5:** the directory `work` has to be next to the project, as in [the preparation](README.md#a-tree-of-your-own).
 
 ## Clean up

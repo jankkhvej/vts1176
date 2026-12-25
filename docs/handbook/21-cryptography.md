@@ -405,9 +405,8 @@ Large systems often have processor instructions for the usual ciphers, and choos
 
 ## Try it
 
-LAB: declare a C function wrongly and read the message of the compiler
-
-LAB: run the comparison with the second implementation, and repeat a run with its seed
+- Declare a C function wrongly and read the message of the compiler: [lab 17](labs/17-break-the-machine.md), step 4.
+- Run the comparison with the second implementation, and repeat a run with its seed: [lab 16](labs/16-secrets-and-keys.md), steps 1 and 2.
 
 **1.** In the toy example the terminal's secret is 6 and the host's is 15. The listener knows 5, 23, 8 and 19. How can they find the secret, and why does this not work with real numbers?
 

@@ -160,7 +160,6 @@ git restore vendor
 - 32768 is `0x8000`, the address to which the firmware loads the image. Nothing in the file says so. Both sides have to agree.
 - `.bss` and `.stacks` have a size but take no space in the file. The kernel clears them itself.
 - `SHADOW`, the renderer's memory of what it has drawn, is the largest single thing, with more than half a megabyte. [Lab 10](10-cells-pixels-letters.md) looks into it while the kernel runs.
-
 - Cargo compares checksums only when it compiles a library. The library had been compiled before, so Cargo did not look. [Chapter 26](../26-build-and-release.md#the-code-of-others) explains why the project has a check of its own.
 
 ## If it fails

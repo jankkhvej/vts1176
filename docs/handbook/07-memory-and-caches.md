@@ -518,9 +518,8 @@ The ARM core has no second cache of its own. But by default its accesses pass th
 
 ## Try it
 
-LAB: translate an address by hand and check it with `translate` in a test
-
-LAB: write to the code and to address 0 (`vts.fault=text-write`, `vts.fault=null-write`)
+- Translate an address by hand and check it with `translate` in a test: [lab 6](labs/06-calculate-then-test.md), step 3.
+- Write to the code and to address 0 (`vts.fault=text-write`, `vts.fault=null-write`): [lab 7](labs/07-faults-on-purpose.md), steps 1 to 3.
 
 1. A buffer is 40 bytes long and begins at an address that is a multiple of 32. Is it safe to invalidate it?
 

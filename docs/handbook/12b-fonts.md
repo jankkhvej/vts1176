@@ -258,7 +258,7 @@ A desktop system draws letters from outlines, smooths their edges with shades be
 
 ## Try it
 
-LAB: one letter from the font file to the screen
+- One letter from the font file to the screen: [lab 10](labs/10-cells-pixels-letters.md), steps 5 and 6.
 
 **1.** How large is the packed file of the font with 16 by 32 pixels? It has 1,356 glyphs too.
 

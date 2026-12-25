@@ -260,7 +260,7 @@ An enum with two variants, [`Adapter`](https://github.com/jankkhvej/vts1176/blob
 
 ## Try it
 
-LAB: start QEMU with its network adapter and find it in the log.
+- Start QEMU with its network adapter and find it in the log: [lab 15](labs/15-network-and-ssh.md), step 1.
 
 1. A burst begins with a status word that claims a length of 9,000 bytes. What does `next_frame` return, and what happens to the frames behind it?
 2. Why does `skip` last until a *short* transfer?

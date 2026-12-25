@@ -444,9 +444,8 @@ An operating system has a general layer for block devices below its file systems
 
 ## Try it
 
-LAB: a hexadecimal look at a card image: partition table, directory, FAT
-
-LAB: the simulated card and its faults
+- A hexadecimal look at a card image: partition table, directory, FAT: [lab 14](labs/14-card-and-files.md), steps 1 to 6.
+- The simulated card and its faults: [lab 14](labs/14-card-and-files.md), step 9.
 
 1. The blocks of a volume have 512 bytes, 8 to a cluster. The data area begins at block 10,000. Where does cluster 5 begin?
 2. Which block of the FAT has the entry of cluster 300, and at which byte in it?

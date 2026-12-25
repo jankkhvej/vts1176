@@ -336,7 +336,7 @@ Large Rust programs use the same language with more machinery: threads, asynchro
 
 ## Try it
 
-LAB: reading and changing the timer queue
+- Reading and changing the timer queue: [lab 6](labs/06-calculate-then-test.md), step 1.
 
 **1.** In `pop_expired`, what would happen if the line `self.entries[i] = None;` were missing? Would the compiler notice?
 
