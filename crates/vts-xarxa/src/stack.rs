@@ -506,9 +506,12 @@ pub(crate) fn addr_score(filter: &ListenSocketAddr, addr: &IpAddr) -> Option<u8>
     }
 }
 
-/// The bottom of the ephemeral (dynamic) local port range, per IANA. The range
+/// The bottom of the ephemeral (dynamic) local port range. The range
 /// runs to the top of the port space, 65535.
-pub(crate) const EPHEMERAL_PORT_MIN: u16 = 49152;
+///
+/// Changed for VTS1176: all ports but the well-known ones, as RFC 6056 §3.2 recommends, in
+/// place of IANA's range from 49152 on. So an attacker has two bits more to guess.
+pub(crate) const EPHEMERAL_PORT_MIN: u16 = 1024;
 
 /// Allocate an ephemeral local port: start at a random point in the range and
 /// linearly probe upward (wrapping) for the first port `in_use` doesn't claim.
@@ -2928,6 +2931,13 @@ pub(crate) mod test {
         // Unconstrained: any port in the ephemeral range.
         let port = alloc_ephemeral_port(&mut rand, |_| false).unwrap();
         assert!(port >= EPHEMERAL_PORT_MIN);
+
+        // Added for VTS1176: from the whole range, and none below it.
+        let ports: Vec<_> = (0..1000)
+            .filter_map(|_| alloc_ephemeral_port(&mut rand, |_| false))
+            .collect();
+        assert!(ports.iter().all(|&p| p >= 1024));
+        assert!(ports.iter().any(|&p| p < 3000) && ports.iter().any(|&p| p > 63000));
 
         // The probe walks past used ports (wrapping) to the single free one.
         let free = EPHEMERAL_PORT_MIN + 1234;
