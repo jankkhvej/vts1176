@@ -526,6 +526,7 @@ impl<'a> MainLoop<'a> {
         let mut input = from.input;
         let (cols, rows) = picture.renderer.size();
         let mut screen = Alacritty::new(cols, rows, picture.cell_px);
+        input.resize_pointer((cols, rows), picture.cell_px);
         screen.set_theme(settings.theme);
         screen.set_cursor(settings.cursor);
         watchdog::set_timeout(watchdog::TIMEOUT_MS);
@@ -630,6 +631,7 @@ impl<'a> MainLoop<'a> {
             .keys(modes, in_menu, &mut self.idle, &mut self.serial, &mut |b| {
                 self.typed.push(b.as_bytes());
             });
+        self.input.mouse(&mut self.idle, &mut self.serial);
         if in_menu {
             self.typed.give(|key| self.setup.typed(key));
             if pressed.setup {
@@ -717,10 +719,12 @@ impl<'a> MainLoop<'a> {
             RENDER_BUDGET_US + PARSER_BUDGET_US
         };
         let deadline = start + u64::from(budget);
-        let mut shown = self.input.over(match self.setup.screen() {
+        let (pointer, bar) = self.input.overlays();
+        let mut pointed = pointer.over(match self.setup.screen() {
             Some(menu) => menu,
             None => &mut self.screen,
         });
+        let mut shown = bar.over(&mut pointed);
         let out =
             picture
                 .renderer
@@ -1003,6 +1007,7 @@ impl<'a> MainLoop<'a> {
             self.screen.set_cell_px(picture.cell_px);
             self.setup.resize(size, picture.cell_px);
             self.input.resize(size);
+            self.input.resize_pointer(size, picture.cell_px);
             // The demo's page has the old size.
             self.demo.page_pending = !self.session;
             self.drawing.done = true;
@@ -1247,7 +1252,7 @@ impl<'a> MainLoop<'a> {
         let log_drops = self.serial.dropped;
         let _ = write!(
             self.serial,
-            "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames), updates held in {} frames, {} cut; frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {} keyboard(s), {} usb interrupts; network avg {} max {} us ({} overruns); text on the display after avg {} max {} us; heap {} KB, {} lines trimmed, {} flashes, {} timer overflows, {log_drops} log drops, {} answers dropped\r\n",
+            "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames), updates held in {} frames, {} cut; frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {} keyboard(s), {} mice, {} usb interrupts; network avg {} max {} us ({} overruns); text on the display after avg {} max {} us; heap {} KB, {} lines trimmed, {} flashes, {} timer overflows, {log_drops} log drops, {} answers dropped\r\n",
             r.average_us(),
             r.max_us,
             r.runs,
@@ -1270,6 +1275,7 @@ impl<'a> MainLoop<'a> {
             w.input.max_us,
             w.input.overruns,
             self.input.keyboards(),
+            self.input.mice(),
             usb::INTERRUPTS.load(Ordering::Relaxed),
             w.network.average_us(),
             w.network.max_us,

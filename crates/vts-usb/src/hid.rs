@@ -1,8 +1,10 @@
-//! HID boot keyboard: reports to key events.
+//! HID boot keyboard: reports to key events. For mice see [`mouse`].
 //!
 //! The boot report (HID 1.11, appendix B.1) is a modifier byte, a reserved
 //! byte and up to six keys that are down, as usage ids. It says what is
 //! held, not what happened, so each report is compared with the last one.
+
+pub mod mouse;
 
 use vts_core::keyboard::usage;
 use vts_core::{KeyEvent, Modifiers};

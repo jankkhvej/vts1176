@@ -14,6 +14,10 @@ mod liar;
 enum What {
     Hub(u8),
     Keyboard,
+    /// With numbered reports, a wheel, and `Dev::plain` for one that has none of that.
+    Mouse,
+    /// The receiver of a wireless set: a keyboard on interface 1 and a mouse on 2.
+    Set,
     Disk,
     Lan9512,
     /// A CDC Ethernet adapter whose first configuration is another one.
@@ -32,6 +36,13 @@ struct Dev {
     new_address: Option<u8>,
     configured: bool,
     boot_protocol: bool,
+    /// Of the mouse: the last SET_PROTOCOL.
+    mouse_protocol: Option<u8>,
+    /// Refuses to give its report descriptor.
+    plain: bool,
+    /// Reports of the mouse, and its toggle.
+    moves: VecDeque<Vec<u8>>,
+    mouse_toggle: Pid,
     /// Per port of a hub: powered, enabled, change bits.
     ports: Vec<(bool, bool, u16)>,
     reports: VecDeque<[u8; 8]>,
@@ -125,6 +136,10 @@ impl Bus {
             new_address: None,
             configured: false,
             boot_protocol: false,
+            mouse_protocol: None,
+            plain: false,
+            moves: VecDeque::new(),
+            mouse_toggle: Pid::Data0,
             ports,
             reports: VecDeque::new(),
             toggle: Pid::Data0,
@@ -175,6 +190,8 @@ impl Bus {
         d.new_address = None;
         d.configured = false;
         d.boot_protocol = false;
+        d.mouse_protocol = None;
+        d.mouse_toggle = Pid::Data0;
         d.toggle = Pid::Data0;
         d.resets += 1;
         let cable = d.net.regs.cable;
@@ -247,6 +264,19 @@ impl Bus {
                         9, 0x21, 0x11, 1, 0, 1, 0x22, 63, 0, // HID descriptor
                         7, 5, 0x81, 3, 8, 0, 10,
                     ],
+                    What::Mouse => &[
+                        9, 4, 0, 0, 1, 3, 1, 2, 0, // interface: boot mouse
+                        9, 0x21, 0x11, 1, 0, 1, 0x22, 82, 0, // HID descriptor
+                        7, 5, 0x82, 3, 8, 0, 10,
+                    ],
+                    What::Set => &[
+                        9, 4, 1, 0, 1, 3, 1, 1, 0, // boot keyboard
+                        9, 0x21, 0x11, 1, 0, 1, 0x22, 63, 0, //
+                        7, 5, 0x81, 3, 8, 0, 10, //
+                        9, 4, 2, 0, 1, 3, 1, 2, 0, // boot mouse
+                        9, 0x21, 0x11, 1, 0, 1, 0x22, 82, 0, //
+                        7, 5, 0x82, 3, 8, 0, 10,
+                    ],
                     What::Disk | What::Slow => &[9, 4, 0, 0, 0, 8, 6, 80, 0],
                     What::Lan9512 => &LAN9512,
                     What::Ecm if v0 == 0 => &OTHER_NET,
@@ -267,6 +297,18 @@ impl Bus {
                 if what == What::Lan9512 {
                     self.devs[i].net.toggles = [Some(Pid::Data0); 2];
                 }
+                vec![]
+            }
+            (0x81, 6) => {
+                assert_eq!((v0, v1, i0), (0, 0x22, d.mouse_interface()));
+                if d.plain {
+                    return None;
+                }
+                crate::hid::mouse::tests::NUMBERED.to_vec()
+            }
+            (0x21, 0x0b) if d.what == What::Mouse || (d.what == What::Set && i0 == 2) => {
+                assert_eq!(i0, d.mouse_interface());
+                self.devs[i].mouse_protocol = Some(v0);
                 vec![]
             }
             (0x21, 0x0b) => {
@@ -412,6 +454,15 @@ impl Bus {
         }
         if ep.kind == Kind::Interrupt {
             let d = &mut self.devs[i];
+            if ep.number == 2 {
+                assert!(d.configured && d.mouse_protocol == Some(u8::from(!d.plain)));
+                let Some(r) = d.moves.pop_front() else {
+                    return (Outcome::Nak, vec![]);
+                };
+                assert_eq!(pid, d.mouse_toggle);
+                d.mouse_toggle = pid.after(1);
+                return (done(r.len()), r);
+            }
             assert!(d.configured && d.boot_protocol && ep.number == 1);
             let Some(r) = d.reports.pop_front() else {
                 return (Outcome::Nak, vec![]);
@@ -484,6 +535,10 @@ impl Bus {
 }
 
 impl Dev {
+    fn mouse_interface(&self) -> u8 {
+        if self.what == What::Set { 2 } else { 0 }
+    }
+
     /// A bulk transfer: packets that got through, how it ended, and data.
     fn bulk(
         &mut self,
@@ -652,6 +707,7 @@ struct World {
     now: u64,
     events: Vec<Event>,
     keys: Vec<(u8, bool)>,
+    mouse: Vec<MouseEvent>,
     /// Polls in a row that were due and did nothing.
     idle_polls: u32,
 }
@@ -664,6 +720,7 @@ impl World {
             now: 1_000_000,
             events: Vec::new(),
             keys: Vec::new(),
+            mouse: Vec::new(),
             idle_polls: 0,
         }
     }
@@ -680,6 +737,7 @@ impl World {
             .extend(core::iter::from_fn(|| self.host.event()));
         self.keys
             .extend(core::iter::from_fn(|| self.host.key()).map(|k| (k.usage, k.pressed)));
+        self.mouse.extend(core::iter::from_fn(|| self.host.mouse()));
     }
 
     /// Poll after 250 µs, and check `next_deadline`: the kernel sleeps until then.
@@ -991,7 +1049,7 @@ fn too_many_devices_are_refused_not_fatal() {
         w.bus.plug(What::Keyboard, Speed::Low, Some((inner, port)));
     }
     w.run_ms(60_000);
-    assert_eq!(w.host.keyboards(), MAX_KEYBOARDS);
+    assert_eq!(w.host.keyboards(), MAX_INPUTS);
     assert!(w.failures() > 0);
     a(&mut w.bus, k);
     w.run_ms(100);
@@ -1005,7 +1063,7 @@ fn one_call_does_little() {
         let before = w.bus.transfers;
         w.now += 16_000;
         w.host.poll(w.now, &mut w.bus);
-        assert!(w.bus.transfers - before <= 4 + MAX_KEYBOARDS as u32);
+        assert!(w.bus.transfers - before <= 4 + MAX_INPUTS as u32);
     }
 }
 
@@ -1565,4 +1623,175 @@ fn another_adapter_does_not_take_over() {
         .collect();
     assert_eq!(adapters, [At::Hub(1, 1)]);
     assert!(w.host.has_adapter());
+}
+
+/// A report of [`What::Mouse`]: buttons, X and Y in 12 bits each, and the wheel.
+fn moved(bus: &mut Bus, dev: usize, buttons: u8, [x, y, wheel]: [i16; 3]) {
+    let d = &mut bus.devs[dev];
+    d.moves.push_back(if d.plain {
+        vec![buttons, x.to_le_bytes()[0], y.to_le_bytes()[0]]
+    } else {
+        let bits = |n: i16| u32::from(n.cast_unsigned()) & 0xfff;
+        let xy = bits(x) | bits(y) << 12;
+        let [a, b, c, _] = xy.to_le_bytes();
+        vec![2, buttons, a, b, c, wheel.to_le_bytes()[0]]
+    });
+}
+
+fn event(buttons: u8, [dx, dy, wheel]: [i16; 3]) -> MouseEvent {
+    MouseEvent {
+        buttons,
+        dx,
+        dy,
+        wheel,
+    }
+}
+
+#[test]
+fn a_mouse_with_a_wheel_next_to_a_keyboard() {
+    let (mut w, hub, k) = board();
+    let m = w.bus.plug(What::Mouse, Speed::Low, Some((hub, 2)));
+    w.run_ms(1000);
+    assert_eq!(w.attached().last(), Some(&(At::Hub(1, 2), Role::Mouse)));
+    assert_eq!((w.host.keyboards(), w.host.mice()), (1, 1));
+    moved(&mut w.bus, m, 0, [300, -2, 0]);
+    moved(&mut w.bus, m, 1, [0, 0, -1]);
+    a(&mut w.bus, k);
+    w.run_ms(100);
+    assert_eq!(w.mouse, [event(0, [300, -2, 0]), event(1, [0, 0, -1])]);
+    assert_eq!(w.keys, [(4, true), (4, false)]);
+    // Something else than the mouse's report says nothing about it.
+    w.bus.devs[m].moves.push_back(vec![1, 0, 0]);
+    w.run_ms(100);
+    assert_eq!(w.mouse.len(), 2);
+    // Pulled out with a button held.
+    w.bus.set_plugged(m, false);
+    w.run_ms(300);
+    assert_eq!(w.mouse[2..], [event(0, [0; 3])]);
+    assert_eq!((w.host.keyboards(), w.host.mice()), (1, 0));
+    assert_eq!(w.failures(), 0);
+}
+
+#[test]
+fn a_mouse_without_a_report_descriptor_uses_the_boot_protocol() {
+    let mut w = World::new();
+    let m = w.bus.plug(What::Mouse, Speed::Full, None);
+    w.bus.devs[m].plain = true;
+    w.run_ms(400);
+    assert_eq!(w.attached(), [(At::Root, Role::Mouse)]);
+    moved(&mut w.bus, m, 4, [-1, 5, 0]);
+    w.run_ms(50);
+    assert_eq!(w.mouse, [event(4, [-1, 5, 0])]);
+}
+
+#[test]
+fn keyboard_and_mouse_in_one() {
+    let mut w = World::new();
+    let hub = w.bus.plug(What::Hub(3), Speed::High, None);
+    let set = w.bus.plug(What::Set, Speed::Full, Some((hub, 1)));
+    w.run_ms(1000);
+    assert_eq!(
+        w.attached().last(),
+        Some(&(At::Hub(1, 1), Role::KeyboardAndMouse))
+    );
+    assert_eq!((w.host.keyboards(), w.host.mice()), (1, 1));
+    a(&mut w.bus, set);
+    moved(&mut w.bus, set, 1, [1, 1, 1]);
+    w.run_ms(100);
+    assert_eq!(w.keys, [(4, true), (4, false)]);
+    assert_eq!(w.mouse, [event(1, [1, 1, 1])]);
+    // Only the keyboard has lights.
+    w.host.set_lights(2);
+    w.run_ms(50);
+    assert_eq!(w.bus.devs[set].lights.last(), Some(&2));
+
+    // The second one still fits, the third has no room for its keyboard.
+    for port in [2, 3] {
+        w.bus.plug(What::Set, Speed::Full, Some((hub, port)));
+        w.run_ms(1000);
+    }
+    assert_eq!((w.host.keyboards(), w.host.mice()), (2, 2));
+}
+
+/// The keyboard is worth more than the mouse, when there is room for one of them.
+#[test]
+fn the_last_place_is_for_the_keyboard() {
+    let mut w = World::new();
+    let hub = w.bus.plug(What::Hub(4), Speed::High, None);
+    for port in 1..=3 {
+        w.bus.plug(What::Keyboard, Speed::Low, Some((hub, port)));
+    }
+    w.run_ms(2000);
+    let set = w.bus.plug(What::Set, Speed::Full, Some((hub, 4)));
+    w.run_ms(1000);
+    assert_eq!(w.attached().last(), Some(&(At::Hub(1, 4), Role::Keyboard)));
+    assert_eq!((w.host.keyboards(), w.host.mice()), (4, 0));
+    a(&mut w.bus, set);
+    w.run_ms(100);
+    assert_eq!(w.keys, [(4, true), (4, false)]);
+}
+
+/// Nobody takes the events for a while: movement adds up, clicks stay in their order, and with
+/// too many of them the last state is right. No key is lost for it.
+#[test]
+fn a_mouse_that_nobody_listens_to() {
+    let (mut w, hub, k) = board();
+    let m = w.bus.plug(What::Mouse, Speed::Low, Some((hub, 2)));
+    w.run_ms(1000);
+    for _ in 0..50 {
+        moved(&mut w.bus, m, 0, [1, -1, 0]);
+    }
+    for i in 0..41 {
+        moved(&mut w.bus, m, (i + 1) % 2, [1, 0, 1]);
+    }
+    a(&mut w.bus, k);
+    for _ in 0..4 * 2000 {
+        w.poll_host();
+    }
+    w.poll();
+    assert_eq!(w.keys, [(4, true), (4, false)]);
+    assert_eq!(w.mouse.len(), MOUSE_QUEUE);
+    assert_eq!(w.mouse[0], event(0, [50, -50, 0]));
+    assert_eq!(w.mouse[1], event(1, [1, 0, 1]));
+    assert_eq!(w.mouse[2], event(0, [1, 0, 1]));
+    assert_eq!(w.mouse.last().unwrap().buttons, 1);
+    let all: i16 = w.mouse.iter().map(|e| e.dx).sum();
+    assert_eq!(all, 50 + 41);
+    let wheel: i16 = w.mouse.iter().map(|e| e.wheel).sum();
+    assert_eq!(wheel, 41);
+}
+
+/// Keys that nobody takes hold up only the keyboard.
+#[test]
+fn a_mouse_moves_while_the_key_queue_is_full() {
+    let (mut w, hub, k) = board();
+    let m = w.bus.plug(What::Mouse, Speed::Low, Some((hub, 2)));
+    w.run_ms(1000);
+    for _ in 0..200 {
+        a(&mut w.bus, k);
+    }
+    for _ in 0..4 * 2000 {
+        w.poll_host();
+    }
+    assert!(!w.bus.devs[k].reports.is_empty());
+    moved(&mut w.bus, m, 0, [3, 4, 0]);
+    for _ in 0..4 * 50 {
+        w.poll_host();
+    }
+    assert_eq!(w.host.mouse(), Some(event(0, [3, 4, 0])));
+}
+
+/// Two mice are one: a button is down as long as one of them holds it.
+#[test]
+fn two_mice() {
+    let mut w = World::new();
+    let hub = w.bus.plug(What::Hub(2), Speed::High, None);
+    let mice = [1, 2].map(|port| w.bus.plug(What::Mouse, Speed::Low, Some((hub, port))));
+    w.run_ms(1500);
+    for (mouse, buttons) in [(0, 1), (1, 2), (0, 0), (1, 0)] {
+        moved(&mut w.bus, mice[mouse], buttons, [0; 3]);
+        w.run_ms(50);
+    }
+    let buttons: Vec<_> = w.mouse.iter().map(|e| e.buttons).collect();
+    assert_eq!(buttons, [1, 3, 2, 0]);
 }

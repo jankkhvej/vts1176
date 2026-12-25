@@ -3,9 +3,10 @@
 //! It goes off after a time without a key and without output from the host, and either of
 //! them turns it on. The key that does it goes nowhere, and nor do keys pressed while it is
 //! held: with Ctrl+C, Ctrl already turns the screen on, and the user has not seen yet what
-//! the C would interrupt.
+//! the C would interrupt. A mouse turns it on, too, and a click that does it is no click.
 
 use crate::KeyEvent;
+use crate::mouse::MouseEvent;
 
 /// Whether the screen is on, and until when.
 pub struct Idle {
@@ -16,6 +17,8 @@ pub struct Idle {
     off: bool,
     /// The key that turned the screen on, while it is held.
     woke: Option<u8>,
+    /// Buttons of the mouse that turned it on, until all are up.
+    clicked: bool,
 }
 
 impl Idle {
@@ -26,6 +29,7 @@ impl Idle {
             since: now,
             off: false,
             woke: None,
+            clicked: false,
         };
         idle.set_minutes(minutes);
         idle
@@ -57,6 +61,13 @@ impl Idle {
             self.woke = Some(ev.usage);
         }
         !ev.pressed || self.woke.is_none()
+    }
+
+    /// The same for what a mouse does.
+    pub fn mouse(&mut self, event: &MouseEvent, now: u64) -> bool {
+        self.clicked = event.buttons != 0 && (self.clicked || self.off);
+        self.active(now);
+        !self.clicked
     }
 
     /// Whether the screen is to be off now.
@@ -151,6 +162,26 @@ mod tests {
         assert!(!idle.key(&press(A), MINUTE));
         assert!(idle.key(&press(A), MINUTE + 1));
         assert!(idle.key(&press(C), MINUTE + 2));
+    }
+
+    #[test]
+    fn a_mouse_turns_it_on_but_does_not_click() {
+        let mut idle = Idle::new(1, 0);
+        let mouse = |buttons| MouseEvent {
+            buttons,
+            ..MouseEvent::default()
+        };
+        assert!(idle.is_off(MINUTE));
+        assert!(idle.mouse(&mouse(0), MINUTE));
+        assert!(!idle.is_off(2 * MINUTE - 1));
+        assert!(idle.mouse(&mouse(1), 2 * MINUTE - 1));
+
+        assert!(idle.is_off(3 * MINUTE));
+        for buttons in [1, 3, 2] {
+            assert!(!idle.mouse(&mouse(buttons), 3 * MINUTE));
+        }
+        assert!(idle.mouse(&mouse(0), 3 * MINUTE));
+        assert!(idle.mouse(&mouse(1), 3 * MINUTE));
     }
 
     #[test]

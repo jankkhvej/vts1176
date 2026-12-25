@@ -1,8 +1,8 @@
-//! Finding devices, running hubs and reading keyboards.
+//! Finding devices, running hubs and reading keyboards and mice.
 //!
 //! One job runs at a time (reset a port, enumerate a device, look at a hub
 //! port), as a chain of control transfers and timed waits on channel 0;
-//! each keyboard is polled on a channel of its own next to it, and a network
+//! each keyboard or mouse is polled on a channel of its own next to it, and a network
 //! adapter has two (see [`net`]). Only one split transaction is on its way
 //! at a time, so a hub's transaction translator never has to juggle them.
 //!
@@ -24,8 +24,10 @@
 //! 2.0, 11.17.5), before anything else gets the device's address.
 
 use vts_core::KeyEvent;
+use vts_core::mouse::MouseEvent;
 
 use crate::hid::BootKeyboard;
+use crate::hid::mouse::MouseReport;
 use crate::lan95xx::Link;
 use crate::{Controller, Dir, Endpoint, Kind, MAX_TRANSFER, Outcome, Pid, RootPort, Speed, Tt};
 
@@ -36,11 +38,11 @@ pub const MAX_DEVICES: usize = 8;
 /// Ports used per hub.
 const MAX_PORTS: usize = MAX_PORT as usize;
 const MAX_PORT: u8 = 7;
-/// Keyboards read at the same time.
-pub const MAX_KEYBOARDS: usize = 4;
-/// Channels used: one for control transfers, one per keyboard, two for a
+/// Keyboards and mice read at the same time. A device that is both counts twice.
+pub const MAX_INPUTS: usize = 4;
+/// Channels used: one for control transfers, one per keyboard or mouse, two for a
 /// network adapter ([`net::TX_CHANNEL`], [`net::RX_CHANNEL`]).
-pub const CHANNELS: usize = 1 + MAX_KEYBOARDS + 2;
+pub const CHANNELS: usize = 1 + MAX_INPUTS + 2;
 /// Hubs behind hubs (USB 2.0, 4.1.1).
 const MAX_DEPTH: usize = 5;
 
@@ -73,11 +75,11 @@ const MAX_CONFIGURATIONS: u8 = 4;
 /// Between tries after a NAK or an error.
 const RETRY_US: u64 = MS;
 const MAX_ERRORS: u8 = 3;
-/// A keyboard poll that gets no answer at all.
+/// A poll of a keyboard or mouse that gets no answer at all.
 const POLL_TIMEOUT_US: u64 = 100 * MS;
-/// Failed polls in a row before the keyboard counts as failed.
+/// Failed polls in a row before the device counts as failed.
 const MAX_POLL_ERRORS: u8 = 5;
-/// Keyboards are polled between this often, whatever they ask for.
+/// Keyboards and mice are polled between this often, whatever they ask for.
 const MIN_INTERVAL_US: u64 = 4 * MS;
 const MAX_INTERVAL_US: u64 = 16 * MS;
 /// A device that worked this long starts with a clean record.
@@ -94,7 +96,10 @@ const RELEASE_EVENTS: usize = 8 + 6;
 /// is room for all that can come, so nothing is lost: a release that got lost
 /// would leave a key repeating for ever.
 const KEY_QUEUE: usize = 128;
-const _: () = assert!(KEY_QUEUE >= MAX_KEYBOARDS * RELEASE_EVENTS + REPORT_EVENTS);
+const _: () = assert!(KEY_QUEUE >= MAX_INPUTS * RELEASE_EVENTS + REPORT_EVENTS);
+/// Mouse events waiting for the main loop. Movement adds up in the last one, so only clicks need
+/// places.
+const MOUSE_QUEUE: usize = 16;
 const EVENT_QUEUE: usize = 16;
 /// The longest descriptor read; a longer configuration is cut.
 const BUFFER: usize = BUFFER_BYTES as usize;
@@ -119,6 +124,10 @@ pub enum Role {
     },
     /// A keyboard that can be typed on.
     Keyboard,
+    /// A mouse.
+    Mouse,
+    /// Both in one, for example the receiver of a wireless set.
+    KeyboardAndMouse,
     /// The network adapter in use.
     Network,
     /// Nothing we have a driver for.
@@ -140,7 +149,7 @@ pub enum Failure {
     NotEnabled,
     /// The port switched the device off.
     PortDisabled,
-    /// Too many devices, keyboards or hubs in a row.
+    /// Too many devices, keyboards, mice or hubs in a row.
     NoRoom,
 }
 
@@ -240,6 +249,11 @@ impl<T: Copy, const N: usize> Queue<T, N> {
         }
     }
 
+    fn last_mut(&mut self) -> Option<&mut T> {
+        let last = self.len.checked_sub(1)?;
+        self.items.get_mut((self.first + last) % N)?.as_mut()
+    }
+
     fn pop(&mut self) -> Option<T> {
         if self.len == 0 {
             return None;
@@ -280,13 +294,14 @@ struct Device {
     /// Enumeration is complete.
     ready: bool,
     since: u64,
-    /// Set by a keyboard poll, a network transfer or a hub request that
+    /// Set by a poll of a keyboard or mouse, a network transfer or a hub request that
     /// kept failing.
     failed: Option<Failure>,
     ports: [Port; MAX_PORTS],
 }
 
-struct Keyboard {
+/// A keyboard or a mouse.
+struct Input {
     device: usize,
     ep: Endpoint,
     interface: u8,
@@ -295,10 +310,40 @@ struct Keyboard {
     next: u64,
     running: bool,
     errors: u8,
-    state: BootKeyboard,
-    /// The lights it shows, once it was told.
-    lights: Option<u8>,
-    refuses_lights: bool,
+    kind: InputKind,
+}
+
+enum InputKind {
+    Keyboard {
+        state: BootKeyboard,
+        /// The lights it shows, once it was told.
+        lights: Option<u8>,
+        refuses_lights: bool,
+    },
+    Mouse {
+        /// How long its report descriptor is.
+        descriptor: u16,
+        report: MouseReport,
+        /// The buttons that are down.
+        buttons: u8,
+    },
+}
+
+impl Input {
+    fn is_keyboard(&self) -> bool {
+        matches!(self.kind, InputKind::Keyboard { .. })
+    }
+}
+
+/// A keyboard or mouse as the configuration descriptor has it.
+#[derive(Clone, Copy)]
+struct BootInterface {
+    number: u8,
+    /// Length of the report descriptor.
+    descriptor: u16,
+    endpoint: u8,
+    max_packet: u16,
+    interval: u8,
 }
 
 /// An endpoint given up in the middle of a split transaction.
@@ -373,8 +418,10 @@ enum Step {
         index: u8,
     },
     ConfigSet,
-    ProtocolSet,
-    IdleSet,
+    /// For the keyboard or mouse in this slot.
+    MouseDescriptor(usize),
+    ProtocolSet(usize),
+    IdleSet(usize),
     HubDescriptor,
     PortPowered(u8),
     HubReady,
@@ -442,6 +489,7 @@ mod request {
     pub(super) const TO_DEVICE: u8 = 0x00;
     pub(super) const TO_INTERFACE: u8 = 0x01;
     pub(super) const FROM_DEVICE: u8 = 0x80;
+    pub(super) const FROM_INTERFACE: u8 = 0x81;
     /// A class request to an interface.
     pub(super) const TO_CLASS: u8 = 0x21;
     pub(super) const FROM_HUB: u8 = 0xa0;
@@ -455,9 +503,18 @@ mod descriptor {
     pub(super) const INTERFACE: u8 = 4;
     pub(super) const ENDPOINT: u8 = 5;
     pub(super) const HUB: u8 = 0x29;
+    /// HID 1.11, 7.1.
+    pub(super) const HID: u8 = 0x21;
+    pub(super) const REPORT: u8 = 0x22;
 }
 
 const CLASS_HUB: u8 = 9;
+/// Protocols of a boot interface (HID 1.11, 4.3).
+const KEYBOARD: u8 = 1;
+const MOUSE: u8 = 2;
+/// Values of SET_PROTOCOL (7.2.6).
+const BOOT_PROTOCOL: u16 = 0;
+const REPORT_PROTOCOL: u16 = 1;
 /// SET_REPORT: an output report without a number, in the high byte.
 const OUTPUT_REPORT: u16 = 2 << 8;
 
@@ -484,7 +541,7 @@ mod port {
 pub struct Host {
     root: Port,
     devices: [Option<Device>; MAX_DEVICES],
-    keyboards: [Option<Keyboard>; MAX_KEYBOARDS],
+    inputs: [Option<Input>; MAX_INPUTS],
     job: Job,
     control: Option<Control>,
     buffer: [u8; BUFFER],
@@ -515,6 +572,7 @@ pub struct Host {
     net_at: Option<At>,
     net_stats: net::NetStats,
     keys: Queue<KeyEvent, KEY_QUEUE>,
+    mouse: Queue<MouseEvent, MOUSE_QUEUE>,
     events: Queue<Event, EVENT_QUEUE>,
 }
 
@@ -535,7 +593,7 @@ impl Host {
                 given_up: false,
             },
             devices: [None; MAX_DEVICES],
-            keyboards: [const { None }; MAX_KEYBOARDS],
+            inputs: [const { None }; MAX_INPUTS],
             job: Job::Idle,
             control: None,
             buffer: [0; BUFFER],
@@ -562,6 +620,7 @@ impl Host {
                 errors: 0,
             },
             keys: Queue::new(),
+            mouse: Queue::new(),
             events: Queue::new(),
         }
     }
@@ -569,6 +628,11 @@ impl Host {
     /// The next key event.
     pub fn key(&mut self) -> Option<KeyEvent> {
         self.keys.pop()
+    }
+
+    /// The next thing that a mouse has done. The buttons are those of all mice together.
+    pub fn mouse(&mut self) -> Option<MouseEvent> {
+        self.mouse.pop()
     }
 
     /// How many key events wait for [`key`](Self::key).
@@ -594,10 +658,19 @@ impl Host {
 
     /// Keyboards ready to type on.
     pub fn keyboards(&self) -> usize {
-        self.keyboards
+        self.count(Input::is_keyboard)
+    }
+
+    /// Mice ready to use.
+    pub fn mice(&self) -> usize {
+        self.count(|i| !i.is_keyboard())
+    }
+
+    fn count(&self, which: impl Fn(&Input) -> bool) -> usize {
+        self.inputs
             .iter()
             .flatten()
-            .filter(|k| device(&self.devices, k.device).is_some_and(|d| d.ready))
+            .filter(|i| which(i) && device(&self.devices, i.device).is_some_and(|d| d.ready))
             .count()
     }
 
@@ -609,7 +682,7 @@ impl Host {
         } else if !root.connected {
             self.root = Port::default();
         }
-        self.poll_keyboards(now, ctl);
+        self.poll_inputs(now, ctl);
         self.poll_net(now, ctl);
         for _ in 0..4 {
             match self.job {
@@ -661,23 +734,23 @@ impl Host {
         let room = self.room_for_report();
         // A device that failed waits for `next_job`.
         let works = |slot| device(&self.devices, slot).is_some_and(|d| d.ready && !failed(d));
-        let polled = self.keyboards.iter().flatten().filter(|k| works(k.device));
-        let keyboards = polled.filter_map(|k| {
+        let polled = self.inputs.iter().flatten().filter(|k| works(k.device));
+        let inputs = polled.filter_map(|k| {
             if k.running {
                 Some(k.next + POLL_TIMEOUT_US)
             } else {
-                (room && self.may_start(&k.ep)).then_some(k.next)
+                ((room || !k.is_keyboard()) && self.may_start(&k.ep)).then_some(k.next)
             }
         });
         let net = self.net.as_ref().filter(|n| works(n.device));
         let net = net.and_then(net::Net::deadline);
-        keyboards.chain(job).chain(net).min()
+        inputs.chain(job).chain(net).min()
     }
 
     /// Whether one more report can come in and nothing would be dropped: neither
     /// from the polls that are on their way, nor if all keyboards go away.
     fn room_for_report(&self) -> bool {
-        let keyboards = self.keyboards.iter().flatten();
+        let keyboards = self.inputs.iter().flatten().filter(|i| i.is_keyboard());
         let running = keyboards.clone().filter(|k| k.running).count();
         let may_come = keyboards.count() * RELEASE_EVENTS + (running + 1) * REPORT_EVENTS;
         self.keys.len + may_come <= KEY_QUEUE
@@ -748,7 +821,8 @@ impl Host {
                 }
             }
         }
-        for (slot, k) in self.keyboards.iter_mut().enumerate() {
+        let mut released = false;
+        for (slot, k) in self.inputs.iter_mut().enumerate() {
             if let Some(k) = k.take_if(|k| gone[k.device]) {
                 let channel = slot + 1;
                 if k.running {
@@ -760,9 +834,16 @@ impl Host {
                 if k.running || k.errors > 0 {
                     self.stuck[channel] = Stuck::new(&k.ep, Dir::In);
                 }
-                let mut state = k.state;
-                state.release_all(&mut |e| self.keys.push(e));
+                match k.kind {
+                    InputKind::Keyboard { mut state, .. } => {
+                        state.release_all(&mut |e| self.keys.push(e));
+                    }
+                    InputKind::Mouse { buttons, .. } => released |= buttons != 0,
+                }
             }
+        }
+        if released {
+            self.mouse_event(MouseEvent::default());
         }
         self.drop_net(&gone, ctl);
         // A hub that is gone has nothing to clear.
@@ -933,12 +1014,16 @@ impl Host {
             self.lights_set(slot, lights, result.is_ok());
             return Ok(());
         }
-        // Some keyboards refuse the first two; they work anyway. A hub that
+        // Some keyboards and mice refuse the first three; they work anyway. A hub that
         // refuses to clear a buffer is no worse off than before.
         // The ECM filter only spares us frames.
         let optional = matches!(
             step,
-            Step::ProtocolSet | Step::IdleSet | Step::TtCleared(_) | Step::EcmFilter
+            Step::MouseDescriptor(_)
+                | Step::ProtocolSet(_)
+                | Step::IdleSet(_)
+                | Step::TtCleared(_)
+                | Step::EcmFilter
         );
         let len = match result {
             Err(Failure::Stall) if optional => 0,
@@ -997,18 +1082,19 @@ impl Host {
                     9,
                     Step::HubDescriptor,
                 ),
-                Role::Keyboard => {
-                    self.keyboard_request(now, request::HID_SET_PROTOCOL, Step::ProtocolSet)?;
+                Role::Keyboard | Role::Mouse | Role::KeyboardAndMouse => {
+                    self.set_up_input(now, 0)?;
                 }
                 Role::Network => self.start_net(now)?,
                 Role::Unused => self.ready(now)?,
             },
 
-            // A keyboard: boot protocol, reports only on a change.
-            Step::ProtocolSet => {
-                self.keyboard_request(now, request::HID_SET_IDLE, Step::IdleSet)?;
+            // Keyboards and mice, one after the other: which reports, and only on a change.
+            Step::MouseDescriptor(slot) => self.mouse_descriptor(now, slot, len),
+            Step::ProtocolSet(slot) => {
+                self.input_request(now, slot, request::HID_SET_IDLE, 0, Step::IdleSet(slot));
             }
-            Step::IdleSet => self.ready(now)?,
+            Step::IdleSet(slot) => self.set_up_input(now, slot + 1)?,
 
             // A network adapter.
             Step::EcmInterface => self.set_ecm_filter(now)?,
@@ -1332,8 +1418,9 @@ impl Host {
     /// Find out what the device is from its configuration descriptor.
     fn read_configuration(&mut self, now: u64, len: usize) -> Result<(), Failure> {
         let mut role = Role::Unused;
+        // The boot interface that the descriptors are about, and the first keyboard and mouse.
         let mut interface = None;
-        let mut endpoint = None;
+        let mut found = [None; 2];
         for d in descriptors(self.buffer.get(..len).unwrap_or(&self.buffer)) {
             match *d {
                 [
@@ -1353,60 +1440,135 @@ impl Host {
                     if setting == 0 && class == CLASS_HUB {
                         role = Role::Hub { ports: 0 };
                     }
-                    // Class HID, boot interface, keyboard.
-                    if setting == 0 && [class, subclass, protocol] == [3, 1, 1] {
-                        interface = Some(number);
+                    // Class HID, boot interface.
+                    if setting == 0
+                        && [class, subclass] == [3, 1]
+                        && matches!(protocol, KEYBOARD | MOUSE)
+                    {
+                        interface = Some((number, protocol, 0));
                     }
                 }
-                // The keyboard's interrupt IN endpoint.
+                [
+                    _,
+                    descriptor::HID,
+                    _,
+                    _,
+                    _,
+                    _,
+                    descriptor::REPORT,
+                    l0,
+                    l1,
+                    ..,
+                ] => {
+                    if let Some((_, _, length)) = &mut interface {
+                        *length = u16::from_le_bytes([l0, l1]);
+                    }
+                }
+                // Its interrupt IN endpoint.
                 [_, descriptor::ENDPOINT, address, kind, m0, m1, interval, ..]
-                    if address & 0x80 != 0 && kind & 3 == 3 && endpoint.is_none() =>
+                    if address & 0x80 != 0 && kind & 3 == 3 =>
                 {
-                    if let Some(i) = interface {
-                        let max = u16::from_le_bytes([m0, m1]) & 0x7ff;
-                        endpoint = Some((i, address & 0xf, max, interval));
+                    if let Some((number, protocol, length)) = interface.take() {
+                        let [keyboard, mouse] = &mut found;
+                        let place = if protocol == MOUSE { mouse } else { keyboard };
+                        place.get_or_insert(BootInterface {
+                            number,
+                            descriptor: length,
+                            endpoint: address & 0xf,
+                            max_packet: u16::from_le_bytes([m0, m1]) & 0x7ff,
+                            interval,
+                        });
                     }
                 }
                 _ => {}
             }
         }
-        if let (Role::Unused, Some((interface, number, max, interval))) = (role, endpoint) {
-            if !(1..=64).contains(&max) {
-                return Err(Failure::BadDescriptor);
-            }
-            let index = self.current;
-            let d = *self.device()?;
-            let slot = self
-                .keyboards
-                .iter_mut()
-                .find(|k| k.is_none())
-                .ok_or(Failure::NoRoom)?;
-            *slot = Some(Keyboard {
-                device: index,
-                ep: Endpoint {
-                    address: address(index),
-                    number,
-                    kind: Kind::Interrupt,
-                    speed: d.speed,
-                    max_packet: max,
-                    tt: d.tt,
-                },
-                interface,
-                pid: Pid::Data0,
-                interval: interval_us(d.speed, interval),
-                next: now,
-                running: false,
-                errors: 0,
-                state: BootKeyboard::default(),
-                lights: None,
-                refuses_lights: false,
-            });
-            role = Role::Keyboard;
+        if role == Role::Unused {
+            role = self.new_inputs(now, found)?;
         }
         if role == Role::Unused {
             role = self.net_role(now, len).unwrap_or(role);
         }
         self.device()?.role = role;
+        Ok(())
+    }
+
+    /// Slots for the device's keyboard and mouse.
+    fn new_inputs(
+        &mut self,
+        now: u64,
+        [keyboard, mouse]: [Option<BootInterface>; 2],
+    ) -> Result<Role, Failure> {
+        let has_keyboard = match keyboard {
+            Some(k) => {
+                let kind = InputKind::Keyboard {
+                    state: BootKeyboard::default(),
+                    lights: None,
+                    refuses_lights: false,
+                };
+                self.new_input(now, k, kind)?;
+                true
+            }
+            None => false,
+        };
+        let has_mouse = match mouse {
+            Some(m) => {
+                let kind = InputKind::Mouse {
+                    descriptor: m.descriptor,
+                    report: MouseReport::BOOT,
+                    buttons: 0,
+                };
+                match self.new_input(now, m, kind) {
+                    Ok(()) => true,
+                    // The keyboard is worth more than the mouse.
+                    Err(_) if has_keyboard => false,
+                    Err(e) => return Err(e),
+                }
+            }
+            None => false,
+        };
+        Ok(match (has_keyboard, has_mouse) {
+            (true, true) => Role::KeyboardAndMouse,
+            (true, false) => Role::Keyboard,
+            (false, true) => Role::Mouse,
+            (false, false) => Role::Unused,
+        })
+    }
+
+    fn new_input(
+        &mut self,
+        now: u64,
+        interface: BootInterface,
+        kind: InputKind,
+    ) -> Result<(), Failure> {
+        if !(1..=64).contains(&interface.max_packet) {
+            return Err(Failure::BadDescriptor);
+        }
+        let index = self.current;
+        let d = *self.device()?;
+        let slot = self
+            .inputs
+            .iter_mut()
+            .find(|k| k.is_none())
+            .ok_or(Failure::NoRoom)?;
+        *slot = Some(Input {
+            device: index,
+            ep: Endpoint {
+                address: address(index),
+                number: interface.endpoint,
+                kind: Kind::Interrupt,
+                speed: d.speed,
+                max_packet: interface.max_packet,
+                tt: d.tt,
+            },
+            interface: interface.number,
+            pid: Pid::Data0,
+            interval: interval_us(d.speed, interface.interval),
+            next: now,
+            running: false,
+            errors: 0,
+            kind,
+        });
         Ok(())
     }
 
@@ -1472,40 +1634,119 @@ impl Host {
         self.request(now, what, value, index, 0, then);
     }
 
-    /// A HID request with value 0: boot protocol, or no repeated reports.
-    fn keyboard_request(&mut self, now: u64, what: u8, then: Step) -> Result<(), Failure> {
+    /// Set up the device's next keyboard or mouse, from this slot on. After the last one the
+    /// device is ready.
+    fn set_up_input(&mut self, now: u64, from: usize) -> Result<(), Failure> {
         let current = self.current;
-        let interface = self
-            .keyboards
-            .iter()
-            .flatten()
-            .find(|k| k.device == current)
-            .ok_or(Failure::NoRoom)?
-            .interface;
-        self.send_request(
-            now,
-            [request::TO_CLASS, what],
-            0,
-            u16::from(interface),
-            then,
-        );
+        let mut slots = self.inputs.iter().enumerate().skip(from);
+        let next = slots.find_map(|(slot, i)| {
+            let i = i.as_ref().filter(|i| i.device == current)?;
+            Some((slot, i))
+        });
+        let Some((slot, input)) = next else {
+            return self.ready(now);
+        };
+        match input.kind {
+            InputKind::Keyboard { .. } => {
+                self.set_protocol(now, slot, BOOT_PROTOCOL);
+            }
+            InputKind::Mouse { descriptor: 0, .. } => self.set_protocol(now, slot, BOOT_PROTOCOL),
+            InputKind::Mouse { descriptor, .. } => {
+                let interface = u16::from(input.interface);
+                self.request(
+                    now,
+                    [request::FROM_INTERFACE, request::GET_DESCRIPTOR],
+                    u16::from(descriptor::REPORT) << 8,
+                    interface,
+                    descriptor.min(BUFFER_BYTES),
+                    Step::MouseDescriptor(slot),
+                );
+            }
+        }
         Ok(())
+    }
+
+    /// A mouse's report descriptor, or nothing if it refused to give it.
+    fn mouse_descriptor(&mut self, now: u64, slot: usize, len: usize) {
+        let descriptor = self.buffer.get(..len).unwrap_or(&self.buffer);
+        let own = MouseReport::from_descriptor(descriptor);
+        if let Some(Some(input)) = self.inputs.get_mut(slot)
+            && let InputKind::Mouse { report, .. } = &mut input.kind
+        {
+            *report = own.unwrap_or(MouseReport::BOOT);
+        }
+        let protocol = own.map_or(BOOT_PROTOCOL, |_| REPORT_PROTOCOL);
+        self.set_protocol(now, slot, protocol);
+    }
+
+    fn set_protocol(&mut self, now: u64, slot: usize, protocol: u16) {
+        self.input_request(
+            now,
+            slot,
+            request::HID_SET_PROTOCOL,
+            protocol,
+            Step::ProtocolSet(slot),
+        );
+    }
+
+    /// A HID request without data to the interface of a keyboard or mouse.
+    fn input_request(&mut self, now: u64, slot: usize, what: u8, value: u16, then: Step) {
+        let Some(Some(input)) = self.inputs.get(slot) else {
+            return;
+        };
+        let interface = u16::from(input.interface);
+        self.send_request(now, [request::TO_CLASS, what], value, interface, then);
+    }
+
+    /// Something from the mouse in a slot that has its new buttons already: movement adds up as
+    /// long as no button changes.
+    fn mouse_event(&mut self, event: MouseEvent) {
+        let buttons = self.inputs.iter().flatten().map(|i| match i.kind {
+            InputKind::Mouse { buttons, .. } => buttons,
+            InputKind::Keyboard { .. } => 0,
+        });
+        let event = MouseEvent {
+            buttons: buttons.fold(0, |all, b| all | b),
+            ..event
+        };
+        let is_full = self.mouse.len == MOUSE_QUEUE;
+        if let Some(last) = self.mouse.last_mut()
+            // Too many clicks at once: the last state must be right.
+            && (last.buttons == event.buttons || is_full)
+        {
+            *last = MouseEvent {
+                buttons: event.buttons,
+                dx: last.dx.saturating_add(event.dx),
+                dy: last.dy.saturating_add(event.dy),
+                wheel: last.wheel.saturating_add(event.wheel),
+            };
+        } else {
+            self.mouse.push(event);
+        }
     }
 
     /// A keyboard that does not show the lights it should.
     fn dark(&self) -> Option<usize> {
-        self.keyboards.iter().position(|k| {
-            k.as_ref().is_some_and(|k| {
-                !k.refuses_lights
-                    && k.lights != Some(self.lights)
-                    && device(&self.devices, k.device)
+        self.inputs.iter().position(|i| {
+            i.as_ref().is_some_and(|i| {
+                let InputKind::Keyboard {
+                    lights,
+                    refuses_lights,
+                    ..
+                } = i.kind
+                else {
+                    return false;
+                };
+                !refuses_lights
+                    && lights != Some(self.lights)
+                    && device(&self.devices, i.device)
                         .is_some_and(|d| d.ready && d.failed.is_none())
             })
         })
     }
 
     fn send_lights(&mut self, now: u64, slot: usize) {
-        let Some(Some(k)) = self.keyboards.get(slot) else {
+        let Some(Some(k)) = self.inputs.get(slot) else {
             return;
         };
         let (device, interface, lights) = (k.device, k.interface, self.lights);
@@ -1522,11 +1763,18 @@ impl Host {
     }
 
     fn lights_set(&mut self, slot: usize, lights: u8, accepted: bool) {
-        let Some(Some(k)) = self.keyboards.get_mut(slot) else {
+        let Some(Some(k)) = self.inputs.get_mut(slot) else {
             return;
         };
-        k.lights = Some(lights);
-        k.refuses_lights = !accepted;
+        if let InputKind::Keyboard {
+            lights: shown,
+            refuses_lights,
+            ..
+        } = &mut k.kind
+        {
+            *shown = Some(lights);
+            *refuses_lights = !accepted;
+        }
         if let Some(d) = device(&self.devices, k.device) {
             self.events.push(Event::Lights {
                 at: d.at,
@@ -1667,15 +1915,16 @@ impl Host {
         None
     }
 
-    // Keyboards.
+    // Keyboards and mice.
 
-    fn poll_keyboards(&mut self, now: u64, ctl: &mut impl Controller) {
-        for slot in 0..MAX_KEYBOARDS {
+    fn poll_inputs(&mut self, now: u64, ctl: &mut impl Controller) {
+        for slot in 0..MAX_INPUTS {
             let channel = slot + 1;
             let room = self.room_for_report();
-            let Some(Some(k)) = self.keyboards.get_mut(slot) else {
+            let Some(Some(k)) = self.inputs.get_mut(slot) else {
                 continue;
             };
+            let room = room || !k.is_keyboard();
             // Not configured yet, or about to be dropped.
             let Some(Some(device)) = self.devices.get_mut(k.device) else {
                 continue;
@@ -1696,13 +1945,28 @@ impl Host {
                 if self.split == Some(channel) {
                     self.split = None;
                 }
+                let mut moved = None;
                 match outcome {
                     Outcome::Done { len, next } => {
                         k.pid = next;
                         k.errors = 0;
                         let data = ctl.data(channel);
                         let report = data.get(..len).unwrap_or(data);
-                        k.state.report(report, &mut |e| self.keys.push(e));
+                        match &mut k.kind {
+                            InputKind::Keyboard { state, .. } => {
+                                state.report(report, &mut |e| self.keys.push(e));
+                            }
+                            InputKind::Mouse {
+                                report: layout,
+                                buttons,
+                                ..
+                            } => {
+                                moved = layout.read(report);
+                                if let Some(event) = &moved {
+                                    *buttons = event.buttons;
+                                }
+                            }
+                        }
                     }
                     Outcome::Nak => k.errors = 0,
                     Outcome::Stall => device.failed = Some(Failure::Stall),
@@ -1715,6 +1979,9 @@ impl Host {
                 }
                 // Keep the pace, but do not catch up on missed polls.
                 k.next = (k.next + k.interval).max(now);
+                if let Some(event) = moved {
+                    self.mouse_event(event);
+                }
                 continue;
             }
             let split = k.ep.tt.is_some();

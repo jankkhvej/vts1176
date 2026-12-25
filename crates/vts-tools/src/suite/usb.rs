@@ -1,4 +1,4 @@
-//! USB: keyboards and a network adapter.
+//! USB: keyboards, a mouse and a network adapter.
 
 use std::fs;
 
@@ -44,6 +44,41 @@ pub(super) fn keyboard(t: &mut Test<'_>) -> Result<()> {
             "key: 0x06 down, modifiers 0x00",
             "key: 0x06 up",
         ],
+    )?;
+    must(!text.contains(" failed: "), "no USB failure")
+}
+
+/// A mouse next to a keyboard: movement, a button and the wheel, and pulled out with the button
+/// held.
+pub(super) fn mouse(t: &mut Test<'_>) -> Result<()> {
+    let boot = Boot::new("vts.keylog=on vts.run=demo vts.mode=hello", "0 mice")
+        .seconds(30)
+        .with(&["-device", "usb-hub,port=1", "-device", "usb-kbd,port=1.1"])
+        .with(&["-device", "usb-mouse,id=mouse,port=1.2"])
+        .on("speed: mouse", "mouse_move 20 -7")
+        .on("mouse: ", "mouse_move 0 0 1")
+        .on("wheel 1", "mouse_button 1")
+        .on("buttons 0x01", keys("a"))
+        .on("key: 0x04 up", "")
+        .on(" 1 mice", "device_del mouse")
+        .wait("is gone");
+    let text = t.boot(&boot)?;
+    check(
+        &text,
+        &[
+            r"usb: hub 1 port 2 device \d, .*: mouse\n",
+            r"mouse: buttons 0x00, by 20 -7, wheel 0\n",
+            r"mouse: buttons 0x00, by 0 0, wheel 1\n",
+            r"mouse: buttons 0x01, by 0 0, wheel 0\n",
+            "key: 0x04 down",
+            r"1 keyboard\(s\), 1 mice",
+            r"usb: hub 1 port 2 device \d is gone",
+            r"1 keyboard\(s\), 0 mice",
+        ],
+    )?;
+    check(
+        &text,
+        &[r"1 mice", r"mouse: buttons 0x00, by 0 0, wheel 0\n"],
     )?;
     must(!text.contains(" failed: "), "no USB failure")
 }

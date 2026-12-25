@@ -71,7 +71,7 @@ compare: with the pinned tools, the same source gives the same file.
 If the picture is turned or too small, change rotation, font or display mode in the menu. If there
 is no picture at all, the boot log on the serial console helps (see [Building](#building)).
 
-Limits of this version: one host, no mouse, characters of Latin, Greek and Cyrillic
+Limits of this version: one host, the mouse moves only a pointer so far, characters of Latin, Greek and Cyrillic
 only. The settings and the SSH key are on the card, so whoever has the card has them; give the key
 a passphrase.
 
@@ -87,7 +87,7 @@ Debian and Ubuntu servers take it. On other hosts add `AcceptEnv COLORTERM` to
 
 - Raspberry Pi 1 Model B (rev 1, BCM2835, 256 MB). No other Pi models are targeted.
 - HDMI display (developed against a 2048x1536 iPad panel with a driver board).
-- USB keyboard.
+- USB keyboard; a USB mouse if you like.
 - Ethernet to the network with a DHCP server and an SSH host.
 - Optional: 3.3 V USB-serial cable on GPIO 14/15 for boot logs.
 
