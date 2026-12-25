@@ -87,6 +87,22 @@ fn alternate_screen_restores_primary() {
     check(5, 2, b"main\x1b[?1049hALT\x1b[?1049l", &["main", ""]);
 }
 
+/// With semicolons, as most programs write it, and with colons (ITU T.416), with and without the
+/// place for a colour space.
+#[test]
+fn direct_colours_in_every_spelling() {
+    let colour = vts_core::Rgb { r: 1, g: 2, b: 3 };
+    for (fg, bg) in [
+        ("38;2;1;2;3", "48;2;1;2;3"),
+        ("38:2:1:2:3", "48:2:1:2:3"),
+        ("38:2::1:2:3", "48:2::1:2:3"),
+    ] {
+        let mut s = engine(2, 1);
+        s.feed(std::format!("\x1b[{fg}ma\x1b[0;{bg}mb").as_bytes());
+        assert_eq!((s.cell(0, 0).fg, s.cell(1, 0).bg), (colour, colour), "{fg}");
+    }
+}
+
 #[test]
 fn colours_and_attributes() {
     {

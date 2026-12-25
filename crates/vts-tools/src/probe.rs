@@ -179,6 +179,8 @@ impl Probe {
         let variable = |name| env::var(name).map_or(Value::Null, Value::Text);
         self.expect("TERM", variable("TERM"), text("xterm-256color"));
         self.note("LANG", variable("LANG"));
+        // The server may not let it in.
+        self.note("COLORTERM", variable("COLORTERM"));
         type Step = fn(&mut Probe, &Options) -> Result<()>;
         let steps: [(&str, Step); 6] = [
             ("cursor", Probe::positions),

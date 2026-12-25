@@ -247,6 +247,7 @@ fn login_with_a_key() {
             .any(|p| p.windows(what.len()).any(|w| w == what))
     };
     assert!(has(b"\0\0\0\x04LANG\0\0\0\x0bpl_PL.UTF-8"));
+    assert!(has(b"\0\0\0\x09COLORTERM\0\0\0\x09truecolor"));
     assert!(has(b"xterm-256color\0\0\0\x80\0\0\0\x30"));
 }
 

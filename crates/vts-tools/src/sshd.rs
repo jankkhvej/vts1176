@@ -20,10 +20,10 @@ use crate::command::{run, text};
 use crate::temp::TempDir;
 use crate::{Failed, Result, at};
 
-/// Writes down the terminal's size, `LANG` and `TERM`, sends more than a window of text,
-/// waits for a typed line and ends with status 7. `{out}` is the file for `Sshd::result`.
+/// Writes down the terminal's size, `LANG`, `TERM` and `COLORTERM`, sends more than a window of
+/// text, waits for a typed line and ends with status 7. `{out}` is the file for `Sshd::result`.
 pub const SCRIPT: &str = r#"#!/bin/sh
-printf '%s %s ' "$LANG" "$TERM" > "{out}.new"
+printf '%s %s %s ' "$LANG" "$TERM" "$COLORTERM" > "{out}.new"
 stty size | tr '\n' ' ' >> "{out}.new"
 i=0
 while [ $i -lt 1500 ]; do
@@ -119,7 +119,7 @@ UsePAM no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PidFile none
-AcceptEnv LANG
+AcceptEnv LANG COLORTERM
 AllowTcpForwarding no
 ForceCommand "{}"
 {}"#,
