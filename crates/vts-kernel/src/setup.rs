@@ -1,6 +1,7 @@
 //! The setup menu (`vts-setup`) in the main loop: its own terminal screen over the
 //! session's, its files, and which settings count.
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::sync::Arc;
 use core::fmt::Write;
@@ -58,13 +59,13 @@ pub(crate) struct Setup {
 
 impl Setup {
     /// `file` is the settings file as it was read at the start.
-    pub(crate) fn new(file: &str, words: Words) -> Self {
-        Setup {
+    pub(crate) fn new(file: &str, words: Words) -> Box<Self> {
+        Box::new(Setup {
             words,
             draft: Draft::new(file),
             open: None,
             line: None,
-        }
+        })
     }
 
     pub(crate) fn is_open(&self) -> bool {

@@ -81,6 +81,7 @@ fn in_use() -> usize {
 }
 
 /// Run the check and log the results. Needs the heap (see `heap::init`).
+#[inline(never)] // its screen must not stay on the stack
 pub(crate) fn check() {
     let Some(stats) = heap::stats().filter(|s| s.size > 0) else {
         let _ = write!(console::Log, "engine: not checked, no heap\r\n");

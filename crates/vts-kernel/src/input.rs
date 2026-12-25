@@ -2,6 +2,7 @@
 //! and autorepeat, up to the bytes for the host. The network adapter hangs
 //! on the same USB, so its phase (net.rs) is reached through here too.
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::sync::Arc;
 use core::fmt::Write;
@@ -68,7 +69,11 @@ pub(crate) struct Input {
 impl Input {
     /// Set the USB controller up and say how it went. Without one the
     /// terminal runs on, just without a keyboard.
-    pub(crate) fn new(keylog: bool, settings: &Settings<'_>, lookup: Option<&'static str>) -> Self {
+    pub(crate) fn new(
+        keylog: bool,
+        settings: &Settings<'_>,
+        lookup: Option<&'static str>,
+    ) -> Box<Self> {
         let layouts = settings.layouts.as_slice();
         let usb = match usb::init() {
             Ok((usb, info)) => {
@@ -96,7 +101,7 @@ impl Input {
         }
         let encoder = KeyEncoder::new(layouts, settings.switch);
         log_layouts(&encoder, &mut console::Log);
-        Input {
+        Box::new(Input {
             usb,
             host,
             encoder,
@@ -110,7 +115,7 @@ impl Input {
             seed: SeedFile::new(false),
             ssh: None,
             random_ok: None,
-        }
+        })
     }
 
     /// The contents of the seed file, before the first random number is made.
