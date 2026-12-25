@@ -946,22 +946,12 @@ impl Host {
         };
         match step {
             // The root port.
-            Step::RootDebounced => {
-                if root.connected {
-                    ctl.root_reset(true);
-                    self.job = Job::Wait(now + ROOT_RESET_US, Step::RootResetDone);
-                }
-            }
+            Step::RootDebounced => self.root_debounced(now, root, ctl),
             Step::RootResetDone => {
                 ctl.root_reset(false);
                 self.job = Job::Wait(now + ROOT_SETTLE_US, Step::RootSettled);
             }
-            Step::RootSettled => {
-                if !root.enabled {
-                    return Err(Failure::NotEnabled);
-                }
-                self.job = Job::Wait(now, Step::Enumerate(root.speed));
-            }
+            Step::RootSettled => self.root_settled(now, root)?,
 
             // A hub port.
             Step::Scanned => {
@@ -973,141 +963,31 @@ impl Host {
                 change,
                 left,
             } => self.clear_change(now, status, change, left, ctl),
-            Step::AskFailed(why) => {
-                let (status, change) = self.status_reply(len)?;
-                if status & port::CONNECTED != 0 && change & port::C_CONNECTION == 0 {
-                    self.fail(now, self.at, why, ctl);
-                } else {
-                    self.clear_change(now, status, change, change & port::CHANGES, ctl);
-                }
-            }
+            Step::AskFailed(why) => self.port_asked(now, len, why, ctl)?,
             Step::PortOff => {}
             Step::PortDebounced => self.port_status(now, Step::PortStill),
-            Step::PortStill => {
-                let (status, change) = self.status_reply(len)?;
-                // Still moving: the next scan starts over.
-                if status & port::CONNECTED != 0 && change & port::C_CONNECTION == 0 {
-                    self.tries = 0;
-                    self.reset_until = now + ENUMERATION_US;
-                    self.port_feature(
-                        now,
-                        request::SET_FEATURE,
-                        port::FEATURE_RESET,
-                        Step::ResetSent,
-                    );
-                }
-            }
+            Step::PortStill => self.reset_port(now, len)?,
             Step::ResetSent => {
                 self.job = Job::Wait(now + PORT_RESET_POLL_US, Step::AskReset);
             }
             Step::AskReset => self.port_status(now, Step::ResetStatus),
-            Step::ResetStatus => {
-                let (status, change) = self.status_reply(len)?;
-                if status & port::CONNECTED == 0 {
-                    return Ok(());
-                }
-                if change & port::C_RESET != 0 {
-                    if status & port::ENABLED == 0 {
-                        return Err(Failure::NotEnabled);
-                    }
-                    let speed = if status & port::LOW_SPEED != 0 {
-                        Speed::Low
-                    } else if status & port::HIGH_SPEED != 0 {
-                        Speed::High
-                    } else {
-                        Speed::Full
-                    };
-                    self.port_feature(
-                        now,
-                        request::CLEAR_FEATURE,
-                        port::FEATURE_CHANGE + lowest_bit(port::C_RESET),
-                        Step::ResetCleared { speed },
-                    );
-                } else {
-                    self.tries += 1;
-                    if self.tries >= PORT_RESET_POLLS || now >= self.reset_until {
-                        return Err(Failure::NotEnabled);
-                    }
-                    self.job = Job::Wait(now + PORT_RESET_POLL_US, Step::AskReset);
-                }
-            }
+            Step::ResetStatus => self.reset_status(now, len)?,
             Step::ResetCleared { speed } => {
                 self.job = Job::Wait(now + RESET_RECOVERY_US, Step::Enumerate(speed));
             }
 
-            // Enumeration (USB 2.0, 9.1.2).
-            Step::Enumerate(speed) => {
-                self.new_device(now, speed)?;
-                self.get_descriptor(now, descriptor::DEVICE, 8, Step::DeviceHead);
-                // Not at its own address yet.
-                if let Some(c) = &mut self.control {
-                    c.ep.address = 0;
-                }
-            }
-            Step::DeviceHead => {
-                let size = u16::from(self.buffer[7]);
-                if len < 8
-                    || self.buffer[1] != descriptor::DEVICE
-                    || !matches!(size, 8 | 16 | 32 | 64)
-                {
-                    return Err(Failure::BadDescriptor);
-                }
-                let value = u16::from(address(self.current));
-                self.send_request(
-                    now,
-                    [request::TO_DEVICE, request::SET_ADDRESS],
-                    value,
-                    0,
-                    Step::AddressSet,
-                );
-                if let Some(c) = &mut self.control {
-                    c.ep.address = 0;
-                    c.ep.max_packet = size;
-                }
-                self.device()?.max_packet = size;
-            }
+            // Enumeration.
+            Step::Enumerate(speed) => self.enumerate(now, speed)?,
+            Step::DeviceHead => self.device_head(now, len)?,
             Step::AddressSet => {
                 self.job = Job::Wait(now + ADDRESS_RECOVERY_US, Step::AskDevice);
             }
             Step::AskDevice => {
                 self.get_descriptor(now, descriptor::DEVICE, 18, Step::DeviceDescriptor);
             }
-            Step::DeviceDescriptor => {
-                if len < 18 || self.buffer[1] != descriptor::DEVICE {
-                    return Err(Failure::BadDescriptor);
-                }
-                let (vendor, product) = (self.word(8), self.word(10));
-                let d = self.device()?;
-                (d.vendor, d.product) = (vendor, product);
-                self.configurations = self.buffer[17].min(MAX_CONFIGURATIONS);
-                self.get_configuration(now, 0, 9, Step::ConfigHead { index: 0 });
-            }
-            Step::ConfigHead { index } => {
-                if len < 9 || self.buffer[1] != descriptor::CONFIGURATION {
-                    return Err(Failure::BadDescriptor);
-                }
-                let total = self.word(2).clamp(9, BUFFER_BYTES);
-                self.get_configuration(now, index, total, Step::ConfigDescriptor { index });
-            }
-            Step::ConfigDescriptor { index } => {
-                if len < 9 || self.buffer[1] != descriptor::CONFIGURATION {
-                    return Err(Failure::BadDescriptor);
-                }
-                self.read_configuration(now, len)?;
-                let next = index + 1;
-                if self.device()?.role == Role::Unused && next < self.configurations {
-                    self.get_configuration(now, next, 9, Step::ConfigHead { index: next });
-                    return Ok(());
-                }
-                let value = u16::from(self.buffer[5]);
-                self.send_request(
-                    now,
-                    [request::TO_DEVICE, request::SET_CONFIGURATION],
-                    value,
-                    0,
-                    Step::ConfigSet,
-                );
-            }
+            Step::DeviceDescriptor => self.device_descriptor(now, len)?,
+            Step::ConfigHead { index } => self.config_head(now, len, index)?,
+            Step::ConfigDescriptor { index } => self.config_descriptor(now, len, index)?,
             Step::ConfigSet => match self.device()?.role {
                 Role::Hub { .. } => self.request(
                     now,
@@ -1138,16 +1018,7 @@ impl Host {
             }
 
             // A hub: switch its ports on.
-            Step::HubDescriptor => {
-                if len < 7 || self.buffer[1] != descriptor::HUB {
-                    return Err(Failure::BadDescriptor);
-                }
-                let ports = self.buffer[2].min(MAX_PORT);
-                // Time until power is good, in 2 ms; at least 20 ms.
-                self.tries = self.buffer[5].max(10);
-                self.device()?.role = Role::Hub { ports };
-                self.power_port(now, 1, ports);
-            }
+            Step::HubDescriptor => self.hub_descriptor(now, len)?,
             Step::PortPowered(done) => {
                 let Role::Hub { ports } = self.device()?.role else {
                     return Err(Failure::BadDescriptor);
@@ -1167,6 +1038,181 @@ impl Host {
             // Dealt with above.
             Step::LightsSet { .. } => {}
         }
+        Ok(())
+    }
+
+    /// The root port has been still for long enough: reset it, if there is a device.
+    fn root_debounced(&mut self, now: u64, root: RootPort, ctl: &mut impl Controller) {
+        if root.connected {
+            ctl.root_reset(true);
+            self.job = Job::Wait(now + ROOT_RESET_US, Step::RootResetDone);
+        }
+    }
+
+    /// The reset of the root port is over.
+    fn root_settled(&mut self, now: u64, root: RootPort) -> Result<(), Failure> {
+        if !root.enabled {
+            return Err(Failure::NotEnabled);
+        }
+        self.job = Job::Wait(now, Step::Enumerate(root.speed));
+        Ok(())
+    }
+
+    /// The state of a port whose device has failed: if it was pulled out, that is no failure.
+    fn port_asked(
+        &mut self,
+        now: u64,
+        len: usize,
+        why: Failure,
+        ctl: &mut impl Controller,
+    ) -> Result<(), Failure> {
+        let (status, change) = self.status_reply(len)?;
+        if status & port::CONNECTED != 0 && change & port::C_CONNECTION == 0 {
+            self.fail(now, self.at, why, ctl);
+        } else {
+            self.clear_change(now, status, change, change & port::CHANGES, ctl);
+        }
+        Ok(())
+    }
+
+    /// The state of a port that should be still by now. If it is, reset it.
+    fn reset_port(&mut self, now: u64, len: usize) -> Result<(), Failure> {
+        let (status, change) = self.status_reply(len)?;
+        // Still moving: the next scan starts over.
+        if status & port::CONNECTED != 0 && change & port::C_CONNECTION == 0 {
+            self.tries = 0;
+            self.reset_until = now + ENUMERATION_US;
+            self.port_feature(
+                now,
+                request::SET_FEATURE,
+                port::FEATURE_RESET,
+                Step::ResetSent,
+            );
+        }
+        Ok(())
+    }
+
+    /// Whether a port's reset is over.
+    fn reset_status(&mut self, now: u64, len: usize) -> Result<(), Failure> {
+        let (status, change) = self.status_reply(len)?;
+        if status & port::CONNECTED == 0 {
+            return Ok(());
+        }
+        if change & port::C_RESET != 0 {
+            if status & port::ENABLED == 0 {
+                return Err(Failure::NotEnabled);
+            }
+            let speed = if status & port::LOW_SPEED != 0 {
+                Speed::Low
+            } else if status & port::HIGH_SPEED != 0 {
+                Speed::High
+            } else {
+                Speed::Full
+            };
+            self.port_feature(
+                now,
+                request::CLEAR_FEATURE,
+                port::FEATURE_CHANGE + lowest_bit(port::C_RESET),
+                Step::ResetCleared { speed },
+            );
+        } else {
+            self.tries += 1;
+            if self.tries >= PORT_RESET_POLLS || now >= self.reset_until {
+                return Err(Failure::NotEnabled);
+            }
+            self.job = Job::Wait(now + PORT_RESET_POLL_US, Step::AskReset);
+        }
+        Ok(())
+    }
+
+    /// A new device answers at address 0 (USB 2.0, 9.1.2).
+    fn enumerate(&mut self, now: u64, speed: Speed) -> Result<(), Failure> {
+        self.new_device(now, speed)?;
+        self.get_descriptor(now, descriptor::DEVICE, 8, Step::DeviceHead);
+        // Not at its own address yet.
+        if let Some(c) = &mut self.control {
+            c.ep.address = 0;
+        }
+        Ok(())
+    }
+
+    /// The first 8 bytes say how long the packets may be. Give the device its address.
+    fn device_head(&mut self, now: u64, len: usize) -> Result<(), Failure> {
+        let size = u16::from(self.buffer[7]);
+        if len < 8 || self.buffer[1] != descriptor::DEVICE || !matches!(size, 8 | 16 | 32 | 64) {
+            return Err(Failure::BadDescriptor);
+        }
+        let value = u16::from(address(self.current));
+        self.send_request(
+            now,
+            [request::TO_DEVICE, request::SET_ADDRESS],
+            value,
+            0,
+            Step::AddressSet,
+        );
+        if let Some(c) = &mut self.control {
+            c.ep.address = 0;
+            c.ep.max_packet = size;
+        }
+        self.device()?.max_packet = size;
+        Ok(())
+    }
+
+    /// Who the device is. Ask for its first configuration.
+    fn device_descriptor(&mut self, now: u64, len: usize) -> Result<(), Failure> {
+        if len < 18 || self.buffer[1] != descriptor::DEVICE {
+            return Err(Failure::BadDescriptor);
+        }
+        let (vendor, product) = (self.word(8), self.word(10));
+        let d = self.device()?;
+        (d.vendor, d.product) = (vendor, product);
+        self.configurations = self.buffer[17].min(MAX_CONFIGURATIONS);
+        self.get_configuration(now, 0, 9, Step::ConfigHead { index: 0 });
+        Ok(())
+    }
+
+    /// How long a configuration is. Ask for all of it.
+    fn config_head(&mut self, now: u64, len: usize, index: u8) -> Result<(), Failure> {
+        if len < 9 || self.buffer[1] != descriptor::CONFIGURATION {
+            return Err(Failure::BadDescriptor);
+        }
+        let total = self.word(2).clamp(9, BUFFER_BYTES);
+        self.get_configuration(now, index, total, Step::ConfigDescriptor { index });
+        Ok(())
+    }
+
+    /// Take the configuration, or ask for the next one if we have no use for it.
+    fn config_descriptor(&mut self, now: u64, len: usize, index: u8) -> Result<(), Failure> {
+        if len < 9 || self.buffer[1] != descriptor::CONFIGURATION {
+            return Err(Failure::BadDescriptor);
+        }
+        self.read_configuration(now, len)?;
+        let next = index + 1;
+        if self.device()?.role == Role::Unused && next < self.configurations {
+            self.get_configuration(now, next, 9, Step::ConfigHead { index: next });
+            return Ok(());
+        }
+        let value = u16::from(self.buffer[5]);
+        self.send_request(
+            now,
+            [request::TO_DEVICE, request::SET_CONFIGURATION],
+            value,
+            0,
+            Step::ConfigSet,
+        );
+        Ok(())
+    }
+
+    /// How many ports a hub has: switch them on.
+    fn hub_descriptor(&mut self, now: u64, len: usize) -> Result<(), Failure> {
+        if len < 7 || self.buffer[1] != descriptor::HUB {
+            return Err(Failure::BadDescriptor);
+        }
+        let ports = self.buffer[2].min(MAX_PORT);
+        // Time until power is good, in 2 ms; at least 20 ms.
+        self.tries = self.buffer[5].max(10);
+        self.device()?.role = Role::Hub { ports };
+        self.power_port(now, 1, ports);
         Ok(())
     }
 
