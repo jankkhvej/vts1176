@@ -120,6 +120,9 @@ impl Draft {
     }
 }
 
+/// Characters of the host's title that are kept; more do not fit in a row.
+const MAX_TITLE: usize = 240;
+
 /// What the menu does with the card.
 enum Card {
     Idle,
@@ -173,6 +176,8 @@ pub struct Menu {
     /// The host's key is to be forgotten.
     forgotten: bool,
     new_key: Option<Arc<SigningKey>>,
+    /// The window title that the host has set, or nothing.
+    host_title: String,
     /// There is a session that text can be typed into.
     session: bool,
     typing: Option<String>,
@@ -195,10 +200,19 @@ impl Menu {
             applied: false,
             forgotten: false,
             new_key: None,
+            host_title: String::new(),
             session: false,
             typing: None,
             dirty: true,
         }
+    }
+
+    /// The window title that the host has set, for the first row. It is the only text of a host in
+    /// the menu, so it must neither control the terminal nor look like a text of ours.
+    pub fn set_host_title(&mut self, title: &str) {
+        let shown = title.chars().filter(|c| !c.is_control());
+        self.host_title = shown.take(MAX_TITLE).collect();
+        self.dirty = true;
     }
 
     /// The user has left the menu.
@@ -633,11 +647,11 @@ impl Menu {
             (_, Page::Display) => s.display,
         };
         page.at(0);
-        let _ = write!(
-            page.out,
-            "\x1b[7m{:cols$}",
-            format!(" {}  {title}", vts_core::NAME)
-        );
+        let mut first = format!(" {}  {title}", vts_core::NAME);
+        if !self.host_title.is_empty() {
+            let _ = write!(first, "   {} {}", s.host_title, self.host_title);
+        }
+        let _ = write!(page.out, "\x1b[7m{:cols$}", cut(&first, cols));
 
         let mut cursor = None;
         let list = match &self.mode {

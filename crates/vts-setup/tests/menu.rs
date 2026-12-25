@@ -170,6 +170,26 @@ fn the_first_look() {
 }
 
 #[test]
+fn the_title_of_the_host() {
+    let mut t = Test::open(FILE);
+    let first = |t: &mut Test| t.look().first().cloned().unwrap_or_default();
+    let without = first(&mut t);
+    assert!(!without.contains(s().host_title));
+    t.menu.set_host_title("mc [box]:~");
+    let want = format!("{}   {} mc [box]:~", without.trim_end(), s().host_title);
+    assert_eq!(first(&mut t).trim_end(), want);
+    // It cannot leave its row, and is no command.
+    let rows = t.look();
+    t.menu
+        .set_host_title(&format!("a\x1b[2J\n\u{9b}5;1Hb\x07{}", "x".repeat(5000)));
+    let evil = t.look();
+    assert!(evil[0].contains("a[2J5;1Hbxxx"), "{}", evil[0]);
+    assert_eq!(evil[1..], rows[1..]);
+    t.menu.set_host_title("");
+    assert_eq!(first(&mut t), without);
+}
+
+#[test]
 fn all_texts_have_room_on_80_columns() {
     for locale in Locale::ALL {
         let file = format!("[terminal]\nlanguage = \"{}\"\n", locale.code());

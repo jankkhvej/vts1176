@@ -994,6 +994,42 @@ fn the_selection_goes_when_its_text_changes() {
     }
 }
 
+#[test]
+fn the_title() {
+    let mut s = engine(20, 2);
+    assert_eq!(s.title(), "");
+    s.feed("\x1b]0;żółw: mc\x07".as_bytes());
+    assert_eq!(s.title(), "żółw: mc");
+    s.feed(b"\x1b]2;a;b\x1b\\");
+    assert_eq!(s.title(), "a;b");
+    // Only the icon's name.
+    s.feed(b"\x1b]1;icon\x07");
+    assert_eq!(s.title(), "a;b");
+    // Kept by a program that sets its own, and brought back.
+    s.feed(b"\x1b[22;0t\x1b]2;vim\x07");
+    assert_eq!(s.title(), "vim");
+    s.feed(b"\x1b[23;0t");
+    assert_eq!(s.title(), "a;b");
+    // A host that asks for it gets no answer.
+    s.feed(b"\x1b[21t\x1b[20t\x1b]2;?\x07");
+    assert_eq!(s.take_reply(&mut [0; 64]), 0);
+
+    // No more than ten are kept, the last ones.
+    for i in 0..30 {
+        s.feed(format!("\x1b]2;{i}\x07\x1b[22t").as_bytes());
+    }
+    for i in (20..30).rev() {
+        s.feed(b"\x1b[23t");
+        assert_eq!(s.title(), format!("{i}"));
+    }
+    s.feed(b"\x1b[23t");
+    assert_eq!(s.title(), "20");
+    s.feed(&[&b"\x1b]2;"[..], &[b'x'; 100_000], b"\x07"].concat());
+    assert!(s.title().len() <= 1024);
+    s.feed(b"\x1bc");
+    assert_eq!(s.title(), "");
+}
+
 /// OSC 52: whole texts only, no answer to a host that wants to read, and one buffer for all the
 /// names that xterm has.
 #[test]

@@ -192,6 +192,8 @@ pub struct SelfTest {
 #[expect(missing_docs, reason = "the English text shows what each is for")]
 pub struct Setup {
     pub title: &'static str,
+    /// Followed by the window title that the host has set.
+    pub host_title: &'static str,
     pub save: &'static str,
     pub back: &'static str,
     pub host: &'static str,
@@ -365,6 +367,7 @@ const EN: Strings = Strings {
     },
     setup: Setup {
         title: "Settings",
+        host_title: "Title from the host:",
         save: "Save and close",
         back: "Back",
         host: "Host",
@@ -526,6 +529,7 @@ const UK: Strings = Strings {
     },
     setup: Setup {
         title: "Налаштування",
+        host_title: "Заголовок від хоста:",
         save: "Зберегти й закрити",
         back: "Назад",
         host: "Хост",
@@ -687,6 +691,7 @@ const PL: Strings = Strings {
     },
     setup: Setup {
         title: "Ustawienia",
+        host_title: "Tytuł od hosta:",
         save: "Zapisz i zamknij",
         back: "Wstecz",
         host: "Host",
