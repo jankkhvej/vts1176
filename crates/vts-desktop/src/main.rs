@@ -38,6 +38,7 @@ use std::time::{Duration, Instant};
 use vts_core::bell::Bell;
 use vts_core::font::{PackedFont, pack_bdf};
 use vts_core::keyboard::{Autorepeat, KeyEncoder, KeyModes, Layout, SwitchKey};
+use vts_core::layer::Layer;
 use vts_core::layoutbar::LayoutBar;
 use vts_core::render::{Fonts, GLYPH_SLOTS, Glyph, Renderer, Rotation};
 use vts_core::screen::Screen;

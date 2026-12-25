@@ -627,6 +627,13 @@ pub fn is_paste_key(ev: &KeyEvent) -> bool {
     ev.pressed && ev.usage == usage::INSERT && m.shift() && !m.ctrl() && !m.alt() && !m.gui()
 }
 
+/// Whether this is the key for copy mode, Ctrl+Shift+Space as in Alacritty. It is for the
+/// terminal and not for the host.
+pub fn is_copy_key(ev: &KeyEvent) -> bool {
+    let m = ev.modifiers;
+    ev.pressed && ev.usage == usage::SPACE && m.ctrl() && m.shift() && !m.alt() && !m.gui()
+}
+
 /// Delay before a held key starts repeating.
 pub const REPEAT_DELAY_US: u64 = 500_000;
 /// Time between repeats: 30 per second, the cap from the robustness rules.
@@ -1158,5 +1165,26 @@ mod tests {
         let ev = r.poll(REPEAT_DELAY_US).expect("still repeating");
         assert_eq!(ev.usage, usage::A);
         assert!(ev.modifiers.shift());
+    }
+
+    #[test]
+    fn the_key_for_copy_mode() {
+        let (ctrl, shift) = (Modifiers::RIGHT_CTRL, Modifiers::LEFT_SHIFT);
+        let is = |usage, pressed, modifiers| {
+            is_copy_key(&KeyEvent {
+                usage,
+                pressed,
+                modifiers: Modifiers(modifiers),
+            })
+        };
+        assert!(is(usage::SPACE, true, ctrl | shift));
+        assert!(!is(usage::SPACE, false, ctrl | shift));
+        assert!(!is(usage::ENTER, true, ctrl | shift));
+        for other in [0, ctrl, shift] {
+            assert!(!is(usage::SPACE, true, other));
+        }
+        for more in [Modifiers::LEFT_ALT, Modifiers::LEFT_GUI] {
+            assert!(!is(usage::SPACE, true, ctrl | shift | more));
+        }
     }
 }

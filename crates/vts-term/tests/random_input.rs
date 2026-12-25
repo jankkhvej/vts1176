@@ -227,6 +227,7 @@ struct Seen {
     held: usize,
     bells: usize,
     selected: usize,
+    back: usize,
 }
 
 fn session(seed: u64, seen: &mut Seen) {
@@ -330,6 +331,18 @@ fn session(seed: u64, seen: &mut Seen) {
             }
             _ => {}
         }
+        if r.one_in(3) {
+            // The view, up and down, held or not.
+            let lines = r.of(&[-1000, -40, -7, -1, 0, 1, 2, 9, 40, 70, 1000]);
+            for s in [&mut whole, &mut split] {
+                s.hold_view();
+                s.scroll_view(lines);
+            }
+        } else if r.one_in(3) {
+            whole.release_view();
+            split.release_view();
+        }
+        seen.back += usize::from(split.view_lines() > 0);
         if r.one_in(2) {
             // Also a place that is not on the screen.
             let mut place = || Place {
@@ -367,6 +380,7 @@ fn random_sessions() {
         seen.held * 10,
         seen.bells,
         seen.selected * 2,
+        seen.back,
     ];
     // A few sessions alone say little.
     let few = count < 1000;

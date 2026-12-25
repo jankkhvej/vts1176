@@ -12,8 +12,8 @@ use crate::{Attrs, Cell, CursorStyle, Rgb};
 /// Terminal state fed by host output.
 ///
 /// Positions are visible-screen coordinates: column and row from the top
-/// left, starting at 0. Scrollback is not shown yet; it can only be
-/// counted and trimmed (see [`crate::memory`]).
+/// left, starting at 0. Scrollback can be counted and trimmed here (see
+/// [`crate::memory`]); an engine may show it in place of the screen.
 pub trait Screen {
     /// Process bytes the host sent: text and control sequences. Input may be
     /// split anywhere, including inside a UTF-8 character or an escape

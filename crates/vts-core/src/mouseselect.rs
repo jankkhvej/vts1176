@@ -38,6 +38,9 @@ pub enum Action {
     Copy,
     /// Paste what was copied.
     Paste,
+    /// Look at older text, or at newer if negative: notches of the wheel. The [`Selector`] knows
+    /// nothing of the wheel, so this comes from its caller.
+    Scroll(i16),
 }
 
 /// Turns the buttons that are the terminal's into [`Action`]s.

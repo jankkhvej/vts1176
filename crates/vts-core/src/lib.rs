@@ -21,6 +21,7 @@ pub mod font;
 pub mod hold;
 pub mod idle;
 pub mod keyboard;
+pub mod layer;
 pub mod layout;
 pub mod layoutbar;
 pub mod memory;

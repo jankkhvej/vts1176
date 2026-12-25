@@ -2,13 +2,12 @@
 //! row: the new layout's name for a second, or, while GUI is held, the list
 //! to choose from.
 //!
-//! The bar is drawn over the screen and is never part of it: [`Overlay`]
-//! gives the renderer the screen's cells with the bar's in place of those
-//! below. When the bar goes, the screen's own cells are drawn again.
+//! The bar is a [`Layer`] over the screen and is never part of it.
 
-use crate::keyboard::{KeyEncoder, KeyModes, Layout, MAX_LAYOUTS};
-use crate::screen::{Damage, Screen, palette};
-use crate::{Attrs, Cell, CursorStyle, Rgb};
+use crate::keyboard::{KeyEncoder, Layout, MAX_LAYOUTS};
+use crate::layer::Layer;
+use crate::screen::{Damage, palette};
+use crate::{Attrs, Cell};
 
 /// How long the name stays after a switch.
 pub const NAME_US: u64 = 1_000_000;
@@ -95,11 +94,6 @@ impl LayoutBar {
             (self.cells, self.len) = (cells, len);
         }
     }
-
-    /// The screen with the bar over it.
-    pub fn over<'a>(&'a mut self, screen: &'a mut dyn Screen) -> Overlay<'a> {
-        Overlay { bar: self, screen }
-    }
 }
 
 /// Add a layout's name. White on blue stands out on a dark screen as well
@@ -121,59 +115,33 @@ fn put(cells: &mut [Cell; MAX_CELLS], len: usize, layout: Layout, chosen: bool) 
     end
 }
 
-/// A [`Screen`] with a [`LayoutBar`] over its last row.
-pub struct Overlay<'a> {
-    bar: &'a mut LayoutBar,
-    screen: &'a mut dyn Screen,
-}
-
-impl Overlay<'_> {
+impl LayoutBar {
     /// The bar's cell at a position of the screen, if it is there. A
     /// screen narrower than the bar shows its right end.
-    fn bar_cell(&self, col: u16, row: u16) -> Option<Cell> {
-        let (cols, rows) = self.screen.size();
+    fn cell(&self, (cols, rows): (u16, u16), col: u16, row: u16) -> Option<Cell> {
         if row + 1 != rows || col >= cols {
             return None;
         }
         let from_right = usize::from(cols - col);
-        let i = self.bar.len.checked_sub(from_right)?;
-        Some(self.bar.cells[i])
+        let i = self.len.checked_sub(from_right)?;
+        Some(self.cells[i])
     }
 }
 
-impl Screen for Overlay<'_> {
-    fn feed(&mut self, bytes: &[u8]) {
-        self.screen.feed(bytes);
-    }
-
-    fn size(&self) -> (u16, u16) {
-        self.screen.size()
-    }
-
-    fn resize(&mut self, cols: u16, rows: u16) {
-        self.screen.resize(cols, rows);
-    }
-
-    fn cell(&self, col: u16, row: u16) -> Cell {
-        self.bar_cell(col, row)
-            .unwrap_or_else(|| self.screen.cell(col, row))
-    }
-
-    fn cells(&self, col: u16, row: u16, out: &mut [Cell]) {
-        self.screen.cells(col, row, out);
-        if self.bar.len > 0 && row + 1 == self.screen.size().1 {
-            for (i, cell) in out.iter_mut().enumerate() {
-                if let Some(c) = self.bar_cell(col.saturating_add(i as u16), row) {
+/// Over the last row.
+impl Layer for LayoutBar {
+    fn draw(&self, size: (u16, u16), col: u16, row: u16, cells: &mut [Cell]) {
+        if self.len > 0 && row + 1 == size.1 {
+            for (i, cell) in cells.iter_mut().enumerate() {
+                if let Some(c) = self.cell(size, col.saturating_add(i as u16), row) {
                     *cell = c;
                 }
             }
         }
     }
 
-    fn take_damage(&mut self, mark: &mut dyn FnMut(Damage)) {
-        self.screen.take_damage(mark);
-        let changed = core::mem::take(&mut self.bar.changed) as u16;
-        let (cols, rows) = self.screen.size();
+    fn take_damage(&mut self, (cols, rows): (u16, u16), mark: &mut dyn FnMut(Damage)) {
+        let changed = core::mem::take(&mut self.changed) as u16;
         if changed > 0 {
             mark(Damage::Span {
                 row: rows - 1,
@@ -183,47 +151,18 @@ impl Screen for Overlay<'_> {
         }
     }
 
-    fn take_scrolled(&mut self) -> i32 {
-        self.screen.take_scrolled()
-    }
-
-    fn background(&self) -> Rgb {
-        self.screen.background()
-    }
-
     /// The bar covers the cursor.
-    fn cursor(&self) -> Option<(u16, u16)> {
-        self.screen
-            .cursor()
-            .filter(|&(col, row)| self.bar_cell(col, row).is_none())
-    }
-
-    fn cursor_style(&self) -> CursorStyle {
-        self.screen.cursor_style()
-    }
-
-    fn key_modes(&self) -> KeyModes {
-        self.screen.key_modes()
-    }
-
-    fn take_reply(&mut self, buf: &mut [u8]) -> usize {
-        self.screen.take_reply(buf)
-    }
-
-    fn scrollback_lines(&self) -> usize {
-        self.screen.scrollback_lines()
-    }
-
-    fn drop_scrollback(&mut self, lines: usize) -> usize {
-        self.screen.drop_scrollback(lines)
+    fn cursor(&self, size: (u16, u16), below: Option<(u16, u16)>) -> Option<(u16, u16)> {
+        below.filter(|&(col, row)| self.cell(size, col, row).is_none())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keyboard::{SwitchKey, usage};
-    use crate::{KeyEvent, Modifiers};
+    use crate::keyboard::{KeyModes, SwitchKey, usage};
+    use crate::screen::Screen;
+    use crate::{KeyEvent, Modifiers, Rgb};
     use alloc::string::String;
     use alloc::vec::Vec;
 

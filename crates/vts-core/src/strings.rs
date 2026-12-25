@@ -113,6 +113,8 @@ pub struct Strings {
     pub reconnect: &'static str,
     /// Which key does it.
     pub open_setup: &'static str,
+    /// In a corner while text is copied with the keyboard: 60 characters at most.
+    pub copy_keys: &'static str,
     /// Followed by the public key. The file is named in the text.
     pub key_exists: &'static str,
     pub key_saved: &'static str,
@@ -309,6 +311,7 @@ const EN: Strings = Strings {
     session_closed: "The session has ended.",
     reconnect: "Enter: connect again",
     open_setup: "Print Screen: settings and SSH key",
+    copy_keys: "Space selects, Enter copies, Esc leaves",
     key_exists: "There is a key on the SD card. This line belongs in ~/.ssh/authorized_keys on the host:",
     key_saved: "The key was saved on the SD card. Add this line to ~/.ssh/authorized_keys on the host; it is also in the file id_ed25519.pub:",
     key_not_saved: "The key was not saved:",
@@ -469,6 +472,7 @@ const UK: Strings = Strings {
     session_closed: "Сеанс завершено.",
     reconnect: "Enter: з'єднатися знову",
     open_setup: "Print Screen: налаштування й SSH-ключ",
+    copy_keys: "Пробіл виділяє, Enter копіює, Esc завершує",
     key_exists: "На SD-карті є ключ. Цей рядок має бути у файлі ~/.ssh/authorized_keys на хості:",
     key_saved: "Ключ збережено на SD-карті. Додайте цей рядок до ~/.ssh/authorized_keys на хості; він є також у файлі id_ed25519.pub:",
     key_not_saved: "Ключ не збережено:",
@@ -629,6 +633,7 @@ const PL: Strings = Strings {
     session_closed: "Sesja zakończona.",
     reconnect: "Enter: połącz ponownie",
     open_setup: "Print Screen: ustawienia i klucz SSH",
+    copy_keys: "Spacja zaznacza, Enter kopiuje, Esc kończy",
     key_exists: "Na karcie SD jest klucz. Ten wiersz powinien być w pliku ~/.ssh/authorized_keys na hoście:",
     key_saved: "Klucz zapisano na karcie SD. Dodaj ten wiersz do ~/.ssh/authorized_keys na hoście; jest też w pliku id_ed25519.pub:",
     key_not_saved: "Klucz nie został zapisany:",

@@ -78,6 +78,10 @@ Select text by dragging with the left mouse button, a word with a double click a
 triple click. It is copied when you let go. The middle button and Shift+Insert paste it. Programs on
 the host can fill the clipboard, too, with OSC 52, as tmux and Neovim do, but cannot read it.
 
+Without a mouse, Ctrl+Shift+Space opens copy mode: the arrows, Page Up and Page Down move the cursor,
+also into the text that has scrolled away, Space begins a selection, Enter copies it and Escape
+leaves. Shift+Page Up and the wheel only look back; the next key you type goes back to the end.
+
 Programs such as tmux, Vim and htop can use the mouse. In others that fill the screen, `less` for
 example, the wheel sends cursor keys. With Shift held the mouse belongs to the terminal.
 

@@ -6,7 +6,7 @@ use core::cell::RefCell;
 use core::time::Duration;
 
 use vts_alacritty::event::{Event, EventListener, WindowSize};
-use vts_alacritty::grid::Dimensions;
+use vts_alacritty::grid::{Dimensions, Scroll};
 use vts_alacritty::index::{Column, Line, Point, Side};
 use vts_alacritty::selection::{Selection, SelectionRange, SelectionType};
 use vts_alacritty::term::cell::Flags;
@@ -21,7 +21,7 @@ use vts_core::{Cell, CursorShape, CursorStyle, Rgb};
 
 use crate::reply::Replies;
 
-/// Lines of scrollback kept by the engine (not shown yet).
+/// Lines of scrollback kept by the engine.
 const SCROLLBACK: usize = 1000;
 
 /// The terminal engine: takes the host's bytes and knows what the screen shows.
@@ -32,6 +32,10 @@ pub struct Alacritty {
     theme: Theme,
     /// The selection as [`Screen::take_damage`] has last seen it, which is what is drawn.
     selected: Option<SelectionRange>,
+    /// The view stays at its text (see [`Alacritty::hold_view`]).
+    held: bool,
+    /// How far the view has moved itself, for [`Screen::take_scrolled`].
+    moved: i32,
 }
 
 /// State the event listener writes and the adapter reads. The listener only
@@ -163,6 +167,8 @@ impl Alacritty {
             shared,
             theme: Theme::DEFAULT,
             selected: None,
+            held: false,
+            moved: 0,
         }
     }
 
@@ -212,10 +218,65 @@ impl Alacritty {
         Some(text).filter(|t| !t.is_empty())
     }
 
+    /// The selection has its first and its last cell whole, whatever half it was to end at.
+    pub fn select_whole_cells(&mut self) {
+        if let Some(selection) = &mut self.term.selection {
+            selection.include_all();
+        }
+    }
+
+    /// The alternate screen is shown, which has no scrollback.
+    pub fn is_alternate(&self) -> bool {
+        self.term.mode().contains(TermMode::ALT_SCREEN)
+    }
+
+    /// From now on the same text stays on the display when the host sends more, as long as the
+    /// scrollback has room for it.
+    pub fn hold_view(&mut self) {
+        self.held = true;
+        self.term.hold_display(true);
+    }
+
+    /// Show the end of the host's text again and stay there.
+    pub fn release_view(&mut self) {
+        self.moved = self.moved.saturating_add(self.view_offset());
+        self.held = false;
+        self.term.hold_display(false);
+    }
+
+    /// Show text from so many lines further up (negative: down), as far as there is any.
+    pub fn scroll_view(&mut self, lines: i32) {
+        let before = self.view_offset();
+        self.term.scroll_display(Scroll::Delta(lines));
+        self.moved = self.moved.saturating_add(before - self.view_offset());
+    }
+
+    /// How many lines the view is above the end of the host's text.
+    pub fn view_lines(&self) -> usize {
+        self.term.grid().display_offset()
+    }
+
+    /// Where the host's cursor is on the display, also if it is hidden.
+    pub fn cursor_place(&self) -> Option<(u16, u16)> {
+        let p = self.term.grid().cursor.point;
+        let row = usize::try_from(p.line.0).ok()? + self.view_lines();
+        let row = u16::try_from(row).ok().filter(|r| *r < self.size().1)?;
+        Some((p.column.0 as u16, row))
+    }
+
+    fn view_offset(&self) -> i32 {
+        i32::try_from(self.view_lines()).unwrap_or(i32::MAX)
+    }
+
+    /// The engine's line in a row of the display.
+    fn line(&self, row: u16) -> Line {
+        Line(i32::from(row) - self.view_offset())
+    }
+
     fn point(&self, place: Place) -> (Point, Side) {
         let (cols, rows) = self.size();
         let (col, row) = place.at;
-        let line = Line(row.min(rows - 1).into());
+        let line = self.line(row.min(rows - 1));
         let side = if place.right { Side::Right } else { Side::Left };
         (Point::new(line, Column(col.min(cols - 1).into())), side)
     }
@@ -223,7 +284,7 @@ impl Alacritty {
     /// The first and the last selected cell of a row. Of a wide character both.
     fn selected_cells(&self, range: Option<SelectionRange>, row: u16) -> Option<(u16, u16)> {
         let SelectionRange { start, end, .. } = range?;
-        let line = Line(row.into());
+        let line = self.line(row);
         let last = self.term.last_column();
         if line < start.line || line > end.line {
             return None;
@@ -410,7 +471,7 @@ impl Screen for Alacritty {
         if col >= cols || row >= rows {
             return Cell::default();
         }
-        let c = &self.term.grid()[Line(i32::from(row))][Column(col as usize)];
+        let c = &self.term.grid()[self.line(row)][Column(col as usize)];
         let cell = self.resolve(c);
         match self.selected_cells(self.selected, row) {
             Some((from, to)) if (from..=to).contains(&col) => cell.inverse(),
@@ -427,7 +488,7 @@ impl Screen for Alacritty {
             return;
         }
         let from = Column(col as usize);
-        let line = &self.term.grid()[Line(i32::from(row))][from..from + inside.len()];
+        let line = &self.term.grid()[self.line(row)][from..from + inside.len()];
         // Neighbours mostly share colours and flags: resolve those only
         // when they change, and take the last result otherwise.
         let mut last = &line[0];
@@ -482,7 +543,14 @@ impl Screen for Alacritty {
     }
 
     fn take_scrolled(&mut self) -> i32 {
-        self.term.take_scrolled()
+        // Text that moves below a view that stays does not move the picture.
+        let scrolled = self.term.take_scrolled();
+        let moved = core::mem::take(&mut self.moved);
+        if self.held {
+            moved
+        } else {
+            moved.saturating_add(scrolled)
+        }
     }
 
     fn background(&self) -> Rgb {
@@ -501,8 +569,7 @@ impl Screen for Alacritty {
         if !self.term.mode().contains(TermMode::SHOW_CURSOR) {
             return None;
         }
-        let p = self.term.grid().cursor.point;
-        Some((p.column.0 as u16, u16::try_from(p.line.0).ok()?))
+        self.cursor_place()
     }
 
     fn cursor_style(&self) -> CursorStyle {
