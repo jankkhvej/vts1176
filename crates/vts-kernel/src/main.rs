@@ -95,6 +95,47 @@ core::arch::global_asm!(include_str!("start.s"));
 /// the ATAG list address (or a device tree, which we do not use yet).
 #[unsafe(no_mangle)]
 extern "C" fn kernel_main(boot_tags: usize) -> ! {
+    let boot = start_hardware(boot_tags);
+    log_command_line(&boot);
+    start_watchdog(&boot);
+    check_engine(boot.last);
+    let crypto_ok = crypto_check();
+    let mut card = sd::init();
+    let file = load_settings(card.as_mut().filter(|c| c.info().is_some()));
+    hold_log(&boot);
+    run_tests(&boot, &mut card);
+    run_terminal(&boot, card, file, crypto_ok)
+}
+
+/// What the start has found out.
+struct Boot {
+    /// The r2 value from the firmware, and what it is.
+    tags: usize,
+    kind: &'static str,
+    cmdline: Option<&'static str>,
+    /// The end of the ARM's RAM, if the firmware has said.
+    ram_end: Option<u32>,
+    /// A device tree from the firmware, which stays out of the heap.
+    reserved: Option<(usize, usize)>,
+    /// How the last run ended.
+    last: Option<Record>,
+    last_reset: Line,
+}
+
+impl Boot {
+    /// The value of `NAME=VALUE` on the command line.
+    fn arg(&self, name: &str) -> Option<&'static str> {
+        self.cmdline.and_then(|c| atags::arg(c, name))
+    }
+
+    fn runs(&self, test: &str) -> bool {
+        self.arg("vts.run") == Some(test)
+    }
+}
+
+/// Memory, the boot log on the screen, interrupts and timer.
+#[inline(never)]
+fn start_hardware(boot_tags: usize) -> Boot {
     // Before anything else touches them: what the firmware left in the
     // watchdog and reset registers.
     let pm_at_entry = watchdog::registers();
@@ -116,44 +157,27 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     let _ = write!(console::Log, "imprecise aborts: {aborts}\r\n");
     // It warms up while the rest starts.
     rng::start();
-    let arm_ram_end = memory_map();
+    let ram_end = memory_map();
     // What the last run left in the reset note; from now on the note says
     // this run is starting up.
-    let (last, found) = note::init(arm_ram_end);
+    let (last, found) = note::init(ram_end);
     note::set(Reason::Running(Phase::Boot));
     console::init_screen();
-    // A device tree from the firmware stays out of the heap.
-    let reserved = boottags::reserved(boot_tags);
     let (kind, cmdline) = boottags::cmdline(boot_tags);
-    let arg = |name| cmdline.and_then(|c| atags::arg(c, name));
-    let ram_test = arg("vts.run") == Some("ram-test");
-    if ram_test {
-        ramtest::look(arm_ram_end, reserved);
+    let boot = Boot {
+        tags: boot_tags,
+        kind,
+        cmdline,
+        ram_end,
+        reserved: boottags::reserved(boot_tags),
+        last,
+        last_reset: last_reset_line(last, found, pm_at_entry.rsts),
+    };
+    if boot.runs("ram-test") {
+        ramtest::look(ram_end, boot.reserved);
     }
-    let start = timer::now();
-    let cleared = heap::clear(arm_ram_end, reserved);
-    let _ = write!(
-        console::Log,
-        "memory: {} MB cleared in {} ms\r\n",
-        cleared >> 20,
-        (timer::now() - start) / 1000
-    );
-    let start = timer::now();
-    match heap::sample(arm_ram_end, reserved) {
-        Ok(n) => {
-            let took = timer::now() - start;
-            let _ = write!(console::Log, "memory: {n} samples fine, {took} us\r\n");
-        }
-        // Nothing can be trusted any more, so there is no terminal either.
-        #[expect(clippy::panic, reason = "see above")]
-        Err(bad) => panic!(
-            "VTS1176 memory error at {:#x}: wrote {:#010x}, read {:#010x}",
-            bad.at, bad.wrote, bad.read
-        ),
-    }
-    heap_check(arm_ram_end, reserved);
-    let last_reset = last_reset_line(last, found, pm_at_entry.rsts);
-    let _ = write!(console::Log, "{}\r\n", last_reset.as_str());
+    start_memory(&boot);
+    let _ = write!(console::Log, "{}\r\n", boot.last_reset.as_str());
     let _ = write!(
         console::Log,
         "power management at entry: RSTC {:#010x}, RSTS {:#010x}, WDOG {:#010x} ({} ms)\r\n",
@@ -166,31 +190,65 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     let wakeup = timer::init();
     cpu::enable_irq();
     timer_check(wakeup);
+    boot
+}
 
-    // The firmware puts many words of its own before cmdline.txt; only
-    // ours are shown.
-    let _ = write!(console::Log, "r2 = {boot_tags:#x} ({kind}), cmdline:");
-    match cmdline {
-        Some(c) => {
-            let words = c.split_ascii_whitespace();
-            let others = words.clone().filter(|w| !w.starts_with("vts.")).count();
-            for w in words.filter(|w| w.starts_with("vts.")) {
-                let w = if w.starts_with("vts.testkey=") {
-                    "vts.testkey=(not shown)"
-                } else {
-                    w
-                };
-                let _ = write!(console::Log, " {w}");
-            }
-            let _ = write!(console::Log, " (+{others} firmware words)\r\n");
+/// Clear the RAM that the heap gets, try it and start the heap.
+fn start_memory(boot: &Boot) {
+    let start = timer::now();
+    let cleared = heap::clear(boot.ram_end, boot.reserved);
+    let _ = write!(
+        console::Log,
+        "memory: {} MB cleared in {} ms\r\n",
+        cleared >> 20,
+        (timer::now() - start) / 1000
+    );
+    let start = timer::now();
+    match heap::sample(boot.ram_end, boot.reserved) {
+        Ok(n) => {
+            let took = timer::now() - start;
+            let _ = write!(console::Log, "memory: {n} samples fine, {took} us\r\n");
         }
-        None => {
-            let _ = write!(console::Log, " none\r\n");
-        }
+        // Nothing can be trusted any more, so there is no terminal either.
+        #[expect(clippy::panic, reason = "see above")]
+        Err(bad) => panic!(
+            "VTS1176 memory error at {:#x}: wrote {:#010x}, read {:#010x}",
+            bad.at, bad.wrote, bad.read
+        ),
     }
-    // QEMU resets as soon as the watchdog is armed; its scripts pass
-    // vts.watchdog=off.
-    if cmdline.and_then(|c| atags::arg(c, "vts.watchdog")) == Some("off") {
+    heap_check(boot.ram_end, boot.reserved);
+}
+
+/// The firmware puts many words of its own before cmdline.txt; only
+/// ours are shown.
+fn log_command_line(boot: &Boot) {
+    let _ = write!(
+        console::Log,
+        "r2 = {:#x} ({}), cmdline:",
+        boot.tags,
+        boot.kind
+    );
+    let Some(c) = boot.cmdline else {
+        let _ = write!(console::Log, " none\r\n");
+        return;
+    };
+    let words = c.split_ascii_whitespace();
+    let others = words.clone().filter(|w| !w.starts_with("vts.")).count();
+    for w in words.filter(|w| w.starts_with("vts.")) {
+        let w = if w.starts_with("vts.testkey=") {
+            "vts.testkey=(not shown)"
+        } else {
+            w
+        };
+        let _ = write!(console::Log, " {w}");
+    }
+    let _ = write!(console::Log, " (+{others} firmware words)\r\n");
+}
+
+/// QEMU resets as soon as the watchdog is armed; its scripts pass
+/// vts.watchdog=off.
+fn start_watchdog(boot: &Boot) {
+    if boot.arg("vts.watchdog") == Some("off") {
         let _ = write!(console::Log, "watchdog: off (vts.watchdog=off)\r\n");
     } else {
         watchdog::start();
@@ -202,8 +260,7 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
         );
     }
     // How long the boot log and fault reports stay on the screen.
-    let hold = cmdline.and_then(|c| atags::arg(c, "vts.hold"));
-    if let Some(s) = hold {
+    if let Some(s) = boot.arg("vts.hold") {
         match s.parse() {
             Ok(seconds) => console::set_hold(seconds),
             Err(_) => {
@@ -211,10 +268,13 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             }
         }
     }
-    // The engine check runs before the hold, so its lines stay on the
-    // screen with the rest of the log. If the last run ended inside it (a
-    // panic, or a stall the watchdog caught), it is skipped once so the
-    // board cannot loop.
+}
+
+/// The engine check runs before the hold, so its lines stay on the
+/// screen with the rest of the log. If the last run ended inside it (a
+/// panic, or a stall the watchdog caught), it is skipped once so the
+/// board cannot loop.
+fn check_engine(last: Option<Record>) {
     if last.is_some_and(|r| r.reason.phase() == Phase::EngineCheck) {
         let _ = write!(
             console::Log,
@@ -223,20 +283,16 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
     } else {
         engine::check();
     }
-    let crypto_ok = crypto_check();
-    let mut card = sd::init();
-    let mut started = card.as_mut().filter(|c| c.info().is_some());
-    let file = load_settings(started.as_deref_mut());
-    let problems = match &file {
-        Ok(file) => settings::parse(file).1,
-        Err(problems) => problems.clone(),
-    };
-    let file = file.as_deref().unwrap_or_default();
-    // After a reset that nobody asked for, or after any boot when
-    // vts.hold is set (to read the reset status after a power-on), keep
-    // the boot log on the screen long enough to photograph it.
-    let wanted = last.is_none_or(|r| matches!(r.reason, Reason::Restart(_)));
-    if !wanted || hold.is_some() {
+}
+
+/// After a reset that nobody asked for, or after any boot when
+/// vts.hold is set (to read the reset status after a power-on), keep
+/// the boot log on the screen long enough to photograph it.
+fn hold_log(boot: &Boot) {
+    let wanted = boot
+        .last
+        .is_none_or(|r| matches!(r.reason, Reason::Restart(_)));
+    if !wanted || boot.arg("vts.hold").is_some() {
         let _ = write!(
             console::Log,
             "holding this screen for {} s\r\n",
@@ -244,10 +300,16 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
         );
         console::hold_boot_log();
     }
+}
+
+/// The tests and benches of `vts.run` and `vts.fault` that come before the terminal. Most of
+/// them never return.
+#[inline(never)]
+fn run_tests(boot: &Boot, card: &mut Option<sd::Card>) {
     // A fault test runs once per power-on: after the reset it causes (the
     // watchdog restarts the stopped board), and after any later one, the
     // boot carries on to the display test.
-    if let Some(name) = cmdline.and_then(|c| atags::arg(c, "vts.fault")) {
+    if let Some(name) = boot.arg("vts.fault") {
         if note::fault_test_done() {
             let _ = write!(
                 console::Log,
@@ -259,70 +321,83 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             faulttest::run(name);
         }
     }
-    if ram_test && note::boot() <= ramtest::RESTARTS {
-        ramtest::run(card, arm_ram_end, reserved)
+    match boot.arg("vts.run") {
+        Some("ram-test") if note::boot() <= ramtest::RESTARTS => {
+            ramtest::run(card.take(), boot.ram_end, boot.reserved)
+        }
+        Some("display-test") => {
+            let mode = boot
+                .arg("vts.mode")
+                .unwrap_or("not set (no vts.mode in cmdline.txt)");
+            demo::run(
+                mode,
+                boot.tags,
+                boot.kind,
+                boot.last_reset.as_str(),
+                console::take_framebuffer(),
+            )
+        }
+        Some("crypto-bench") => cryptobench::run(),
+        Some("sd-bench") => {
+            if let Some(card) = card.as_mut().filter(|c| c.info().is_some()) {
+                sd::bench(card);
+            }
+        }
+        Some("pan-test") => {
+            pan::run(console::take_framebuffer(), false);
+            cpu::halt()
+        }
+        _ => {}
     }
-    if arg("vts.run") == Some("display-test") {
-        let mode = arg("vts.mode").unwrap_or("not set (no vts.mode in cmdline.txt)");
-        demo::run(
-            mode,
-            boot_tags,
-            kind,
-            last_reset.as_str(),
-            console::take_framebuffer(),
-        )
-    }
-    if arg("vts.run") == Some("crypto-bench") {
-        cryptobench::run()
-    }
-    if arg("vts.run") == Some("sd-bench")
-        && let Some(card) = started
-    {
-        sd::bench(card);
-    }
-    if arg("vts.run") == Some("pan-test") {
-        pan::run(console::take_framebuffer(), false);
-        cpu::halt()
-    }
-    // How spans reach the framebuffer: load/store-multiple bursts by
-    // default, plain memcpy to compare.
-    let copy = match arg("vts.fbcopy") {
-        None => FbCopy::Bursts,
-        Some(s) => FbCopy::from_arg(s).unwrap_or_else(|| {
-            let _ = write!(
-                console::Log,
-                "vts.fbcopy={s}: not bursts or memcpy; using bursts\r\n"
-            );
-            FbCopy::Bursts
-        }),
-    };
-    // One boot for a whole board test: the bench (results held for a
-    // photo), one pass of the pan test, then the main loop.
-    let mut fb = console::take_framebuffer();
-    // The bench keeps it.
-    let has_screen = fb.is_some();
-    match arg("vts.run") {
+}
+
+/// The benches that draw on the framebuffer. What is left of it is for the terminal.
+#[inline(never)]
+fn run_benches(boot: &Boot, fb: Option<fb::Framebuffer>) -> Option<fb::Framebuffer> {
+    match boot.arg("vts.run") {
         Some("fb-bench") => {
             fbbench::run(fb, None);
             cpu::halt()
         }
+        // One boot for a whole board test: the bench (results held for a
+        // photo), one pass of the pan test, then the main loop.
         Some("all") => {
             // vts.hold, if set, also sets how long the results stay.
-            let hold = hold
+            let hold = boot
+                .arg("vts.hold")
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(ALL_BENCH_HOLD_S);
-            pan::run(fbbench::run(fb.take(), Some(hold)), true);
+            pan::run(fbbench::run(fb, Some(hold)), true);
+            None
         }
-        _ => {}
+        _ => fb,
     }
-    // The command line goes before terminal.toml; a wrong word there changes
-    // nothing.
+}
+
+/// How spans reach the framebuffer: load/store-multiple bursts by
+/// default, plain memcpy to compare.
+fn copy_method(boot: &Boot) -> FbCopy {
+    let Some(s) = boot.arg("vts.fbcopy") else {
+        return FbCopy::Bursts;
+    };
+    FbCopy::from_arg(s).unwrap_or_else(|| {
+        let _ = write!(
+            console::Log,
+            "vts.fbcopy={s}: not bursts or memcpy; using bursts\r\n"
+        );
+        FbCopy::Bursts
+    })
+}
+
+/// The settings on the command line. They go before terminal.toml; a wrong word there changes
+/// nothing.
+fn words(boot: &Boot) -> setup::Words {
     let mut words = setup::Words {
-        host: arg("vts.ssh"),
-        test_key: arg("vts.testkey"),
+        host: boot.arg("vts.ssh"),
+        test_key: boot.arg("vts.testkey"),
         ..Default::default()
     };
-    if let Some(s) = arg("vts.rotate") {
+    if let Some(s) = boot.arg("vts.rotate") {
         match s.parse().ok().and_then(Rotation::from_degrees) {
             Some(r) => words.rotation = Some(r),
             None => {
@@ -330,7 +405,7 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             }
         }
     }
-    if let Some(s) = arg("vts.lang") {
+    if let Some(s) = boot.arg("vts.lang") {
         match Locale::from_code(s) {
             Some(locale) => words.locale = Some(locale),
             None => {
@@ -341,7 +416,7 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             }
         }
     }
-    if let Some(s) = arg("vts.layouts") {
+    if let Some(s) = boot.arg("vts.layouts") {
         match Layouts::from_codes(s.split(',')) {
             Some(layouts) => words.layouts = Some(layouts),
             None => {
@@ -352,40 +427,55 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
             }
         }
     }
+    words
+}
+
+/// The terminal with the settings of `file`, or its problems: the main loop.
+fn run_terminal(
+    boot: &Boot,
+    mut card: Option<sd::Card>,
+    file: Result<Vec<u8>, Problems<'static>>,
+    crypto_ok: bool,
+) -> ! {
+    let copy = copy_method(boot);
+    let fb = console::take_framebuffer();
+    // A bench keeps it.
+    let has_screen = fb.is_some();
+    let fb = run_benches(boot, fb);
+    let problems = match &file {
+        Ok(file) => settings::parse(file).1,
+        Err(problems) => problems.clone(),
+    };
+    let file = file.as_deref().unwrap_or_default();
+    let words = words(boot);
     let settings = words.settings(file);
-    // vts.pages=1 draws on the visible screen, to compare.
-    let two_pages = arg("vts.pages") != Some("1");
-    let key_test = arg("vts.run") == Some("key-test");
+    let key_test = boot.runs("key-test");
     // That test needs the demo's text.
     let host = if key_test {
         None
     } else {
         ssh::Config::new(&words, &settings)
     };
-    // All tests show it, too, if there is no host.
-    let demo = arg("vts.run").is_some();
     // With a host, passwords are typed.
-    let mut keylog = arg("vts.keylog") == Some("on");
+    let mut keylog = boot.arg("vts.keylog") == Some("on");
     if keylog && host.is_some() {
         let _ = write!(console::Log, "vts.keylog: off, because there is a host\r\n");
         keylog = false;
     }
     // The devices behind USB get their results in the main loop.
     let mut self_test = SelfTest::new(timer::now() + SELF_TEST_US);
+    let has_card = card.as_ref().is_some_and(|c| c.info().is_some());
     for (part, ok) in [
         (Part::Memory, true),
-        (Part::Firmware, arm_ram_end.is_some()),
+        (Part::Firmware, boot.ram_end.is_some()),
         (Part::Screen, has_screen),
-        (
-            Part::Card,
-            card.as_ref().is_some_and(|c| c.info().is_some()),
-        ),
+        (Part::Card, has_card),
         (Part::Settings, problems.count == 0),
         (Part::Cryptography, crypto_ok),
     ] {
         self_test.set(part, ok);
     }
-    let mut input = input::Input::new(keylog, &settings, arg("vts.dns"));
+    let mut input = input::Input::new(keylog, &settings, boot.arg("vts.dns"));
     if !crypto_ok {
         input.no_cryptography();
     }
@@ -393,16 +483,27 @@ extern "C" fn kernel_main(boot_tags: usize) -> ! {
         load_seed(card, &mut input);
     }
     input.set_ssh(host);
-    let files = card.map(|c| files::Files::new(c, arg("vts.run") == Some("sd-write-test")));
-    let ram_watch = match arg("vts.run") {
+    let ram_watch = match boot.arg("vts.run") {
         Some("ram-watch" | "ram-test") => ramtest::Watch::new(),
         _ => None,
     };
     let setup = setup::Setup::new(core::str::from_utf8(file).unwrap_or(""), words);
-    mainloop::run(
-        fb, copy, two_pages, input, files, &settings, &problems, setup, key_test, ram_watch, demo,
+    mainloop::run(mainloop::Start {
+        fb,
+        copy,
+        // vts.pages=1 draws on the visible screen, to compare.
+        two_pages: boot.arg("vts.pages") != Some("1"),
+        input,
+        files: card.map(|c| files::Files::new(c, boot.runs("sd-write-test"))),
+        settings: &settings,
+        problems: &problems,
+        setup,
+        key_test,
+        ram_watch,
+        // All tests show it, too, if there is no host.
+        demo: boot.arg("vts.run").is_some(),
         self_test,
-    )
+    })
 }
 
 /// How long the self-test waits for what is slow. The network cable has a link about 3 s after

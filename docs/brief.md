@@ -80,6 +80,8 @@ The screen and keyboard always win: every source of outside work (network, USB, 
 4. **Every phase has a time budget.** The loop reads the 1 MHz system timer and stops a phase when its budget is spent; leftover work waits for the next frame.
 5. **Interrupt storms switch to polling.** If a source fires more than its limit (for example, more than 2,000 Ethernet receive interrupts per second), its interrupt is masked and the loop polls it within its budget until the queue drains, then unmasks it. This is the same idea as Linux NAPI.
 
+The loop is a list of its phases (`mainloop::run`), one method each, on one struct with everything that lasts from frame to frame (25 Dec 2026). That struct, the input side and the setup menu have one place each on the heap, allocated once at boot: in stack frames that never end, every copy made on the way would stay. The frames of `kernel_main` and the loop together went from 35.9 KB to 16.4 KB of the 64 KB stack; in QEMU the speed is the same to the last digit.
+
 **One frame of the main loop (target 60 per second, about 16 ms)**
 
 | Order | Phase | Budget per frame | Queue in front of it | When the queue is full |

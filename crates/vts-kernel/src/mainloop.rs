@@ -26,6 +26,7 @@
 //! framebuffer of two screens, a new state is drawn on the part the display
 //! does not show and then the window moves there (`vts_core::render`).
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use core::fmt::Write;
 use core::ptr::addr_of_mut;
@@ -402,565 +403,765 @@ impl Picture {
     }
 }
 
-/// Run the loop with the boot log's framebuffer (or a new one). Never
-/// returns.
-#[expect(clippy::too_many_arguments, reason = "called once")]
-pub(crate) fn run(
-    fb: Option<Framebuffer>,
-    copy: FbCopy,
-    two_pages: bool,
-    mut input: Input,
-    mut files: Option<Files>,
-    settings: &Settings<'_>,
-    problems: &Problems<'_>,
-    mut setup: Setup,
-    key_test: bool,
-    mut ram_watch: Option<Watch>,
-    demo: bool,
-    self_test: SelfTest,
-) -> ! {
+/// What the main loop starts with.
+pub(crate) struct Start<'a> {
+    /// The boot log's framebuffer, or none to ask for a new one.
+    pub(crate) fb: Option<Framebuffer>,
+    pub(crate) copy: FbCopy,
+    pub(crate) two_pages: bool,
+    pub(crate) input: Box<Input>,
+    pub(crate) files: Option<Files>,
+    pub(crate) settings: &'a Settings<'a>,
+    pub(crate) problems: &'a Problems<'a>,
+    pub(crate) setup: Box<Setup>,
+    pub(crate) key_test: bool,
+    pub(crate) ram_watch: Option<Watch>,
+    /// Without a host the demo runs in its place.
+    pub(crate) demo: bool,
+    pub(crate) self_test: SelfTest,
+}
+
+/// Run the loop. Never returns.
+pub(crate) fn run(start: Start<'_>) -> ! {
     #[expect(clippy::expect_used, reason = "main calls this once")]
     let buffers = take_buffers().expect("main loop runs once");
+    let mut start = start;
     let mut picture = Picture::new(
-        fb,
-        copy,
-        two_pages,
-        settings.font,
-        settings.rotation,
+        start.fb.take(),
+        start.copy,
+        start.two_pages,
+        start.settings.font,
+        start.settings.rotation,
         buffers,
     );
-    let (mut cols, mut rows) = picture.renderer.size();
-    let mut screen = Alacritty::new(cols, rows, picture.cell_px);
-    screen.set_theme(settings.theme);
-    screen.set_cursor(settings.cursor);
-    let limit = heap::stats().map_or(usize::MAX, |s| memory::heap_limit(s.size));
-    watchdog::set_timeout(watchdog::TIMEOUT_MS);
-
-    led::init();
-    let mut timers: TimerQueue<TimerId, 4> = TimerQueue::new();
-    let start = timer::now();
-    let _ = timers.schedule(TimerId::Status, start + STATUS_US);
-    let _ = timers.schedule(TimerId::Log, start + LOG_US);
-    let mut session = input.start_session((cols, rows), settings.locale, demo);
-    // With a host its list comes first on the screen, then what is wrong in the settings,
-    // then the session's texts, which wait so long.
-    let mut self_test = session.then_some(self_test);
-    let strings = settings.locale.strings();
-    let mut told = !session && tell_problems(&mut screen, problems, strings);
-    // The demo comes later if there is something to read first.
-    let (mut part, mut page_pending) = match (session, told) {
-        (true, _) => (Part::Session, false),
-        (false, true) => (Part::Typing, false),
-        (false, false) => (Part::Page, true),
-    };
-    let mut key_test = key_test.then(|| KeyTest::new(start, 3 * STATUS_US));
-    if !session && key_test.is_none() {
-        let wait = if told { TYPING_US } else { DEMO_PART_US };
-        let _ = timers.schedule(TimerId::DemoPart, start + wait);
-    }
-    let _ = timers.schedule(TimerId::Heartbeat, start + HEARTBEAT_US);
-    let mut timer_overflows = 0u32;
-    let mut serial = SerialLine::new();
-
-    // Bytes from the keyboard on their way to the "host".
-    let mut typed = Typed::new();
-    let mut line_no = 0u32;
-    let mut next_line = start;
-    let mut slice = [0u8; SLICE];
-    let mut win = Window::default();
-    let mut last = Window::default();
-    let mut dropped_lines = 0usize;
-    // Time spent on the current screen state so far, and the last one
-    // drawn from a full redraw.
-    let mut drawing_us = 0u32;
-    let mut full_redraw_us = 0u32;
-    let mut full_pending = true;
-    // When the oldest text came that is not on the display yet.
-    let mut fed: Option<u64> = None;
-    let mut next_render = start;
-    let mut render_done = true;
-    let mut hold = Hold::default();
-    let mut bell = Bell::default();
-    let mut next_frame = start;
-    // When the session began to wait for the network, and whether the menu is open for that.
-    let mut offline: Option<u64> = None;
-    let mut open_offline = false;
-    let mut idle = Idle::new(settings.screen_off, start);
-
+    let mut main = MainLoop::new(start, &picture);
     loop {
-        let frame_start = timer::now();
-        watchdog::kick();
-        if let Some(turn) = key_test.as_mut().and_then(|t| t.frame(frame_start)) {
-            part = if turn.fast { Part::Scroll } else { Part::Lines };
+        let start = main.begin();
+        main.keyboard(start, &mut picture);
+        main.switch_screen(start);
+        main.render(start, &mut picture);
+        main.parser();
+        main.network();
+        main.card();
+        if let Some(text) = main.setup.take_settings() {
+            picture = main.use_settings(&text, picture);
         }
+        main.menu(&mut picture);
+        // USB, the sixth phase, has its turn while the loop sleeps.
+        main.timers(&mut picture);
+        main.log_events();
+        main.sleep(start);
+    }
+}
 
-        // 1. Keyboard, with the USB transfers behind it.
+/// How far the current state of the screen is drawn, and how long that took.
+struct Drawing {
+    /// The last state is drawn to its end. Until then the parser waits.
+    done: bool,
+    /// Not before then the next one.
+    next: u64,
+    /// Time spent on the current state so far, and on the last full redraw.
+    us: u32,
+    full_us: u32,
+    /// The current state is a full redraw.
+    full: bool,
+    /// When the oldest text came that is not on the display yet.
+    fed: Option<u64>,
+}
+
+/// The host's place when there is none: what it shows, and its scrolling text.
+struct Demo {
+    part: Part,
+    /// The part begins with a page of its own, which is not there yet.
+    page_pending: bool,
+    line_no: u32,
+    next_line: u64,
+}
+
+/// Everything that the loop knows from one frame to the next, except for the picture, which is
+/// replaced as a whole with another font or rotation.
+struct MainLoop<'a> {
+    screen: Alacritty,
+    cols: u16,
+    rows: u16,
+    /// Scrollback is trimmed when the heap holds more.
+    heap_limit: usize,
+    input: Box<Input>,
+    /// Bytes from the keyboard on their way to the host.
+    typed: Typed,
+    files: Option<Files>,
+    setup: Box<Setup>,
+    two_pages: bool,
+    problems: &'a Problems<'a>,
+    strings: &'static Strings,
+
+    /// There is a real host, or will be.
+    session: bool,
+    may_demo: bool,
+    demo: Demo,
+    self_test: Option<SelfTest>,
+    /// What is wrong in the settings is on the screen.
+    told: bool,
+    /// When the session began to wait for the network, and whether the menu is open for that.
+    offline: Option<u64>,
+    open_offline: bool,
+
+    drawing: Drawing,
+    hold: Hold,
+    bell: Bell,
+    idle: Idle,
+
+    key_test: Option<KeyTest>,
+    ram_watch: Option<Watch>,
+
+    timers: TimerQueue<TimerId, 4>,
+    timer_overflows: u32,
+    next_frame: u64,
+    serial: SerialLine,
+    win: Window,
+    last: Window,
+    dropped_lines: usize,
+    slice: [u8; SLICE],
+}
+
+impl<'a> MainLoop<'a> {
+    /// On the heap, where it stays: a frame of the stack that lasts for ever would keep every copy
+    /// that is made on the way.
+    #[inline(never)]
+    fn new(from: Start<'a>, picture: &Picture) -> Box<Self> {
+        let settings = from.settings;
+        let mut input = from.input;
+        let (cols, rows) = picture.renderer.size();
+        let mut screen = Alacritty::new(cols, rows, picture.cell_px);
+        screen.set_theme(settings.theme);
+        screen.set_cursor(settings.cursor);
+        watchdog::set_timeout(watchdog::TIMEOUT_MS);
+
+        led::init();
+        let mut timers = TimerQueue::new();
+        let start = timer::now();
+        let _ = timers.schedule(TimerId::Status, start + STATUS_US);
+        let _ = timers.schedule(TimerId::Log, start + LOG_US);
+        let session = input.start_session((cols, rows), settings.locale, from.demo);
+        let strings = settings.locale.strings();
+        // With a host its list comes first on the screen, then what is wrong in the settings,
+        // then the session's texts, which wait so long.
+        let self_test = session.then_some(from.self_test);
+        let told = !session && tell_problems(&mut screen, from.problems, strings);
+        // The demo comes later if there is something to read first.
+        let (part, page_pending) = match (session, told) {
+            (true, _) => (Part::Session, false),
+            (false, true) => (Part::Typing, false),
+            (false, false) => (Part::Page, true),
+        };
+        let key_test = from.key_test.then(|| KeyTest::new(start, 3 * STATUS_US));
+        if !session && key_test.is_none() {
+            let wait = if told { TYPING_US } else { DEMO_PART_US };
+            let _ = timers.schedule(TimerId::DemoPart, start + wait);
+        }
+        let _ = timers.schedule(TimerId::Heartbeat, start + HEARTBEAT_US);
+        Box::new(MainLoop {
+            screen,
+            cols,
+            rows,
+            heap_limit: heap::stats().map_or(usize::MAX, |s| memory::heap_limit(s.size)),
+            input,
+            typed: Typed::new(),
+            files: from.files,
+            setup: from.setup,
+            two_pages: from.two_pages,
+            problems: from.problems,
+            strings,
+            session,
+            may_demo: from.demo,
+            demo: Demo {
+                part,
+                page_pending,
+                line_no: 0,
+                next_line: start,
+            },
+            self_test,
+            told,
+            offline: None,
+            open_offline: false,
+            drawing: Drawing {
+                done: true,
+                next: start,
+                us: 0,
+                full_us: 0,
+                full: true,
+                fed: None,
+            },
+            hold: Hold::default(),
+            bell: Bell::default(),
+            idle: Idle::new(settings.screen_off, start),
+            key_test,
+            ram_watch: from.ram_watch,
+            timers,
+            timer_overflows: 0,
+            next_frame: start,
+            serial: SerialLine::new(),
+            win: Window::default(),
+            last: Window::default(),
+            dropped_lines: 0,
+            slice: [0; SLICE],
+        })
+    }
+
+    /// A frame begins.
+    fn begin(&mut self) -> u64 {
+        let start = timer::now();
+        watchdog::kick();
+        if let Some(turn) = self.key_test.as_mut().and_then(|t| t.frame(start)) {
+            self.demo.part = if turn.fast { Part::Scroll } else { Part::Lines };
+        }
+        start
+    }
+
+    /// Phase 1: the keyboard, with the USB transfers behind it.
+    fn keyboard(&mut self, start: u64, picture: &mut Picture) {
         note::set(Reason::Running(Phase::Usb));
-        input.new_frame();
-        input.poll_usb();
-        let in_menu = setup.is_open();
+        self.input.new_frame();
+        self.input.poll_usb();
+        let in_menu = self.setup.is_open();
         // Only the host's programs know the modes that they set: a password, too, ends with a
         // plain CR.
-        let modes = if in_menu || !input.is_session_open() {
+        let modes = if in_menu || !self.input.is_session_open() {
             KeyModes::default()
         } else {
-            screen.key_modes()
+            self.screen.key_modes()
         };
-        let pressed = input.keys(modes, in_menu, &mut idle, &mut serial, &mut |b| {
-            typed.push(b.as_bytes());
-        });
-        if setup.is_open() {
-            typed.give(|key| setup.typed(key));
+        let pressed = self
+            .input
+            .keys(modes, in_menu, &mut self.idle, &mut self.serial, &mut |b| {
+                self.typed.push(b.as_bytes());
+            });
+        if in_menu {
+            self.typed.give(|key| self.setup.typed(key));
             if pressed.setup {
                 // It closes the menu as well.
-                setup.typed(b"\x1b");
+                self.setup.typed(b"\x1b");
             }
-        } else if session {
-            typed.give(|key| input.send_to_host(key));
-        } else if pressed.any && !pressed.setup && key_test.is_none() {
-            if part != Part::Typing {
-                part = Part::Typing;
-                page_pending = true;
+        } else if self.session {
+            self.typed.give(|key| self.input.send_to_host(key));
+        } else if pressed.any && !pressed.setup && self.key_test.is_none() {
+            if self.demo.part != Part::Typing {
+                self.demo.part = Part::Typing;
+                self.demo.page_pending = true;
             }
-            let _ = timers.schedule(TimerId::DemoPart, frame_start + TYPING_US);
+            let _ = self.timers.schedule(TimerId::DemoPart, start + TYPING_US);
         }
-        if pressed.setup && !setup.is_open() && key_test.is_none() {
-            setup.open((cols, rows), picture.cell_px, "");
-            picture.renderer.invalidate();
+        if pressed.setup && !self.setup.is_open() && self.key_test.is_none() {
+            self.open_menu("", picture);
         }
-        win.input
-            .record((timer::now() - frame_start) as u32, INPUT_BUDGET_US);
+        self.win
+            .input
+            .record((timer::now() - start) as u32, INPUT_BUDGET_US);
+    }
 
-        // 2. Render: at most once per panel frame, then until done. Not while the screen is
-        // off; before that the last state is finished.
-        if matches!(part, Part::Page | Part::Lines | Part::Scroll) {
+    /// Switch the screen off when nothing has happened for long, and on again. Before that the
+    /// last state is finished.
+    fn switch_screen(&mut self, start: u64) {
+        if matches!(self.demo.part, Part::Page | Part::Lines | Part::Scroll) {
             // The demo is a host.
-            idle.active(frame_start);
+            self.idle.active(start);
         }
-        let off = idle.is_off(frame_start);
-        if off != fb::is_off() && (render_done || !off) {
-            let start = timer::now();
-            let answer = if fb::set_off(off) { "" } else { ", no answer" };
-            let state = if off { "off" } else { "on" };
-            let took = timer::now() - start;
-            let mut line = Line::new();
-            let _ = write!(line, "screen: {state} after {took} us{answer}\r\n");
-            let _ = serial.write_str(line.as_str());
+        let off = self.idle.is_off(start);
+        if off == fb::is_off() || (off && !self.drawing.done) {
+            return;
         }
-        let mut draw = !fb::is_off() && (!render_done || frame_start >= next_render);
-        if draw && render_done {
-            // The menu has a screen of its own, which the host does not update.
-            let updating = screen.is_updating() && !setup.is_open();
-            if hold.wait(updating, frame_start) {
-                draw = false;
-                win.held += 1;
-            } else if updating {
-                screen.end_update();
-                win.cut += 1;
-            }
-        }
-        if draw {
-            note::set(Reason::Running(Phase::Render));
-            if render_done {
-                next_render = frame_start + RENDER_PERIOD_US;
-            }
-            // While a state is unfinished the parser waits, so its time
-            // goes to the picture.renderer.
-            let budget = if render_done {
-                RENDER_BUDGET_US
-            } else {
-                RENDER_BUDGET_US + PARSER_BUDGET_US
-            };
-            let deadline = frame_start + u64::from(budget);
-            if render_done {
-                picture.renderer.set_flash(bell.is_on(frame_start));
-            }
-            let mut shown = input.over(match setup.screen() {
-                Some(menu) => menu,
-                None => &mut screen,
-            });
-            let out = picture.renderer.render_until(
-                &mut shown,
-                &mut picture.display,
-                frame_start,
-                &mut || timer::now() < deadline,
-            );
-            if out.drew {
-                picture.display.present();
-            }
-            if out.done && !out.drew {
-                // Nothing to draw, or the other page is still on the display: look again in
-                // the next loop frame, so that new text does not wait for a whole period.
-                next_render = frame_start;
-            }
-            let took = (timer::now() - frame_start) as u32;
-            if out.drew || !out.done {
-                win.render.record(took, budget);
-                drawing_us += took;
-            }
-            render_done = out.done;
-            if out.done && !out.waiting {
-                bell.drawn(timer::now());
-            }
-            if out.done {
-                if out.drew {
-                    if let Some(test) = &mut key_test {
-                        test.picture(timer::now());
-                    }
-                    win.complete += 1;
-                    if let Some(fed) = fed {
-                        win.delay.record((timer::now() - fed) as u32, 0);
-                    }
-                    win.state.record(drawing_us, 0);
-                }
-                if full_pending && out.drew {
-                    full_redraw_us = drawing_us;
-                    full_pending = false;
-                }
-                drawing_us = 0;
-                if !out.waiting {
-                    fed = None;
-                }
-            }
-        }
+        let start = timer::now();
+        let answer = if fb::set_off(off) { "" } else { ", no answer" };
+        let state = if off { "off" } else { "on" };
+        let took = timer::now() - start;
+        let mut line = Line::new();
+        let _ = write!(line, "screen: {state} after {took} us{answer}\r\n");
+        let _ = self.serial.write_str(line.as_str());
+    }
 
-        // 3. Parser: demo host output into the engine, within its budget,
-        // but only once the last screen state is fully drawn (coherent
-        // frames, see the top of this file). The host's bytes wait in its
-        // buffer meanwhile; with a network, TCP flow control slows it.
-        note::set(Reason::Running(Phase::Parser));
-        let parse_start = timer::now();
-        let parse_end = parse_start + u64::from(PARSER_BUDGET_US);
-        let parse = render_done;
-        let bytes = win.bytes;
-        if !parse {
-            win.waits += 1;
+    /// Whether to draw in this frame: at most once per panel frame, then until done. Not while
+    /// the screen is off.
+    fn draws(&mut self, start: u64) -> bool {
+        if fb::is_off() {
+            return false;
         }
-        if parse && page_pending {
-            page_pending = false;
-            // A scroll region of all rows but the last, which holds the
-            // status line.
-            let mut l = Line::new();
-            let _ = write!(l, "\x1b[1;{}r", rows.max(2) - 1);
-            screen.feed(l.as_str().as_bytes());
-            if part == Part::Typing {
-                screen.feed(b"\x1b[0m\x1b[2J\x1b[H");
-            } else {
-                sample::demo_page(cols, &mut |b| {
-                    screen.feed(b);
-                    win.bytes += b.len();
+        if !self.drawing.done {
+            return true;
+        }
+        if start < self.drawing.next {
+            return false;
+        }
+        // The menu has a screen of its own, which the host does not update.
+        let updating = self.screen.is_updating() && !self.setup.is_open();
+        if self.hold.wait(updating, start) {
+            self.win.held += 1;
+            return false;
+        }
+        if updating {
+            self.screen.end_update();
+            self.win.cut += 1;
+        }
+        true
+    }
+
+    /// Phase 2: render.
+    fn render(&mut self, start: u64, picture: &mut Picture) {
+        if !self.draws(start) {
+            return;
+        }
+        note::set(Reason::Running(Phase::Render));
+        // While a state is unfinished the parser waits, so its time goes to the renderer.
+        let budget = if self.drawing.done {
+            self.drawing.next = start + RENDER_PERIOD_US;
+            picture.renderer.set_flash(self.bell.is_on(start));
+            RENDER_BUDGET_US
+        } else {
+            RENDER_BUDGET_US + PARSER_BUDGET_US
+        };
+        let deadline = start + u64::from(budget);
+        let mut shown = self.input.over(match self.setup.screen() {
+            Some(menu) => menu,
+            None => &mut self.screen,
+        });
+        let out =
+            picture
+                .renderer
+                .render_until(&mut shown, &mut picture.display, start, &mut || {
+                    timer::now() < deadline
                 });
+        if out.drew {
+            picture.display.present();
+        }
+        let drawing = &mut self.drawing;
+        if out.done && !out.drew {
+            // Nothing to draw, or the other page is still on the display: look again in
+            // the next loop frame, so that new text does not wait for a whole period.
+            drawing.next = start;
+        }
+        let took = (timer::now() - start) as u32;
+        if out.drew || !out.done {
+            self.win.render.record(took, budget);
+            drawing.us += took;
+        }
+        drawing.done = out.done;
+        if !out.done {
+            return;
+        }
+        if !out.waiting {
+            self.bell.drawn(timer::now());
+        }
+        if out.drew {
+            if let Some(test) = &mut self.key_test {
+                test.picture(timer::now());
+            }
+            self.win.complete += 1;
+            if let Some(fed) = drawing.fed {
+                self.win.delay.record((timer::now() - fed) as u32, 0);
+            }
+            self.win.state.record(drawing.us, 0);
+            if drawing.full {
+                drawing.full_us = drawing.us;
+                drawing.full = false;
             }
         }
-        if parse {
-            setup.draw();
+        drawing.us = 0;
+        if !out.waiting {
+            drawing.fed = None;
         }
-        if parse && !session {
-            typed.show(&mut screen);
-        }
-        if parse && let Some(test) = &mut self_test {
-            input.self_test(test);
-            let mut text = String::new();
-            let over = test.tell(parse_start, &strings.self_test, &mut text);
-            screen.feed(text.as_bytes());
-            // Writing into a `String` does not fail.
-            if over.unwrap_or(true) {
-                let _ = write!(serial, "self-test:");
-                let _ = match test.problems().next() {
-                    None => write!(serial, " OK"),
-                    Some(_) => test.problems().try_for_each(|p| write!(serial, " {p:?}")),
-                };
-                let _ = write!(serial, "\r\n");
-                self_test = None;
-                told = tell_problems(&mut screen, problems, strings);
+    }
+
+    /// Phase 3: the parser. Host output into the engine, within its budget, but only once the last
+    /// screen state is fully drawn (coherent frames, see the top of this file). The host's
+    /// bytes wait in its buffer meanwhile; TCP flow control slows it.
+    fn parser(&mut self) {
+        note::set(Reason::Running(Phase::Parser));
+        let start = timer::now();
+        let bytes = self.win.bytes;
+        if self.drawing.done {
+            let end = start + u64::from(PARSER_BUDGET_US);
+            if core::mem::take(&mut self.demo.page_pending) {
+                self.demo_page();
             }
+            self.setup.draw();
+            if !self.session {
+                self.typed.show(&mut self.screen);
+            }
+            self.tell_self_test(start);
+            if self.session && self.self_test.is_none() {
+                self.host_text(start, end);
+            }
+            self.demo_lines(start, end);
+        } else {
+            self.win.waits += 1;
         }
-        while parse && session && self_test.is_none() && timer::now() < parse_end {
+        if self.screen.take_bell() {
+            self.bell.ring(timer::now());
+        }
+        self.answer();
+        if self.win.bytes > bytes {
+            self.drawing.fed = self.drawing.fed.or(Some(start));
+        }
+        if self.drawing.done {
+            self.win
+                .parser
+                .record((timer::now() - start) as u32, PARSER_BUDGET_US);
+        }
+    }
+
+    /// The page with which a part of the demo begins.
+    fn demo_page(&mut self) {
+        // A scroll region of all rows but the last, which holds the
+        // status line.
+        let mut l = Line::new();
+        let _ = write!(l, "\x1b[1;{}r", self.rows.max(2) - 1);
+        self.screen.feed(l.as_str().as_bytes());
+        if self.demo.part == Part::Typing {
+            self.screen.feed(b"\x1b[0m\x1b[2J\x1b[H");
+        } else {
+            sample::demo_page(self.cols, &mut |b| {
+                self.screen.feed(b);
+                self.win.bytes += b.len();
+            });
+        }
+    }
+
+    /// The lines of the self-test that have become known, and at its end what is wrong in the
+    /// settings.
+    fn tell_self_test(&mut self, now: u64) {
+        let Some(test) = &mut self.self_test else {
+            return;
+        };
+        self.input.self_test(test);
+        let mut text = String::new();
+        let over = test.tell(now, &self.strings.self_test, &mut text);
+        self.screen.feed(text.as_bytes());
+        // Writing into a `String` does not fail.
+        if !over.unwrap_or(true) {
+            return;
+        }
+        let _ = write!(self.serial, "self-test:");
+        let _ = match test.problems().next() {
+            None => write!(self.serial, " OK"),
+            Some(_) => test
+                .problems()
+                .try_for_each(|p| write!(self.serial, " {p:?}")),
+        };
+        let _ = write!(self.serial, "\r\n");
+        self.self_test = None;
+        self.told = tell_problems(&mut self.screen, self.problems, self.strings);
+    }
+
+    /// What the session has to show, until `end`.
+    fn host_text(&mut self, start: u64, end: u64) {
+        while timer::now() < end {
             let mut ended = false;
-            let len = input.feed_from_host(SLICE, |text| {
+            let len = self.input.feed_from_host(SLICE, |text| {
                 let used;
-                (used, ended) = screen.feed_to_update_end(text);
-                dropped_lines += memory::enforce(&mut screen, in_use(), limit);
+                (used, ended) = self.screen.feed_to_update_end(text);
+                self.dropped_lines += memory::enforce(&mut self.screen, in_use(), self.heap_limit);
                 used
             });
-            win.bytes += len;
+            self.win.bytes += len;
             if len == 0 {
                 break;
             }
-            idle.active(parse_start);
-            if ended && timer::now() >= next_render {
+            self.idle.active(start);
+            if ended && timer::now() >= self.drawing.next {
                 // A whole update, and a picture is due: draw it before the next one begins.
                 break;
             }
         }
-        while parse && part == Part::Scroll && timer::now() < parse_end {
+    }
+
+    /// The demo's text: as fast as it can, until `end`, or a line now and then.
+    fn demo_lines(&mut self, start: u64, end: u64) {
+        while self.demo.part == Part::Scroll && timer::now() < end {
             let mut len = 0;
-            while len + usize::from(cols) + 16 <= SLICE {
-                len += sample::text_line(line_no, cols, &mut slice[len..]);
-                line_no = line_no.wrapping_add(1);
+            while len + usize::from(self.cols) + 16 <= SLICE {
+                len += self.demo_line(len);
             }
-            dropped_lines += memory::feed(&mut screen, &slice[..len], limit, in_use);
-            win.bytes += len;
+            self.feed_demo(len);
         }
-        if parse && part == Part::Lines && parse_start >= next_line {
-            next_line = parse_start + LINE_US;
-            let len = sample::text_line(line_no, cols, &mut slice);
-            line_no = line_no.wrapping_add(1);
-            dropped_lines += memory::feed(&mut screen, &slice[..len], limit, in_use);
-            win.bytes += len;
+        if self.demo.part == Part::Lines && start >= self.demo.next_line {
+            self.demo.next_line = start + LINE_US;
+            let len = self.demo_line(0);
+            self.feed_demo(len);
         }
-        if screen.take_bell() {
-            bell.ring(timer::now());
-        }
-        // Answers to the host's questions; the demo asks none.
+    }
+
+    /// Write the demo's next line into the slice, at `at`. Returns its length.
+    fn demo_line(&mut self, at: usize) -> usize {
+        let len = sample::text_line(self.demo.line_no, self.cols, &mut self.slice[at..]);
+        self.demo.line_no = self.demo.line_no.wrapping_add(1);
+        len
+    }
+
+    fn feed_demo(&mut self, len: usize) {
+        self.dropped_lines += memory::feed(
+            &mut self.screen,
+            &self.slice[..len],
+            self.heap_limit,
+            in_use,
+        );
+        self.win.bytes += len;
+    }
+
+    /// Answers to the host's questions; the demo asks none.
+    fn answer(&mut self) {
         loop {
-            let room = input.room_for_answers().min(SLICE);
-            let len = screen.take_reply(&mut slice[..room]);
+            let room = self.input.room_for_answers().min(SLICE);
+            let len = self.screen.take_reply(&mut self.slice[..room]);
             if len == 0 {
                 break;
             }
-            input.send_to_host(&slice[..len]);
+            self.input.send_to_host(&self.slice[..len]);
         }
-        if win.bytes > bytes {
-            fed = fed.or(Some(parse_start));
-        }
-        if parse {
-            win.parser
-                .record((timer::now() - parse_start) as u32, PARSER_BUDGET_US);
-        }
+    }
 
-        // 4. Network: what the adapter has brought.
+    /// Phase 4: the network, what the adapter has brought.
+    fn network(&mut self) {
         note::set(Reason::Running(Phase::Network));
         let start = timer::now();
-        input.network(start + u64::from(NETWORK_BUDGET_US), &mut serial);
-        input.work_on_key(&mut setup);
-        if let Some(test) = &mut key_test {
+        self.input
+            .network(start + u64::from(NETWORK_BUDGET_US), &mut self.serial);
+        self.input.work_on_key(&mut self.setup);
+        if let Some(test) = &mut self.key_test {
             // Where the session does it.
             test.work(timer::now);
         }
-        win.network
+        self.win
+            .network
             .record((timer::now() - start) as u32, NETWORK_BUDGET_US);
-        if let Some(watch) = &mut ram_watch {
+        if let Some(watch) = &mut self.ram_watch {
             watch.frame();
         }
+    }
 
-        // 5. The SD card, if there is a job for it.
-        input.serve_files(files.as_mut(), &mut setup, &mut serial);
-        if let Some(files) = &mut files
+    /// Phase 5: the SD card, if there is a job for it.
+    fn card(&mut self) {
+        self.input
+            .serve_files(self.files.as_mut(), &mut self.setup, &mut self.serial);
+        if let Some(files) = &mut self.files
             && files.busy()
         {
             note::set(Reason::Running(Phase::SdCard));
             let start = timer::now();
             files.poll(start + u64::from(FILES_BUDGET_US));
-            win.files
+            self.win
+                .files
                 .record((timer::now() - start) as u32, FILES_BUDGET_US);
         }
+    }
 
-        // What the user has done in the setup menu.
-        if let Some(text) = setup.take_settings() {
-            let settings = setup.words.settings(text.as_bytes());
-            screen.set_theme(settings.theme);
-            screen.set_cursor(settings.cursor);
-            idle.set_minutes(settings.screen_off);
-            let host = ssh::Config::new(&setup.words, &settings);
-            input.use_settings(&settings, host, &mut serial);
-            if (settings.font, settings.rotation) != (picture.font, picture.rotation) {
-                let start = timer::now();
-                picture = picture.change(two_pages, settings.font, settings.rotation);
-                (cols, rows) = picture.renderer.size();
-                screen.resize(cols, rows);
-                screen.set_cell_px(picture.cell_px);
-                setup.resize((cols, rows), picture.cell_px);
-                input.resize((cols, rows));
-                // The demo's page has the old size.
-                page_pending = !session;
-                (render_done, full_pending, drawing_us) = (true, true, 0);
-                let took = (timer::now() - start) / 1000;
-                let _ = write!(serial, "main loop: another picture after {took} ms\r\n");
-            }
-            if !session && input.start_session((cols, rows), settings.locale, demo) {
-                // In place of the demo.
-                session = true;
-                part = Part::Session;
-                page_pending = false;
-                timers.cancel(TimerId::DemoPart);
-                screen.feed(b"\x1bc");
-            }
+    /// What else the user has done in the setup menu, and whether it opens or closes by itself.
+    fn menu(&mut self, picture: &mut Picture) {
+        if let Some(key) = self.setup.take_key() {
+            self.input.use_key(key);
         }
-        if let Some(key) = setup.take_key() {
-            input.use_key(key);
+        if self.setup.take_forgotten() {
+            self.input.forget_host_key();
         }
-        if setup.take_forgotten() {
-            input.forget_host_key();
+        let why = self.reason_to_open();
+        self.setup.set_session(self.input.is_session_open());
+        if let Some(text) = self.setup.take_typing() {
+            self.input.paste(&text, self.screen.bracketed_paste());
         }
-        // The menu opens by itself when its settings may help.
-        let mut why = None;
-        if self_test.is_none()
-            && let Some((trouble, text)) = input.take_trouble()
-        {
-            // What is wrong in the file is on the screen, and can be the reason: let the
-            // user read it first.
-            let read_first = core::mem::take(&mut told) && trouble == Trouble::NoHost;
-            if !read_first {
-                why = Some(text);
-            }
-        }
-        if input.is_offline() {
-            let now = timer::now();
-            let since = *offline.get_or_insert(now);
-            if since != u64::MAX && now - since >= OFFLINE_US {
-                // Once.
-                offline = Some(u64::MAX);
-                open_offline = !setup.is_open();
-                why = Some(setup.strings().no_network.into());
-            }
-        } else {
-            offline = None;
-            if core::mem::take(&mut open_offline) {
-                setup.close_untouched();
-            }
-        }
-        setup.set_session(input.is_session_open());
-        if let Some(text) = setup.take_typing() {
-            input.paste(&text, screen.bracketed_paste());
-        }
-        if setup.take_closed() {
-            open_offline = false;
+        if self.setup.take_closed() {
+            self.open_offline = false;
             picture.renderer.invalidate();
         }
         // Now, because the menu may have been open for another reason.
         if let Some(why) = why
-            && !setup.is_open()
+            && !self.setup.is_open()
         {
-            setup.open((cols, rows), picture.cell_px, &why);
-            picture.renderer.invalidate();
+            self.open_menu(&why, picture);
         }
+    }
 
-        // 7. Timers, then sleep until the next frame or timer.
+    fn open_menu(&mut self, why: &str, picture: &mut Picture) {
+        self.setup
+            .open((self.cols, self.rows), picture.cell_px, why);
+        picture.renderer.invalidate();
+    }
+
+    /// Work with the settings that were saved in the menu. Another font or rotation needs
+    /// another picture.
+    fn use_settings(&mut self, text: &str, mut picture: Picture) -> Picture {
+        let settings = self.setup.words.settings(text.as_bytes());
+        self.screen.set_theme(settings.theme);
+        self.screen.set_cursor(settings.cursor);
+        self.idle.set_minutes(settings.screen_off);
+        let host = ssh::Config::new(&self.setup.words, &settings);
+        self.input.use_settings(&settings, host, &mut self.serial);
+        if (settings.font, settings.rotation) != (picture.font, picture.rotation) {
+            let start = timer::now();
+            picture = picture.change(self.two_pages, settings.font, settings.rotation);
+            let size = picture.renderer.size();
+            (self.cols, self.rows) = size;
+            self.screen.resize(size.0, size.1);
+            self.screen.set_cell_px(picture.cell_px);
+            self.setup.resize(size, picture.cell_px);
+            self.input.resize(size);
+            // The demo's page has the old size.
+            self.demo.page_pending = !self.session;
+            self.drawing.done = true;
+            self.drawing.full = true;
+            self.drawing.us = 0;
+            let took = (timer::now() - start) / 1000;
+            let _ = write!(
+                self.serial,
+                "main loop: another picture after {took} ms\r\n"
+            );
+        }
+        let size = (self.cols, self.rows);
+        if !self.session
+            && self
+                .input
+                .start_session(size, settings.locale, self.may_demo)
+        {
+            // In place of the demo.
+            self.session = true;
+            self.demo.part = Part::Session;
+            self.demo.page_pending = false;
+            self.timers.cancel(TimerId::DemoPart);
+            self.screen.feed(b"\x1bc");
+        }
+        picture
+    }
+
+    /// The menu opens by itself when its settings may help: what to say there.
+    fn reason_to_open(&mut self) -> Option<String> {
+        let mut why = None;
+        if self.self_test.is_none()
+            && let Some((trouble, text)) = self.input.take_trouble()
+        {
+            // What is wrong in the file is on the screen, and can be the reason: let the
+            // user read it first.
+            let read_first = core::mem::take(&mut self.told) && trouble == Trouble::NoHost;
+            if !read_first {
+                why = Some(text);
+            }
+        }
+        if self.input.is_offline() {
+            let now = timer::now();
+            let since = *self.offline.get_or_insert(now);
+            if since != u64::MAX && now - since >= OFFLINE_US {
+                // Once.
+                self.offline = Some(u64::MAX);
+                self.open_offline = !self.setup.is_open();
+                why = Some(self.setup.strings().no_network.into());
+            }
+        } else {
+            self.offline = None;
+            if core::mem::take(&mut self.open_offline) {
+                self.setup.close_untouched();
+            }
+        }
+        why
+    }
+
+    /// Phase 7: the timers.
+    fn timers(&mut self, picture: &mut Picture) {
         note::set(Reason::Running(Phase::Timers));
         let now = timer::now();
-        while let Some(id) = timers.pop_expired(now) {
+        while let Some(id) = self.timers.pop_expired(now) {
             let again = match id {
                 TimerId::Status => {
-                    last = win.take();
-                    let pages = if picture.renderer.spare_rows().is_some() {
-                        2
-                    } else {
-                        1
-                    };
-                    if !session {
-                        status_line(
-                            &mut screen,
-                            (cols, rows),
-                            &last,
-                            full_redraw_us,
-                            part,
-                            key_test.as_ref().and_then(KeyTest::turn),
-                            pages,
-                            &input,
-                        );
+                    self.last = self.win.take();
+                    if !self.session {
+                        self.status_line(picture);
                     }
-                    now + STATUS_US
+                    STATUS_US
                 }
                 TimerId::Log => {
                     // Skipped in the unlikely case that the last one is
                     // still on its way.
-                    if serial.is_empty() {
-                        log(
-                            &mut serial,
-                            &last,
-                            full_redraw_us,
-                            dropped_lines,
-                            timer_overflows,
-                            bell.flashes,
-                            input.keyboards(),
-                            screen.dropped_replies(),
-                        );
-                        input.log_network(&mut serial);
-                        if last.files.runs > 0 {
-                            log_files(&mut serial, &last.files);
-                        }
+                    if self.serial.is_empty() {
+                        self.log();
                     }
-                    now + LOG_US
+                    LOG_US
                 }
                 TimerId::DemoPart => {
-                    part = match part {
-                        Part::Page => Part::Lines,
-                        Part::Lines => Part::Scroll,
-                        Part::Scroll | Part::Typing | Part::Session => {
-                            page_pending = true;
-                            Part::Page
-                        }
-                    };
-                    // Time the next screen state's drawing from scratch.
-                    picture.renderer.invalidate();
-                    full_pending = true;
-                    drawing_us = 0;
-                    now + DEMO_PART_US
+                    self.next_part(picture);
+                    DEMO_PART_US
                 }
                 TimerId::Heartbeat => {
                     led::toggle();
-                    now + HEARTBEAT_US
+                    HEARTBEAT_US
                 }
             };
-            if timers.schedule(id, again).is_err() {
-                timer_overflows += 1;
+            if self.timers.schedule(id, now + again).is_err() {
+                self.timer_overflows += 1;
             }
         }
-        if serial.is_empty()
-            && let Some(line) = input.event_line()
-        {
-            let _ = serial.write_str(line.as_str());
-        }
-        if serial.is_empty()
-            && let Some(line) = setup.event_line()
-        {
-            let _ = serial.write_str(line.as_str());
-        }
-        if serial.is_empty()
-            && let Some(line) = files.as_mut().and_then(Files::event_line)
-        {
-            let _ = serial.write_str(line.as_str());
-        }
-        // All is said, and the card has all that there is to save.
-        if setup.wants_restart()
-            && serial.is_empty()
-            && files.as_ref().is_none_or(|f| f.is_free() && !f.busy())
+    }
+
+    /// The demo goes on with its next part.
+    fn next_part(&mut self, picture: &mut Picture) {
+        self.demo.part = match self.demo.part {
+            Part::Page => Part::Lines,
+            Part::Lines => Part::Scroll,
+            Part::Scroll | Part::Typing | Part::Session => {
+                self.demo.page_pending = true;
+                Part::Page
+            }
+        };
+        // Time the next screen state's drawing from scratch.
+        picture.renderer.invalidate();
+        self.drawing.full = true;
+        self.drawing.us = 0;
+    }
+
+    /// One line for the serial log at a time, when the last one is out; and the restart that
+    /// the user wants, after all is said.
+    fn log_events(&mut self) {
+        self.log_event(|l| l.input.event_line());
+        self.log_event(|l| l.setup.event_line());
+        self.log_event(|l| l.files.as_mut().and_then(Files::event_line));
+        // The card has all that there is to save.
+        if self.setup.wants_restart()
+            && self.serial.is_empty()
+            && self.files.as_ref().is_none_or(|f| f.is_free() && !f.busy())
         {
             note::set(Reason::Restart(note::phase()));
             watchdog::restart();
         }
-        if serial.is_empty()
-            && let Some(line) = key_test.as_mut().and_then(KeyTest::event_line)
+        self.log_event(|l| l.key_test.as_mut().and_then(KeyTest::event_line));
+        if self.serial.is_empty()
+            && let Some(line) = self.ram_watch.as_mut().and_then(Watch::event_line)
         {
-            let _ = serial.write_str(line.as_str());
+            let _ = write!(self.serial, "ram-watch: {}\r\n", line.as_str());
         }
-        if serial.is_empty()
-            && let Some(line) = ram_watch.as_mut().and_then(Watch::event_line)
-        {
-            let _ = write!(serial, "ram-watch: {}\r\n", line.as_str());
-        }
-        serial.send();
-        win.frame
-            .record((timer::now() - frame_start) as u32, FRAME_US as u32);
+        self.serial.send();
+    }
 
-        next_frame += FRAME_US;
-        let now = timer::now();
-        if next_frame < now {
-            // Late: start the next frame now rather than catch up.
-            next_frame = now;
+    fn log_event(&mut self, line: impl FnOnce(&mut Self) -> Option<Line>) {
+        if self.serial.is_empty()
+            && let Some(line) = line(self)
+        {
+            let _ = self.serial.write_str(line.as_str());
         }
-        let wake = timers
+    }
+
+    /// The end of the frame that began at `start`. Until the next one or a timer USB gets the
+    /// time: a transfer that ends wakes the CPU.
+    fn sleep(&mut self, start: u64) {
+        self.win
+            .frame
+            .record((timer::now() - start) as u32, FRAME_US as u32);
+        // Late: start the next frame now rather than catch up.
+        self.next_frame = (self.next_frame + FRAME_US).max(timer::now());
+        let wake = self
+            .timers
             .next_deadline()
-            .map_or(next_frame, |t| t.min(next_frame));
-        // Until then USB gets the time: a transfer that ends wakes the CPU.
+            .map_or(self.next_frame, |t| t.min(self.next_frame));
         while timer::now() < wake {
             note::set(Reason::Running(Phase::Usb));
-            input.poll_usb();
+            self.input.poll_usb();
             note::set(Reason::Running(Phase::Network));
-            input.network(wake, &mut serial);
+            self.input.network(wake, &mut self.serial);
             // The card has no interrupt, so with a job there is no sleep.
-            if let Some(files) = &mut files
+            if let Some(files) = &mut self.files
                 && files.busy()
             {
                 note::set(Reason::Running(Phase::SdCard));
@@ -968,8 +1169,121 @@ pub(crate) fn run(
                 continue;
             }
             note::set(Reason::Running(Phase::Timers));
-            let until = input.next_deadline().map_or(wake, |t| t.min(wake));
+            let until = self.input.next_deadline().map_or(wake, |t| t.min(wake));
             timer::sleep_unless(until, usb::finished);
+        }
+    }
+
+    /// Write the timings onto the last row, in inverse video, without moving
+    /// the cursor (DECSC / DECRC around it).
+    fn status_line(&mut self, picture: &Picture) {
+        let w = &self.last;
+        let turn = self.key_test.as_ref().and_then(KeyTest::turn);
+        let pages = if picture.renderer.spare_rows().is_some() {
+            2
+        } else {
+            1
+        };
+        let r = &w.state;
+        let mut l = Line::new();
+        let (avg, max, full) = (ms(r.average_us()), ms(r.max_us), ms(self.drawing.full_us));
+        if self.demo.part == Part::Typing {
+            let (avg, max) = (w.input.average_us(), w.input.max_us);
+            let _ = write!(
+                l,
+                " typing | keyboards {}, layout {} (GUI+Space) | {} keys, {} lost | usb avg {avg} max {max} us | over I{} R{} P{} F{} | {} s",
+                self.input.keyboards(),
+                self.input.layout().code(),
+                self.input.presses,
+                self.input.dropped_keys(),
+                w.input.overruns,
+                w.render.overruns,
+                w.parser.overruns,
+                w.frame.overruns,
+                timer::now() / 1_000_000,
+            );
+        } else {
+            let _ = write!(
+                l,
+                " {} {pages}p | state avg {}.{} max {}.{} ms, full {}.{} ms, {}/s | parse {} KB/s, waited {}/s | over R{} P{} F{} | heap {} KB | {} s",
+                turn.map_or(self.demo.part.name(), keytest::name),
+                avg.0,
+                avg.1,
+                max.0,
+                max.1,
+                full.0,
+                full.1,
+                w.complete,
+                w.bytes >> 10,
+                w.waits,
+                w.render.overruns,
+                w.parser.overruns,
+                w.frame.overruns,
+                in_use() >> 10,
+                timer::now() / 1_000_000,
+            );
+        }
+        let mut out = Line::new();
+        let _ = write!(out, "\x1b7\x1b[{};1H\x1b[0;7m", self.rows);
+        self.screen.feed(out.as_str().as_bytes());
+        // Cut or pad to the width, so the line never wraps or scrolls.
+        let text = l.as_str();
+        let shown = text
+            .char_indices()
+            .nth(usize::from(self.cols))
+            .map_or(text, |(i, _)| text.split_at(i).0);
+        self.screen.feed(shown.as_bytes());
+        for _ in shown.chars().count()..usize::from(self.cols) {
+            self.screen.feed(b" ");
+        }
+        self.screen.feed(b"\x1b8");
+    }
+
+    /// The timings of the last second, for the serial log.
+    fn log(&mut self) {
+        let w = &self.last;
+        let (r, p, f) = (&w.render, &w.parser, &w.frame);
+        let log_drops = self.serial.dropped;
+        let _ = write!(
+            self.serial,
+            "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames), updates held in {} frames, {} cut; frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {} keyboard(s), {} usb interrupts; network avg {} max {} us ({} overruns); text on the display after avg {} max {} us; heap {} KB, {} lines trimmed, {} flashes, {} timer overflows, {log_drops} log drops, {} answers dropped\r\n",
+            r.average_us(),
+            r.max_us,
+            r.runs,
+            r.overruns,
+            self.drawing.full_us,
+            w.complete,
+            w.state.average_us(),
+            w.state.max_us,
+            p.average_us(),
+            p.max_us,
+            w.bytes >> 10,
+            p.overruns,
+            w.waits,
+            w.held,
+            w.cut,
+            f.average_us(),
+            f.max_us,
+            f.overruns,
+            w.input.average_us(),
+            w.input.max_us,
+            w.input.overruns,
+            self.input.keyboards(),
+            usb::INTERRUPTS.load(Ordering::Relaxed),
+            w.network.average_us(),
+            w.network.max_us,
+            w.network.overruns,
+            w.delay.average_us(),
+            w.delay.max_us,
+            in_use() >> 10,
+            self.dropped_lines,
+            self.bell.flashes,
+            self.timer_overflows,
+            self.screen.dropped_replies(),
+        );
+        self.input.log_network(&mut self.serial);
+        if self.last.files.runs > 0 {
+            log_files(&mut self.serial, &self.last.files);
         }
     }
 }
@@ -1114,123 +1428,6 @@ fn in_use() -> usize {
 
 fn ms(us: u32) -> (u32, u32) {
     (us / 1000, us % 1000 / 100)
-}
-
-/// Write the timings onto the last row, in inverse video, without moving
-/// the cursor (DECSC / DECRC around it).
-#[expect(clippy::too_many_arguments, reason = "called once")]
-fn status_line(
-    screen: &mut Alacritty,
-    (cols, rows): (u16, u16),
-    w: &Window,
-    full_us: u32,
-    part: Part,
-    key_test: Option<keytest::Turn>,
-    pages: u32,
-    input: &Input,
-) {
-    let r = &w.state;
-    let mut l = Line::new();
-    let (avg, max, full) = (ms(r.average_us()), ms(r.max_us), ms(full_us));
-    if part == Part::Typing {
-        let (avg, max) = (w.input.average_us(), w.input.max_us);
-        let _ = write!(
-            l,
-            " typing | keyboards {}, layout {} (GUI+Space) | {} keys, {} lost | usb avg {avg} max {max} us | over I{} R{} P{} F{} | {} s",
-            input.keyboards(),
-            input.layout().code(),
-            input.presses,
-            input.dropped_keys(),
-            w.input.overruns,
-            w.render.overruns,
-            w.parser.overruns,
-            w.frame.overruns,
-            timer::now() / 1_000_000,
-        );
-    } else {
-        let _ = write!(
-            l,
-            " {} {pages}p | state avg {}.{} max {}.{} ms, full {}.{} ms, {}/s | parse {} KB/s, waited {}/s | over R{} P{} F{} | heap {} KB | {} s",
-            key_test.map_or(part.name(), keytest::name),
-            avg.0,
-            avg.1,
-            max.0,
-            max.1,
-            full.0,
-            full.1,
-            w.complete,
-            w.bytes >> 10,
-            w.waits,
-            w.render.overruns,
-            w.parser.overruns,
-            w.frame.overruns,
-            in_use() >> 10,
-            timer::now() / 1_000_000,
-        );
-    }
-    let mut out = Line::new();
-    let _ = write!(out, "\x1b7\x1b[{rows};1H\x1b[0;7m");
-    screen.feed(out.as_str().as_bytes());
-    // Cut or pad to the width, so the line never wraps or scrolls.
-    let text = l.as_str();
-    let shown = text
-        .char_indices()
-        .nth(usize::from(cols))
-        .map_or(text, |(i, _)| text.split_at(i).0);
-    screen.feed(shown.as_bytes());
-    for _ in shown.chars().count()..usize::from(cols) {
-        screen.feed(b" ");
-    }
-    screen.feed(b"\x1b8");
-}
-
-#[expect(clippy::too_many_arguments, reason = "called once")]
-fn log(
-    out: &mut SerialLine,
-    w: &Window,
-    full_us: u32,
-    dropped_lines: usize,
-    timer_overflows: u32,
-    flashes: u32,
-    keyboards: usize,
-    dropped_answers: u64,
-) {
-    let (r, p, f) = (&w.render, &w.parser, &w.frame);
-    let log_drops = out.dropped;
-    let _ = write!(
-        out,
-        "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames), updates held in {} frames, {} cut; frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {keyboards} keyboard(s), {} usb interrupts; network avg {} max {} us ({} overruns); text on the display after avg {} max {} us; heap {} KB, {} lines trimmed, {flashes} flashes, {} timer overflows, {log_drops} log drops, {dropped_answers} answers dropped\r\n",
-        r.average_us(),
-        r.max_us,
-        r.runs,
-        r.overruns,
-        full_us,
-        w.complete,
-        w.state.average_us(),
-        w.state.max_us,
-        p.average_us(),
-        p.max_us,
-        w.bytes >> 10,
-        p.overruns,
-        w.waits,
-        w.held,
-        w.cut,
-        f.average_us(),
-        f.max_us,
-        f.overruns,
-        w.input.average_us(),
-        w.input.max_us,
-        w.input.overruns,
-        usb::INTERRUPTS.load(Ordering::Relaxed),
-        w.network.average_us(),
-        w.network.max_us,
-        w.network.overruns,
-        w.delay.average_us(),
-        w.delay.max_us,
-        in_use() >> 10,
-        dropped_lines,
-        timer_overflows,
-    );
 }
 
 fn log_files(out: &mut SerialLine, files: &PhaseStats) {
