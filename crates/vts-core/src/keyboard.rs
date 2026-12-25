@@ -428,7 +428,7 @@ impl KeyEncoder {
 
     /// Modifiers as the host sees them: on layouts with AltGr, Right Alt
     /// is not Alt.
-    fn host_modifiers(&self, m: Modifiers) -> Modifiers {
+    pub fn host_modifiers(&self, m: Modifiers) -> Modifiers {
         if self.layout().has_altgr() {
             Modifiers(m.0 & !Modifiers::RIGHT_ALT)
         } else {

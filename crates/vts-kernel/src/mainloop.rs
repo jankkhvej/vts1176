@@ -38,6 +38,7 @@ use vts_core::bell::Bell;
 use vts_core::hold::Hold;
 use vts_core::idle::Idle;
 use vts_core::keyboard::KeyModes;
+use vts_core::mousereport::MouseModes;
 use vts_core::render::{self, Fonts, GLYPH_SLOTS, Glyph, Renderer, Rotation};
 use vts_core::screen::Screen;
 use vts_core::selftest::SelfTest;
@@ -631,7 +632,13 @@ impl<'a> MainLoop<'a> {
             .keys(modes, in_menu, &mut self.idle, &mut self.serial, &mut |b| {
                 self.typed.push(b.as_bytes());
             });
-        self.input.mouse(&mut self.idle, &mut self.serial);
+        let mouse_modes = if self.input.is_session_open() {
+            self.screen.mouse_modes()
+        } else {
+            MouseModes::default()
+        };
+        self.input
+            .mouse(mouse_modes, in_menu, &mut self.idle, &mut self.serial);
         if in_menu {
             self.typed.give(|key| self.setup.typed(key));
             if pressed.setup {
