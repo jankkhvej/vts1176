@@ -119,6 +119,12 @@ impl Input {
         self.seed = SeedFile::new(true);
     }
 
+    /// The cryptography gives wrong results: no keys and no network until the next boot.
+    pub(crate) fn no_cryptography(&mut self) {
+        self.random.give_up();
+        self.network.turn_off(Trouble::BadCrypto);
+    }
+
     pub(crate) fn set_ssh(&mut self, config: Option<ssh::Config>) {
         self.ssh = config;
     }
@@ -330,7 +336,7 @@ impl Input {
                     write!(line, "random: hardware checked at {} ms\r\n", now / 1000)
                 }
                 Err(fault) => {
-                    self.network.turn_off();
+                    self.network.turn_off(Trouble::NoRandom);
                     write!(
                         line,
                         "random: the hardware generator failed ({fault:?}); no network\r\n"

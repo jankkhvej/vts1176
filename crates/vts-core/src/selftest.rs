@@ -26,6 +26,8 @@ pub enum Part {
     Settings,
     /// The USB controller.
     Usb,
+    /// The cryptography computes what it should.
+    Cryptography,
     /// The random number generator.
     Random,
     /// A keyboard.
@@ -36,7 +38,7 @@ pub enum Part {
     Link,
 }
 
-const PARTS: usize = 10;
+const PARTS: usize = 11;
 
 impl Part {
     /// All of them, in the order of the list.
@@ -47,6 +49,7 @@ impl Part {
         Part::Card,
         Part::Settings,
         Part::Usb,
+        Part::Cryptography,
         Part::Random,
         Part::Keyboard,
         Part::Adapter,
@@ -57,6 +60,8 @@ impl Part {
     fn needs(self) -> Option<Part> {
         match self {
             Part::Settings => Some(Part::Card),
+            // It is computed, too.
+            Part::Random => Some(Part::Cryptography),
             Part::Keyboard | Part::Adapter => Some(Part::Usb),
             Part::Link => Some(Part::Adapter),
             _ => None,
@@ -72,6 +77,7 @@ impl Part {
             Part::Card => (s.card, s.no_card),
             Part::Settings => (s.settings, s.no_settings),
             Part::Usb => (s.usb, s.no_usb),
+            Part::Cryptography => (s.crypto, s.no_crypto),
             Part::Random => (s.random, s.no_random),
             Part::Keyboard => (s.keyboard, s.no_keyboard),
             Part::Adapter => (s.adapter, s.no_adapter),
@@ -253,6 +259,18 @@ mod tests {
         assert!(over);
         assert!(test.problems().eq([Part::Usb]));
         assert_eq!(out.matches("\x1b[28G-\r\n").count(), 3);
+    }
+
+    #[test]
+    fn wrong_cryptography_is_not_blamed_on_the_random_numbers() {
+        let mut test = all_but(&[Part::Cryptography, Part::Random]);
+        test.set(Part::Cryptography, false);
+        let (over, out) = tell(&mut test, 0);
+        assert!(
+            over && out.contains("  Random numbers\x1b[28G-\r\n"),
+            "{out:?}"
+        );
+        assert!(test.problems().eq([Part::Cryptography]));
     }
 
     #[test]

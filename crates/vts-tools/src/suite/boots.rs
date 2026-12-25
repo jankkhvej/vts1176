@@ -19,6 +19,7 @@ pub(super) fn normal(t: &mut Test<'_>) -> Result<()> {
         &text,
         &[
             r"VTS1176 \d+\.\d+\.\d+\n",
+            r"imprecise aborts: on\n",
             "mmu: on",
             r"memory: \d+ MB cleared in \d+ ms",
             r"heap: \d+ MB at 0x1000000\.\.0x[0-9a-f]+, self-test ok",
@@ -32,6 +33,7 @@ pub(super) fn normal(t: &mut Test<'_>) -> Result<()> {
             r"engine: parsed \d+ KB",
             r"heap limit \d+ MB, 0 lines dropped",
             r"engine: trim dropped 500 lines, \d+ -> \d+ KB in use; all freed",
+            r"cryptography: ok, \d+ ms",
             "sd: no card",
             "settings: no terminal.toml, using the defaults",
             r"main loop: \d+x\d+ framebuffer, rotation 0, \d+x\d+ cells",

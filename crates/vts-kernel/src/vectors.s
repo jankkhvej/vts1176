@@ -64,6 +64,43 @@ irq_entry:
     pop     {r0-r3, r12, lr}
     movs    pc, lr
 
+// u32 unmask_aborts(void): unmask imprecise data aborts, with IRQ masked, for the first time.
+// If one from before our start is waiting it comes at once. It is not ours, so it is taken with
+// a table of its own, which only notes it: then the result is 1. (Interrupt Status Register,
+// TRM 3.2.45, would say so, too, but QEMU does not have it.)
+    .global unmask_aborts
+unmask_aborts:
+    mov     r0, #0
+    mov     r3, #0
+    mcr     p15, 0, r3, c7, c10, 4  // DSB: nothing of ours is on its way
+    mrc     p15, 0, r1, c12, c0, 0
+    adr     r2, first_vectors
+    mcr     p15, 0, r2, c12, c0, 0
+    mcr     p15, 0, r3, c7, c5, 4   // flush prefetch buffer (ARMv6 ISB)
+    cpsie   a
+    nop
+    nop
+    nop
+    nop
+    mcr     p15, 0, r1, c12, c0, 0
+    mcr     p15, 0, r3, c7, c5, 4
+    bx      lr
+
+    .balign 32
+first_vectors:
+    b       .
+    b       undefined_entry
+    b       svc_entry
+    b       prefetch_abort_entry
+    b       first_abort
+    b       .
+    b       irq_entry
+    b       fiq_entry
+
+first_abort:
+    mov     r0, #1
+    subs    pc, lr, #8              // the instruction that was interrupted, one of the above
+
 fatal_common:
     mrs     r1, spsr
     str     r1, [sp, #56]

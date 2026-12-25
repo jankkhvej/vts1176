@@ -22,6 +22,7 @@ core::arch::global_asm!(include_str!("vectors.s"), options(raw));
 
 unsafe extern "C" {
     static __vectors: u8;
+    fn unmask_aborts() -> u32;
 }
 
 /// Point the Vector Base Address Register at our table (TRM 3.2.43).
@@ -38,6 +39,14 @@ pub(crate) fn init() {
             options(nostack, preserves_flags),
         );
     };
+}
+
+/// From now on a bus error of a write that waited in a buffer is reported, too. It comes when the
+/// program is already elsewhere ("imprecise"). True: one from before our start was dropped.
+pub(crate) fn enable_imprecise() -> bool {
+    // SAFETY: follows the C calling convention; called once at the start, after `init`, with
+    // interrupts masked and the abort stack set.
+    unsafe { unmask_aborts() != 0 }
 }
 
 /// The interrupted state as saved by vectors.s.
