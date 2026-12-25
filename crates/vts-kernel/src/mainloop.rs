@@ -38,6 +38,7 @@ use vts_core::bell::Bell;
 use vts_core::hold::Hold;
 use vts_core::idle::Idle;
 use vts_core::keyboard::KeyModes;
+use vts_core::layer::Layer;
 use vts_core::mousereport::MouseModes;
 use vts_core::mouseselect::Action;
 use vts_core::render::{self, Fonts, GLYPH_SLOTS, Glyph, Renderer, Rotation};
@@ -48,11 +49,12 @@ use vts_core::strings::Strings;
 use vts_core::{Attrs, Cell, Display, Rgb, memory, sample};
 use vts_session::Trouble;
 use vts_term::Alacritty;
+use vts_term::view::{Key, View};
 
 use crate::display::{self, FbCopy, FbDisplay};
 use crate::fb::{self, Framebuffer};
 use crate::files::Files;
-use crate::input::Input;
+use crate::input::{Front, Input};
 use crate::once::TakeOnce;
 use crate::setup::Setup;
 use crate::tests::{self, KeyTest, Watch};
@@ -484,6 +486,8 @@ struct MainLoop<'a> {
     typed: Typed,
     /// What Shift+Insert pastes. The host can put a text there, 64 KB at most.
     clipboard: String,
+    /// Looking back, and copy mode.
+    view: View,
     files: Option<Files>,
     setup: Box<Setup>,
     two_pages: bool,
@@ -564,6 +568,7 @@ impl<'a> MainLoop<'a> {
             input,
             typed: Typed::new(),
             clipboard: String::new(),
+            view: View::default(),
             files: from.files,
             setup: from.setup,
             two_pages: from.two_pages,
@@ -623,7 +628,7 @@ impl<'a> MainLoop<'a> {
         let in_menu = self.setup.is_open();
         // Only the host's programs know the modes that they set: a password, too, ends with a
         // plain CR.
-        let modes = if in_menu || !self.input.is_session_open() {
+        let modes = if in_menu || self.view.is_copying() || !self.input.is_session_open() {
             KeyModes::default()
         } else {
             self.screen.key_modes()
@@ -638,10 +643,17 @@ impl<'a> MainLoop<'a> {
         } else {
             MouseModes::default()
         };
+        let front = if in_menu {
+            Front::Menu
+        } else if self.view.is_open() {
+            Front::View
+        } else {
+            Front::Host
+        };
         let mut paste = pressed.paste;
         self.input.mouse(
             mouse_modes,
-            in_menu,
+            front,
             &mut self.idle,
             &mut self.serial,
             &mut |action| match action {
@@ -653,6 +665,10 @@ impl<'a> MainLoop<'a> {
                     }
                 }
                 Action::Paste => paste = true,
+                Action::Scroll(notches) if self.session => {
+                    self.view.wheel(notches, &mut self.screen);
+                }
+                Action::Scroll(_) => {}
             },
         );
         if in_menu {
@@ -662,8 +678,18 @@ impl<'a> MainLoop<'a> {
                 self.setup.typed(b"\x1b");
             }
         } else if self.session {
-            self.typed.give(|key| self.input.send_to_host(key));
-            if paste {
+            self.typed
+                .give(|key| match self.view.typed(key, &mut self.screen) {
+                    Key::Host => self.input.send_to_host(key),
+                    Key::Taken => {}
+                    Key::Copied(text) => self.clipboard = text,
+                });
+            if pressed.copy {
+                self.view.copy(&mut self.screen);
+            }
+            // In copy mode nothing goes to the host.
+            if paste && !self.view.is_copying() {
+                self.view.close(&mut self.screen);
                 self.input
                     .paste_copied(&self.clipboard, self.screen.bracketed_paste());
             }
@@ -742,10 +768,12 @@ impl<'a> MainLoop<'a> {
             RENDER_BUDGET_US + PARSER_BUDGET_US
         };
         let deadline = start + u64::from(budget);
+        self.view.update(&self.screen, self.strings.copy_keys);
         let (pointer, bar) = self.input.overlays();
+        let mut viewed = self.view.over(&mut self.screen);
         let mut pointed = pointer.over(match self.setup.screen() {
             Some(menu) => menu,
-            None => &mut self.screen,
+            None => &mut viewed,
         });
         let mut shown = bar.over(&mut pointed);
         let out =
@@ -819,6 +847,7 @@ impl<'a> MainLoop<'a> {
         } else {
             self.win.waits += 1;
         }
+        self.view.follow(&mut self.screen);
         if let Some(text) = self.screen.take_copied() {
             self.clipboard = text;
         }
@@ -1007,6 +1036,7 @@ impl<'a> MainLoop<'a> {
     }
 
     fn open_menu(&mut self, why: &str, picture: &mut Picture) {
+        self.view.close(&mut self.screen);
         self.setup
             .open((self.cols, self.rows), picture.cell_px, why);
         picture.renderer.invalidate();

@@ -11,7 +11,7 @@ use vts_core::KeyEvent;
 use vts_core::Modifiers;
 use vts_core::idle::Idle;
 use vts_core::keyboard::{
-    Autorepeat, KeyBytes, KeyEncoder, KeyModes, Layout, is_paste_key, is_setup_key,
+    Autorepeat, KeyBytes, KeyEncoder, KeyModes, Layout, is_copy_key, is_paste_key, is_setup_key,
 };
 use vts_core::layoutbar::LayoutBar;
 use vts_core::mouse::Pointer;
@@ -41,6 +41,17 @@ const KEYS_PER_FRAME: usize = 16;
 /// The same for the mouse. Movement adds up while it waits.
 const MOUSE_PER_FRAME: usize = 16;
 
+/// What is on the display, for the mouse.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Front {
+    /// The host's screen.
+    Host,
+    /// Its text, but the user looks back or copies.
+    View,
+    /// The setup menu.
+    Menu,
+}
+
 /// What happened on the keyboard.
 #[derive(Default)]
 pub(crate) struct Pressed {
@@ -49,6 +60,8 @@ pub(crate) struct Pressed {
     pub setup: bool,
     /// The paste key. As with the setup key.
     pub paste: bool,
+    /// The key for copy mode, likewise.
+    pub copy: bool,
 }
 
 pub(crate) struct Input {
@@ -447,6 +460,11 @@ impl Input {
                 pressed.setup = true;
                 break;
             }
+            if is_copy_key(&ev) {
+                self.repeat.stop();
+                pressed.copy = true;
+                break;
+            }
             if is_paste_key(&ev) {
                 self.repeat.stop();
                 pressed.paste = true;
@@ -478,12 +496,11 @@ impl Input {
     }
 
     /// What the mouse has done: the pointer follows, and the host is told what it wants to
-    /// know. `ours`: something of the terminal's own is on the screen. What the rest means for the
-    /// selection goes to `act`.
+    /// know, if `front` is its screen. What the rest means for the terminal goes to `act`.
     pub(crate) fn mouse(
         &mut self,
         modes: MouseModes,
-        ours: bool,
+        front: Front,
         idle: &mut Idle,
         log: &mut impl Write,
         act: &mut dyn FnMut(Action),
@@ -512,19 +529,22 @@ impl Input {
                     at: self.pointer.at(),
                     modifiers,
                     modes,
-                    ours,
+                    ours: front != Front::Host,
                     room: self.room_for_answers(),
                 };
                 let mut reporter = self.reporter;
-                reporter.event(&ev, around, &mut |bytes| self.send_to_host(bytes));
+                let wheel = reporter.event(&ev, around, &mut |bytes| self.send_to_host(bytes));
                 self.reporter = reporter;
-                if !ours {
+                if front != Front::Menu {
+                    if wheel != 0 {
+                        act(Action::Scroll(wheel));
+                    }
                     self.selector
                         .event(self.reporter.ours(), self.pointer.place(), now, act);
                 }
             }
         }
-        if ours {
+        if front == Front::Menu {
             self.selector.stop(self.reporter.ours());
         }
     }

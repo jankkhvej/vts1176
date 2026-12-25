@@ -15,6 +15,7 @@ extern crate alloc;
 
 mod alacritty;
 mod reply;
+pub mod view;
 
 pub use alacritty::Alacritty;
 

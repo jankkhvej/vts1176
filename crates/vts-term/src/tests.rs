@@ -900,6 +900,15 @@ fn selected_text_that_wraps() {
     assert_eq!(wide.as_deref(), Some("ab漢字"));
 }
 
+#[test]
+fn the_second_half_of_a_wide_character_alone() {
+    let mut s = engine(6, 1);
+    s.feed("漢x\x1b[1;1H\x1b[P".as_bytes());
+    let line = select(&mut s, Unit::Lines, (0, 0), (0, 0));
+    assert_eq!(line.as_deref(), Some("x"));
+    assert_eq!(marked(&mut s), ["######"]);
+}
+
 /// The cells that are drawn as selected, one string per row.
 fn marked(s: &mut Alacritty) -> Vec<String> {
     s.take_damage(&mut |_| {});

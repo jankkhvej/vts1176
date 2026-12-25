@@ -600,7 +600,8 @@ impl<T> Term<T> {
         let line_length = cmp::min(grid_line.line_length(), cols.end + 1);
 
         // Include wide char when trailing spacer is selected.
-        if grid_line[cols.start].flags.contains(Flags::WIDE_CHAR_SPACER) {
+        // Modified for VTS1176: it may have lost its first half and be in the first column.
+        if cols.start > 0 && grid_line[cols.start].flags.contains(Flags::WIDE_CHAR_SPACER) {
             cols.start -= 1;
         }
 
@@ -815,6 +816,16 @@ impl<T> Term<T> {
         if (region.end - region.start).0 as usize * 2 > self.screen_lines() {
             self.scrolled = self.scrolled.saturating_add(lines);
         }
+    }
+
+    /// Keep the view at the text that it shows, or go back to the end of the text. The other
+    /// screen never keeps it.
+    ///
+    /// Added for VTS1176.
+    pub fn hold_display(&mut self, held: bool) {
+        self.grid.hold_display(held);
+        self.inactive_grid.hold_display(false);
+        self.mark_fully_damaged();
     }
 
     /// How many lines most of the screen moved up (negative: down) since the last call. A hint for
