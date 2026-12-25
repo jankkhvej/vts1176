@@ -156,10 +156,10 @@ Now to the empty phase in the example. Look at the frame of the parser phase, wi
 
 The first reason is the picture. If the text moved on in the middle of a drawing, the upper half of the screen would show an older moment than the lower half.
 
-The second reason is larger. Text that is not parsed stays where it is, and that has consequences all the way back to the host. The following diagram shows the chain. Read it from left to right: each box is slowed by the one before.
+The second reason is larger. Text that is not parsed stays where it is, and that has consequences all the way back to the host. The following diagram shows the chain. Read it from top to bottom: each box is slowed by the one before.
 
 ```mermaid
-flowchart LR
+flowchart TB
   draw["Picture is<br/>not finished"] --> parse["Parser takes<br/>no text"]
   parse --> ssh["Buffer of the SSH<br/>session stays full"]
   ssh --> win["No more bytes<br/>are allowed"]
@@ -402,7 +402,7 @@ Why half, and not only as many lines as necessary? Lines have different costs, a
 All that lasts from one frame to the next is in one struct, [`MainLoop`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L472-L516). The diagram shows its parts, reduced to the important ones.
 
 ```mermaid
-flowchart TD
+flowchart LR
   run["run: the endless loop"] --> main["MainLoop, on the heap"]
   run --> pic["Picture: framebuffer,<br/>renderer, font"]
   main --> screen["screen: terminal engine"]

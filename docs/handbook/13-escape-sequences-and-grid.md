@@ -32,7 +32,7 @@ The terminal keeps a *grid*: a table with one *cell* for each place on the scree
 The diagram shows the stations of this chapter.
 
 ```mermaid
-flowchart LR
+flowchart TB
     host["Bytes from the host"] --> parser["Parser: where does a command begin and end?"]
     parser --> meaning["Processor: what does it mean?"]
     meaning --> term["Term: change grid, cursor, pen"]

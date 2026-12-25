@@ -213,7 +213,7 @@ The credit is subtracted with `checked_sub`. If it is not enough, the result is 
 Now all brakes of the last chapters can be seen together. Somebody types `yes`, which prints without end:
 
 ```mermaid
-flowchart LR
+flowchart TB
   p["yes on the host"] --> hw["host: SSH credit,<br/>64 KiB"]
   hw --> t["TCP buffer<br/>16 KiB"]
   t --> r["one SSH packet<br/>16 KiB of data at most"]

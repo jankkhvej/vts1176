@@ -17,7 +17,7 @@ The list is `DEPENDENCIES.md` and `cargo-tree.txt`. The shelf is the folder `ven
 The diagram shows the way of the code.
 
 ```mermaid
-flowchart LR
+flowchart TB
   up["Code of others"] --> read["Read and recorded:<br/>audits.toml"] --> shelf["vendor/ and<br/>third_party/"]
   own["Our crates"] --> cargo["Compiler,<br/>pinned version"]
   shelf --> cargo

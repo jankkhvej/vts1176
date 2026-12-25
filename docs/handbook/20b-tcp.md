@@ -108,7 +108,7 @@ The condition in the middle looks odd. It says: announce more room only if it is
 The brake reaches from the screen to the host:
 
 ```mermaid
-flowchart RL
+flowchart TB
   h["Host"] -->|"16 KiB TCP window"| t["TCP buffer"]
   t -->|"one SSH packet at a time"| s["SSH"]
   s -->|"32 KiB of text"| p["Parser"]

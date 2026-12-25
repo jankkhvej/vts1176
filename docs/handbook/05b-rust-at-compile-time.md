@@ -35,7 +35,7 @@ error[E0080]: attempt to compute `48000000_u32 * 400_u32`, which would overflow
 A panic during the rehearsal is a message from the compiler. The diagram shows the consequence.
 
 ```mermaid
-flowchart LR
+flowchart TB
     src["Source code"] --> cfg["Parts are left out<br/>#91;cfg#93;"]
     cfg --> mac["Macros become code"]
     mac --> con["Constants are computed"]

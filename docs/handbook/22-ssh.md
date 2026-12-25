@@ -152,7 +152,7 @@ Bytes in, one step, bytes out. `recv` gets a closure that looks at the received 
 One line deserves attention: `self.rest |= step == Step::Slow`. The calculations of the key exchange are slow for this processor. According to the [brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md#L171), these times were measured on the board: 11.2 ms for one X25519, 8.6 ms to check a signature, 3.9 ms to make one. A frame lasts about 16 ms. After such a step the field `rest` is set, and until the next frame there is no further one:
 
 ```mermaid
-flowchart LR
+flowchart TB
   f1["frame 1<br/>our X25519 key"] --> f2["frame 2<br/>shared secret"]
   f2 --> f3["frame 3<br/>check signature"]
   f3 --> f4["frame 4<br/>login key"]

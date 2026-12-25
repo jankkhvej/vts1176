@@ -35,18 +35,20 @@ written to eight neighbouring places in memory. As a run of neighbouring pixels 
 The diagram shows both halves of the way: how the glyphs get into the program while it is built, and how pixels get to the display while it runs.
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph build["While building, on the Mac"]
+        direction LR
         bdf["Font file (text)"] --> pack["build.rs packs it"]
         pack --> bin["Packed font in the kernel image"]
     end
     subgraph run["While running, on the Pi"]
+        direction LR
         look["Look up the glyph"] --> span["Runs of pixels"]
         span --> fb["Framebuffer in memory"]
         fb --> gpu["GPU reads it 30 times a second"]
         gpu --> hdmi["HDMI signal"]
     end
-    bin --> look
+    build --> run
 ```
 
 ## Where the glyphs come from

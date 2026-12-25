@@ -185,7 +185,7 @@ A test flips each single bit of a key file, one after the other, and [expects a 
 `bcrypt_pbkdf` repeats the same kind of work many times. Its structure is this:
 
 ```mermaid
-flowchart LR
+flowchart TB
   p["passphrase"] --> r["one round:<br/>130 steps"]
   s["salt"] --> r
   r -->|"32 times"| r

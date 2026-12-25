@@ -21,7 +21,7 @@ Three ideas carry the chapter.
 The diagram shows how a cell passes through two filters before it costs a pixel.
 
 ```mermaid
-flowchart LR
+flowchart TB
     damage["Damage: may have changed"] --> read["Read these cells"]
     read --> compare{"Same as in the shadow?"}
     compare -->|yes| skip["Nothing to do"]

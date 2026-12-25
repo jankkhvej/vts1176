@@ -43,7 +43,7 @@ In the fourth line the keyboard says "more keys than I can list". The six places
 The way of a key has four stations. Each has one job and does not know the others.
 
 ```mermaid
-flowchart LR
+flowchart TB
   r["Report<br/>8 bytes"] -->|"compare"| e["Key event<br/>usage, down or up,<br/>modifiers"]
   e -->|"layout"| c["Character<br/>or special key"]
   c -->|"encode"| b["Bytes<br/>for the host"]

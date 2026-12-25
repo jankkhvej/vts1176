@@ -20,7 +20,7 @@ A terminal is therefore two pipelines that meet only at the host:
 The next diagram shows both. Read it clockwise, starting at the keyboard.
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph out["Outward"]
     direction LR
     kb["USB keyboard"] --> usb1["USB driver"] --> keys["Layout and<br/>key encoding"] --> ssh1["SSH:<br/>encrypt"] --> tcp1["TCP/IP"]
@@ -29,8 +29,8 @@ flowchart LR
     direction LR
     tcp2["TCP/IP"] --> ssh2["SSH:<br/>decrypt"] --> parser["Escape sequence<br/>parser"] --> grid["Grid of cells"] --> render["Renderer"] --> fb["Framebuffer<br/>and HDMI"]
   end
-  tcp1 --> host["Remote host"]
-  host --> tcp2
+  out --> host["Remote host"]
+  host --> inw
 ```
 
 On a laptop, most of these boxes belong to somebody else. The operating system has the USB driver and the TCP/IP code, an SSH client does the encryption, and a terminal program draws. Here all the boxes are in one program of about 1.2 MB, the file `kernel.img`. There is nothing below it that could be asked for help: no processes, no threads, no files, no `sleep`, no `malloc`. Whatever the terminal needs, this repository contains.

@@ -201,7 +201,7 @@ Look at the declarations again. Suppose that somebody mixes up two parameters, a
 A usual answer is a tool that generates the declarations from the C headers. The project has another one: it lets the C compiler compare the two. This happens in the *build script*, `build.rs`. Cargo compiles and runs this small program on the developer's computer before it builds the crate.
 
 ```mermaid
-flowchart LR
+flowchart TB
   ffi["ffi.rs:<br/>declarations in Rust"] --> script["build script"]
   script --> decl["declarations.c:<br/>one claim for each function"]
   hdr["headers of HACL*"] --> clang["clang"]

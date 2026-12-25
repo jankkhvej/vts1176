@@ -29,7 +29,7 @@ The mixed result is a key of 32 bytes. Often more numbers are needed. ChaCha20 m
 Suppose somebody later gets hold of the memory with the key. Could they calculate all numbers that were given out before? Not if the key is replaced after each use, and the new one is a part of the noise:
 
 ```mermaid
-flowchart LR
+flowchart TB
   k1["key 1"] --> n1["noise of ChaCha20"]
   n1 -->|"first 32 bytes"| k2["key 2,<br/>overwrites key 1"]
   n1 -->|"the rest"| o1["numbers for the caller"]
