@@ -387,7 +387,7 @@ A missing barrier is hard to find by testing. A fault would show only on the chi
 
 ### Eight registers in one store
 
-A store of eight registers at once helps with speed. For memory that is not cached, such a store to an address that is a multiple of 32 leaves the processor as one *burst*, one transfer of 32 bytes; elsewhere it leaves as two. A single store is a transfer of its own (TRM, 8.5.24 and 8.5.31). For the framebuffer, which is not cached, the difference is large. [The project measured](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L101) 253 MB/s with single 32-bit writes on the board and 1,018 MB/s with writes of eight words. [`copy_bursts`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs#L81-L102) does this, and [chapter 14](14-renderer.md) uses it.
+A store of eight registers at once helps with speed. For memory that is not cached, such a store to an address that is a multiple of 32 leaves the processor as one *burst* of 32 bytes; elsewhere it leaves as two. A single store is a transfer of its own (TRM, 8.5.24 and 8.5.31). For the framebuffer, which is not cached, the difference is large. [The project measured](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L101) 253 MB/s with single 32-bit writes on the board and 1,018 MB/s with writes of eight words. [`copy_bursts`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs#L81-L102) does this, and [chapter 14](14-renderer.md) uses it.
 
 ## The mailbox: all of it in one call
 
