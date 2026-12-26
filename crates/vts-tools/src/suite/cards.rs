@@ -4,7 +4,7 @@ use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use super::{KEYBOARD, MAIN_LOOP, REPORT, Test, keys, must, same};
+use super::{IN_TIME, KEYBOARD, MAIN_LOOP, REPORT, Test, keys, must, same};
 use crate::command::sha256;
 use crate::pattern::{check, escape};
 use crate::qemu::{self, Boot};
@@ -360,11 +360,34 @@ pub(super) fn sd_write(t: &mut Test<'_>) -> Result<()> {
             "key: 0x05 down",
             "key: 0x05 up",
             SAVED,
-            MAIN_LOOP,
-            r"main loop: sd card avg \d+ max \d+ us per frame \([1-9]\d* frames, \d overruns\)\n",
+            // Not here whether that was in time, but in the next test: a busy computer also makes
+            // it late.
+            r"main loop: sd card avg \d+ max \d+ us per frame \([1-9]\d* frames, \d+ overruns\)\n",
         ],
     )?;
     good_volume()
+}
+
+/// While files are saved the phase of the card keeps its time, and so do the others. The clock
+/// counts instructions, 250 in a microsecond: so a driver that does too much at once is noticed,
+/// and a computer that is busy with something else is not. With 1,000, as in the other tests, the
+/// polling of the card would take minutes.
+pub(super) fn sd_write_in_time(t: &mut Test<'_>) -> Result<()> {
+    let dir = TempDir::new()?;
+    let card = with_config(&dir)?;
+    let boot = Boot::new("vts.run=sd-write-test vts.mode=hello", "nothing")
+        .seconds(60)
+        .with(&["-drive", &drive(&card)])
+        .with(&["-icount", "shift=2"])
+        .wait("main loop: sd card")
+        .on("overruns)", "quit");
+    check(
+        &t.boot(&boot)?,
+        &[
+            &format!(r"{IN_TIME}.*frame work avg \d+ max \d+ us \(0 overruns\)"),
+            r"main loop: sd card avg \d+ max \d+ us per frame \([1-9]\d* frames, 0 overruns\)\n",
+        ],
+    )
 }
 
 /// The card is taken out while files are saved: that ends with an error, again and again, and the
