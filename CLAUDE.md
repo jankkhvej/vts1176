@@ -161,6 +161,32 @@ with the C headers; a new C interface gets the same check.
   Cyrillic and Greek. The build adds a small set of symbols that it lacks, from
   GNU Unifont (OFL) and our own (`assets/fonts/`).
 
+## Changelog
+
+`CHANGELOG.md` follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/),
+and version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+- A change that somebody who uses the terminal can notice gets its entry under
+  `## [Unreleased]` in the same pull request. So does each change that matters for
+  security. Refactoring, tests, tools and small changes of the documentation get none.
+- Entries are for people, not copies of commit messages: what is different for the
+  user, in plain words, one entry even if it took several commits. Something that was
+  broken and repaired between two releases is not mentioned.
+- Only these groups, in this order, and no empty ones: `Added` (new features),
+  `Changed` (existing ones), `Deprecated` (will be removed), `Removed`, `Fixed` (bugs),
+  `Security` (vulnerabilities and hardening against attacks).
+- What stops working after an update is always listed, and what will be removed is
+  listed as `Deprecated` in a release before that, if possible.
+- For a release, the entries move from `[Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD`, with
+  the day on which it is published. The newest version comes first, and `[Unreleased]`
+  stays at the top. Update the links at the end of the file: `[unreleased]` compares the
+  new tag with `HEAD`, the new version compares its tag with the one before.
+- Every version has a section. One that was withdrawn stays, marked `[YANKED]` after its
+  date.
+- The text of a release on GitHub is made from its section and must not say anything
+  different. What else is in it: how to update, the files, the known limits.
+- Mistakes in old entries may be corrected.
+
 ## Testing
 
 - Terminal core, renderer and setup menu sit behind small traits (`Display`,
