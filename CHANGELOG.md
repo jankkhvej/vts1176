@@ -9,7 +9,7 @@ what the terminal understands and sends. Before 1.0.0 all of it can still change
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-27
+## [0.2.0] - 2026-12-26
 
 ### Added
 
