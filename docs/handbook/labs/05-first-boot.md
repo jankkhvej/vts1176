@@ -88,7 +88,7 @@ screendump ../work/demo.png -f png
 20201018: 0x00000090
 ```
 
-`0x90` is `1001 0000`. Bits 7 and 4 are set: nothing is left to send, and nothing has been received ([PL011 flag register, chapter 3](../03-the-machine.md#working-with-single-bits)).
+`0x90` is `1001 0000`. Bits 7 and 4 are set: the send queue is empty, and nothing has been received ([PL011 flag register, exercise 1 of chapter 3](../03-the-machine.md#try-it)).
 
 **8. Leave:** `quit`.
 

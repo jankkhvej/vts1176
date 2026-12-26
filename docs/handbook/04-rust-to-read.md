@@ -75,7 +75,7 @@ What to notice:
 - `fn` declares a function. Each parameter has a type after a colon, and `->` names the type of the result.
 - **There is no `return`.** The last expression of a block, without a semicolon, is its value. `if` is an expression as well, so the whole `if ... else ...` is the result. `return` exists and is used to leave early.
 - `///` starts a documentation comment. `//` starts an ordinary one.
-- `pub` makes the function visible outside its file. `const` allows the compiler to call it while compiling; [chapter 5](05-rust-without-a-system.md) uses that. At run time it is an ordinary function.
+- `pub` makes the function visible outside its module, which is usually one file. `const` allows the compiler to call it while compiling; [chapter 5](05-rust-without-a-system.md) uses that. At run time it is an ordinary function.
 - `lines.div_ceil(2)` calls a method on a number: divide and round up. With 7 lines the result is 4.
 
 ### Number types say their size
@@ -207,7 +207,7 @@ enum Flash {
 
 When the host sends a bell character, the screen flashes in inverse colours. `Flash` has three states. Only one of them has a time, and the time exists only in that state. There is no field `until` that means nothing while the flash is off, and nobody can read it by mistake. `#[default]` marks the variant that `Default` gives, here `Off`. The closest thing elsewhere is a discriminated union in TypeScript. Go has no direct equivalent.
 
-`match` looks at an enum and has one *arm* for each variant. Like `if`, it is an expression: the value of the chosen arm is the value of the whole `match`.
+`match` looks at an enum and has *arms*, which together have to cover every variant. Like `if`, it is an expression: the value of the chosen arm is the value of the whole `match`.
 
 [`crates/vts-core/src/render.rs`, lines 55 to 71](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/render.rs#L55-L71)
 
@@ -339,7 +339,7 @@ The compiler answers ``cannot subtract `{integer}` from `Option<u64>` `` (error 
 | `x.is_some()`, `x.is_none()` | only ask |
 | `x.unwrap()`, `x.expect("...")` | the value, or stop the program with a panic |
 
-`?` is the most frequent. It is what `if err != nil { return err }` does in Go, in one character. It only works in a function that itself returns an `Option` or a `Result`. With errors it does one more thing: it converts the reason into the caller's error type, if such a conversion was written ([the Rust book, 9.2](https://doc.rust-lang.org/book/ch09-02-recoverable-errors-with-result.html)).
+`?` is the most frequent. It is what `if err != nil { return err }` does in Go, in one character. The function around it has to return the same kind of thing: an `Option` for a `?` on an `Option`, a `Result` for a `?` on a `Result`. With errors it does one more thing: it converts the reason into the caller's error type, if such a conversion was written ([the Rust book, 9.2](https://doc.rust-lang.org/book/ch09-02-recoverable-errors-with-result.html)).
 
 `unwrap` is for tests. In the kernel a panic restarts the board, so [chapter 9](09-faults-and-watchdog.md) treats it as the last resort. Checks in the build flag each use of `unwrap` in the project's own crates.
 
@@ -397,7 +397,7 @@ note: if `Frame` implemented `Clone`, you could clone the value
 
 Read such a message from the arrows. Line 10 says why the type moves, line 11 where it moved, line 12 where it was used again. In Python, JavaScript and Go this program works, since both names point to the same object and a collector keeps it alive. The price there is a collector, and the uncertainty about who else may change the object.
 
-Two repairs are possible. Lend the frame, `send(&frame)`, with `fn send(frame: &Frame)`. Or make a second one with `frame.clone()`, which copies the numbers too. A copy of heap data is never made silently in Rust: you see the word `clone`.
+Two repairs are possible. Lend the frame, `send(&frame)`, with `fn send(frame: &Frame)`. Or make a second one with `frame.clone()`, which copies the numbers too. An assignment or the passing of an argument never copies heap data in Rust. Such a copy always takes a call that you can see, such as `clone` or `to_vec`.
 
 ### Copy types
 
@@ -407,7 +407,7 @@ So when you read `let x = y;`, ask for the type. For `Rgb` it is a copy. For `Fr
 
 ### Moving on purpose
 
-A method can take `self` by value, and then it uses its object up. In [chapter 10](10-heap.md) a value stands for the free memory of the board, and `start(self)` gives it to the heap. After that nobody can clear this memory any more, since nobody has the value. A handover in the type system replaces a rule in a manual.
+A method can take `self` by value, and then it uses its object up (unless the type is `Copy`). In [chapter 10](10-heap.md) a value stands for the free memory of the board, and `start(self)` gives it to the heap. After that nobody can clear this memory any more, since nobody has the value. A handover in the type system replaces a rule in a manual.
 
 ## Drop: the end of a value
 
@@ -436,7 +436,7 @@ Three things to remember:
 
 - `let _guard = make();` keeps the value to the end of the block, although nobody uses the name. `let _ = make();` does not keep it: a temporary value is destroyed at the end of the statement. In this project `let _ =` mostly throws away a `Result` on purpose.
 - A value that has moved away is not destroyed here. Its new owner does that.
-- **On the board, `drop` does not run after a panic, and never in a function that does not return.** [Chapter 5](05-rust-without-a-system.md#panic-the-last-function) returns to this.
+- **On the board, `drop` does not run after a panic. Nor does it run for a value that lives until the end of a function, if that function never returns.** Values made inside a loop or an inner block are dropped there as usual. [Chapter 5](05-rust-without-a-system.md#panic-the-last-function) returns to this.
 
 ## Borrowing
 
@@ -456,7 +456,7 @@ Methods show their needs in the first parameter. This is often the most useful t
 | `&self` | only looks |
 | `&mut self` | changes the object |
 | `self` | uses it up, or copies it if the type is `Copy` |
-| `mut self` | the same, and changes its own copy inside |
+| `mut self` | the same, and may change the value, which is now its own |
 
 In `vts-usb` a new report from a keyboard is compared with the last one. The signature says that the memory of the last report changes, that the new report is only read, and that nothing is kept:
 
@@ -493,7 +493,7 @@ error[E0502]: cannot borrow `deadlines` as mutable because it is also borrowed a
   |                ----- immutable borrow later used here
 ```
 
-A loan lasts until its last use, not to the end of the block. If you delete the last line, the program compiles, because `first` is no longer in use when the list grows. Swapping lines 4 and 5 helps as well.
+A loan lasts until its last use, not to the end of the block. If you delete the line with `println!`, the program compiles, because `first` is no longer in use when the list grows. Swapping lines 4 and 5 helps as well.
 
 In Python, changing a list while a loop runs over it gives surprising results. In Go, `append` may or may not move the data, and an old slice may or may not see the change. Here the question does not arise.
 
@@ -519,7 +519,7 @@ An index outside a slice, `data[99]`, is a panic. It never reads the neighbourin
 
 ## Lifetimes
 
-If a function returns a reference, how long is it valid? Usually the compiler works it out: with one reference going in and one coming out, the second borrows from the first. When there are several, the author has to say it. The kernel reads its options from one line of text such as `vts.rotate=90 vts.lang=pl_PL`:
+If a function returns a reference, how long is it valid? Usually the compiler works it out: with one reference going in and one coming out, the second borrows from the first. When several go in, the author has to say it, except in a method with `&self` or `&mut self`: there the result borrows from the object, unless the author says otherwise. The kernel reads its options from one line of text such as `vts.rotate=90 vts.lang=pl_PL`:
 
 [`crates/vts-board/src/atags.rs`, lines 46 to 51](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/atags.rs#L46-L51)
 

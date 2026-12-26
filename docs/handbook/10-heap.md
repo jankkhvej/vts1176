@@ -58,7 +58,7 @@ The project did not write this algorithm. It uses the library [`rlsf`](https://g
 
 The firmware has said where the ARM's RAM ends ([chapter 7](07-memory-and-caches.md)). The heap goes from 16 MiB to there. On the board that makes 176 MiB. Below 16 MiB are the kernel, its stacks and the two copies of the reset note.
 
-One guest may be in the way. If the firmware passes a device tree, it lies somewhere in this RAM. [`heap_region`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/heaprange.rs#L7-L28) cuts the region in two around it and gives the heap the larger part.
+One guest may be in the way. If the firmware passes a device tree, it may lie in this RAM. [`heap_region`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/heaprange.rs#L7-L28) cuts the region in two around it and gives the heap the larger part.
 
 ### Rust note: a value that is a permission
 
@@ -88,7 +88,7 @@ pub(crate) fn free(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -
 }
 ```
 
-- **It looks like** a small struct with two addresses.
+- **It looks like** a small struct with a few addresses.
 - **It really is** a permission slip: *who holds a `Free` may treat the RAM as unused*. `free()` issues it once, by means of a `TakeOnce<()>`. This static protects no value. `()` is empty. Only the "once" matters.
 - `clear(&mut self)` and `sample(&mut self)` borrow the slip. `start(self)`, without `&`, **takes it away**. After that the variable no longer exists for the compiler.
 - **Without it** a later change could call `clear` after `start`, and it would compile. Now it does not. This example is not in the project:
@@ -120,7 +120,7 @@ fn start_memory(boot: &Boot) {
         Ok(n) => {
             let took = timer::now() - start;
             let _ = write!(console::Log, "memory: {n} samples fine, {took} us\r\n");
-        // ...
+        }
         // Nothing can be trusted any more, so there is no terminal either.
         #[expect(clippy::panic, reason = "see above")]
         Err(bad) => panic!(
@@ -166,7 +166,7 @@ What to notice:
 - All samples are written **before** the first is read. If one address line does not work, two addresses lead to the same cell, and the second write destroys the first. Writing and reading one by one would not find that.
 - The value depends on the address, so each sample is different.
 - The second round uses the opposite bits (`^ u32::MAX`), so each bit has been 0 once and 1 once.
-- The first samples are one word in the middle and those whose addresses differ from it in a single bit. They test the address lines. The others are 32 KiB apart. There are so many that they do not fit into the caches. Otherwise the test would examine the cache and not the RAM.
+- The first samples are one word in the middle and those whose addresses differ from it in a single bit. They test the address lines. The others are spread over the whole region, one in every 32 KiB. There are so many that they do not fit into the caches. Otherwise the test would examine the cache and not the RAM.
 - `write` and `read` are closures. In the kernel they go to addresses, in the tests to a `HashMap` that plays broken RAM.
 
 If a sample is wrong, the kernel panics. This is unusual, as the kernel otherwise avoids panics. The reason is in the comment: nothing can be trusted any more. According to [the brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L460), the test takes 4 ms on the board.
@@ -292,9 +292,9 @@ The heap has 240 MiB in QEMU, and one could expect 240 blocks. How many were the
 
 ## Nobody should ever get to the wall
 
-A failed allocation means panic, and panic means restart. If the server on the other side could fill the heap by sending text, it could restart the terminal at will.
+A failed allocation usually means panic, and panic means restart. If the server on the other side could fill the heap by sending text, it could restart the terminal at will.
 
-The allocator cannot prevent this, because it does not know what the memory is for. The protection is one floor higher. The scrollback is limited in lines and in bytes: three quarters of the heap ([`vts_core::memory`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/memory.rs#L1-L40)). After each portion of text from the server, the loop compares the number `in_use` with this limit. If it is too high, the older half of the lines goes. So the counters in [`Stats`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/heap.rs#L37-L50) are not only for the log. They are an input for a decision. [Chapter 13](13-escape-sequences-and-grid.md) continues from there.
+The allocator cannot prevent this, because it does not know what the memory is for. The protection is one floor higher. The scrollback has a limit in lines. There is also a limit for all the bytes in use on the heap, three quarters of its size, and the scrollback has to give way when it is passed ([`vts_core::memory`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/memory.rs#L1-L40)). After each portion of text from the server, the loop compares the number `in_use` with this limit. If it is too high, the older half of the lines goes. So the counters in [`Stats`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/heap.rs#L37-L50) are not only for the log. They are an input for a decision. [Chapter 13](13-escape-sequences-and-grid.md) continues from there.
 
 ## Why it is done this way
 
@@ -309,7 +309,7 @@ The allocator cannot prevent this, because it does not know what the memory is f
 
 **"Memory that is freed is erased."** No. It keeps its contents until somebody overwrites it. Secrets are erased by their own type before they are freed ([chapter 21b](21b-secrets-and-randomness.md)). The clearing at the start is a second line of defence, for the case of a crash.
 
-**"In use" is what the heap has really spent.** The counters add up what was *requested*. Headers and rounding come on top. The report above shows the difference.
+**"In use" is what the heap has really spent.** The counters add up what was *requested*. Headers and rounding come on top, and the counters do not show them. Nor is the gap in the report above, 1,045,504 bytes, all spent on them. Most of it is free, only too little for one more block.
 
 ## In larger systems
 

@@ -41,7 +41,7 @@ This page lists the facts and tricks of the hardware that shape the code of this
 | Device registers at addresses | Reading and writing certain addresses controls a device. | [3](../03-the-machine.md#the-idea), [5](../05-rust-without-a-system.md#one-register-in-five-versions) | [`mmio.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mmio.rs#L5-L42) | Datasheet 1.2.3 |
 | `7E` becomes `20` | The datasheet prints other addresses than the processor uses. | [3](../03-the-machine.md#hardware-note-the-address-in-the-datasheet-is-not-the-address-in-the-code) | [`PERIPHERAL_BASE`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mmio.rs#L5-L9) | Datasheet p. 6 |
 | Read, modify, write | One field of a shared register is changed without harming the others. | [3](../03-the-machine.md#writing-a-field-by-hand) | [`led::init`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/led.rs#L26-L32) | Datasheet p. 92 |
-| Separate registers to set and to clear | One write changes one pin; nothing has to be read before. | [3](../03-the-machine.md#hardware-note-one-register-to-set-another-to-clear) | [`led::toggle`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/led.rs#L34-L41) | Datasheet p. 95 |
+| Separate registers to set and to clear | One write changes one GPIO; nothing has to be read before. | [3](../03-the-machine.md#hardware-note-one-register-to-set-another-to-clear) | [`led::toggle`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/led.rs#L34-L41) | Datasheet p. 95 |
 | Write 1 to clear | A bit that reports an event is wiped by writing a 1 to it. | [8](../08-interrupts-and-time.md), [15b](../15b-usb-controller.md#hardware-note-a-bit-that-you-clear-by-writing-1) | [`on_interrupt`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/timer.rs#L99-L106) | Datasheet p. 172 |
 | Writing back what you read switches the port off | In the USB port register one bit means "enabled" when read and "disable" when written as 1. | [15b](../15b-usb-controller.md#hardware-note-a-bit-that-you-clear-by-writing-1) | [`hprt::keep`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/dwc2.rs#L137-L154) | Cyclone V manual; FreeBSD |
 | A password in each write | Every write to the watchdog carries `0x5a` in the top byte, as in the driver of FreeBSD. The datasheet does not describe these registers. | [9](../09-faults-and-watchdog.md#the-watchdog) | [`wdog.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/wdog.rs#L50-L54) | FreeBSD |
@@ -101,7 +101,7 @@ This page lists the facts and tricks of the hardware that shape the code of this
 
 | Fact or trick | What it means | Taught in | In the code | Document |
 | --- | --- | --- | --- | --- |
-| One set of pins, two controllers | The pins of the card slot are switched to the controller that the kernel uses, by their function fields. | [18](../18-sd-and-fat.md#getting-to-know-a-card) | [`sd.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/sd.rs#L27-L35) | Project: the datasheet lists these pins only as internal |
+| One set of wires, two controllers | GPIO 48 to 53, which lead to the card slot, are switched to the controller that the kernel uses, by their function fields. | [18](../18-sd-and-fat.md#getting-to-know-a-card) | [`sd.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/sd.rs#L27-L35) | Project: the datasheet lists these pins only as internal |
 | The clock is stopped first | The divider of a clock must not change while the clock runs. | [18](../18-sd-and-fat.md) | [`set_clock`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/lib.rs#L411-L419) | Project |
 | Bytes or blocks | Older cards count addresses in bytes, larger ones in blocks of 512 bytes. | [18](../18-sd-and-fat.md#getting-to-know-a-card) | [`send`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/lib.rs#L456-L461) | SD 3.01 |
 | Bits marked "reserved" | The kernel sets power bits that the datasheet calls reserved. | [18](../18-sd-and-fat.md) | [`POWER_3V3`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/regs.rs#L40-L45) | FreeBSD |
@@ -144,7 +144,7 @@ The address of a register is the base of its block plus the offset. The base is 
 | Mailbox | `0x2000_b880` | [`mailbox.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mailbox.rs#L14-L23) | Firmware wiki |
 | Power management, with the watchdog | `0x2010_0000` | [`wdog.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/wdog.rs#L38-L48) | FreeBSD |
 | Random numbers | `0x2010_4000` | [`rng.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/rng.rs#L36-L52) | FreeBSD |
-| Pins (GPIO) | `0x2020_0000` | [`led.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/led.rs#L16-L20), [`sd.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/sd.rs#L27-L35) | Datasheet ch. 6 |
+| GPIO | `0x2020_0000` | [`led.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/led.rs#L16-L20), [`sd.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/sd.rs#L27-L35) | Datasheet ch. 6 |
 | Serial port (PL011) | `0x2020_1000` | [`uart.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/uart.rs#L9-L27) | Datasheet ch. 13; PL011 |
 | Card controller (EMMC) | `0x2030_0000` | [`regs.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/regs.rs#L5-L20) | Datasheet ch. 5 |
 | USB controller (DWC2) | `0x2098_0000` | [`dwc2.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/dwc2.rs#L42-L87) | Datasheet ch. 15; Cyclone V manual; FreeBSD |
@@ -187,13 +187,13 @@ The address of a register is the base of its block plus the offset. The base is 
 | Random | `0x04` | status | top byte: number of words that are ready |
 | Random | `0x08` | data | the next word |
 
-### Pins
+### GPIO
 
 | Offset | Name | Used for |
 | --- | --- | --- |
-| `0x04` | `GPFSEL1` | function of pins 10 to 19: serial port (14, 15) and lamp (16) |
-| `0x10`, `0x14` | `GPFSEL4`, `GPFSEL5` | function of pins 40 to 53: SD card (48 to 53) |
-| `0x1c`, `0x28` | `GPSET0`, `GPCLR0` | raise or lower a pin |
+| `0x04` | `GPFSEL1` | function of GPIO 10 to 19: serial port (14, 15) and lamp (16) |
+| `0x10`, `0x14` | `GPFSEL4`, `GPFSEL5` | function of GPIO 40 to 53: SD card (48 to 53) |
+| `0x1c`, `0x28` | `GPSET0`, `GPCLR0` | switch a GPIO from 0 to 31 to high, or to low |
 
 ### Serial port
 

@@ -432,7 +432,7 @@ An operating system has a general layer for block devices below its file systems
 | [`vts-sd/src/regs.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/regs.rs) | Offsets and bits of the controller's registers, and the divider for the clock. |
 | [`vts-sd/src/csd.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/csd.rs) | Takes the card's own description apart: size and product name. |
 | [`vts-fat/src/name.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/src/name.rs) | Reads and writes long names, makes short names such as `TERMIN~1.TOM`. |
-| [`vts-kernel/src/sd.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/sd.rs) | Connects pins, power and clock; reads the settings and the seed for the random numbers during the boot; has a speed test. |
+| [`vts-kernel/src/sd.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/sd.rs) | Sets up the GPIOs of the card slot, the power and the clock; reads the settings and the seed for the random numbers during the boot; has a speed test. |
 
 ## Summary
 

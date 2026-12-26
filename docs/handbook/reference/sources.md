@@ -19,7 +19,7 @@ Four habits help:
 
 | Short name | Document | Good for | Take care |
 | --- | --- | --- | --- |
-| **Datasheet** | [BCM2835 ARM Peripherals](https://datasheets.raspberrypi.com/bcm2835/bcm2835-peripherals.pdf), Broadcom, 6 February 2012 | Addresses, timer, interrupts, pins, serial port, card controller | Contains errors, see below. Some devices are missing. Prints bus addresses only |
+| **Datasheet** | [BCM2835 ARM Peripherals](https://datasheets.raspberrypi.com/bcm2835/bcm2835-peripherals.pdf), Broadcom, 6 February 2012 | Addresses, timer, interrupts, GPIO, serial port, card controller | Contains errors, see below. Some devices are missing. Prints bus addresses only |
 | **PL011** | [PrimeCell UART (PL011) TRM](https://documentation-service.arm.com/static/5e8e36c2fd977155116a90b5), ARM DDI 0183G | The serial port, by the company that designed it | Prefer it to the datasheet for the serial port's interrupts |
 | **Raspberry Pi** | Documentation: [`config.txt`](https://www.raspberrypi.com/documentation/computers/config_txt.html), [older options](https://www.raspberrypi.com/documentation/computers/legacy_config_txt.html), [hardware and start](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html), [processors](https://www.raspberrypi.com/documentation/computers/processors.html) | Options of the firmware, `kernel.img`, division of the RAM | The detailed order of the start is written for the BCM2837 of a later board, not for this one. The text was read in its [public source](https://github.com/raspberrypi/documentation) |
 | **Firmware wiki** | [Mailboxes](https://github.com/raspberrypi/firmware/wiki/Mailboxes), [access](https://github.com/raspberrypi/firmware/wiki/Accessing-mailboxes), [property interface](https://github.com/raspberrypi/firmware/wiki/Mailbox-property-interface) | Questions to the firmware, framebuffer | The page on access calls itself a draft |
@@ -115,7 +115,9 @@ The full list of third-party code, with the exact revisions, is in [DEPENDENCIES
 | Bit 12 of the reset status means "switched on" | [`Seen on the board`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/wdog.rs#L88-L90) on 24 December 2026. Five days earlier the bit was set after restarts too |
 | Power bits of the card controller | The datasheet calls them reserved. FreeBSD sets them ([`regs.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/regs.rs#L40-L45)) |
 | Bus address for the mailbox | The wiki asks for a physical address on this channel. The kernel sends the [`bus address`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mailbox.rs#L31-L44), and this works on the board |
-| Lamp on pin 16, 700 MHz, caches of 16 KB | The project's [brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L24-L39) |
+| Lamp on GPIO 16, on when the wire is low | Raspberry Pi's Linux, [description of the Model B](https://raw.githubusercontent.com/raspberrypi/linux/rpi-6.12.y/arch/arm/boot/dts/broadcom/bcm2835-rpi-b.dts) (`led_act`) |
+| Pin 16 of the connector belongs to GPIO 23 | [Raspberry Pi GPIO Pinout](https://pinout.xyz/pinout/pin16_gpio23) |
+| 700 MHz, caches of 16 KB | The project's [brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L24-L39) |
 | The format of the start parameters (ATAGs), the partition table, RGB565 | No primary document was found for this handbook |
 
 Not public either are the HDMI specification and the manual of the card controller's maker. This handbook therefore says nothing about the signals on the HDMI cable.

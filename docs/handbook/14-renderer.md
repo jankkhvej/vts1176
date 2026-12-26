@@ -93,7 +93,7 @@ if !more() {
 }
 ```
 
-`more()` asks whether there is time. It is called after each row that had damage, so one call can go over its budget by one row at most. The next call begins at `next_row`. If it began at the top each time, the lowest rows might never get their turn.
+`more()` asks whether there is time. It is called after each row that had damage, so drawing can go over its budget by one row at most. The next call begins at `next_row`. If it began at the top each time, the lowest rows might never get their turn.
 
 ### Rust note: a deadline as a function
 
@@ -138,7 +138,7 @@ Look at the signature again. `screen` is a `&mut dyn Screen`, and `display` is a
 
 **Looks like** two spellings of one thing: "something with this trait".
 
-**Really is** a decision about cost. With `dyn` the program looks up the function in a table while it runs, and one compiled renderer serves all screens. That is what the main loop needs, as it chooses between the session and the setup menu at that moment. With `D` the compiler makes a separate renderer for each display, knows which function is meant, and can build it into the loop.
+**Really is** a decision about cost. With `dyn` the program looks up the function in a table while it runs, and one compiled renderer serves all screens. That is what the main loop needs, as it chooses between the session and the setup menu at that moment. With `D` the compiler makes a separate copy of the drawing code for each kind of display, knows which function is meant, and can build it into the loop.
 
 **Without it** you would pay in the wrong place. The screen is asked once for up to 64 cells, so a table look-up is hardly noticeable. `write_span` is called up to 32 times for *each* cell.
 
@@ -148,7 +148,7 @@ Look at the signature again. `screen` is a `&mut dyn Screen`, and `display` is a
 
 ### A letter as numbers
 
-A glyph has 8 or 16 pixels in a row, with one bit for each. The renderer handles a whole row as one 32-bit number, a *mask*. An underline is then a row in which all bits are set. A bar cursor sets the leftmost bits in every row. Text with such lines needs no extra drawing: the lines are put into the masks before a pixel exists.
+A glyph has 8 or 16 pixels in a row, with one bit for each. The renderer handles a whole row as one 32-bit number, a *mask*. An underline is then a row in which the bits of the whole width of the cell are set. A bar cursor sets the leftmost bits in every row. Text with such lines needs no extra drawing: the lines are put into the masks before a pixel exists.
 
 ### Four pixels at a time
 
@@ -161,7 +161,7 @@ The slow way of [chapter 12b](12b-fonts.md) decides for each pixel between text 
 | `1100` | `C800 C800 0000 0000` |
 | `1111` | `C800 C800 C800 C800` |
 
-The renderer prepares this table once for a pair of colours, and neighbouring cells mostly share theirs. After that a line of 32 pixels is eight look-ups:
+The renderer keeps one such table, for the present pair of colours. It is made anew only when the pair changes, and neighbouring cells mostly share theirs. After that a line of 32 pixels is eight look-ups. (On the project's panel, which is mounted on its side, a cell is 32 pixels wide in memory; [see below](#text-on-a-panel-that-lies-on-its-side).)
 
 [`crates/vts-core/src/render.rs`, lines 838 to 847](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/render.rs#L838-L847)
 
@@ -356,7 +356,7 @@ Without `present` the last pixels might still be in the write buffer when the pa
 
 ### Scrolling as a movement of the window
 
-Each page has room for 64 rows, and the display shows 48. The 16 *spare rows* have a purpose. If the text goes up by two lines, 46 rows are the same as before, two places higher. They need not be drawn again. The window moves two rows down on the page instead:
+On the project's panel each page has room for 64 rows, and the display shows 48. The 16 *spare rows* have a purpose. If the text goes up by two lines, 46 rows are the same as before, two places higher. They need not be drawn again. The window moves two rows down on the page instead:
 
 | Rows of the page | Before | After scrolling by 2 lines |
 | --- | --- | --- |
@@ -371,7 +371,7 @@ How does the renderer know that the text went up by two lines? The engine counts
 
 ### Small changes go straight to the glass
 
-The detour over the hidden page takes time, and somebody who types notices. So small changes are drawn on the visible page: no scrolling, the same background, and at most an eighth of the cells changed, 768 of 6,144.
+The detour over the hidden page takes time, and somebody who types notices. So small changes are drawn on the visible page: no scrolling, the same background, and damaged spans that cover at most an eighth of the screen, 768 of 6,144 cells. The whole span counts, also the cells in it that turn out to be unchanged.
 
 [`crates/vts-core/src/render.rs`, lines 593 to 603](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/render.rs#L593-L603)
 
@@ -416,7 +416,7 @@ The project's brief has these times for the grid of 128 by 48, measured on the b
 | --- | --- |
 | full redraw, first version | 127 ms |
 | full redraw, later | 21.3 ms |
-| the same without memory: all spans thrown away | 13.9 ms |
+| the same without writing to the framebuffer: all spans thrown away | 13.9 ms |
 | text goes up by one line | 5.1 to 6.5 ms |
 
 And is the picture right? The program for the Mac from [chapter 13](13-escape-sequences-and-grid.md) checks it. While a script runs, the screen is drawn as on the board: after each piece of text, only what changed. At each `snap` a second renderer draws everything afresh, and both pictures must be equal in every pixel. The two pages have a test of their own, [`two_pages_show_the_same_picture`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/render.rs#L1666). It makes 600 random steps in each direction of rotation, and it also checks that no row of an unfinished page is ever seen.
@@ -459,7 +459,7 @@ Desktop terminals often let the graphics processor draw: the glyphs are in its m
 - Damage says what to read, and the shadow says what to draw.
 - The renderer works row by row and asks a closure whether there is time left.
 - Masks, a table of four pixels and a small cache replace a decision for each pixel.
-- A state is drawn completely before the parser goes on, and on a hidden page if it is large.
+- A state is drawn completely before the parser goes on, and on a hidden page if it is large, scrolls or changes the background.
 - Hints may be wrong without harm, because every cell is compared.
 
 ## Try it
@@ -480,7 +480,7 @@ The damage covers the old and the new place of the cursor: two cells are read. B
 <details>
 <summary>Answer</summary>
 
-By two. Page 0 was last drawn two pictures ago, and each page counts for itself how far the text has moved since.
+By two, as long as there are spare rows left. Page 0 was last drawn two pictures ago, and each page counts for itself how far the text has moved since.
 
 </details>
 
