@@ -436,7 +436,7 @@ mod pictures {
     fn complete(waits: bool) -> usize {
         const SIZE: (u16, u16) = (40, 12);
         let fonts = Fonts {
-            normal: crate::pack(crate::FONT_8X16.0).unwrap(),
+            normal: crate::pack(crate::FONT_8X16.0, false).unwrap(),
             bold: None,
         };
         let (w, h) = crate::framebuffer_size(&fonts.normal, SIZE.0, SIZE.1, Rotation::R0);
