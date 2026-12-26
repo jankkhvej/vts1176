@@ -36,7 +36,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use vts_core::bell::Bell;
-use vts_core::font::{PackedFont, pack_bdf};
+use vts_core::font::{PackedFont, pack_bdf_with};
 use vts_core::keyboard::{Autorepeat, KeyEncoder, KeyModes, Layout, SwitchKey};
 use vts_core::layer::Layer;
 use vts_core::layoutbar::LayoutBar;
@@ -57,6 +57,11 @@ const FONT_16X32: (&str, &str) = (
     include_str!("../../../assets/fonts/terminus/ter-u32n.bdf"),
     include_str!("../../../assets/fonts/terminus/ter-u32b.bdf"),
 );
+/// Characters added to them, as in the kernel's build.rs.
+const EXTRA: [&str; 2] = [
+    include_str!("../../../assets/fonts/symbols/symbols.hex"),
+    include_str!("../../../assets/fonts/unifont/unifont-18.0.02-subset.hex"),
+];
 
 /// Phase 3 budget per frame (terminal parser), as in the brief.
 const PARSER_BUDGET: Duration = Duration::from_millis(4);
@@ -173,8 +178,8 @@ fn main() -> ExitCode {
     }
 }
 
-fn pack(src: &str) -> Result<PackedFont<'static>, String> {
-    let packed = pack_bdf(src).map_err(|e| format!("font: {e:?}"))?;
+fn pack(src: &str, bold: bool) -> Result<PackedFont<'static>, String> {
+    let packed = pack_bdf_with(src, &EXTRA, bold).map_err(|e| format!("font: {e:?}"))?;
     PackedFont::new(Box::leak(packed.into_boxed_slice())).ok_or("font: bad packed data".into())
 }
 
@@ -196,8 +201,8 @@ pub fn framebuffer_size(
 
 fn run(opts: Options) -> Result<(), String> {
     let fonts = Fonts {
-        normal: pack(opts.font.0)?,
-        bold: Some(pack(opts.font.1)?),
+        normal: pack(opts.font.0, false)?,
+        bold: Some(pack(opts.font.1, true)?),
     };
     let (cols, rows) = (opts.cols, opts.rows);
     if let (Some(path), Some(out)) = (&opts.script, &opts.out) {

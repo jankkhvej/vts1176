@@ -384,7 +384,7 @@ mod script_tests {
     #[test]
     fn layouts_script_types_the_expected_text() {
         let fonts = Fonts {
-            normal: crate::pack(crate::FONT_8X16.0).unwrap(),
+            normal: crate::pack(crate::FONT_8X16.0, false).unwrap(),
             bold: None,
         };
         let out = std::env::temp_dir().join(format!("vts-layouts-test-{}", std::process::id()));
@@ -406,7 +406,7 @@ mod script_tests {
     #[test]
     fn switch_script_shows_and_hides_the_bar() {
         let fonts = Fonts {
-            normal: crate::pack(crate::FONT_8X16.0).unwrap(),
+            normal: crate::pack(crate::FONT_8X16.0, false).unwrap(),
             bold: None,
         };
         let out = std::env::temp_dir().join(format!("vts-switch-test-{}", std::process::id()));

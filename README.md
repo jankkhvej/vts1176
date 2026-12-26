@@ -144,7 +144,8 @@ crates/vts-kernel/   bare-metal kernel.img for the Pi. The hardware: startup, MM
                      random numbers. The main loop, which gives each frame's time to keyboard,
                      screen, network, SSH session, setup menu and files. The boot log, reports
                      of faults and panics, and tests to run on the board or in QEMU
-assets/fonts/        bundled Terminus BDF files with their licence
+assets/fonts/        bundled Terminus BDF files, some symbols of GNU Unifont, both with
+                     their licences, and our own symbols
 boot/                config.txt for the SD card boot partition, example of terminal.toml
 Makefile             all checks: `make quick`, `make check`, `make release-check`
 scripts/             build and QEMU helpers
@@ -258,8 +259,8 @@ Unless you explicitly state otherwise, any contribution intentionally submitted
 for inclusion in the work by you, as defined in the Apache-2.0 license, shall be
 dual licensed as above, without any additional terms or conditions.
 
-The bundled Terminus font is licensed under the SIL Open Font License 1.1; its
-licence file sits next to the font.
+The bundled Terminus font and the characters taken from GNU Unifont are licensed
+under the SIL Open Font License 1.1; the licence files sit next to them.
 
 `crates/vts-alacritty` is a modified copy of the grid and term modules of
 [alacritty_terminal](https://github.com/alacritty/alacritty) 0.26.0 and stays
