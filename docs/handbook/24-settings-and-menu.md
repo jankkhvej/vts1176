@@ -230,11 +230,11 @@ The crate `vts-setup` has no screen, no card and no network. This diagram shows 
 ```mermaid
 flowchart LR
   keys["Bytes of a key"] --> menu["Menu"]
-  outcome["Outcome of a job"] --> menu
-  menu --> text["Text with escape<br/>sequences"]
-  menu --> job["A job for the card"]
-  menu --> settings["Settings to be used"]
-  menu --> other["A new SSH key, a host key<br/>to forget, text to type into<br/>the session, a restart"]
+  outcome["Outcome<br/>of a job"] --> menu
+  menu --> text["Text with<br/>escape sequences"]
+  menu --> job["A job for<br/>the card"]
+  menu --> settings["Settings<br/>to be used"]
+  menu --> other["A new SSH key,<br/>a host key<br/>to forget,<br/>text to type<br/>into the session,<br/>a restart"]
 ```
 
 The text goes to a second terminal screen, which lies over that of the session. So the menu is drawn by the parser and the renderer of the preceding chapters, like a program on the host. The session behind it goes on, and its picture is back when the menu closes.
@@ -306,30 +306,32 @@ enum Card {
 
 Why not one enum? The person can move through the list while the file is still being read (`Choose` and `Look`). In a single enum, every combination would need a name.
 
-Here is the way through both when somebody changes the port and saves. One box is `Mode`, the other is `Card`.
+Here is the way through both when somebody changes the port and saves. First `Mode`, which follows the person:
 
 ```mermaid
 stateDiagram-v2
-  state "Mode: the person" as M {
-    [*] --> Choose
-    Choose --> Type: Enter on the port
-    Type --> Choose: Enter, value is possible
-    Type --> Choose: Escape
-    Choose --> Ask: Escape, with changes
-    Ask --> Choose: Y, save
-    Ask --> Choose: Escape
-    Ask --> Closed: N
-    Choose --> Closed: saved, or Escape without changes
-  }
-  state "Card: the SD card" as C {
-    [*] --> Look
-    Look --> Idle: file read
-    Idle --> Fetch: save
-    Look --> Fetch: save
-    Fetch --> Idle: nothing changed
-    Fetch --> Save: read again, changes put in
-    Save --> Idle: saved, or an error
-  }
+  [*] --> Choose
+  Choose --> Type: Enter on the port
+  Type --> Choose: Enter, value is possible
+  Type --> Choose: Escape
+  Choose --> Ask: Escape, with changes
+  Ask --> Choose: Y, save
+  Ask --> Choose: Escape
+  Ask --> Closed: N
+  Choose --> Closed: saved, or Escape without changes
+```
+
+And `Card`, which follows the SD card at the same time:
+
+```mermaid
+stateDiagram-v2
+  [*] --> Look
+  Look --> Idle: file read
+  Idle --> Fetch: save
+  Look --> Fetch: save
+  Fetch --> Idle: nothing changed
+  Fetch --> Save: read again, changes put in
+  Save --> Idle: saved, or an error
 ```
 
 While something is being saved, keys are ignored: "What is being saved must not change", says the comment in [`typed`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-setup/src/menu.rs#L279-L284).

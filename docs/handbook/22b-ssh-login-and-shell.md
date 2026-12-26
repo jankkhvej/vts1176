@@ -214,10 +214,10 @@ Now all brakes of the last chapters can be seen together. Somebody types `yes`, 
 
 ```mermaid
 flowchart TB
-  p["yes on the host"] --> hw["host: SSH credit,<br/>64 KiB"]
-  hw --> t["TCP buffer<br/>16 KiB"]
-  t --> r["one SSH packet<br/>16 KiB of data at most"]
-  r --> x["text for the screen<br/>32 KiB"]
+  p["yes on the host"] --> hw["host:<br/>SSH credit,<br/>64 KiB"]
+  hw --> t["TCP buffer,<br/>16 KiB"]
+  t --> r["one SSH packet,<br/>at most 16 KiB<br/>of data"]
+  r --> x["text for<br/>the screen,<br/>32 KiB"]
   x --> g["parser and grid,<br/>as much as fits into a frame"]
   g -.->|"too slow"| x
   x -.->|"full"| r

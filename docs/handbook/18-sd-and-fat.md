@@ -92,7 +92,7 @@ What to notice:
 - A state carries what belongs to it. `Pause` has the time at which it ends and the step that follows. `Off` has nothing. There is no way to be in `Off` with a left-over time.
 - `Step` is another `enum`, with a name for each command of the start-up and of a transfer. `Answer(Step::Size)` reads as "waiting for the answer to the question about the size".
 
-The following diagram shows how a read goes through the states.
+The following diagram shows how a read goes through the states when all is well.
 
 ```mermaid
 stateDiagram-v2
@@ -102,6 +102,13 @@ stateDiagram-v2
   Answer --> Data: the card has understood
   Data --> Data: one block copied
   Data --> Ready: transfer complete
+```
+
+The next one shows the ways out of `Answer` and `Data` when something goes wrong.
+
+```mermaid
+stateDiagram-v2
+  Issue --> Answer: command sent
   Answer --> Lines: error or no answer
   Data --> Lines: error or no data
   Lines --> Issue: stop, ask how the card is, try again

@@ -44,7 +44,7 @@ The way of a key has four stations. Each has one job and does not know the other
 
 ```mermaid
 flowchart TB
-  r["Report<br/>8 bytes"] -->|"compare"| e["Key event<br/>usage, down or up,<br/>modifiers"]
+  r["Report<br/>8 bytes"] -->|"compare"| e["Key event:<br/>usage,<br/>down or up,<br/>modifiers"]
   e -->|"layout"| c["Character<br/>or special key"]
   c -->|"encode"| b["Bytes<br/>for the host"]
   t["Autorepeat"] -->|"the same event again"| c

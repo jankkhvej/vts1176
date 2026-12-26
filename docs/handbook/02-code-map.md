@@ -18,13 +18,13 @@ The following diagram shows the principle with the USB driver.
 
 ```mermaid
 flowchart TD
-  logic["USB logic in vts-usb:<br/>which device, which question, what next"]
-  seam["Trait Controller:<br/>start a transfer, ask for its result"]
-  real["Usb in vts-kernel:<br/>registers of the real chip"]
-  sim["Bus in the tests of vts-usb:<br/>simulated devices"]
+  logic["USB logic<br/>in vts-usb:<br/>which device,<br/>which question,<br/>what next"]
+  seam["Trait Controller:<br/>start a transfer,<br/>ask for its result"]
+  real["Usb<br/>in vts-kernel:<br/>registers of<br/>the real chip"]
+  sim["Bus in the tests<br/>of vts-usb:<br/>simulated devices"]
   logic -->|"calls"| seam
-  real -->|"fulfils"| seam
-  sim -->|"fulfils"| seam
+  seam -->|"fulfilled on the board by"| real
+  seam -->|"fulfilled in a test by"| sim
 ```
 
 The logic cannot tell the difference. The tests can therefore play a keyboard that lies about its size, or a hub that vanishes in the middle of an answer. No real device does that on request.
@@ -115,7 +115,7 @@ flowchart TD
   usb --> core
   setup --> core
   session --> core
-  files --> core
+  files ---> core
 ```
 
 The arrows that are *missing* tell you more than those that are there:

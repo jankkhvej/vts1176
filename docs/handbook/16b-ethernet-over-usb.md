@@ -46,7 +46,7 @@ Dropping sounds bad. But something has to be dropped if more arrives than can be
 
 ```mermaid
 flowchart LR
-  cable["Cable"] --> fifo["Memory in the chip<br/>20 KB"]
+  cable["Cable"] --> fifo["Memory in<br/>the chip,<br/>20 KB"]
   fifo -->|"one read,<br/>up to 8 KiB"| buf["Buffer of the<br/>USB channel"]
   buf -->|"frame by frame"| stack["TCP/IP code"]
   fifo -.->|"full"| drop["Dropped"]

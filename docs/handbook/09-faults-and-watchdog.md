@@ -35,10 +35,10 @@ This diagram shows how the three work together.
 
 ```mermaid
 flowchart TD
-    R["Main loop runs:<br/>note says 'running, phase X'<br/>and kicks the watchdog"] -->|"forbidden access"| E["Exception:<br/>note says 'exception at pc'"]
-    R -->|"panic"| P["Panic handler:<br/>note says 'panic in phase X'"]
-    R -->|"hangs"| W["Watchdog runs out"]
-    E --> S["Red report on screen<br/>and serial line"]
+    R["Main loop runs:<br/>note says<br/>'running,<br/>phase X',<br/>and kicks<br/>the watchdog"] -->|"forbidden access"| E["Exception:<br/>note says<br/>'exception at pc'"]
+    R -->|"panic"| P["Panic handler:<br/>note says 'panic<br/>in phase X'"]
+    R -->|"hangs"| W["Watchdog<br/>runs out"]
+    E --> S["Red report<br/>on screen and<br/>serial line"]
     P --> S
     S --> H["Processor stops"]
     H --> W

@@ -36,11 +36,11 @@ A panic during the rehearsal is a message from the compiler. The diagram shows t
 
 ```mermaid
 flowchart TB
-    src["Source code"] --> cfg["Parts are left out<br/>#91;cfg#93;"]
-    cfg --> mac["Macros become code"]
-    mac --> con["Constants are computed"]
-    con -->|"a check fails"| stop["Message, no kernel"]
-    con -->|"all checks hold"| img["Kernel with<br/>finished numbers"]
+    src["Source code"] --> cfg["Parts are<br/>left out<br/>#91;cfg#93;"]
+    cfg --> mac["Macros<br/>become code"]
+    mac --> con["Constants<br/>are computed"]
+    con -->|"a check fails"| stop["Message,<br/>no kernel"]
+    con -->|"all checks hold"| img["Kernel with<br/>finished<br/>numbers"]
 ```
 
 ## Checks while compiling
