@@ -479,7 +479,8 @@ printf '%s\n' "$line" > "{out}"
     };
     let want = format!("\x1b[<0;{x};{y}M\x1b[<32;{to};{y}M\x1b[<0;{to};{y}m\x1b[<64;{to};{y}M\n");
     same("press, movement, release, wheel", &sent, &want)?;
-    must(to == x + 8, "64 pixels are 8 cells")
+    // 8 cells are 64 pixels. Such a jump is fast, so it goes further, at most 4 times.
+    must((x + 9..=x + 32).contains(&to), "a fast movement")
 }
 
 /// A double click on a word, wherever the pointer is, and a click with the middle button, which
