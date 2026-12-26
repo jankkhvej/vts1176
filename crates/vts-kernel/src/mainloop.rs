@@ -685,18 +685,28 @@ impl<'a> MainLoop<'a> {
                 self.setup.typed(b"\x1b");
             }
         } else if self.session {
+            if !self.input.is_session_open() {
+                self.view.drop_question();
+            }
             self.typed
                 .give(|key| match self.view.typed(key, &mut self.screen) {
                     Key::Host => self.input.send_to_host(key),
                     Key::Taken => {}
                     Key::Copied(text) => self.clipboard = text,
+                    Key::Paste(text) => {
+                        self.input
+                            .paste_copied(&text, self.screen.bracketed_paste());
+                    }
                 });
             if pressed.copy {
                 self.view.copy(&mut self.screen);
             }
             // In copy mode nothing goes to the host.
-            if paste && !self.view.is_copying() {
-                self.view.close(&mut self.screen);
+            if paste
+                && !self.view.is_copying()
+                && self.input.is_session_open()
+                && self.view.may_paste(&self.clipboard, &mut self.screen)
+            {
                 self.input
                     .paste_copied(&self.clipboard, self.screen.bracketed_paste());
             }
@@ -775,7 +785,8 @@ impl<'a> MainLoop<'a> {
             RENDER_BUDGET_US + PARSER_BUDGET_US
         };
         let deadline = start + u64::from(budget);
-        self.view.update(&self.screen, self.strings.copy_keys);
+        self.view
+            .update(&self.screen, self.strings.copy_keys, self.strings.ask_paste);
         let (pointer, bar) = self.input.overlays();
         let mut viewed = self.view.over(&mut self.screen);
         let mut pointed = pointer.over(match self.setup.screen() {

@@ -75,7 +75,8 @@ Limits of this version: one host, characters of Latin, Greek and Cyrillic only. 
 a passphrase.
 
 Select text by dragging with the left mouse button, a word with a double click and a line with a
-triple click. It is copied when you let go. The middle button and Shift+Insert paste it. Programs on
+triple click. It is copied when you let go. The middle button and Shift+Insert paste it. If the text has line ends
+and the program on the host would take them for Enter, the terminal asks first: Y pastes. Programs on
 the host can fill the clipboard, too, with OSC 52, as tmux and Neovim do, but cannot read it.
 
 Without a mouse, Ctrl+Shift+Space opens copy mode: the arrows, Page Up and Page Down move the cursor,
