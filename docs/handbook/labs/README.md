@@ -64,12 +64,12 @@ If Homebrew has a newer clang by now, look for a versioned package (`brew search
 
 ## A tree of your own
 
-The handbook describes version 0.1.2. Take exactly this version, and make a branch for your experiments:
+The handbook describes version 0.2.0. Take exactly this version, and make a branch for your experiments:
 
 ```sh
 git clone https://github.com/jankkhvej/vts1176
 cd vts1176
-git switch --detach v0.1.2
+git switch --detach v0.2.0
 git switch -c my-labs
 mkdir ../work
 ```

@@ -313,7 +313,7 @@ The *FIFO* in the comment is the queue in the device: first in, first out. `wait
 
 - It is not a tool for sharing a variable with an interrupt handler. For that Rust has the atomic types, which come later in this chapter.
 - It does not join several steps into one. If an interrupt comes between a volatile read and a volatile write, a change made by the handler is lost. (An atomic `load` followed by an atomic `store` has the same gap. Only a single operation such as `fetch_add` closes it, or masking the interrupts.)
-- It binds the compiler, not the hardware. The chip may let accesses to *different* devices arrive in another order. A *memory barrier* prevents this: [`cpu::dmb()`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs#L5-L15), used where the program changes from one device to another; the functions of a device put one at their start and end. [Chapter 7](07-memory-and-caches.md#where-the-barriers-stand) explains barriers.
+- It binds the compiler, not the hardware. The chip may let accesses to *different* devices arrive in another order. A *memory barrier* prevents this: [`cpu::dmb()`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs#L5-L15), used where the program changes from one device to another. The functions of a driver that the rest of the program calls put one before their first access and one after their last. (`write_byte` above has none, because `write_str`, which calls it, has them.) [Chapter 7](07-memory-and-caches.md#where-the-barriers-stand) explains barriers.
 
 ## Rust note: unsafe
 
@@ -421,7 +421,7 @@ The difference is visible in the machine code. This is what the pinned compiler 
 
 `ldrex` and `strex` are the *exclusive* instructions: `ldrex` leaves a mark, and `strex` stores only if the mark is still there. Otherwise the program tries again. On this processor another `strex` removes the mark. A plain store, such as the `str` in the right column, does not ([ARM1176JZF-S TRM](https://documentation-service.arm.com/static/5e8e294efd977155116a6ca3), 8.2). So `fetch_add` protects a number only if everybody who changes it uses such an operation.
 
-`Ordering::Relaxed` says that this access gives no promise about the order of *other* accesses around it. For a counter that is enough. Stronger orderings, `Acquire` and `Release`, say: "whoever sees this value also sees everything that was written before it". You find them in the heap.
+`Ordering::Relaxed` says that this access gives no promise about the order of *other* accesses around it. For a counter that is enough. Stronger orderings, `Acquire` and `Release`, say: "whoever sees this value also sees everything that was written before it". You find them in the heap and in the USB driver ([chapter 15b](15b-usb-controller.md#rust-note-four-numbers-that-two-sides-share)).
 
 Could the counter be a plain `static mut`, then, on a machine with one core? No. If an interrupt handler and the main program use the same variable without atomics, and one of them writes, the language calls this a data race, and that is undefined behaviour. The compiler could keep the variable in a register and never look again. The documentation of [`compiler_fence`](https://doc.rust-lang.org/core/sync/atomic/fn.compiler_fence.html) treats handlers on one core explicitly as such a case.
 

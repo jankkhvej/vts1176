@@ -91,9 +91,9 @@ cargo check --locked -p vts-board
 error: usage of an `unsafe` block
 ...
 note: the lint level is defined here
-   --> crates/vts-board/src/lib.rs:13:11
+   --> crates/vts-board/src/lib.rs:14:11
     |
- 13 | #![forbid(unsafe_code)]
+ 14 | #![forbid(unsafe_code)]
     |           ^^^^^^^^^^^
 ...
 ```

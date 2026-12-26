@@ -22,7 +22,7 @@ usb: root port device 1, 0409:55aa, full speed: hub with 7 ports
 ...
 network: address 10.0.2.15/24 from DHCP, router 10.0.2.2
 network: DNS 10.0.2.3
-network: example.com is at 104.20.23.154 172.66.147.243
+network: example.com is at 172.66.147.243 104.20.23.154
 usb: hub 1 port 1 device 2, 0525:a4a2, full speed: network adapter
 network: link 100 Mbit/s full duplex
 network: address fe80::5054:ff:fe12:3456/64
@@ -44,11 +44,12 @@ tcpdump -nr ../work/net.pcap
 ... IP 10.0.2.2.67 > 255.255.255.255.68: BOOTP/DHCP, Reply, length 548
 ... ARP, Request who-has 10.0.2.3 (ff:ff:ff:ff:ff:ff) tell 10.0.2.15, length 46
 ... ARP, Reply 10.0.2.3 is-at 52:55:0a:00:02:03, length 50
-... IP 10.0.2.15.35755 > 10.0.2.3.53: 14665+ A? example.com. (29)
-... IP 10.0.2.3.53 > 10.0.2.15.35755: 14665 2/0/0 A 104.20.23.154, A 172.66.147.243 (61)
+... IP 10.0.2.15.44421 > 10.0.2.3.53: 14928+ A? example.com. (29)
+... IP 10.0.2.3.53 > 10.0.2.15.44421: 14928 2/0/0 A 172.66.147.243, A 104.20.23.154 (61)
 ... IP6 :: > ff02::16: HBH ICMP6, multicast listener report v2, 1 group record(s), length 28
 ... IP6 :: > ff02::1:ff12:3456: ICMP6, neighbor solicitation, who has fe80::5054:ff:fe12:3456, length 32
 ... IP6 fe80::5054:ff:fe12:3456 > ff02::2: ICMP6, router solicitation, length 16
+...
 ```
 
 The time at the beginning of each line was left out. Find: the four steps of DHCP, the question for a hardware address before the first real packet, and the name lookup. Then find the terminal asking whether somebody else already has its IPv6 address.
@@ -60,10 +61,10 @@ cargo run -q -p vts-tools -- test --log ssh-session
 ```
 
 ```text
-ok   ssh-session           10.4 s  SSH session with sshd
+ok   ssh-session           10.3 s  SSH session with sshd
 ...
   ssh: test key in use
-  ssh: host key SHA256:HKeYqDLId5f7xkXosQL/Q0RJuZaI1vvKhh2JxrPVcE4
+  ssh: host key SHA256:+GMdwskiOU+A18iXOzeK9Zflg0exQBPDE0PC3nK1JMw
   ssh: host key not saved
   ssh: logged in
   ssh: session open
@@ -82,20 +83,20 @@ cargo run -q -p vts-tools -- test --log known-hosts
 ```
 
 ```text
-ok   known-hosts           36.2 s  host key kept on the SD card, with sshd
+ok   known-hosts           33.2 s  host key kept on the SD card, with sshd
 ...
-  ssh: host key SHA256:tHiNwO8NTRj56ucUmy8fI4fXC+SU4NTMC9DioFYMoOQ
+  ssh: host key SHA256:gc4prHoJoN+MA6XO7Gn+48miJWdjJkXC/6yyta74NRE
   ssh: host key saved
   ssh: logged in
 ...
-  ssh: host key SHA256:tHiNwO8NTRj56ucUmy8fI4fXC+SU4NTMC9DioFYMoOQ
+  ssh: host key SHA256:gc4prHoJoN+MA6XO7Gn+48miJWdjJkXC/6yyta74NRE
   ssh: host key known
   ssh: logged in
 ...
-  ssh: host key SHA256:p3h0R4jk7MW69p3ibtUu2Uc7d0U2iTLUN89EY+Jx7w4
+  ssh: host key SHA256:sGVwo8N0SooLl5SNGvIo97C99Oxzo15dtqZkPFPjRho
   ssh: the host key is not the right one
   setup: the host's key is forgotten
-  ssh: host key SHA256:p3h0R4jk7MW69p3ibtUu2Uc7d0U2iTLUN89EY+Jx7w4
+  ssh: host key SHA256:sGVwo8N0SooLl5SNGvIo97C99Oxzo15dtqZkPFPjRho
   ssh: host key saved
   ssh: logged in
 ...
@@ -135,9 +136,9 @@ ok   much-work             15.4 s  output that is much work
 ...
   ssh: session open
 ...
-  network: link 100 Mbit/s full duplex; received 9111 frames, 13442498 bytes, 0 bad; ...
+  network: link 100 Mbit/s full duplex; received 10355 frames, 15279836 bytes, 0 bad; ...
 ...
-  network: link 100 Mbit/s full duplex; received 18460 frames, 27312240 bytes, 0 bad; ...
+  network: link 100 Mbit/s full duplex; received 21857 frames, 32355408 bytes, 0 bad; ...
   ssh: shell ended, status 0
   ssh: session closed
 ```
@@ -241,7 +242,7 @@ Put the check back with `git restore crates/vts-xarxa/src`, and the new test pas
 
 ## What to notice
 
-- In step 5 the host sent more than 27 MB, and Ctrl+C still arrived. The [way to the host is not the way from it](../22b-ssh-login-and-shell.md#who-may-send-how-much).
+- In step 5 the host sent more than 32 MB, and Ctrl+C still arrived. The [way to the host is not the way from it](../22b-ssh-login-and-shell.md#who-may-send-how-much).
 - In step 6 the signature was not even looked at. With another first byte the packet is a different message, and reading it as such ends with bytes left over.
 - In step 8 each kind of question got only 2 to 4 answers in place of 10. With one common limit, a flood of pings would also silence the answers that the network needs in order to find the terminal.
 - Step 9 is what "take a safeguard away" is good for. The code was right all the time. The tests could not have told you.

@@ -310,7 +310,7 @@ A third test, [`frame-starts`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/
 ### What QEMU does not have
 
 - The network chip of the board, the LAN9512. The tests use another USB network adapter, which QEMU offers. So the code for the real chip is tested only with a simulation of our own, and on the board.
-- The watchdog's time. QEMU resets the machine as soon as the watchdog is armed, says a comment in [`crates/vts-tools/src/qemu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/qemu.rs#L7-L8), so all tests switch it off.
+- A watchdog that can be relied on. QEMU 11.1 resets the machine as soon as the watchdog is armed, says a comment in [`crates/vts-tools/src/qemu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/qemu.rs#L7-L8), so all tests switch it off. Version 11.2.0 waits about 2 seconds, as [lab 7](labs/07-faults-on-purpose.md) shows.
 - The board's caches. The kernel's log shows that the emulated processor even reports other sizes, 64 KiB and 4 KiB in place of 16 KiB each. Do not take a run in QEMU as evidence that a barrier or a cache operation is right. [Chapter 7](07-memory-and-caches.md) shows why they matter on the board.
 
 ## Level 6: the board

@@ -160,10 +160,10 @@ The main loop collects the events in its first phase. The heart of [`Input::keys
 
 For each event, four questions are asked in this order. The last lines of the listing send what the autorepeat has due, if `repeats` allows it.
 
-1. **Did this key only wake the screen?** After some time without a key and without output from the host, the screen goes dark. The key that wakes it is not sent. Think of Ctrl+C: Ctrl already wakes the screen, and the C would interrupt a program that you had not even seen. So [all presses are swallowed](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/idle.rs#L49-L64) until the waking key is up again. Releases always pass, so that the next station knows what is held.
+1. **Did this key only wake the screen?** After some time without a key, without the mouse and without output from the host, the screen goes dark. The key that wakes it is not sent. Think of Ctrl+C: Ctrl already wakes the screen, and the C would interrupt a program that you had not even seen. So [all presses are swallowed](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/idle.rs#L49-L64) until the waking key is up again. Releases always pass, so that the next station knows what is held.
 2. **Does it start or end a repetition?** See below.
 3. **Which bytes?** The encoder decides. An empty result means "nothing for the host".
-4. **Is it a key for the terminal itself?** Print Screen, the setup key, opens the menu of the terminal. What you type after it stays in the queue and goes to the menu. The terminal keeps a few more keys for itself, such as Ctrl+Shift+Space, Shift+Insert and Shift+Page Up, which [chapter 14b](14b-selecting-and-looking-back.md) explains.
+4. **Is it a key for the terminal itself?** Print Screen, the setup key, opens the menu of the terminal. What you type after it stays in the queue and goes to the menu. Two more keys are caught here in the same way, in lines left out of the listing: Ctrl+Shift+Space for copying and Shift+Insert for pasting. Others, such as Shift+Page Up, go on as bytes, and a later station keeps them ([chapter 14b](14b-selecting-and-looking-back.md)).
 
 There are at most 16 events for each frame. More wait for the next one.
 
@@ -383,7 +383,7 @@ Repetitions of a held key could fill this buffer by themselves. Then a new key w
     }
 ```
 
-While typed bytes wait, a due repetition for the host is skipped. It is not saved for later. The main loop [makes the choice](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L652-L660): in the setup menu, a held key repeats as always, and while you look back or copy, it waits until the picture is complete. What the network has already taken still reaches the host before a later Ctrl+C. The desktop program for development follows the same idea and sends [no repetitions as long as earlier bytes are waiting](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-desktop/src/main.rs#L280-L289).
+While typed bytes wait, a due repetition for the host is skipped. It is not saved for later. The main loop [makes the choice](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L652-L660): in the setup menu, a held key repeats as always, and while you look back or copy, repetitions are skipped as long as the last picture is not complete. What the network has already taken still reaches the host before a later Ctrl+C. The desktop program for development follows the same idea and sends [no repetitions as long as earlier bytes are waiting](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-desktop/src/main.rs#L280-L289).
 
 ## Where keys come from: the trait `Keyboard`
 

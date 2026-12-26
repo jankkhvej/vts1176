@@ -257,7 +257,8 @@ extern "C" fn irq_handler() {
             usb::on_interrupt();
         } else {
             disable(irq);
-    // ...
+            // ...
+        }
     }
     // From the last source back to that work.
     cpu::dmb();
@@ -266,7 +267,7 @@ extern "C" fn irq_handler() {
 
 What to notice:
 
-- **Barriers.** The interrupted program may have been in the middle of work with another device. `pending` begins and ends with a barrier, so one stands before the first access here and one between each source and the next. The `dmb` at the end leads from the last source back to that work ([chapter 7](07-memory-and-caches.md#where-the-barriers-stand)).
+- **Barriers.** The interrupted program may have been in the middle of work with another device. `pending` begins and ends with a barrier, so one stands before the first access here and one between each source and the next. The `dmb` at the end leads from the last source back to that work. The datasheet asks for the same: a handler that reads from a device should start with a barrier, and one that writes to a device should end with one (BCM2835 ARM Peripherals, 1.3; [chapter 7](07-memory-and-caches.md#where-the-barriers-stand)).
 - **The loop has a limit.** Several sources can be pending, so the handler looks again after each. But a faulty device could keep signalling for ever. After 16 rounds the handler returns, so no loop inside it is endless. This does not help against a signal that never stops: the processor takes the next interrupt at once, and in the end the watchdog restarts the board ([chapter 9](09-faults-and-watchdog.md)).
 - **Unknown sources are switched off.** If nobody can acknowledge a signal, it would come again at once, without end. This is called an *interrupt storm*. The handler disables the source at the controller. The lines left out here count it and remember the first one for the log.
 - **`load` and then `store`** would be wrong on a machine with several cores: two of them could read the same old value. Here there is one core, and a handler is not interrupted by another. The `AtomicU32` is still needed. Safe Rust allows a change to a static only through a type that is made for sharing ([chapter 5](05-rust-without-a-system.md#a-counter-and-an-interrupt)).

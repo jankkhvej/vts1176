@@ -7,9 +7,11 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 | Term | Meaning | Chapter |
 | --- | --- | --- |
 | abort | A way to end after a panic in which nothing is cleaned up: no `drop` runs. The board's target always uses it. | [5](../05-rust-without-a-system.md) |
+| acceleration | More pixels for each step of the mouse when the hand is fast. | [17b](../17b-mouse.md) |
 | acknowledge | Tell a device that its signal has been seen, so that it stops signalling. | [8](../08-interrupts-and-time.md) |
 | acknowledgement (ACK) | "I have everything up to here." | [20b](../20b-tcp.md) |
 | ACK (USB) | "Received." | [15](../15-usb.md) |
+| `Acquire`, `Release` | Two orderings of atomic operations. A load with `Acquire` that sees a value stored with `Release` also sees everything that was written before that store. | [15b](../15b-usb-controller.md) |
 | address | The number of a byte in memory, or of a register of a device. | [3](../03-the-machine.md) |
 | address line | One wire of the memory address. If it is broken, two addresses lead to the same cell. | [10](../10-heap.md) |
 | address space | The set of all addresses that a processor can use. | [3](../03-the-machine.md) |
@@ -39,14 +41,16 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 | banked register | A register whose one name means a different place in each processor mode, such as `sp`. | [6](../06-power-on.md) |
 | banner | A text that a host sends before the login. | [23](../23-session.md) |
 | barrier | An instruction that keeps memory accesses in order (`dmb`) or waits until they are complete (`dsb`). | [7](../07-memory-and-caches.md) |
+| base64 | A way to write any bytes with 64 harmless characters: three bytes become four characters. | [14b](../14b-selecting-and-looking-back.md) |
 | bcrypt | A calculation that is slow on purpose, to make guessing a passphrase expensive. | [24](../24-settings-and-menu.md) |
 | BDF | Glyph Bitmap Distribution Format, a text format for bitmap fonts. | [12b](../12b-fonts.md) |
 | bit | The smallest piece of information: 0 or 1. | [3](../03-the-machine.md) |
 | bitmap font | A font in which each glyph is a grid of bits, drawn for one size. | [12b](../12b-fonts.md) |
-| boot protocol | The fixed report of 8 bytes that every boot keyboard can send. | [17](../17-keyboard.md) |
+| boot protocol | A report format with a fixed layout that keyboards and mice of the boot kind can send: 8 bytes for a keyboard, 3 or more for a mouse. | [17](../17-keyboard.md), [17b](../17b-mouse.md) |
 | borrow | A temporary loan of a value: shared for reading, or exclusive for writing. | [4](../04-rust-to-read.md) |
 | borrow checker | The part of the compiler that checks that no loan outlives its owner and that a writer is alone. | [4](../04-rust-to-read.md) |
 | bound | A condition on a type parameter, such as `T: Copy`. | [4b](../04b-rust-for-many-types.md) |
+| bracketed paste | A mode (2004) that a program on the host switches on. Pasted text then comes between two marks, so that the program can tell it from typing. | [14b](../14b-selecting-and-looking-back.md) |
 | `.bss` | The statics that begin as zero. They have addresses but take no room in the image; the start code writes the zeros. | [6](../06-power-on.md) |
 | budget | The time after which a phase has to stop by itself. | [11](../11-main-loop.md) |
 | build script | `build.rs`, a program that Cargo runs on the building computer before it compiles the crate. | [12b](../12b-fonts.md) |
@@ -68,11 +72,13 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 | channel (SSH) | One of possibly several streams in an SSH connection. Here there is one, for the shell. | [22b](../22b-ssh-login-and-shell.md) |
 | channel (USB) | A part of the host controller that carries out one transfer by itself. | [15](../15-usb.md) |
 | clean | Write the changed cache lines to memory. Needed before a device reads. | [7](../07-memory-and-caches.md) |
+| clipboard | The one text that the terminal keeps for pasting. The mouse, copy mode and the host can fill it, and the host cannot read it. | [14b](../14b-selecting-and-looking-back.md) |
 | clock | The signal that sets the pace of a processor or device. | [3](../03-the-machine.md) |
 | closure | A function without a name that can use the variables around it. | [4b](../04b-rust-for-many-types.md) |
 | cluster | A group of neighbouring blocks, the unit in which FAT32 gives out space. | [18](../18-sd-and-fat.md) |
 | coalescing | Several missed or waiting events become one. | [11](../11-main-loop.md) |
 | coherent frame | A picture that shows one single state of the terminal, because the parser waits until it is drawn. | [14](../14-renderer.md) |
+| collection (in a report descriptor) | A group of items that belong together. | [17b](../17b-mouse.md) |
 | command (SD card) | A number and an argument sent to the card, written CMD17 for number 17. ACMD means a command after CMD55. | [18](../18-sd-and-fat.md) |
 | compare register | A register of a timer. When the counter equals its value, the timer signals. | [8](../08-interrupts-and-time.md) |
 | compositor | The program on a desktop that puts the windows of all programs together into one picture. | [12](../12-framebuffer.md) |
@@ -83,6 +89,7 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 | control transfer | A transfer for questions and orders, with the stages SETUP, DATA and STATUS. | [15](../15-usb.md) |
 | cooperative scheduling | Each part returns by itself so that the others get their turn. | [11](../11-main-loop.md) |
 | coprocessor | A part of the processor addressed with special instructions, such as the floating-point unit or the system control registers (number 15). | [6](../06-power-on.md) |
+| copy mode | A state in which the keys move a cursor of the terminal's own and select text. None of them goes to the host. | [14b](../14b-selecting-and-looking-back.md) |
 | copy on write (files) | New contents go to a new place, and then a pointer is changed. | [18b](../18b-saving-safely.md) |
 | copy on write (memory) | Sharing data until somebody wants to change it, and copying it only then. | [13](../13-escape-sequences-and-grid.md) |
 | `core` | The part of the standard library that needs neither an operating system nor a heap. | [5](../05-rust-without-a-system.md) |
@@ -130,6 +137,7 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 | enumeration | Finding a new device, giving it an address and learning what it is. | [16](../16-usb-host-driver.md) |
 | escape sequence | A command within the text a host sends. It begins with the byte `1B` (ESC). | [13](../13-escape-sequences-and-grid.md) |
 | exchange hash | The hash of everything that was said in the key exchange. The host signs it. | [22](../22-ssh.md) |
+| exclusive monitor | The mark that the instruction `ldrex` leaves and that `strex` needs in order to store. | [5](../05-rust-without-a-system.md), [8](../08-interrupts-and-time.md) |
 | exclusive or (XOR) | Combines two bits to 1 if they differ. Applied twice with the same value, it cancels out. | [21](../21-cryptography.md) |
 | exclusive reference | `&mut T`: the only way to the value while it exists; allows changes. | [4](../04-rust-to-read.md) |
 | execute never (XN) | A label that forbids the processor to run code from a place. | [7](../07-memory-and-caches.md) |
@@ -154,7 +162,7 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 | fragmentation | Free memory in many small gaps, none of them large enough. | [10](../10-heap.md) |
 | framebuffer | Memory that holds the picture, one number for each pixel. The GPU reads it all the time to make the HDMI signal. | [12](../12-framebuffer.md) |
 | frame (Ethernet) | The unit on the network cable: a header of 14 bytes and up to 1,500 bytes of content. | [20](../20-ethernet-to-tcp.md) |
-| frame (of the main loop) | One round of the main loop, here 16 ms. Not to be confused with a stack frame or a network frame. | [11](../11-main-loop.md) |
+| frame (of the main loop) | One round of the main loop. The next one is due 16 ms after this one began. Not to be confused with a stack frame or a network frame. | [11](../11-main-loop.md) |
 | frame (USB), microframe | Sections of time on the bus: 1 ms, and 125 µs at high speed. | [15b](../15b-usb-controller.md) |
 | future | A value that will have a result at some time. In Rust it advances only while somebody polls it. | [19](../19-async-without-a-runtime.md) |
 | fuzzer | A tool that feeds a program with pseudo-random input to find failures. | [25](../25-testing.md) |
@@ -164,12 +172,13 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 | Term | Meaning | Chapter |
 | --- | --- | --- |
 | generic | Code with a type or number as a parameter. | [4b](../04b-rust-for-many-types.md) |
+| global item | An item of a report descriptor whose value holds until another item changes it, for example the size of a field. | [17b](../17b-mouse.md) |
 | glyph | The picture of one character in a font. | [12b](../12b-fonts.md) |
 | glyph cache | A small table of masks of the letters drawn last. | [14](../14-renderer.md) |
 | GPIO | General-purpose input/output: 54 wires of the chip that a program can switch or read. Their numbers, 0 to 53, are not the pin numbers of the connector on the board. | [3](../03-the-machine.md) |
 | grid | The table of cells that says what is on the screen. | [13](../13-escape-sequences-and-grid.md) |
 | guard | Address space below a stack that is not mapped, so that an overflow is a fault. | [9](../09-faults-and-watchdog.md) |
-| guard (in a match) | A condition after a pattern: `Some(n) if n > 0`. | [4](../04-rust-to-read.md) |
+| guard (in a match) | A condition behind `if` in an arm: `Some(n) if n > 0`. The arm is taken only if the pattern fits and the condition is true. | [4](../04-rust-to-read.md), [14b](../14b-selecting-and-looking-back.md) |
 | guard (value) | A value whose existence means that something holds, and whose `drop` ends it. | [5](../05-rust-without-a-system.md) |
 | GUI key | The key with the Windows or Command symbol. | [17](../17-keyboard.md) |
 
@@ -185,7 +194,9 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 | header | A few bytes that a layer puts in front of the content, with addresses and lengths. | [20](../20-ethernet-to-tcp.md) |
 | headroom | Free space in front of the content of a buffer, so that headers can be added without moving the content. | [20](../20-ethernet-to-tcp.md) |
 | heap | The region from which a program gets pieces of memory of any size, for as long as it needs them. | [3](../03-the-machine.md), [10](../10-heap.md) |
+| `.hex` format | GNU Unifont's text format for bitmap fonts: one line for each glyph. | [12b](../12b-fonts.md) |
 | hexadecimal | A spelling of numbers with 16 digits, 0 to 9 and a to f. Each digit shows four bits. | [3](../03-the-machine.md) |
+| HID | Human interface device: the class of USB devices to which keyboards and mice belong. | [16](../16-usb-host-driver.md), [17](../17-keyboard.md), [17b](../17b-mouse.md) |
 | hop limit | A number in an IPv6 packet that each router lowers by 1. A value of 255 proves that no router was on the way. | [20](../20-ethernet-to-tcp.md) |
 | host controller | The hardware that creates and receives USB packets for the processor. Here a DWC2. | [15](../15-usb.md) |
 | host, device | The computer that starts every exchange on a USB bus, and everything that answers. | [15](../15-usb.md) |
@@ -208,6 +219,7 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 | interrupt transfer | Regular polling of an endpoint by the host. It has nothing to do with interrupts of the processor. | [15](../15-usb.md) |
 | invalidate | Throw cache lines away, so that the next read comes from memory. Needed after a device has written. | [7](../07-memory-and-caches.md) |
 | IP address | The address of a computer on the Internet: 4 bytes in IPv4, 16 in IPv6. | [20](../20-ethernet-to-tcp.md) |
+| item | The smallest part of a report descriptor: a prefix byte with type, tag and length, then 0, 1, 2 or 4 bytes of data. | [17b](../17b-mouse.md) |
 | iterator | A value that gives one element after the other on request. | [4b](../04b-rust-for-many-types.md) |
 
 ## K
@@ -225,6 +237,7 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 
 | Term | Meaning | Chapter |
 | --- | --- | --- |
+| layer | Something of the terminal's own that replaces cells of the screen while they are read. The grid is not changed. | [14b](../14b-selecting-and-looking-back.md) |
 | leak | Memory that is never given back. In Rust this is safe, but it is lost. | [10](../10-heap.md) |
 | let chain | A condition in Rust that combines tests and patterns with `&&`. | [8](../08-interrupts-and-time.md) |
 | level, AltGr | One of the four characters of a key; the right Alt key that selects the third and fourth. | [17](../17-keyboard.md) |
@@ -237,6 +250,7 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 | lint | A check of the compiler or of Clippy for suspicious code that is not an error in the language. | [4b](../04b-rust-for-many-types.md), [25](../25-testing.md) |
 | little-endian | The byte order in which the smallest part of a number comes first in memory. | [3](../03-the-machine.md) |
 | locale | Language and region, such as `en_GB`. | [24](../24-settings-and-menu.md) |
+| local item | An item of a report descriptor that describes only the next main item, for example a usage. | [17b](../17b-mouse.md) |
 | lost cluster | A cluster that is marked as used and belongs to no file. It only takes up room. | [18b](../18b-saving-safely.md) |
 
 ## M
@@ -247,6 +261,7 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 | macro | Something written with `!` that is replaced by other code while compiling. | [4b](../04b-rust-for-many-types.md) |
 | magic number | A fixed number that shows that data have the expected format. | [9](../09-faults-and-watchdog.md) |
 | mailbox | The registers through which the ARM core and the graphics processor's firmware exchange messages. | [7](../07-memory-and-caches.md) |
+| main item | An item of a report descriptor that does something with the values collected so far. *Input* appends fields to the report. | [17b](../17b-mouse.md) |
 | mask | A number whose 1 bits mark the bits that matter. | [3](../03-the-machine.md), [14](../14-renderer.md) |
 | masked interrupt | An interrupt that the processor holds back. It stays pending until the mask is lifted. | [8](../08-interrupts-and-time.md) |
 | match guard | A condition after a pattern: `Some(x) if x == y`. | [22](../22-ssh.md) |
@@ -256,6 +271,7 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 | Miri | An interpreter of the Rust project that reports wrong use of memory in unsafe code. | [25](../25-testing.md) |
 | module | A named part of a crate, usually a file, with its own private items. | [4b](../04b-rust-for-many-types.md) |
 | monomorphisation | Making a separate version of generic code for each type that is used. | [4b](../04b-rust-for-many-types.md) |
+| mouse report | A control sequence with which the terminal tells a program on the host of a click, of movement or of the wheel. | [17b](../17b-mouse.md) |
 | move | Handing a value to a new owner. The old name can no longer be used. | [4](../04-rust-to-read.md) |
 
 ## N
@@ -271,6 +287,7 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 | nightly | The version of the Rust compiler that is made each day and has unfinished options. The project uses that of one fixed day. | [26](../26-build-and-release.md) |
 | `no_std` | An attribute: use `core` in place of the full standard library. | [5](../05-rust-without-a-system.md) |
 | nonce | A number that may be used only once with the same key. | [21](../21-cryptography.md) |
+| notch | The smallest step of a mouse wheel that you can feel. | [17b](../17b-mouse.md) |
 | normal memory, device memory | Two labels in the page table. For normal memory accesses may be cached, merged and reordered; for device memory each access happens once and in order. | [7](../07-memory-and-caches.md) |
 | NYET | "Not yet": the translator has no answer so far. | [16](../16-usb-host-driver.md) |
 
@@ -278,7 +295,9 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 
 | Term | Meaning | Chapter |
 | --- | --- | --- |
-| OSC | Operating system command: `ESC ]`, a command that carries text, such as a title or a colour definition. | [13](../13-escape-sequences-and-grid.md) |
+| offset (of the view) | How many lines the shown text is above the end of the host's text. | [14b](../14b-selecting-and-looking-back.md) |
+| OSC | Operating system command: `ESC ]`, a command that carries text, such as a title, a colour definition or text for the clipboard. | [13](../13-escape-sequences-and-grid.md), [14b](../14b-selecting-and-looking-back.md) |
+| OSC 52 | The command with which a program on the host puts a text into the clipboard, written in base64. | [14b](../14b-selecting-and-looking-back.md) |
 | overrun | A phase that ended more than 1 ms after its budget. The loop counts them. | [11](../11-main-loop.md) |
 | owner | The variable, field or element that holds a value and at whose end the value ends. | [4](../04-rust-to-read.md) |
 
@@ -305,12 +324,14 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 | physical size, virtual size | The part of the framebuffer that the display shows, and the whole buffer. | [12](../12-framebuffer.md) |
 | `Pin` | A wrapper around a pointer which promises that the value behind it will not be moved any more. | [19](../19-async-without-a-runtime.md) |
 | pitch | The distance in bytes from the start of one row of pixels to the start of the next. It can be more than the width of a row. | [12](../12-framebuffer.md) |
-| pointer | A variable whose value is an address. | [3](../03-the-machine.md) |
+| pointer (in memory) | A variable whose value is an address. | [3](../03-the-machine.md) |
+| pointer (of the mouse) | The place at which the mouse points. The terminal keeps it in pixels and shows it as one cell in inverse video. | [17b](../17b-mouse.md) |
 | poll | To ask something to go on as far as it can without waiting, and to say how far it got. | [18](../18-sd-and-fat.md), [19](../19-async-without-a-runtime.md) |
 | polling | Asking a device again and again until something has happened. | [3](../03-the-machine.md) |
 | `Poll::Pending`, `Poll::Ready` | The two answers of a future: not finished, or finished with this result. | [19](../19-async-without-a-runtime.md) |
 | port | A 2-byte number that stands for one program or connection in a computer. | [20](../20-ethernet-to-tcp.md) |
 | preemption | An operating system interrupts a program to let another one run. This kernel does not do that. | [11](../11-main-loop.md) |
+| private mode | A setting of the terminal that a program on the host switches on with `ESC [ ? number h` and off with `l`. | [17b](../17b-mouse.md) |
 | procedural macro | Code of a crate that runs on the developer's computer during the build. | [26](../26-build-and-release.md) |
 | processor mode | A state of the ARM processor with its own rights and some registers of its own, such as supervisor, IRQ or abort mode. | [6](../06-power-on.md) |
 | program counter | The processor register `pc` with the address of the instructions being carried out. | [3](../03-the-machine.md) |
@@ -327,13 +348,18 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 | read, modify, write | Changing one field of a register: read all, change the field, write all back. | [3](../03-the-machine.md) |
 | `RefCell` | A cell that checks the borrowing rules while the program runs, and panics if they are broken. | [19](../19-async-without-a-runtime.md) |
 | register (of the processor) | One of the few storage places inside the processor. It has a name and no address. | [3](../03-the-machine.md) |
-| report | The bytes in which a keyboard says which keys are down. | [17](../17-keyboard.md) |
+| relative, absolute | A relative value says how far something has moved, an absolute one where it is. Mice send relative values, tablets as a rule absolute ones. | [17b](../17b-mouse.md) |
+| report | The bytes in which a keyboard says which keys are down, or a mouse what has happened since the last time. | [17](../17-keyboard.md), [17b](../17b-mouse.md) |
+| report descriptor | A device's own description of its HID reports: which bits are buttons, movement or a wheel. A list of items that is read from the beginning to the end. | [16](../16-usb-host-driver.md), [17b](../17b-mouse.md) |
+| report number | The first byte of a HID report, if a device has more than one kind of report. The standard calls it "report ID". | [17b](../17b-mouse.md) |
+| report protocol | The mode of a HID device in which it sends the reports of its report descriptor, and not those of the boot protocol. | [17b](../17b-mouse.md) |
 | reproducible build | The same source always gives the same file, byte by byte. | [26](../26-build-and-release.md) |
 | reset note | 28 bytes in RAM that say what the kernel was doing. They survive a restart and are read by the next boot. | [9](../09-faults-and-watchdog.md) |
 | reset (RST) | A TCP packet that ends a connection at once. | [20b](../20b-tcp.md) |
 | reset (USB) | A signal that puts a device into its first state, in which it answers at address 0. | [16](../16-usb-host-driver.md) |
 | RGB565 | A pixel format of 16 bits: 5 for red, 6 for green, 5 for blue. | [12](../12-framebuffer.md) |
 | ring | An array whose start can lie at any place and which continues at the beginning after its end. | [13](../13-escape-sequences-and-grid.md) |
+| role (of a USB device) | What the driver does with a device: it is a hub, a keyboard, a mouse, both of these, a network adapter, or unused. | [16](../16-usb-host-driver.md) |
 | root port | The port at the host controller itself. | [16](../16-usb-host-driver.md) |
 | runtime, executor | The part of a program that polls futures. Here it is a few lines of our own. | [19](../19-async-without-a-runtime.md) |
 
@@ -345,17 +371,20 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 | salt | Random bytes that are mixed in, so that work done in advance is of no use. | [23b](../23b-passwords-and-key-files.md) |
 | sans-IO | A style in which protocol code takes and gives bytes but never touches the network itself. | [16b](../16b-ethernet-over-usb.md), [22](../22-ssh.md) |
 | scope | The part of the program in which a name is valid, usually to the end of the block. | [4](../04-rust-to-read.md) |
+| scrollback | The lines that have left the screen at the top and are kept, 1,000 at most. | [14b](../14b-selecting-and-looking-back.md) |
 | SDSC, SDHC, SDXC | Classes of SD cards by capacity. SDSC cards are addressed by byte, the others by block. | [18](../18-sd-and-fat.md) |
 | section (of a page table) | An entry that covers a whole MiB at once. | [7](../07-memory-and-caches.md) |
 | section (of a program) | A group of similar content in a program: `.text` (code), `.rodata` (constants), `.data`, `.bss`. | [6](../06-power-on.md) |
 | seed file | 32 secret bytes on the SD card, one of the sources of the random numbers. | [21b](../21b-secrets-and-randomness.md) |
 | seed (of a test) | The number from which a generator of random input starts, so that a run can be repeated. | [25](../25-testing.md) |
 | segment | The unit of TCP. | [20](../20-ethernet-to-tcp.md) |
+| selection | A marked piece of text. The engine remembers its two ends as places in the grid. | [14b](../14b-selecting-and-looking-back.md) |
 | `Send` | A label for types whose values may be handed to another thread. | [5](../05-rust-without-a-system.md) |
 | sequence number (SSH) | The number of a packet. Both sides count it, and nobody sends it. | [22](../22-ssh.md) |
 | sequence number (TCP) | The number of a byte in the stream. | [20b](../20b-tcp.md) |
 | session id | The exchange hash of the first key exchange. It names the connection. | [22](../22-ssh.md) |
 | SGR | Select graphic rendition: the command `ESC [ ... m`, which sets colours and styles for the text that follows. | [13](../13-escape-sequences-and-grid.md) |
+| SGR encoding | The form of mouse reports with decimal numbers (mode 1006): `ESC [ < button ; column ; row`, then `M` or `m`. | [17b](../17b-mouse.md) |
 | shadow | The renderer's copy of the cells as it last drew them. | [14](../14-renderer.md) |
 | shadowing | Using a name again for a new variable, which hides the old one. | [4](../04-rust-to-read.md) |
 | shared reference | `&T`: one of any number of loans for reading. | [4](../04-rust-to-read.md) |
@@ -384,7 +413,7 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 | stub (crate) | A crate with name and version and no contents, in place of one that no build uses. | [26](../26-build-and-release.md) |
 | superloop | One endless loop that calls all parts of a program one after another. | [11](../11-main-loop.md) |
 | `Sync` | A label for types that several threads may use through shared references. | [5](../05-rust-without-a-system.md) |
-| synchronised output | Mode 2026: the host marks the start and the end of a change that is to be shown as a whole. | [14](../14-renderer.md) |
+| synchronised output | Mode 2026: the host marks the start and the end of a change that is to be shown as a whole. The picture waits 47 ms at a time, and at most 1 s for the end. | [14](../14-renderer.md) |
 
 ## T
 
@@ -420,7 +449,8 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 | uninhabited type | A type without any possible value, such as an enum without variants. | [11](../11-main-loop.md) |
 | `unsafe` | Marks code whose correctness a person has to prove, since the compiler cannot. | [5](../05-rust-without-a-system.md) |
 | `UnsafeCell` | The basic type for interior mutability. | [5](../05-rust-without-a-system.md) |
-| usage | The number of a key position in the HID Usage Tables. | [17](../17-keyboard.md) |
+| usage | The number that says what a value in a HID report means; for a keyboard, the position of a key. From the HID Usage Tables. | [17](../17-keyboard.md), [17b](../17b-mouse.md) |
+| usage page | The topic to which a usage belongs, for example 1 for the "generic desktop" and 9 for buttons. | [17b](../17b-mouse.md) |
 
 ## V
 
@@ -428,6 +458,7 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 | --- | --- | --- |
 | vector table | A row of instructions at a fixed place; the processor jumps to one of them for each kind of interrupt or fault. | [8](../08-interrupts-and-time.md) |
 | vendoring | Keeping the source of other people's crates in one's own repository. | [26](../26-build-and-release.md) |
+| view | The part of the terminal that lets you look back and copy. Each key of a session passes it first. | [14b](../14b-selecting-and-looking-back.md) |
 | virtual address, physical address | The address that a program uses, and the one that goes to the memory bus. In this kernel they are equal. | [7](../07-memory-and-caches.md) |
 | volatile access | A read or write that the compiler must perform, in the written order among volatile accesses. | [5](../05-rust-without-a-system.md) |
 | volume | An area of a card with one file system. | [18](../18-sd-and-fat.md) |

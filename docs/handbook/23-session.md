@@ -261,7 +261,7 @@ Once the shell is open, the whole screen belongs to the host. That is the purpos
 
 From now on what is typed goes to the host, apart from the keys that the terminal keeps for itself, such as Print Screen and those for [looking back and copying](14b-selecting-and-looking-back.md). The buffer for it holds 1,024 bytes. That is enough for a person, but the terminal itself also "types": a program on the host can ask "where is the cursor?", and the answer goes the same way as the keys. A hostile program could ask a thousand times and never read. Then the buffer would be full of answers, and there would be no room for your Ctrl+C.
 
-Therefore [`room_for_answers`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L432-L439) leaves 256 bytes for keys alone. This helps against answers, not against everything: if the host takes nothing for long enough, the keys themselves fill the buffer. A key that does not fit is dropped completely and counted. Half an arrow key would be worse than none.
+Therefore [`room_for_answers`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L432-L439) keeps 256 bytes that answers cannot take. This helps against answers, not against everything: if the host takes nothing for long enough, the keys themselves fill the buffer. A key that does not fit is dropped completely and counted. Half an arrow key would be worse than none.
 
 Held keys follow a stricter rule. A repeat is taken only while no bytes wait in the buffer ([`takes_repeats`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L441-L445)). Otherwise repeats would fill the room for fresh keys, and they would run on the host before your Ctrl+C.
 

@@ -202,7 +202,7 @@ The keyboard phase lets USB do what is due, turns key events into bytes, deals w
 ```rust
         if in_menu {
             self.typed.give(|key| self.setup.typed(key));
-        // ...
+            // ...
         } else if self.session {
             if !self.input.is_session_open() {
                 self.view.drop_question();
@@ -338,7 +338,6 @@ Then comes the inner loop:
 
 "Sleep" is not only sleep. Whenever a USB transfer ends, the processor wakes, serves USB and the network, and sleeps again. A packet therefore does not wait for the next frame. If a file is being saved, the loop does not sleep at all, but works on it in pieces of about 100 µs. (The clock is asked between two steps, so a long step can go beyond that.) The card gives no interrupt here, so there would be nothing to wake up for.
 
-
 The diagram shows the decisions between two frames.
 
 ```mermaid
@@ -392,7 +391,7 @@ Everything between two parts of the program has a fixed size. For each queue som
 | --- | --- | --- |
 | Key events from USB | [128](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L98) | keyboards are asked only while there is room; an event that finds none is dropped and counted |
 | Key events handled in a frame | [16](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/input.rs#L39-L40) | the rest waits for the next frame |
-| Mouse events from USB | [16](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L100-L102), and 16 handled in a frame | movement is added to the last event; only clicks need places |
+| Mouse events from USB | [16](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L100-L102), and 16 handled in a frame | movement is added to the last event, so only clicks need places; if clicks fill the queue, the last event takes the newest state of the buttons |
 | `Typed`, bytes of one frame | 256 bytes, 32 keys | the key is dropped whole |
 | Text from the host | the buffers of SSH and TCP | the host has to wait; nothing is lost |
 | Keys on their way to the host | 1,024 bytes in the session | the key is dropped whole and counted |
@@ -401,7 +400,7 @@ Everything between two parts of the program has a fixed size. For each queue som
 | Timers | 4 places for 4 names | an error, counted |
 | Scrollback | three quarters of the heap | the older half goes |
 
-Three different policies are in the table. *Wait* is right for text of the host, because every byte counts and the sender can be stopped. *Drop the new* is right for the log. *Drop the old* is right for the scrollback, as nobody misses the oldest line first.
+Four different policies are in the table. *Wait* is right for text of the host, because every byte counts and the sender can be stopped. *Drop the new* is right for the log. *Drop the old* is right for the scrollback, as nobody misses the oldest line first. *Merge* is right for a mouse: two short movements are as good as one long one.
 
 The last one is short enough to read. After each slice the loop checks whether the heap is too full, and this function decides:
 
@@ -432,7 +431,7 @@ flowchart LR
   run["run: the endless loop"] --> main["MainLoop, on the heap"]
   run --> pic["Picture: framebuffer,<br/>renderer, font"]
   main --> screen["screen: terminal engine"]
-  main --> input["input: USB, keyboard,<br/>network, SSH session"]
+  main --> input["input: USB, keyboard,<br/>mouse, network,<br/>SSH session"]
   main --> files["files: SD card, if any"]
   main --> setup["setup: menu"]
   main --> view["view, clipboard:<br/>looking back<br/>and copying"]

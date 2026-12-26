@@ -333,7 +333,7 @@ What to notice:
 The main loop kicks once per frame, at the beginning, with a limit of 2 seconds. A new frame normally begins 16 milliseconds after the one before. In the running loop, [this is the only kick](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L625-L628). If every driver kicked as well, a driver that hangs in a loop with a kick would never be noticed. Other kicks belong to code outside the loop: the wait for the SD card at the start, where [each state has a deadline](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/sd.rs#L122-L142), the holds that keep a text on the screen, and the tests.
 
 > [!NOTE]
-> The public datasheet of the chip does not describe the watchdog. Registers, password and layout are taken from FreeBSD's driver, whose licence allows it. [The file](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/wdog.rs#L29-L36) says exactly from which version. In the emulator QEMU the restart comes as soon as the watchdog is armed, so tests run with `vts.watchdog=off`.
+> The public datasheet of the chip does not describe the watchdog. Registers, password and layout are taken from FreeBSD's driver, whose licence allows it. [The file](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/wdog.rs#L29-L36) says exactly from which version. Version 11.1 of the emulator QEMU restarts as soon as the watchdog is armed, says a comment in the code, so tests run with `vts.watchdog=off`.
 
 ## The reset note
 

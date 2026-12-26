@@ -246,7 +246,7 @@ An enum with two variants, [`Adapter`](https://github.com/jankkhvej/vts1176/blob
 
 ## Common misreadings
 
-**"The network is slow, so USB does not matter."** The USB wire is shared by keyboards and network. Its rules, one question at a time and no surprise messages, shape how frames arrive.
+**"The network is slow, so USB does not matter."** The USB wire is shared by keyboards, mice and network. Its rules, one question at a time and no surprise messages, shape how frames arrive.
 
 **"8 KiB per read means a delay until 8 KiB are there."** No. The chip answers at once with what it has, even if that is nothing.
 

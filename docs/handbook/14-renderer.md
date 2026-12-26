@@ -412,7 +412,7 @@ So a long update is shown as it stands, again and again, and does not end early.
 
 ## Drawing over the screen
 
-Some things that the terminal shows are its own and not the host's: the mouse pointer, the names of the keyboard layouts, the view of what has scrolled away. Each is a *layer*, which the renderer sees in place of the cells below while the engine never knows of it ([`crates/vts-core/src/layer.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/layer.rs#L13-L34); [chapter 14b](14b-selecting-and-looking-back.md) explains it).
+Some things that the terminal shows are its own and not the host's: the mouse pointer, the names of the keyboard layouts, the notice that says how far you have looked back. Each is a *layer*, which the renderer sees in place of the cells below while the engine never knows of it ([`crates/vts-core/src/layer.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/layer.rs#L13-L34); [chapter 14b](14b-selecting-and-looking-back.md) explains it). The old text itself comes from the engine, which keeps the history.
 
 ## Memory from outside
 

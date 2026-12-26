@@ -279,11 +279,11 @@ The arm above only takes a note. The interrupt IN endpoint that follows complete
 | none of these, but a network adapter | `Network` |
 | nothing that the driver can use | `Unused` |
 
-Each keyboard and each mouse takes one of 4 slots, and with it a channel of its own. A device with both takes two. If only one slot is free, [the keyboard gets it](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L1497-L1537) and the mouse is left out. If no slot is free, the device counts as failed.
+Each keyboard and each mouse takes one of 4 slots, and with it a channel of its own. A device with both takes two. If only one slot is free, [the keyboard gets it](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L1496-L1536) and the mouse is left out. If no slot is free, the device counts as failed.
 
 ### Two or three more questions for keyboards and mice
 
-After "use this configuration", the driver sets up the device's slots [one after the other](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L1637-L1669):
+After "use this configuration", the driver sets up the device's slots [one after the other](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L1637-L1667):
 
 | Step | Keyboard | Mouse |
 | --- | --- | --- |
@@ -401,7 +401,7 @@ What to notice:
 
 Two more rules keep this simple enough to trust. Only one split transaction is on its way at any time; `self.split` notes whose it is. And when a question of the current job has gone through a translator, the keyboards and mice get their turn before the next one.
 
-On the board, every ordinary keyboard uses this path. In QEMU none does, because its hub is a slow one.
+On the board, every ordinary keyboard and mouse uses this path. In QEMU none does, because its hub is a slow one.
 
 ## When something fails
 

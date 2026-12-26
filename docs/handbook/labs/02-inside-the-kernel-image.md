@@ -14,11 +14,11 @@ scripts/build-kernel.sh
 
 ```text
 ...
-stack: the largest frame is 25216 bytes, the guard 32768
-target/kernel.img: 1335316 bytes, sha256 61a78030b057820cafb7642e579573a6a6233e8c2fbf6ec4e3f38f6eefd31bae
+stack: the largest frame is 25280 bytes, the guard 32768
+target/kernel.img: 1400852 bytes, sha256 bb79db447ddb137af65d04e85cfde44a954a12f7429b9787adda4af5095e3535
 ```
 
-With the tag v0.1.2, the same tools and no changes, you should get the same checksum. Two different directories gave it on the computer where this was tried.
+With the tag v0.2.0, the same tools and no changes, you should get the same checksum. Two different directories gave it on the computer where this was tried.
 
 **2. Give two long names a short form.** The Rust toolchain brings LLVM's tools along, but does not put them into your `PATH`.
 
@@ -84,16 +84,16 @@ $B/llvm-size -A -d $E
 ```text
 ...
 section               size      addr
-.text              1003448     32768
-.rodata             328760   1036288
-.ARM.exidx              16   1365048
-.data                   20   1368064
-.bss                916540   1376256
-.stacks             126976   2293760
+.text              1050944     32768
+.rodata             347496   1085440
+.ARM.exidx              16   1432936
+.data                   20   1433600
+.bss                916540   1441792
+.stacks             126976   2359296
 ...
 ```
 
-The image goes from the start of `.text` to the end of `.data`: 1368064 + 20 - 32768 = 1335316 bytes. That is the size from step 1.
+The image goes from the start of `.text` to the end of `.data`: 1433600 + 20 - 32768 = 1400852 bytes. That is the size from step 1.
 
 **7. Find the largest things in the program.**
 
@@ -102,12 +102,12 @@ $B/llvm-nm -S --size-sort -C $E | tail -3
 ```
 
 ```text
-0004e3c8 0000d09c t vts_kernel::mainloop::run
-00150010 00018148 b vts_kernel::net::PACKETS
-0016d2c4 000a8004 b vts_kernel::mainloop::SHADOW
+00052dc4 00010f70 t vts_kernel::mainloop::run
+00160010 00018148 b vts_kernel::net::PACKETS
+0017d2c4 000a8004 b vts_kernel::mainloop::SHADOW
 ```
 
-**8. Build again from nothing, and compare the checksums.** `cargo clean` removes everything that was built, about 900 MB here.
+**8. Build again from nothing, and compare the checksums.** `cargo clean` removes everything that was built, about 840 MB here.
 
 ```sh
 cargo clean
@@ -116,7 +116,7 @@ scripts/build-kernel.sh
 
 ```text
 ...
-target/kernel.img: 1335316 bytes, sha256 61a78030b057820cafb7642e579573a6a6233e8c2fbf6ec4e3f38f6eefd31bae
+target/kernel.img: 1400852 bytes, sha256 bb79db447ddb137af65d04e85cfde44a954a12f7429b9787adda4af5095e3535
 ```
 
 **9. Change one byte of somebody else's code.** Add a space to the end of a library in `vendor/`, and ask two judges:

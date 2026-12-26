@@ -114,7 +114,7 @@ flowchart TB
     view --> engine["Alacritty: grid, offset, selection"]
 ```
 
-The names of the layouts are topmost, so they are readable over the menu, too. They are the subject of [chapter 17](17-keyboard.md), the pointer that of [chapter 17b](17b-mouse.md). The third user is `View`, the main character of this chapter. Its layer is only the notice, a line of up to 80 cells at the right end of the first row. If a cursor is in the way there, the notice moves to the last row.
+The names of the layouts are topmost, so they are readable over the menu, too. They are the subject of [chapter 17](17-keyboard.md), the pointer that of [chapter 17b](17b-mouse.md). The third user is `View`, the main character of this chapter. Its layer is the notice, a line of up to 80 cells at the right end of the first row, and in copy mode also the place of the cursor. The older text itself is not a layer: it comes from the grid. If the cursor is in the first row in copy mode or during a question, the notice moves to the last row.
 
 ### When a layer comes and goes
 
@@ -176,7 +176,7 @@ The library kept a view that was scrolled back. The condition `self.held` was ad
 
 `min` is the limit of the promise. The history has 1,000 lines. When it is full, each new line pushes out the oldest. A view that is at the oldest line cannot go further, and its text begins to move. The same happens when memory runs short and the main loop drops a part of the history ([chapter 13](13-escape-sequences-and-grid.md)).
 
-A change of the offset counts as damage everywhere. The renderer also gets its hint about scrolling ([chapter 14](14-renderer.md#scrolling-as-a-movement-of-the-window)), so going back by a few lines is a movement of the window and not a full redraw. While the view is held, new text from the host gives the hint 0: it moves the text below, but not the picture.
+A change of the offset counts as damage everywhere. The renderer also gets its hint about scrolling ([chapter 14](14-renderer.md#scrolling-as-a-movement-of-the-window)), so going back by a few lines can be a movement of the window in place of a full redraw, if the page has room in that direction. While the view is held, new text from the host gives the hint 0: it moves the text below, but not the picture.
 
 ### Two modes and a question
 
@@ -194,9 +194,9 @@ stateDiagram-v2
     Question --> Off: any key
 ```
 
-**Back** is for reading. Shift+Page Up, Shift+Page Down and the wheel move the view. Every other key except Escape ends it *and* goes to the host. Whoever starts to type wants to be at the prompt, and the first letter must not be lost.
+**Back** is for reading. Shift+Page Up, Shift+Page Down and the wheel move the view. Every other key that is for the host ends it *and* goes there. Escape only ends it. Whoever starts to type wants to be at the prompt, and the first letter must not be lost.
 
-**Copy** is copy mode, for selecting without a mouse. It has a cursor of its own, and all keys belong to it, as the notice says: "Space selects, Enter copies, Esc leaves". The arrows, Page Up, Page Down, Home and End move the cursor, and Ctrl+Home and Ctrl+End go to the first line and to the end. At the edge of the display the text moves instead. Nothing goes to the host.
+**Copy** is copy mode, for selecting without a mouse. It has a cursor of its own, and all keys belong to it, as the notice says: "Space selects, Enter copies, Esc leaves". The arrows, Page Up, Page Down, Home and End move the cursor, and Ctrl+Home and Ctrl+End go to the first line and to the end. At the edge of the display the text moves instead. No key goes to the host.
 
 [`crates/vts-term/src/view.rs`, lines 217 to 229](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-term/src/view.rs#L217-L229)
 
@@ -220,7 +220,7 @@ The patterns are the same bytes that a host would get: `\x1b` is Escape, `\x03` 
 
 The function returns what became of the key. `Key::Host`, `Key::Taken`, `Key::Copied(text)` and `Key::Paste(text)` are the four answers, and the main loop acts on them.
 
-Two more events end both modes. If a program such as `vim` starts or ends, the host changes between its two screens, and what was looked at is not there any more. [`follow`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-term/src/view.rs#L148-L154) checks this after each piece of host text. Opening the setup menu closes the view as well. A paste ends only the looking back: in copy mode the paste key and the middle button do nothing.
+Two more events end both modes. If a program such as `vim` starts or ends, the host changes between its two screens, and what was looked at is not there any more. [`follow`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-term/src/view.rs#L148-L154) checks this in each round of the main loop, after the parser. Opening the setup menu closes the view as well. A paste ends only the looking back: in copy mode the paste key and the middle button do nothing.
 
 On the alternate screen, which has no history, Shift+Page Up goes to the program. Copy mode works there, too, within what is shown.
 
@@ -274,9 +274,9 @@ A row on the screen is not a line of text. Four differences must be undone:
 | In the grid | In the text |
 | --- | --- |
 | A long line goes on in the next row. The last cell of the row has the flag `WRAPLINE`. | One line, without a break. |
-| A row is filled up with blanks to 128 cells. | Blanks after the last character are left out. |
+| A row is filled up with blanks to the width of the screen, for example 128 cells. | Blanks after the last character are left out. |
 | A wide character takes two cells. The second is a placeholder. | One character, also if only one half was selected. |
-| A tab leaves its mark in one cell, with blanks up to the next stop. | One tab. |
+| A tab leaves its mark in one empty cell, with blanks up to the next stop. | One tab. |
 
 This is the place where a line end is put in or left out:
 
@@ -295,7 +295,7 @@ if cols.end >= self.columns() - 1
 
 An example, with 5 columns. The host sends `abcdefgh`, and the screen shows `abcde` and `fgh`. A triple click on the second row copies `abcdefgh`: one line, as the host meant it.
 
-[`selected_text`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-term/src/alacritty.rs#L211-L219) then removes a line end at the very end. That is on purpose. Pasted into a shell, a line end is an Enter. A triple click on a command would run it at once, before you have looked at it.
+[`selected_text`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-term/src/alacritty.rs#L211-L219) then removes a line end at the very end. That is on purpose. Pasted into a shell without the marks described below, a line end is an Enter. A command copied with a triple click would run at once, before you have looked at it.
 
 ## The clipboard
 
@@ -303,7 +303,7 @@ The clipboard is a `String` in the main loop: one text, in memory only. It outli
 
 ### OSC 52: the host copies
 
-You mark a word in Neovim, on the host. The editor knows the text, the terminal has only the picture of it. So programs can hand the text over, with a command that [xterm's documentation](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Operating-System-Commands) describes as OSC 52, "Manipulate Selection Data".
+Suppose you copy a paragraph in an editor on the host. The editor knows the text, also the part that is not on the screen. The terminal has only the cells. So a program can hand the text over, with a command that [xterm's documentation](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Operating-System-Commands) describes as OSC 52, "Manipulate Selection Data".
 
 The text could contain any byte, also one that ends the command. Therefore it is sent as *base64*: three bytes, 24 bits, are cut into four groups of 6 bits, and each group becomes one of 64 harmless characters. Take the text `ls -l`. Its first three bytes are `6C 73 20`:
 
@@ -322,7 +322,7 @@ The remaining two bytes give `LWw`, and one `=` fills the group of four. The who
 | `3B 62 48 4D 67 4C 57 77 3D` | `;bHMgLWw=` | the text in base64 |
 | `07` | BEL | the end; ESC and backslash would do, too |
 
-`c` is the clipboard, and `p` and `s` are the selections of the X Window System. The terminal has one buffer for all three. Other names, such as xterm's numbered buffers, are ignored.
+`c` is the clipboard, and `p` and `s` are selections of the X Window System. The terminal has one buffer for all three, and takes a missing name as `c`. Other names, such as xterm's numbered buffers, are ignored.
 
 ### Whole or not at all
 
@@ -347,13 +347,13 @@ fn osc_put_long(&mut self, byte: u8) {
 }
 ```
 
-When the fixed buffer is full, its contents move into the `Vec` named `osc_long`. The limit is 87,400 bytes. The base64 of 64 KiB is 87,384 characters, and 16 are for what stands before it. One byte more, and the memory is given back, the flag `osc_too_long` is set, and the parser swallows the rest in silence. A text arrives whole or not at all.
+When the fixed buffer is full, its contents move into the `Vec` named `osc_long`. The limit is 87,400 bytes. The base64 of 64 KiB is 87,384 characters, and the other 16 leave room for what stands before it. One byte more, and the memory is given back, the flag `osc_too_long` is set, and the parser swallows the rest in silence. A text arrives whole or not at all.
 
 Then [`clipboard_store`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/term/mod.rs#L1905-L1924) in the engine looks at the contents. The text must be correct base64, and what comes out must be UTF-8. If either is not so, the clipboard stays as it was. In this the terminal differs from xterm, whose documentation says that such data clear the selection. An empty text is correct, and it empties the clipboard.
 
 ### Why the host cannot read it
 
-OSC 52 has a second half. With `?` in place of the text, the terminal would answer with the contents of the clipboard. This terminal gives no answer. The setting is [`Osc52::OnlyCopy`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-term/src/alacritty.rs#L137-L139).
+OSC 52 has a second half. With `?` in place of the text, `xterm` can answer with the contents of the selection. This terminal gives no answer. The setting is [`Osc52::OnlyCopy`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-term/src/alacritty.rs#L137-L139).
 
 What is in the clipboard may come from another machine: you copied a line on host A, ended the session and logged in to host B. Host B has no right to it. Nor need it be a program that asks. A file with the right bytes in it, shown with `cat`, is enough.
 
@@ -390,9 +390,9 @@ pub fn may_paste(&mut self, text: &str, screen: &mut Alacritty) -> bool {
 }
 ```
 
-`ask.then(...)` makes a `Some` only if `ask` is true. So a new paste also clears an older question. The notice says: "Paste this? The host may run it. Y: yes, N: no. Lines: 3". Y pastes, N and Escape do not. Any other key ends the question and goes to the host. So Ctrl+C always gets through.
+`ask.then(...)` makes a `Some` only if `ask` is true. So a new paste also clears an older question. The notice says: "Paste this? The host may run it. Y: yes, N: no. Lines: 3". Y pastes, N and Escape do not. Any other key ends the question and then does what it always does. So Ctrl+C is not held up by it.
 
-A single line without a line end needs no question, because it does not run by itself.
+A text without a line end is not asked about, however long it is: it presses no Enter, so a shell does not run it.
 
 The view keeps a *copy* of the text. The host could otherwise change the clipboard with OSC 52 between the question and the Y, and you would agree to one text and send another.
 
@@ -422,8 +422,8 @@ for c in text.chars() {
 
 | In the clipboard | To the host | Reason |
 | --- | --- | --- |
-| LF, CR, or CR and LF together | one `0D` | The Enter key sends `0D`, once for each line end. |
-| Tab | Tab | Tables and indented text need it. |
+| LF, CR, or CR followed by LF | one `0D` | Each line end becomes one Enter, and the Enter key sends `0D`. |
+| Tab | Tab | Tables and indented text may contain it. |
 | all other control characters | nothing | They could press keys or end the marks. |
 | everything else | the same, in UTF-8 | |
 
@@ -493,7 +493,7 @@ pub(crate) fn stop(&mut self) {
 
 ## In larger systems
 
-On a desktop, the clipboard belongs to the window system, and each program can see it. That makes copying between programs possible, and spying as well. Here there is no other program, so writing is allowed and reading is not.
+On a desktop, the clipboard is shared by all programs, so one can read what another has put there. That is its purpose, and a risk as well. Here the only other party is the host, which may write and not read.
 
 ## The rest
 

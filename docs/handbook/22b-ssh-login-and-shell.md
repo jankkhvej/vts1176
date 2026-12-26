@@ -318,7 +318,7 @@ The sans-IO style pays off in the tests in [`crates/vts-sunset/tests`](https://g
 - **`broken_packets.rs`** makes hostile servers by chance. Each scenario has a number, and everything random in it follows from that number. So a failure can be repeated exactly. 1,500 run each time, and more on request. At the end the test checks its own statistics: did enough scenarios get as far as the login, the session, the new keys? A random test that always fails at the first packet would always be green and examine nothing.
 - **`openssh.rs`** connects to a real `sshd`, with new keys in the middle of the data. It runs only on request, because it starts a server.
 
-The brief also reports a test of the tests: 23 checks in the code were broken on purpose, one at a time, and each time a test failed ([line 219](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L219)).
+The brief also reports a test of the tests: 23 checks in the code were broken on purpose, one at a time, and each time a test failed ([line 220](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L220)).
 
 ## Why it is done this way
 

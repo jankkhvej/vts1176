@@ -57,7 +57,7 @@ The keyboard uses the *boot protocol*, the fixed format for the start-up softwar
 | 2 | steps down, −127 to 127 |
 | 3 and more | whatever the device likes |
 
-There is no wheel in it. A wheel may well be reported in byte 3, but nothing promises that. So the project reads the mouse's own description of its reports, the *report descriptor*. If a mouse is found in it, the mouse sends its own format. If not, the boot protocol remains: movement and three buttons.
+There is no wheel in it. A wheel may be reported in byte 3, but nothing promises that. In its own format, a mouse may also put a number first or use 12 bits for a direction, and with a wrong guess the pointer would run away. So the project reads the mouse's own description of its reports, the *report descriptor*. If a mouse is found in it, the mouse sends its own format. If not, the boot protocol remains: movement and three buttons.
 
 ## A description in small steps
 
@@ -112,7 +112,7 @@ Now a report from the same test: `05 ff 03`.
 
 ### Fields that cross a byte
 
-Many mice use 12 bits for each direction. The second descriptor of the tests, [`NUMBERED`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/hid/mouse.rs#L297-L308), is of this kind. It describes two reports, one for media keys and one for a mouse, and gives them the numbers 1 and 2. Such a number is the first byte of each report. One report of this mouse is `02 ff fe 3f 12 ff`:
+A mouse may use 12 bits for each direction. The second descriptor of the tests, [`NUMBERED`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/hid/mouse.rs#L297-L308), is of this kind. It describes two reports, one for media keys and one for a mouse, and gives them the numbers 1 and 2. Such a number is the first byte of each report. One report of this mouse is `02 ff fe 3f 12 ff`:
 
 | Bits after the number | Bytes | Value |
 | --- | --- | --- |
@@ -208,7 +208,7 @@ A descriptor may be damaged, or made to do damage. These are the limits:
 | *push* without end | four places; the fifth is ignored, and so is a *pop* with nothing saved |
 | 65,535 bytes long | the driver asks for the first 256 |
 
-None of this is an error. The result is either a mouse or no mouse, and no loop depends on a number of the device. [A test](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/hid/mouse.rs#L398-L418) replaces each byte of both examples by each possible value. The parser must never panic, and a report full of zeros must never move the pointer. A wrong description that makes sense remains possible. The pointer then jumps, which a hostile mouse can do anyway.
+None of this is an error. The result is either a mouse or no mouse, and every loop has a limit of its own, whatever numbers the device sends. [A test](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/hid/mouse.rs#L398-L418) replaces each byte of both examples by each possible value. The parser must never panic, and a report full of zeros must never move the pointer. A wrong description that makes sense remains possible. The pointer then jumps, which a hostile mouse can do anyway.
 
 ## The question to the device
 
@@ -258,8 +258,6 @@ And when something fails:
 - **It refuses** (a STALL): the driver [goes on with 0 bytes](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L1017-L1031). In 0 bytes there is no mouse, so this ends in the boot protocol by the ordinary way.
 - **The descriptor makes no sense:** the same.
 - **It does not answer, or transfers fail:** the device has failed, and [chapter 16](16-usb-host-driver.md#when-something-fails) says what follows.
-
-There are [four places](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L42) for keyboards and mice together. The receiver of a wireless set takes two. If only one is left, [the keyboard gets it](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L1514-L1529).
 
 ## Movement adds up, clicks do not
 
@@ -346,9 +344,9 @@ The cell is a division: a pointer at x = 36 with cells 8 pixels wide is in colum
 
 ### One cell in inverse video
 
-The pointer is [one cell with its two colours exchanged](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/mouse.rs#L134-L143), as text consoles show it. The renderer draws only cells, so it needs no new ability.
+The pointer is [one cell with its two colours exchanged](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/mouse.rs#L134-L143). The renderer draws only cells, so it needs no new ability.
 
-The pointer is a *layer*. A layer lies over the screen: it changes some cells on their way to the renderer and says which ones have to be drawn again, while the real cells stay untouched. [Selecting, copying, looking back](14b-selecting-and-looking-back.md) explains the trait `Layer`.
+The pointer is a *layer*, as in [chapter 14b](14b-selecting-and-looking-back.md): it changes the cell on its way to the renderer, and the real cell stays untouched.
 
 If the pointer moves within one cell, nothing is drawn. If it enters another, [two cells are](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/mouse.rs#L145-L160): the old one and the new one. On the cell of the cursor, only the pointer is shown, for two exchanges of the colours would cancel each other.
 
@@ -374,6 +372,8 @@ The second is how the numbers are written:
 | 1005 | the same, with a UTF-8 character for each number | 2,015 |
 | 1006 | `ESC [ <`, decimal numbers with `;` between them, `M` or `m` at the end | none that matters |
 
+What happens in a cell beyond the limit is not reported.
+
 The oldest form has two weaknesses. A byte ends at 255, and 255 − 32 is 223. And a release is always the button number 3, "none": the program is not told which one was released. Mode 1006 repairs both.
 
 ### A click in bytes
@@ -398,11 +398,11 @@ The spaces in the second column are only for the eye. The first number is a sum:
 
 So `ESC [ < 34 ; 7 ; 2 M` says: movement (32) with the right button (2) held, in column 7 of row 2. A wheel has no release, and two notches are two reports.
 
-[`encode`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/mousereport.rs#L239-L266) writes these bytes into an array of 20. The longest report has exactly 20.
+[`encode`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/mousereport.rs#L239-L266) writes these bytes into an array of 20. The longest report, `ESC [ < 191 ; 65536 ; 65536 M`, has 19.
 
 ### Whose button is it?
 
-You may want to select text while a program uses the mouse. The rule of `xterm` is that **with Shift held the mouse belongs to the terminal**. The same holds while the setup menu is open, or while you look back at older text.
+You may want to select text while a program uses the mouse. The rule is that **with Shift held the mouse belongs to the terminal**. `xterm` knows it, too. The same holds while the setup menu is open, or while you look back at older text.
 
 This rule alone has a trap. You press the button, the program is told, then you press Shift, and then you let go. If Shift decided about the release too, the program would believe for ever that the button is held. So the decision is made once, at the press, and holds until the release:
 
@@ -434,9 +434,9 @@ Two bytes are enough for this: `down`, the buttons at the last event, and `told`
         }
 ```
 
-The first branch does not ask for `ours`. A release follows its press, whatever has happened in between. [`ours()`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/mousereport.rs#L202-L205) gives the rest, `down & !told`: the buttons for [selecting and pasting](14b-selecting-and-looking-back.md).
+The first branch does not ask for `ours`. So Shift or the setup menu cannot keep a release from the program that got the press. Only if the program has switched the mouse off meanwhile is `told` emptied, and it hears no more. [`ours()`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/mousereport.rs#L202-L205) gives the rest, `down & !told`: the buttons for [selecting and pasting](14b-selecting-and-looking-back.md).
 
-[Movement comes first](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/mousereport.rs#L162-L179) within an event, with the buttons as they were. It is reported only when the cell has changed. With 1003, movement without a button is code 35, "none" and "movement". While the terminal has a button, the program hears no movement.
+[Movement comes first](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/mousereport.rs#L162-L179) within an event, with the buttons as they were. It is reported only when the cell has changed. With 1003, movement without a button is code 35, "none" and "movement". While the terminal has a button and the program has none, the program hears no movement.
 
 ### Rust note: take it out, put it back
 
@@ -466,7 +466,7 @@ The compiler does not notice if somebody forgets the last line. Each event would
 | it did not, but it fills the screen (`less`, `man`) | three cursor keys, up or down |
 | neither, or Shift is held | the terminal's: look back at older text, if there is any |
 
-The programs in the second row know nothing of mice. They use the [alternate screen](13-escape-sequences-and-grid.md), which has no older text to look back at. The behaviour has a mode of its own, [1007](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-term/src/alacritty.rs#L457), which is on from the start and which a program can switch off. The keys are `ESC [ A` and `ESC [ B`, or `ESC O A` and `ESC O B` if the program has asked for that form of [the cursor keys](17-keyboard.md#from-a-character-to-bytes).
+The programs in the second row have not asked for the mouse. They use the [alternate screen](13-escape-sequences-and-grid.md), which has no older text to look back at. The behaviour has a mode of its own, [1007](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-term/src/alacritty.rs#L457), which is on from the start and which a program can switch off. The keys are `ESC [ A` and `ESC [ B`, or `ESC O A` and `ESC O B` if the program has asked for that form of [the cursor keys](17-keyboard.md#from-a-character-to-bytes).
 
 ### When the connection is slow
 
@@ -484,21 +484,15 @@ Two more limits: one event sends at most [8 notches](https://github.com/jankkhve
 
 ## Why it is done this way
 
-- **Why not guess the wheel in byte 3?** It works with some mice. Others put a report number first or use 12 bits, and a wrong guess makes the pointer run away.
-- **Why a pointer of one cell?** Programs in a terminal know only cells.
-- **What is deliberately absent:** mice without a boot interface, tablets, wheels that turn sideways, a setting for the acceleration, and the mouse modes 9, 1001, 1015 and 1016. The document of `xterm` itself advises against 1015, and says that 1001 needs a program that plays along, or the terminal hangs.
+**What is deliberately absent:** mice without a boot interface, tablets, wheels that turn sideways, a setting for the acceleration, and the mouse modes 9, 1001, 1015 and 1016. The document of `xterm` itself advises against 1015, and says that 1001 needs a program that plays along, or the terminal hangs.
 
 ## Common misreadings
 
-**"The mouse sends its position."** It sends steps. The position exists only in the terminal, and two mice share it.
-
 **"Button 2 is the middle one."** That depends on whom you ask. For USB, button 2 is the right one and button 3 the middle one. In a report to the host, code 1 is the middle and code 2 the right one. [A small table](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/mousereport.rs#L52-L60) translates.
-
-**"If a program uses the mouse, I can no longer select text."** You can, with Shift held from before the press.
 
 ## In larger systems
 
-A desktop system reads the descriptors of all HID devices, with places as well as steps, and with many more usages. Some wheels report parts of a notch, for which the usage tables have a "resolution multiplier" (section 4.3.1). The pointer there is usually a picture that the graphics hardware lays over the image.
+A general HID driver reads the descriptors of all kinds of devices, with places as well as steps, and with many more usages. A wheel may also report parts of a notch, for which the usage tables have a "resolution multiplier" (section 4.3.1). On a desktop the pointer is a picture that moves by pixels, not by cells.
 
 ## The rest of this area
 
@@ -512,7 +506,7 @@ A desktop system reads the descriptors of all HID devices, with places as well a
 - A mouse reports steps and the buttons that are down. The terminal keeps the position.
 - The boot protocol has no wheel, so the report descriptor is read. It is a small language with a state. If it is missing or strange, the boot protocol is used.
 - No number from a descriptor is trusted: fields outside the report read as 0, and every list has a limit.
-- Movement adds up in the queue, clicks keep their places, and the last state of the buttons is always right.
+- Movement adds up in the queue, clicks keep their places, and the last state of the buttons is right even when clicks get lost.
 - A program gets reports only if it asks. A button belongs to whoever got its press, until the release.
 - On a slow connection, movement is given up first and releases last.
 
@@ -522,7 +516,7 @@ A desktop system reads the descriptors of all HID devices, with places as well a
 
 1. A mouse with the first descriptor of this chapter sends `01 80 00`. What has happened?
 2. In a descriptor, the padding `95 01 75 05 81 01` is missing after three buttons. At which bit does the parser find X?
-3. You turn the wheel two notches towards you while holding Ctrl, over the first cell. The program uses modes 1000 and 1006. What does the host get?
+3. You turn the wheel two notches towards you while holding Ctrl, with the pointer on the first cell. The program uses modes 1000 and 1006. What does the host get?
 4. You press the left button with Shift held, let go of Shift, and then let go of the button. What does the program hear?
 
 <details>

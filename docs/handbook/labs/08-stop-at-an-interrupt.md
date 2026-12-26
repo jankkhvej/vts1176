@@ -43,7 +43,7 @@ This is the state before the first instruction. There is no stack yet.
 ...
 (lldb) bt
 * thread #1, stop reason = breakpoint 1.1
-   * frame #0: 0x00060828 vts-kernel`kernel_main(boot_tags=0) at main.rs:113:16
+   * frame #0: 0x00069154 vts-kernel`kernel_main(boot_tags=0) at main.rs:113:16
      frame #1: 0x00008078 vts-kernel`_start + 120
 ```
 
@@ -55,10 +55,10 @@ This is the state before the first instruction. There is no stack yet.
 ...
 (lldb) bt 6
 ...
-     frame #1: 0x000603b4 vts-kernel`irq_handler at irq.rs:85:5
-     frame #2: 0x0000815c vts-kernel`irq_entry + 24
-     frame #3: 0x00046d5c vts-kernel`vts_kernel::cpu::enable_irq at cpu.rs:182:14 [inlined]
-     frame #4: 0x00046d58 vts-kernel`vts_kernel::timer::sleep_unless::<...>(...) at timer.rs:155:9
+   * frame #0: 0x00068cb0 vts-kernel`irq_handler at irq.rs:92
+     frame #1: 0x0000815c vts-kernel`irq_entry + 24
+     frame #2: 0x0004b52c vts-kernel`vts_kernel::cpu::enable_irq at cpu.rs:182:14 [inlined]
+     frame #3: 0x0004b528 vts-kernel`vts_kernel::timer::sleep_unless::<...>(...) at timer.rs:176:9
 ...
 (lldb) register read cpsr
     cpsr = 0x400001d2
@@ -78,7 +78,7 @@ The kernel runs on in the first window. End it with Ctrl+A, then X.
 - The whole history of the program at step 3 is one line of assembly. `_start` is the oldest caller there is.
 - Read the list in step 4 from bottom to top. The kernel slept, with interrupts masked. It woke, and unmasked them with `enable_irq`. In that moment the waiting interrupt was let in. This is the order that [chapter 8](../08-interrupts-and-time.md#sleep-all-together) explains.
 - The last five bits of `cpsr` are the mode of the processor: `10011` in step 2, supervisor mode, and `10010` in step 4, interrupt mode.
-- Between frame 3 and frame 2 there is no call. The hardware jumped.
+- Between frame 2 and frame 1 there is no call. The hardware jumped.
 
 ## If it fails
 

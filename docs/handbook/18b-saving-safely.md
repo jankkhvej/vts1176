@@ -33,7 +33,7 @@ A change that happens completely or not at all is called *atomic*, after the Gre
 
 ## One save, write by write
 
-Here is the log of a real save. The card was made by the project's own tool, and it had been saved to once before. The file `terminal.toml` has 3,100 bytes in clusters 5 and 6. Its backup `terminal.toml.bak` has 3,000 bytes in clusters 3 and 4. Now 3,200 new bytes are saved. The numbers were recorded with the code of v0.1.2 and a disk in memory that writes down each access.
+Here is the log of a real save. The card was made by the project's own tool, and it had been saved to once before. The file `terminal.toml` has 3,100 bytes in clusters 5 and 6. Its backup `terminal.toml.bak` has 3,000 bytes in clusters 3 and 4. Now 3,200 new bytes are saved. The numbers were recorded with a disk in memory that writes down each access.
 
 | Write | What | Name leads to | Backup leads to |
 | --- | --- | --- | --- |

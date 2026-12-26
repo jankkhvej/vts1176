@@ -368,7 +368,7 @@ Later ARM processors have instructions with these names. This one does it by wri
 
 ### Where the barriers stand
 
-The datasheet suggests a barrier before the first write to a device and another after the last read from it (BCM2835 ARM Peripherals, 1.3). A function cannot know which device its caller was busy with, or which one comes next. So the kernel gives this job to the functions of each device: those through which the rest of the program reaches the interrupt controller, the system timer, the watchdog and the serial port begin and end with `dmb`. Switching off an interrupt source looks like this:
+The datasheet asks for a barrier before the first write to a device and another after the last read from it, wherever an access to a different device may come before or after (BCM2835 ARM Peripherals, 1.3). A function cannot know which device its caller was busy with, or which one comes next. So the kernel gives this job to the functions of each device: those through which the rest of the program reaches the interrupt controller, the system timer, the watchdog and the serial port have a `dmb` before their first access and one after their last. Switching off an interrupt source looks like this:
 
 [`crates/vts-kernel/src/irq.rs`, lines 83 to 88](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/irq.rs#L83-L88)
 
@@ -385,7 +385,7 @@ The clock is a special case. It is read in the middle of work with other devices
 
 A missing barrier is hard to find by testing. A fault would show only on the chip and only now and then, and QEMU does everything in order.
 
-### The write buffer as a friend
+### Eight registers in one store
 
 A store of eight registers at once helps with speed. For memory that is not cached, such a store to an address that is a multiple of 32 leaves the processor as one *burst*, one transfer of 32 bytes; elsewhere it leaves as two. A single store is a transfer of its own (TRM, 8.5.24 and 8.5.31). For the framebuffer, which is not cached, the difference is large. [The project measured](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L101) 253 MB/s with single 32-bit writes on the board and 1,018 MB/s with writes of eight words. [`copy_bursts`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs#L81-L102) does this, and [chapter 14](14-renderer.md) uses it.
 

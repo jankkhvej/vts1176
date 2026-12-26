@@ -16,7 +16,7 @@ cargo test --locked -p vts-board
 ...
 test wdog::tests::timeout_in_1_65536_seconds ... ok
 ...
-test result: ok. 66 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in ...
+test result: ok. 69 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in ...
 ...
 ```
 
@@ -29,10 +29,10 @@ cargo test --locked 2>&1 | tee ../work/tests.txt | grep '^test result' | awk '{ 
 ```
 
 ```text
-1553 0 6
+1630 0 8
 ```
 
-**3. Look at the 6 tests that were ignored.**
+**3. Look at the 8 tests that were ignored.**
 
 ```sh
 grep 'ignored, ' ../work/tests.txt
@@ -45,6 +45,8 @@ test macos_checks_a_card_with_larger_clusters ... ignored, attaches disk images,
 test macos_checks_a_small_card ... ignored, attaches disk images, macOS only
 test a_key_that_is_not_known ... ignored, starts sshd
 test a_session ... ignored, starts sshd
+test card::tests::ejected_without_being_asked ... ignored, attaches disk images, macOS only
+test card::tests::what_was_written_is_read ... ignored, attaches disk images, macOS only
 ```
 
 **4. See how the build defends itself.** Give it the wrong C compiler on purpose, the one that Apple ships:
@@ -54,7 +56,7 @@ VTS_CLANG=/usr/bin/clang cargo build --locked -p vts-crypto
 ```
 
 ```text
-error: failed to run custom build command for `vts-crypto v0.1.2 (...)`
+error: failed to run custom build command for `vts-crypto v0.2.0 (...)`
 ...
   thread 'main' (...) panicked at crates/vts-crypto/cbuild.rs:91:5:
   /usr/bin/clang is "Apple clang version 21.0.0 (clang-2100.5.3.3)", but the C code is checked with "clang version 23.1.8" only

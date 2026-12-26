@@ -46,7 +46,7 @@ sequenceDiagram
   H->>T: 52 SUCCESS
   T->>H: 90 CHANNEL_OPEN
   H->>T: 91 confirmed
-  T->>H: 98 terminal, 98 LANG, 98 shell
+  T->>H: 98 terminal, 98 LANG, 98 COLORTERM, 98 shell
   H->>T: 99 success
   Note over T,H: 94 DATA in both directions
 ```
@@ -119,7 +119,7 @@ pub enum Event<'a> {
 
 What does one gain?
 
-- **Tests without a network.** Client and server stand in the same test as two values, and a loop carries the bytes from one to the other. 150,000 connections with hostile servers were tried in this way, according to the [brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L219).
+- **Tests without a network.** Client and server stand in the same test as two values, and a loop carries the bytes from one to the other. 150,000 connections with hostile servers were tried in this way, according to the [brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L220).
 - **Time is in the hands of the caller.** `progress` does at most one slow calculation per call.
 - **The same code** runs in the kernel and in tests on a Mac.
 
