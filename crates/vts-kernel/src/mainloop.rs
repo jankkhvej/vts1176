@@ -35,7 +35,7 @@ use vts_board::phases::PhaseStats;
 use vts_board::resetnote::{Phase, Reason};
 use vts_board::timerq::TimerQueue;
 use vts_core::bell::Bell;
-use vts_core::hold::Hold;
+use vts_core::hold::{Hold, Next};
 use vts_core::idle::Idle;
 use vts_core::keyboard::KeyModes;
 use vts_core::layer::Layer;
@@ -177,7 +177,9 @@ struct Window {
     waits: u32,
     /// Frames since boot in which a picture waited for the end of a synchronized update.
     held: u32,
-    /// Updates since boot that were shown unfinished, because they took too long.
+    /// Pictures since boot of updates that were not finished, because they took long.
+    unfinished: u32,
+    /// Updates since boot whose end did not come.
     cut: u32,
     /// From when the screen changed first to when that was on the display.
     delay: PhaseStats,
@@ -199,6 +201,7 @@ impl Window {
             complete: core::mem::take(&mut self.complete),
             waits: core::mem::take(&mut self.waits),
             held: self.held,
+            unfinished: self.unfinished,
             cut: self.cut,
             delay: self.delay.take_window(),
         }
@@ -759,13 +762,16 @@ impl<'a> MainLoop<'a> {
         }
         // The menu has a screen of its own, which the host does not update.
         let updating = self.screen.is_updating() && !self.setup.is_open();
-        if self.hold.wait(updating, start) {
-            self.win.held += 1;
-            return false;
-        }
-        if updating {
-            self.screen.end_update();
-            self.win.cut += 1;
+        match self.hold.next(updating, start) {
+            Next::Wait => {
+                self.win.held += 1;
+                return false;
+            }
+            Next::Draw => self.win.unfinished += u32::from(updating),
+            Next::End => {
+                self.screen.end_update();
+                self.win.cut += 1;
+            }
         }
         true
     }
@@ -1329,7 +1335,7 @@ impl<'a> MainLoop<'a> {
         let log_drops = self.serial.dropped;
         let _ = write!(
             self.serial,
-            "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames), updates held in {} frames, {} cut; frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {} keyboard(s), {} mice, {} usb interrupts; network avg {} max {} us ({} overruns); text on the display after avg {} max {} us; heap {} KB, {} lines trimmed, {} flashes, {} timer overflows, {log_drops} log drops, {} answers dropped\r\n",
+            "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames), updates held in {} frames, {} shown unfinished, {} cut; frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {} keyboard(s), {} mice, {} usb interrupts; network avg {} max {} us ({} overruns); text on the display after avg {} max {} us; heap {} KB, {} lines trimmed, {} flashes, {} timer overflows, {log_drops} log drops, {} answers dropped\r\n",
             r.average_us(),
             r.max_us,
             r.runs,
@@ -1344,6 +1350,7 @@ impl<'a> MainLoop<'a> {
             p.overruns,
             w.waits,
             w.held,
+            w.unfinished,
             w.cut,
             f.average_us(),
             f.max_us,

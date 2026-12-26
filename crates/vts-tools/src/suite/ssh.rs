@@ -356,7 +356,7 @@ pub(super) fn refused(t: &mut Test<'_>) -> Result<()> {
 }
 
 /// The picture waits for the end of an update (mode 2026), also when the updates come without a
-/// pause. Only one that never ends is shown unfinished.
+/// pause. One that takes long is shown on the way, and only one that never ends is cut.
 pub(super) fn synchronized_updates(t: &mut Test<'_>) -> Result<()> {
     let script = r#"#!/bin/sh
 stty -echo
@@ -373,6 +373,13 @@ while [ $i -lt 1500 ]; do
     echo "$page"
     i=$((i + 1))
 done
+i=0
+while [ $i -lt 10 ]; do
+    printf '\033[?2026hlong'
+    sleep 0.3
+    printf '\033[?2026l'
+    i=$((i + 1))
+done
 printf '\033[?2026hno end'
 read line
 echo "$line" >> "{out}"
@@ -386,12 +393,19 @@ echo "$line" >> "{out}"
         .on(REPORT, keys("a ret"));
     let text = t.boot(&boot)?;
     check(&text, &[r"ssh: session open\n", r"ssh: session closed\n"])?;
-    let counts = find_all(&text, r"held in (\d+) frames, (\d+) cut")?;
+    let counts = find_all(
+        &text,
+        r"held in (\d+) frames, (\d+) shown unfinished, (\d+) cut",
+    )?;
     let last = counts.last().ok_or("a count of the frames that waited")?;
-    let good = last.group(1).parse().is_ok_and(|held: u32| held >= 100) && last.group(2) == "1";
+    let number = |n| last.group(n).parse().unwrap_or(0);
+    let good = number(1) >= 100 && number(2) >= 30 && number(3) == 1;
     must(
         good,
-        &format!("held in 100 frames or more and 1 cut, got {}", last.all()),
+        &format!(
+            "held in 100 frames, 30 shown unfinished, or more, and 1 cut, got {}",
+            last.all()
+        ),
     )
 }
 
