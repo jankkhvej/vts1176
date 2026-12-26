@@ -532,7 +532,7 @@ impl Input {
                 let _ = log.write_str(line.as_str());
             }
             if idle.mouse(&ev, now) {
-                self.pointer.moved(&ev);
+                self.pointer.moved(&ev, now);
                 let around = Around {
                     at: self.pointer.at(),
                     modifiers,
