@@ -22,7 +22,7 @@ usb: root port device 1, 0409:55aa, full speed: hub with 7 ports
 ...
 network: address 10.0.2.15/24 from DHCP, router 10.0.2.2
 network: DNS 10.0.2.3
-network: example.com is at 104.20.23.154 172.66.147.243
+network: example.com is at 172.66.147.243 104.20.23.154
 usb: hub 1 port 1 device 2, 0525:a4a2, full speed: network adapter
 network: link 100 Mbit/s full duplex
 network: address fe80::5054:ff:fe12:3456/64
@@ -44,11 +44,12 @@ tcpdump -nr ../work/net.pcap
 ... IP 10.0.2.2.67 > 255.255.255.255.68: BOOTP/DHCP, Reply, length 548
 ... ARP, Request who-has 10.0.2.3 (ff:ff:ff:ff:ff:ff) tell 10.0.2.15, length 46
 ... ARP, Reply 10.0.2.3 is-at 52:55:0a:00:02:03, length 50
-... IP 10.0.2.15.35755 > 10.0.2.3.53: 14665+ A? example.com. (29)
-... IP 10.0.2.3.53 > 10.0.2.15.35755: 14665 2/0/0 A 104.20.23.154, A 172.66.147.243 (61)
+... IP 10.0.2.15.44421 > 10.0.2.3.53: 14928+ A? example.com. (29)
+... IP 10.0.2.3.53 > 10.0.2.15.44421: 14928 2/0/0 A 172.66.147.243, A 104.20.23.154 (61)
 ... IP6 :: > ff02::16: HBH ICMP6, multicast listener report v2, 1 group record(s), length 28
 ... IP6 :: > ff02::1:ff12:3456: ICMP6, neighbor solicitation, who has fe80::5054:ff:fe12:3456, length 32
 ... IP6 fe80::5054:ff:fe12:3456 > ff02::2: ICMP6, router solicitation, length 16
+...
 ```
 
 The time at the beginning of each line was left out. Find: the four steps of DHCP, the question for a hardware address before the first real packet, and the name lookup. Then find the terminal asking whether somebody else already has its IPv6 address.
@@ -60,10 +61,10 @@ cargo run -q -p vts-tools -- test --log ssh-session
 ```
 
 ```text
-ok   ssh-session           10.4 s  SSH session with sshd
+ok   ssh-session           10.3 s  SSH session with sshd
 ...
   ssh: test key in use
-  ssh: host key SHA256:HKeYqDLId5f7xkXosQL/Q0RJuZaI1vvKhh2JxrPVcE4
+  ssh: host key SHA256:+GMdwskiOU+A18iXOzeK9Zflg0exQBPDE0PC3nK1JMw
   ssh: host key not saved
   ssh: logged in
   ssh: session open
@@ -82,28 +83,28 @@ cargo run -q -p vts-tools -- test --log known-hosts
 ```
 
 ```text
-ok   known-hosts           36.2 s  host key kept on the SD card, with sshd
+ok   known-hosts           33.2 s  host key kept on the SD card, with sshd
 ...
-  ssh: host key SHA256:tHiNwO8NTRj56ucUmy8fI4fXC+SU4NTMC9DioFYMoOQ
+  ssh: host key SHA256:gc4prHoJoN+MA6XO7Gn+48miJWdjJkXC/6yyta74NRE
   ssh: host key saved
   ssh: logged in
 ...
-  ssh: host key SHA256:tHiNwO8NTRj56ucUmy8fI4fXC+SU4NTMC9DioFYMoOQ
+  ssh: host key SHA256:gc4prHoJoN+MA6XO7Gn+48miJWdjJkXC/6yyta74NRE
   ssh: host key known
   ssh: logged in
 ...
-  ssh: host key SHA256:p3h0R4jk7MW69p3ibtUu2Uc7d0U2iTLUN89EY+Jx7w4
+  ssh: host key SHA256:sGVwo8N0SooLl5SNGvIo97C99Oxzo15dtqZkPFPjRho
   ssh: the host key is not the right one
   setup: the host's key is forgotten
-  ssh: host key SHA256:p3h0R4jk7MW69p3ibtUu2Uc7d0U2iTLUN89EY+Jx7w4
+  ssh: host key SHA256:sGVwo8N0SooLl5SNGvIo97C99Oxzo15dtqZkPFPjRho
   ssh: host key saved
   ssh: logged in
 ...
 ```
 
-The third part begins with a new server that has another key. The [test](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/suite/ssh.rs#L175-L225) then presses the keys that make the menu forget the old one.
+The third part begins with a new server that has another key. The [test](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/suite/ssh.rs#L175-L225) then presses the keys that make the menu forget the old one.
 
-**5. Print without end, and press Ctrl+C.** In [`crates/vts-tools/src/suite/ssh.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/suite/ssh.rs#L398-L416), change what the host does in the test `much_work`, and which key is pressed:
+**5. Print without end, and press Ctrl+C.** In [`crates/vts-tools/src/suite/ssh.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/suite/ssh.rs#L412-L430), change what the host does in the test `much_work`, and which key is pressed:
 
 ```diff
      let script = r#"#!/bin/sh
@@ -135,14 +136,14 @@ ok   much-work             15.4 s  output that is much work
 ...
   ssh: session open
 ...
-  network: link 100 Mbit/s full duplex; received 9111 frames, 13442498 bytes, 0 bad; ...
+  network: link 100 Mbit/s full duplex; received 10355 frames, 15279836 bytes, 0 bad; ...
 ...
-  network: link 100 Mbit/s full duplex; received 18460 frames, 27312240 bytes, 0 bad; ...
+  network: link 100 Mbit/s full duplex; received 21857 frames, 32355408 bytes, 0 bad; ...
   ssh: shell ended, status 0
   ssh: session closed
 ```
 
-**6. Forge one byte.** The test [`bad_key_exchange_replies`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/tests/session.rs#L214-L243) damages the host's answer in the key exchange. Add a line for the very first byte, which says what kind of packet it is, and write down the error that you expect:
+**6. Forge one byte.** The test [`bad_key_exchange_replies`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/tests/session.rs#L214-L243) damages the host's answer in the key exchange. Add a line for the very first byte, which says what kind of packet it is, and write down the error that you expect:
 
 ```diff
      assert_eq!(change(|p| p[Q_S] ^= 1), Err(Error::BadSig));
@@ -177,7 +178,7 @@ test hostile_servers ... FAILED
 
 It fails, because one server is not enough to reach everything that the test wants to have seen. Read the line `Seen`: server 1234 was let in, and the client survived it. Without the two variables, 1,500 servers play, and the test passes.
 
-**8. A flood of pings.** Anybody on the network can ask the terminal for answers, so there is a limit for each kind. In [`crates/vts-xarxa/src/limit.rs`, line 70](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/limit.rs#L68-L78), let all kinds share the first one:
+**8. A flood of pings.** Anybody on the network can ask the terminal for answers, so there is a limit for each kind. In [`crates/vts-xarxa/src/limit.rs`, line 70](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/limit.rs#L68-L78), let all kinds share the first one:
 
 ```diff
 -        let b = &mut self.buckets[answer as usize];
@@ -196,52 +197,61 @@ assertion `left == right` failed: the burst
 ...
 ```
 
-**9. A false answer from DNS.** Run `git restore .` first. The number in each question protects against strangers who guess an answer. In [`crates/vts-xarxa/src/dns.rs`, line 387](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/dns.rs#L383-L390), take the check of this number away:
+**9. A false answer from DNS.** Run `git restore .` first. An answer holds records, and each record says which name it is about. The terminal may use only the addresses of the name that it asked for. In [`crates/vts-xarxa/src/dns.rs`, line 441](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/dns.rs#L437-L442), let a record about any name count:
 
 ```diff
--                    if p.transaction_id() != pq.txid || pq.asked != Some(remote.addr) {
-+                    if pq.asked != Some(remote.addr) {
+                             Ok(false) => {
+                                 trace!("answer name mismatch: {:?}", r);
+-                                continue;
+                             }
 ```
 
 ```sh
 cargo test --locked -p vts-xarxa
 ```
 
-All tests pass. In v0.1.2, none of them would notice. So write the missing one: change [`a_dns_answer_must_fit_the_question`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/tests/spoofing.rs#L231-L255), so that the answer can carry a wrong number.
+All tests pass: none of them would notice. So write the missing one. Append to `crates/vts-xarxa/tests/spoofing.rs` a test in which the answer fits the question in everything, but its one record is about another name:
 
-```diff
--    let answer = |n: &mut Host, question: &[u8]| {
-+    let answer = |n: &mut Host, question: &[u8], wrong: u8| {
-         // "No such name".
-         let mut b = query[..2].to_vec();
-+        b[1] ^= wrong;
-...
--    assert_eq!(answer(&mut n, &[]), Err(GetQueryResultError::Pending));
--    assert_eq!(answer(&mut n, &other), Err(GetQueryResultError::Pending));
--    assert_eq!(answer(&mut n, &query[12..]), Err(GetQueryResultError::Failed));
-+    assert_eq!(answer(&mut n, &[], 0), Err(GetQueryResultError::Pending));
-+    assert_eq!(answer(&mut n, &other, 0), Err(GetQueryResultError::Pending));
-+    assert_eq!(answer(&mut n, &query[12..], 1), Err(GetQueryResultError::Pending));
-+    assert_eq!(answer(&mut n, &query[12..], 0), Err(GetQueryResultError::Failed));
+```rust
+// not in the project
+#[test]
+fn an_address_of_another_name_is_not_taken() {
+    let mut n = host(false);
+    know_peer(&mut n, 1);
+    let q = n.d.start_query(&mut n.s, "host.example", DnsType::A).unwrap();
+    n.poll(2);
+    let (port, query) = udp_out(&take(&mut n), 53).pop().unwrap();
+    // The number and the question as they were asked, and one record.
+    let mut b = query[..2].to_vec();
+    b.extend([0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0]);
+    b.extend(&query[12..]);
+    // The record is about "x.example": type A, class IN, 60 s, an address.
+    b.extend(b"\x01x\x07example\0");
+    b.extend([0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 203, 0, 113, 5]);
+    let udp = udp(&H4, &US4, 53, port, &b);
+    give(&mut n, eth(MAC, PEER_MAC, 0x800, &ip4(H4, US4, 17, &udp)));
+    n.poll(3);
+    assert_eq!(n.d.get_query_result(q), Err(GetQueryResultError::Failed));
+}
 ```
 
 ```sh
-cargo test --locked -p vts-xarxa --test spoofing dns
+cargo test --locked -p vts-xarxa --test spoofing another
 ```
 
 ```text
 ...
 assertion `left == right` failed
-  left: Err(Failed)
- right: Err(Pending)
+  left: Ok([V4(203.0.113.5)])
+ right: Err(Failed)
 ...
 ```
 
-Put the check back with `git restore crates/vts-xarxa/src`, and the new test passes.
+Without the check, the terminal would take the address of another name for the one that it asked about, and connect to it. Put the check back with `git restore crates/vts-xarxa/src`, and the new test passes.
 
 ## What to notice
 
-- In step 5 the host sent more than 27 MB, and Ctrl+C still arrived. The [way to the host is not the way from it](../22b-ssh-login-and-shell.md#who-may-send-how-much).
+- In step 5 the host sent more than 32 MB, and Ctrl+C still arrived. The [way to the host is not the way from it](../22b-ssh-login-and-shell.md#who-may-send-how-much).
 - In step 6 the signature was not even looked at. With another first byte the packet is a different message, and reading it as such ends with bytes left over.
 - In step 8 each kind of question got only 2 to 4 answers in place of 10. With one common limit, a flood of pings would also silence the answers that the network needs in order to find the terminal.
 - Step 9 is what "take a safeguard away" is good for. The code was right all the time. The tests could not have told you.

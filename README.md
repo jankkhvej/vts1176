@@ -236,8 +236,7 @@ terminal. If the screen stays black after that, put the SD card into a computer 
 ## Contributing
 
 New to Rust, to hardware or to this code? The [handbook](docs/handbook/README.md) explains the
-whole terminal from the ground up, with labs that need no board. It describes release v0.1.2 and
-lists what is different since then.
+whole terminal from the ground up, with labs that need no board. It describes release v0.2.0.
 
 The project rules (licensing, supply-chain policy, robustness rules) are in
 [CLAUDE.md](CLAUDE.md). In short: permissive licences only, no GPL code, and

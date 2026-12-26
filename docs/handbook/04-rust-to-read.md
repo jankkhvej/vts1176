@@ -2,7 +2,7 @@
 
 Every key you press at this terminal passes through Rust code that must not stop, must not wait, and must not write into the wrong memory. Much of what keeps it correct is not in comments but in the types, and the compiler checks it before the program exists. This chapter teaches the language up to the point where you can read the ordinary, safe part of the project: most of it.
 
-**You need:** [chapter 3](03-the-machine.md) for bits, addresses, stack and heap. **Code:** [`crates/vts-board`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board), [`crates/vts-core`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core), [`crates/vts-usb`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb), [`crates/vts-fat`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat). These crates contain no unsafe code apart from one block in `vts-core`, and their tests run on an ordinary computer.
+**You need:** [chapter 3](03-the-machine.md) for bits, addresses, stack and heap. **Code:** [`crates/vts-board`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board), [`crates/vts-core`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core), [`crates/vts-usb`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb), [`crates/vts-fat`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat). These crates contain no unsafe code apart from one block in `vts-core`, and their tests run on an ordinary computer.
 
 You do not have to remember all of this chapter. Read it once, then return to a heading when a later chapter uses it.
 
@@ -54,7 +54,7 @@ There is no arrow from *lent* to *destroyed*, and none between the two kinds of 
 
 The terminal keeps old lines of text, the scrollback, until memory becomes scarce. This function decides how many of them to drop:
 
-[`crates/vts-core/src/memory.rs`, lines 29 to 39](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/memory.rs#L29-L39)
+[`crates/vts-core/src/memory.rs`, lines 29 to 39](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/memory.rs#L29-L39)
 
 ```rust
 /// How many of the `lines` of scrollback to drop when `in_use` bytes of
@@ -107,7 +107,7 @@ The type after the name is often left out, because the compiler infers it. The t
 
 A *struct* is a group of named fields. This one is a colour:
 
-[`crates/vts-core/src/lib.rs`, lines 39 to 64](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/lib.rs#L39-L64)
+[`crates/vts-core/src/lib.rs`, lines 43 to 68](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/lib.rs#L43-L68)
 
 ```rust
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -151,13 +151,13 @@ impl Rgb {
 | blue | `0xc0 >> 3` = `0x18` | `0x0018` |
 | all, joined with `\|` | | `0xc618` |
 
-The test in [the same file](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/lib.rs#L260-L268) expects exactly this value.
+The test in [the same file](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/lib.rs#L276-L284) expects exactly this value.
 
 ### A name around one value
 
 Sometimes a struct has one field without a name:
 
-[`crates/vts-core/src/lib.rs`, lines 66 to 94](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/lib.rs#L66-L94)
+[`crates/vts-core/src/lib.rs`, lines 70 to 98](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/lib.rs#L70-L98)
 
 ```rust
 /// Drawing attributes of a cell, beyond its colours. A bit set; combine
@@ -182,7 +182,7 @@ The field is reached with `.0`. This is the *newtype* pattern. In memory `Attrs`
 
 An *enum* is a type whose value is exactly one of several variants. Python and TypeScript have enums too, but in Rust each variant can carry data of its own:
 
-[`crates/vts-core/src/bell.rs`, lines 14 to 31](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/bell.rs#L14-L31)
+[`crates/vts-core/src/bell.rs`, lines 14 to 31](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/bell.rs#L14-L31)
 
 ```rust
 /// When to flash the screen.
@@ -209,7 +209,7 @@ When the host sends a bell character, the screen flashes in inverse colours. `Fl
 
 `match` looks at an enum and has *arms*, which together have to cover every variant. Like `if`, it is an expression: the value of the chosen arm is the value of the whole `match`.
 
-[`crates/vts-core/src/render.rs`, lines 55 to 71](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/render.rs#L55-L71)
+[`crates/vts-core/src/render.rs`, lines 55 to 71](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/render.rs#L55-L71)
 
 ```rust
     /// The rotation in degrees.
@@ -231,7 +231,7 @@ When the host sends a bell character, the screen flashes in inverse colours. `Fl
     }
 ```
 
-`Rotation` is an enum with four variants and no data: [`R0`, `R90`, `R180` and `R270`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/render.rs#L31-L41). Here `Rotation::R0 | Rotation::R180` is one arm for two of them. `logical` also takes its second parameter apart: `(w, h)` gives names to the two halves of a pair. Such a pair is a *tuple*.
+`Rotation` is an enum with four variants and no data: [`R0`, `R90`, `R180` and `R270`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/render.rs#L31-L41). Here `Rotation::R0 | Rotation::R180` is one arm for two of them. `logical` also takes its second parameter apart: `(w, h)` gives names to the two halves of a pair. Such a pair is a *tuple*.
 
 ### Break the rule: forget a variant
 
@@ -298,7 +298,7 @@ enum Option<T> {
 
 `T` stands for any type, so `Option<u64>` is a time or nothing. The system timer uses it to say "read again":
 
-[`crates/vts-board/src/systimer.rs`, lines 42 to 47](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/systimer.rs#L42-L47)
+[`crates/vts-board/src/systimer.rs`, lines 42 to 47](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/systimer.rs#L42-L47)
 
 ```rust
 /// Combine two reads of the high word around one of the low word into a
@@ -413,7 +413,7 @@ A method can take `self` by value, and then it uses its object up (unless the ty
 
 When an owner goes out of *scope*, that is, at the closing brace of its block, the value is destroyed. If its type has a function `drop`, that function runs first. A program for the developer's computer uses this for a temporary directory:
 
-[`crates/vts-tools/src/temp.rs`, lines 12 to 43](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/temp.rs#L12-L43)
+[`crates/vts-tools/src/temp.rs`, lines 12 to 43](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/temp.rs#L12-L43)
 
 ```rust
 /// A new directory in `TMPDIR` that only the user can read. It goes away with the value.
@@ -460,7 +460,7 @@ Methods show their needs in the first parameter. This is often the most useful t
 
 In `vts-usb` a new report from a keyboard is compared with the last one. The signature says that the memory of the last report changes, that the new report is only read, and that nothing is kept:
 
-[`crates/vts-usb/src/hid.rs`, line 32](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/hid.rs#L32)
+[`crates/vts-usb/src/hid.rs`, line 34](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/hid.rs#L34)
 
 ```rust
     pub fn report(&mut self, report: &[u8], emit: &mut impl FnMut(KeyEvent)) {
@@ -521,7 +521,7 @@ An index outside a slice, `data[99]`, is a panic. It never reads the neighbourin
 
 If a function returns a reference, how long is it valid? Usually the compiler works it out: with one reference going in and one coming out, the second borrows from the first. When several go in, the author has to say it, except in a method with `&self` or `&mut self`: there the result borrows from the object, unless the author says otherwise. The kernel reads its options from one line of text such as `vts.rotate=90 vts.lang=pl_PL`:
 
-[`crates/vts-board/src/atags.rs`, lines 46 to 51](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/atags.rs#L46-L51)
+[`crates/vts-board/src/atags.rs`, lines 46 to 51](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/atags.rs#L46-L51)
 
 ```rust
 /// Value of `key=value` in a command line.
@@ -560,7 +560,7 @@ With a garbage collector, a reference keeps its object alive. Here it is the oth
 
 A struct can hold references too, and then its type carries the lifetime:
 
-[`crates/vts-core/src/font.rs`, lines 127 to 134](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/font.rs#L127-L134)
+[`crates/vts-core/src/font.rs`, lines 135 to 142](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/font.rs#L135-L142)
 
 ```rust
 #[derive(Clone, Copy)]
@@ -581,7 +581,7 @@ A `PackedFont` does not contain the glyphs, but looks at bytes that belong to so
 
 Here is a whole parser for data from outside. The boot firmware leaves a list of tags in memory. Each starts with 8 bytes: its size in words of 4 bytes, and its kind. One of them holds the command line.
 
-[`crates/vts-board/src/atags.rs`, lines 20 to 44](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/atags.rs#L20-L44)
+[`crates/vts-board/src/atags.rs`, lines 20 to 44](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/atags.rs#L20-L44)
 
 ```rust
 /// The command line, if `memory` starts with a valid ATAG list with one.
@@ -624,7 +624,7 @@ What to notice:
 
 Two more forms belong here. `let ... else` names the good case and leaves otherwise. The `else` part must leave: `return`, `break`, `continue` or a panic. From the USB crate, with a slice pattern in the middle:
 
-[`crates/vts-usb/src/hid.rs`, lines 32 to 35](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/hid.rs#L32-L35)
+[`crates/vts-usb/src/hid.rs`, lines 34 to 37](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/hid.rs#L34-L37)
 
 ```rust
     pub fn report(&mut self, report: &[u8], emit: &mut impl FnMut(KeyEvent)) {
@@ -635,7 +635,7 @@ Two more forms belong here. `let ... else` names the good case and leaves otherw
 
 `split_first` returns `Some((first, rest))` or `None`. The report is empty? Return. Otherwise go on with two names and no further nesting. The line `Some((&modifiers, rest))` takes the first byte by value; `&` in a pattern removes one reference.
 
-And a slice can be matched by its beginning. When a user types a password, arrow keys arrive as several bytes that start with the escape character. The arm [`[0x1b, ..] => {}`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/password.rs#L36) ignores them: "the byte `0x1b`, followed by anything".
+And a slice can be matched by its beginning. When a user types a password, arrow keys arrive as several bytes that start with the escape character. The arm [`[0x1b, ..] => {}`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/password.rs#L36) ignores them: "the byte `0x1b`, followed by anything".
 
 ## Common misreadings
 

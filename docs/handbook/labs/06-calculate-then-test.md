@@ -10,7 +10,7 @@ The tests go into the module `tests` at the end of the file that is named, next 
 
 ## Steps
 
-**1. Two alarms at the same time.** Read [`pop_expired`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/timerq.rs#L68-L80). `Usb` and `Blink` are both due at 100. Which one comes out first? Write your answer into the test, in `crates/vts-board/src/timerq.rs`:
+**1. Two alarms at the same time.** Read [`pop_expired`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/timerq.rs#L68-L80). `Usb` and `Blink` are both due at 100. Which one comes out first? Write your answer into the test, in `crates/vts-board/src/timerq.rs`:
 
 ```rust
 // not in the project
@@ -37,7 +37,7 @@ assertion `left == right` failed
 
 `left` is what the queue did, `right` what the test expected. Now delete the line `self.entries[i] = None;` in `pop_expired` and run `cargo test --locked -p vts-board timerq`. What does a timer do that is never removed? The test `expires_in_deadline_order` answers: the old one comes out again.
 
-**2. A clock that starts again at 0.** The low word of the timer runs from `0xffff_ffff` to 0, about every 72 minutes. [`missed`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/systimer.rs#L36-L41) says whether an alarm time has already passed. Decide what the three assertions must be, then add the test to `crates/vts-board/src/systimer.rs`:
+**2. A clock that starts again at 0.** The low word of the timer runs from `0xffff_ffff` to 0, about every 72 minutes. [`missed`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/systimer.rs#L36-L41) says whether an alarm time has already passed. Decide what the three assertions must be, then add the test to `crates/vts-board/src/systimer.rs`:
 
 ```rust
 // not in the project

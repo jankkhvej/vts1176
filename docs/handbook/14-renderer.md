@@ -2,7 +2,7 @@
 
 The table of cells is up to date, and the framebuffer is not. The renderer closes the gap: it finds out what must be drawn, turns characters into runs of pixels, and does it in small pieces, so that keyboard and network never wait long. This is where the terminal feels quick or slow. Without the ideas of this chapter every keystroke would cost a complete redraw, and scrolling text would show halves of two pictures.
 
-**You need:** [chapter 11](11-main-loop.md) (budgets), [chapter 12](12-framebuffer.md) (spans), [chapter 12b](12b-fonts.md) (glyphs) and [chapter 13](13-escape-sequences-and-grid.md) (cells and damage). **Code:** [`crates/vts-core/src/render.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/render.rs), [`crates/vts-kernel/src/display.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/display.rs), [`crates/vts-kernel/src/mainloop.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs).
+**You need:** [chapter 11](11-main-loop.md) (budgets), [chapter 12](12-framebuffer.md) (spans), [chapter 12b](12b-fonts.md) (glyphs) and [chapter 13](13-escape-sequences-and-grid.md) (cells and damage). **Code:** [`crates/vts-core/src/render.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/render.rs), [`crates/vts-kernel/src/display.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/display.rs), [`crates/vts-kernel/src/mainloop.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs).
 
 ## The question
 
@@ -35,7 +35,7 @@ flowchart TB
 
 The heart of the renderer is a loop over the rows that have damage. For each it asks the engine for the cells, up to 64 at once, into an array on the stack. Then comes the second filter:
 
-[`crates/vts-core/src/render.rs`, lines 506 to 520](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/render.rs#L506-L520)
+[`crates/vts-core/src/render.rs`, lines 506 to 520](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/render.rs#L506-L520)
 
 ```rust
     let i = shadow + (top + row) as usize * self.cols as usize + left as usize;
@@ -65,7 +65,7 @@ Why not compare with the framebuffer itself? It is not cached, and reading it is
 
 A cursor that moves must also disappear from its old place. The renderer has no code that wipes the old place. It only makes sure that both places are looked at, and changes the *copied* cell before the comparison:
 
-[`crates/vts-core/src/render.rs`, lines 943 to 947](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/render.rs#L943-L947)
+[`crates/vts-core/src/render.rs`, lines 943 to 947](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/render.rs#L943-L947)
 
 ```rust
 match shape {
@@ -81,7 +81,7 @@ match shape {
 
 A full redraw takes longer than one round of the main loop may last. So the renderer must be able to stop:
 
-[`crates/vts-core/src/render.rs`, lines 521 to 527](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/render.rs#L521-L527)
+[`crates/vts-core/src/render.rs`, lines 521 to 527](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/render.rs#L521-L527)
 
 ```rust
 if !more() {
@@ -99,7 +99,7 @@ if !more() {
 
 The function that contains this loop is declared like this:
 
-[`crates/vts-core/src/render.rs`, lines 434 to 440](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/render.rs#L434-L440)
+[`crates/vts-core/src/render.rs`, lines 434 to 440](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/render.rs#L434-L440)
 
 ```rust
 pub fn render_until<D: Display>(
@@ -113,7 +113,7 @@ pub fn render_until<D: Display>(
 
 and the main loop calls it like this:
 
-[`crates/vts-kernel/src/mainloop.rs`, lines 717 to 722](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L717-L722)
+[`crates/vts-kernel/src/mainloop.rs`, lines 849 to 854](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L849-L854)
 
 ```rust
 let out =
@@ -163,7 +163,7 @@ The slow way of [chapter 12b](12b-fonts.md) decides for each pixel between text 
 
 The renderer keeps one such table, for the present pair of colours. It is made anew only when the pair changes, and neighbouring cells mostly share theirs. After that a line of 32 pixels is eight look-ups. (On the project's panel, which is mounted on its side, a cell is 32 pixels wide in memory; [see below](#text-on-a-panel-that-lies-on-its-side).)
 
-[`crates/vts-core/src/render.rs`, lines 838 to 847](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/render.rs#L838-L847)
+[`crates/vts-core/src/render.rs`, lines 838 to 847](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/render.rs#L838-L847)
 
 ```rust
 /// The 32 pixels of `mask`, most significant bit first.
@@ -186,7 +186,7 @@ The attribute `#[inline(never)]` goes against the usual advice that short functi
 
 The table holds groups, but `write_span` takes a slice of single pixels. This function converts:
 
-[`crates/vts-core/src/render.rs`, lines 790 to 804](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/render.rs#L790-L804)
+[`crates/vts-core/src/render.rs`, lines 790 to 804](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/render.rs#L790-L804)
 
 ```rust
 /// Four pixels, aligned so that they are copied as whole words.
@@ -220,7 +220,7 @@ The `unsafe` promise is "between the groups there are no gaps". Alignment could 
 
 Text consists of few different letters. The renderer keeps the finished masks of up to 256 glyphs:
 
-[`crates/vts-core/src/render.rs`, lines 670 to 683](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/render.rs#L670-L683)
+[`crates/vts-core/src/render.rs`, lines 670 to 683](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/render.rs#L670-L683)
 
 ```rust
 let key = Glyph::key(cell.ch, bold);
@@ -263,7 +263,7 @@ Rows have become columns. In mathematics that is the *transposition* of a table 
 
 you exchange `b` and `c` and leave the rest. In a large table, do it for all blocks of 2 by 2 at once. Then treat each such block as one element and exchange blocks of 2, then blocks of 4. Three rounds, and the table is turned.
 
-[`crates/vts-core/src/render.rs`, lines 910 to 921](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/render.rs#L910-L921)
+[`crates/vts-core/src/render.rs`, lines 910 to 921](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/render.rs#L910-L921)
 
 ```rust
 fn transpose8(mut top: u32, mut bottom: u32) -> (u32, u32) {
@@ -282,7 +282,7 @@ fn transpose8(mut top: u32, mut bottom: u32) -> (u32, u32) {
 
 The two numbers hold eight rows of eight bits. The bit to the right of the diagonal and its partner in the row below are 7 places apart in the number. The line `(*v ^ *v >> 7) & mask` brings partners together. `^`, "exclusive or", gives 1 where two bits *differ*. The mask keeps one of each pair. The next line flips both bits of the pairs that differ, and to flip two different bits is to exchange them. All pairs in the number are handled in the same few instructions.
 
-Would you trust it? A test need not understand it. [`physical_lines_match_single_pixels`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/render.rs#L1205-L1239) turns random patterns in all four directions and compares each pixel with the plain calculation.
+Would you trust it? A test need not understand it. [`physical_lines_match_single_pixels`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/render.rs#L1205-L1239) turns random patterns in all four directions and compares each pixel with the plain calculation.
 
 The turned masks are kept in the cache, so that a character that is drawn often does not have to be turned each time.
 
@@ -323,7 +323,7 @@ sequenceDiagram
 
 The order in the middle is important, and the code says why:
 
-[`crates/vts-core/src/render.rs`, lines 529 to 540](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/render.rs#L529-L540)
+[`crates/vts-core/src/render.rs`, lines 529 to 540](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/render.rs#L529-L540)
 
 ```rust
 if self.drawing_hidden && done {
@@ -348,7 +348,7 @@ Without `present` the last pixels might still be in the write buffer when the pa
 
 **Really is** a matter of up to one frame. The project found on the board that the answer does not wait for the display. The GPU may still be reading the old page. The panel shows 30 frames a second, so one frame is 33.3 ms, and `move_window` returns a time 34 ms ahead:
 
-[`const MOVE_US: u64 = 34_000;`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/display.rs#L14)
+[`const MOVE_US: u64 = 34_000;`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/display.rs#L14)
 
 **Without it** the renderer would draw on a page that is still being shown, and the tearing would be back.
 
@@ -373,7 +373,7 @@ How does the renderer know that the text went up by two lines? The engine counts
 
 The detour over the hidden page takes time, and somebody who types notices. So small changes are drawn on the visible page: no scrolling, the same background, and damaged spans that cover at most an eighth of the screen, 768 of 6,144 cells. The whole span counts, also the cells in it that turn out to be unchanged.
 
-[`crates/vts-core/src/render.rs`, lines 593 to 603](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/render.rs#L593-L603)
+[`crates/vts-core/src/render.rs`, lines 593 to 603](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/render.rs#L593-L603)
 
 ```rust
 fn fits_in_place(&self, bg: Rgb) -> bool {
@@ -393,24 +393,36 @@ A letter and a cursor are drawn so quickly that hardly anybody can see them half
 
 ## When is it time to draw?
 
-The function [`draws`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L675-L697) in the main loop decides, and its questions come in this order:
+The function [`draws`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L790-L816) in the main loop decides, and its questions come in this order:
 
 1. Is the screen switched off? Then no.
 2. Is the last state unfinished? Then yes, go on.
 3. Have fewer than 33.3 ms passed since the last picture was begun? Then no, as the panel could not show more pictures.
-4. Is the host in the middle of an update? Then wait, for 150 ms at most.
+4. Is the host in the middle of an update? Then wait, for 47 ms at a time.
 
-The last point is about programs such as `btop`, which clear a part of the screen and fill it again. A program can wrap such a change in `ESC [ ? 2026 h` and `ESC [ ? 2026 l`, a convention called [synchronised output](https://github.com/contour-terminal/vt-extensions/blob/master/synchronized-output.md). The engine processes the text at once, and only the picture waits. If the end never comes, for example because the program has crashed, the picture is drawn after the 150 ms as it is.
+The last point is about programs such as `btop`, which clear a part of the screen and fill it again. A program can wrap such a change in `ESC [ ? 2026 h` and `ESC [ ? 2026 l`, a convention called [synchronised output](https://github.com/contour-terminal/vt-extensions/blob/master/synchronized-output.md). The engine processes the text at once, and only the picture waits. [`vts_core::hold`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/hold.rs#L38-L54) answers with one of three things:
+
+| Answer | When | What the loop does |
+| --- | --- | --- |
+| `Next::Wait` | the picture has waited less than 47 ms | nothing in this round |
+| `Next::Draw` | it has waited 47 ms | shows the screen as far as it is; the update goes on |
+| `Next::End` | the update has been open for 1 s | takes the update for ended and draws |
+
+So a long update is shown as it stands, again and again, and does not end early. That matters for `tmux`. When the terminal cannot keep up with a fast pane, `tmux` throws away what it has not sent, sometimes the end of an update too, waits, and draws everything anew within the same update. Bytes keep coming, so silence would not tell that the end is lost. After 1 s, for example after a program has crashed, the terminal stops waiting for it.
+
+## Drawing over the screen
+
+Some things that the terminal shows are its own and not the host's: the mouse pointer, the names of the keyboard layouts, the notice that says how far you have looked back. Each is a *layer*, which the renderer sees in place of the cells below while the engine never knows of it ([`crates/vts-core/src/layer.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/layer.rs#L13-L34); [chapter 14b](14b-selecting-and-looking-back.md) explains it). The old text itself comes from the engine, which keeps the history.
 
 ## Memory from outside
 
 The renderer needs a shadow for two pages and 256 glyph slots, but it never asks the heap. It *borrows* both: the struct has the fields `shadow: &'a mut [Cell]` and `glyphs: &'a mut [Glyph]`. On the Mac they come from a `Vec`. In the kernel they are two statics, 57,344 cells of 12 bytes and 256 slots of 132 bytes. Both consist of zeros at the start, so they take no space in the kernel file ([chapter 6](06-power-on.md)).
 
-A `&mut` to a static must exist only once. [`crates/vts-kernel/src/once.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/once.rs) takes care of that: `TakeOnce::take` returns `Some` at the first call and `None` at each later one.
+A `&mut` to a static must exist only once. [`crates/vts-kernel/src/once.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/once.rs) takes care of that: `TakeOnce::take` returns `Some` at the first call and `None` at each later one.
 
 ## Does it work?
 
-The project's brief has these times for the grid of 128 by 48, measured on the board at different stages of the development in December 2026 (["Event loop and robustness"](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md#L101)):
+The project's brief has these times for the grid of 128 by 48, measured on the board at different stages of the development in December 2026 (["Event loop and robustness"](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L101)):
 
 | Work | Time |
 | --- | --- |
@@ -419,7 +431,7 @@ The project's brief has these times for the grid of 128 by 48, measured on the b
 | the same without writing to the framebuffer: all spans thrown away | 13.9 ms |
 | text goes up by one line | 5.1 to 6.5 ms |
 
-And is the picture right? The program for the Mac from [chapter 13](13-escape-sequences-and-grid.md) checks it. While a script runs, the screen is drawn as on the board: after each piece of text, only what changed. At each `snap` a second renderer draws everything afresh, and both pictures must be equal in every pixel. The two pages have a test of their own, [`two_pages_show_the_same_picture`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/render.rs#L1666). It makes 600 random steps in each direction of rotation, and it also checks that no row of an unfinished page is ever seen.
+And is the picture right? The program for the Mac from [chapter 13](13-escape-sequences-and-grid.md) checks it. While a script runs, the screen is drawn as on the board: after each piece of text, only what changed. At each `snap` a second renderer draws everything afresh, and both pictures must be equal in every pixel. The two pages have a test of their own, [`two_pages_show_the_same_picture`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/render.rs#L1666). It makes 600 random steps in each direction of rotation, and it also checks that no row of an unfinished page is ever seen.
 
 ## Why it is done this way
 
@@ -449,10 +461,11 @@ Desktop terminals often let the graphics processor draw: the glyphs are in its m
 
 | Module | What it does |
 | --- | --- |
-| [`crates/vts-core/src/hold.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/hold.rs) | Counts the 150 ms of an update that does not end. |
-| [`crates/vts-core/src/bell.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/bell.rs) | The bell: the screen in inverse colours for 0.1 s, at most once a second, because fast flashing can harm people with photosensitive epilepsy. |
-| [`crates/vts-core/src/idle.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/idle.rs) | Switches the screen off after a time without a key and without output from the host. The key that wakes it is not sent to the host. |
-| [`crates/vts-core/src/layoutbar.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/layoutbar.rs) | Shows the keyboard layout in the last row. Its type `Overlay` wraps a `Screen` and replaces some cells while they are read, so the engine never knows. |
+| [`crates/vts-core/src/hold.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/hold.rs) | Says whether a picture waits for the end of an update: 47 ms at a time, and at most 1 s for the end. |
+| [`crates/vts-core/src/bell.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/bell.rs) | The bell: the screen in inverse colours for 0.1 s, at most once a second, because fast flashing can harm people with photosensitive epilepsy. |
+| [`crates/vts-core/src/idle.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/idle.rs) | Switches the screen off after a time without a key or a mouse and without output from the host. The key or click that wakes it is not sent to the host. |
+| [`crates/vts-core/src/layoutbar.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/layoutbar.rs) | A layer that shows the keyboard layout in the last row. |
+| [`crates/vts-core/src/layer.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/layer.rs) | The trait `Layer`, and `Layered`, a `Screen` with a layer over it ([chapter 14b](14b-selecting-and-looking-back.md)). |
 
 ## Summary
 
@@ -493,4 +506,4 @@ There is one loop for everything. Up to 34 ms of waiting would delay the keyboar
 
 </details>
 
-Next: the terminal can show what the host says. For the other direction it needs a keyboard, and [chapter 15](15-usb.md) begins with the bus on which it hangs.
+Next: the terminal can show what the host says, and [chapter 14b](14b-selecting-and-looking-back.md) shows how a person selects, copies and looks back through it.

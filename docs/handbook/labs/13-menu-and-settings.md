@@ -86,7 +86,7 @@ self-test: Settings Keyboard Adapter
 ...
 ```
 
-**8. Forget a translation.** In [`crates/vts-core/src/strings.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/strings.rs#L597-L603), delete line 602 of the Polish texts:
+**8. Forget a translation.** In [`crates/vts-core/src/strings.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/strings.rs#L610-L616), delete line 615 of the Polish texts:
 
 ```diff
      connecting: "Łączenie z",
@@ -100,9 +100,9 @@ cargo check --locked -p vts-core
 
 ```text
 error[E0063]: missing field `name_not_found` in initializer of `Strings`
-   --> crates/vts-core/src/strings.rs:597:21
+   --> crates/vts-core/src/strings.rs:610:21
     |
-597 | const PL: Strings = Strings {
+610 | const PL: Strings = Strings {
     |                     ^^^^^^^ missing `name_not_found`
 ...
 ```

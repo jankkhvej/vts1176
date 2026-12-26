@@ -14,8 +14,8 @@ cargo test --locked -p vts-crypto-check -- --nocapture
 
 ```text
 ...
-VTS_SEED=15173325634911380647
-VTS_SEED=8691501957033187815
+VTS_SEED=9354217496249007751
+VTS_SEED=7295322668665865109
 ...
 test chacha20_same ... ok
 test poly1305_same ... ok
@@ -44,10 +44,10 @@ scripts/run-qemu.sh --cmdline "vts.run=crypto-bench" | grep crypto-bench
 ```
 
 ```text
-crypto-bench: self-test ok, 16 rounds in 112 ms
-crypto-bench: X25519 public key: 1004 us, max 1043 us, stack 4144 bytes, 0 words left
+crypto-bench: self-test ok, 16 rounds in 97 ms
+crypto-bench: X25519 public key: 860 us, max 892 us, stack 4144 bytes, 0 words left
 ...
-crypto-bench: Ed25519 verify: 1578 us, max 1594 us, stack 7668 bytes, 1667 words left
+crypto-bench: Ed25519 verify: 1350 us, max 1370 us, stack 7668 bytes, 1667 words left
 ...
 crypto-bench: a careless function: 2 pieces of the secret on the stack
 crypto-bench: random block: 0 pieces of the secret on the stack
@@ -90,7 +90,7 @@ cargo test --locked -p vts-session --test key_file my_key -- --nocapture
 
 ```text
 ...
-([24, 230, 115, 223, 21, 98, 214, 200, 171, 235, 19, 17, 146, 157, 201, 114], 16)
+([128, 5, 219, 213, 229, 26, 236, 34, 19, 228, 74, 62, 153, 240, 21, 109], 16)
 right: true
 wrong: Err(WrongPassphrase)
 default cipher: Some(OtherCipher)

@@ -2,7 +2,7 @@
 
 [Chapter 15](15-usb.md) ended with the call `ctl.start(...)`: ask the keyboard for its report. This chapter shows what is behind that call on the board. A second machine in the chip does the work, writes into memory while the program is busy with something else, and rings a bell. If this layer makes a mistake, keys get lost or appear twice, and the reason is hard to find.
 
-**You need:** [chapter 5](05-rust-without-a-system.md) for `unsafe`, volatile and atomics, [chapter 7](07-memory-and-caches.md) for caches and barriers, [chapter 8](08-interrupts-and-time.md) for interrupts, [chapter 15](15-usb.md). **Code:** [`crates/vts-kernel/src/usb.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/usb.rs), [`crates/vts-usb/src/dwc2.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/dwc2.rs).
+**You need:** [chapter 5](05-rust-without-a-system.md) for `unsafe`, volatile and atomics, [chapter 7](07-memory-and-caches.md) for caches and barriers, [chapter 8](08-interrupts-and-time.md) for interrupts, [chapter 15](15-usb.md). **Code:** [`crates/vts-kernel/src/usb.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs), [`crates/vts-usb/src/dwc2.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/dwc2.rs).
 
 ## The question
 
@@ -32,9 +32,9 @@ sequenceDiagram
 
 ## Filling in the form
 
-`Usb::start` prepares the channel. First it makes sure that the desk is free. Then it takes care of memory, because the controller reads and writes memory by itself. This is *DMA*, direct memory access. Each channel has [a buffer of its own](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/usb.rs#L70-L84).
+`Usb::start` prepares the channel. First it makes sure that the desk is free. Then it takes care of memory, because the controller reads and writes memory by itself. This is *DMA*, direct memory access. Each channel has [a buffer of its own](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs#L70-L84).
 
-[`crates/vts-kernel/src/usb.rs`, lines 410 to 439](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/usb.rs#L410-L439)
+[`crates/vts-kernel/src/usb.rs`, lines 412 to 441](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs#L412-L441)
 
 ```rust
         if STATE[ch].load(Ordering::Relaxed) != state::IDLE {
@@ -66,7 +66,7 @@ What to notice:
 
 Now the registers. Each channel has a small group of them:
 
-[`crates/vts-kernel/src/usb.rs`, lines 446 to 461](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/usb.rs#L446-L461)
+[`crates/vts-kernel/src/usb.rs`, lines 448 to 463](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs#L448-L463)
 
 ```rust
         let splits = dwc2::hcsplt(ep);
@@ -87,13 +87,13 @@ Now the registers. Each channel has a small group of them:
         true
 ```
 
-The order matters. `STATE` says `RUNNING` before the hardware starts, because the bell could ring at once. The last write sets the enable bit in `HCCHAR` and is the start button; everything else must be in place by then. `cpu::dmb()` is a barrier, as [chapter 7](07-memory-and-caches.md) explains.
+The order matters. `STATE` says `RUNNING` before the hardware starts, because the bell could ring at once. The last write sets the enable bit in `HCCHAR` and is the start button; everything else must be in place by then. `cpu::dmb()` is a barrier, as [chapter 7](07-memory-and-caches.md) explains. The chip may answer accesses to different devices out of order. Therefore the functions of this driver that the main loop calls, if they touch the controller, put a barrier before their first access and one after their last. For the interrupt handlers, [`irq.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/irq.rs#L90-L124) does the same around them.
 
 `mailbox::arm_to_bus` translates the address. The same memory cell has another number when it is seen from a device: 0x40000000 is added. If you forget this, the controller writes the report to some other place.
 
 ## What the form looks like in bits
 
-`HCCHAR`, the "channel characteristics" register, is one number of 32 bits. The function [`hcchar`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/dwc2.rs#L209-L235) builds it. Take a full-speed keyboard with address 3, whose reports come from endpoint 1 in packets of up to 8 bytes, plugged directly into the controller:
+`HCCHAR`, the "channel characteristics" register, is one number of 32 bits. The function [`hcchar`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/dwc2.rs#L209-L235) builds it. Take a full-speed keyboard with address 3, whose reports come from endpoint 1 in packets of up to 8 bytes, plugged directly into the controller:
 
 | Bits | Field | Value | In place |
 | --- | --- | --- | --- |
@@ -116,7 +116,7 @@ Because `hcchar` takes plain values and returns a number, it can be tested on a 
 
 The controller works alone. When a channel stops, for whatever reason, it raises interrupt number 9, and the processor leaves the main loop for a moment:
 
-[`crates/vts-kernel/src/usb.rs`, lines 283 to 315](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/usb.rs#L283-L315)
+[`crates/vts-kernel/src/usb.rs`, lines 284 to 317](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs#L284-L317)
 
 ```rust
     let halted = read(reg::HAINT) & ALL_CHANNELS;
@@ -133,7 +133,8 @@ The controller works alone. When a channel stops, for whatever reason, it raises
                 // ...
                 LEFT[ch].store(read(reg::hctsiz(ch)), Ordering::Relaxed);
                 RESULT[ch].store(result, Ordering::Relaxed);
-                STATE[ch].store(state::FINISHED, Ordering::Relaxed);
+                // With what was stored before it, for the `Acquire` in `poll`.
+                STATE[ch].store(state::FINISHED, Ordering::Release);
             }
 ```
 
@@ -144,19 +145,19 @@ What to notice:
 - `dwc2::after_halt` turns the reasons into a decision. It is an ordinary function without hardware, and it lives above the seam. In one case the job is not over after the first bell. That case has been left out here; it is the subject of split transactions in [chapter 16](16-usb-host-driver.md).
 - **The handler does not touch the report.** It notes that the channel is finished, and returns. What the report means is worked out in the main loop, where nothing is in a hurry.
 
-One bell for each transfer is a deliberate choice. The controller could also ring at every start of a frame, 1,000 or 8,000 times a second. That interrupt [stays switched off](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/usb.rs#L232-L234). On the board, [about 245 USB interrupts a second](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L273) were counted with one keyboard.
+One bell for each transfer is a deliberate choice. The controller could also ring at every start of a frame, 1,000 or 8,000 times a second. That interrupt [stays switched off](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs#L233-L235). On the board, [about 245 USB interrupts a second](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L274) were counted with one keyboard.
 
 ### Rust note: four numbers that two sides share
 
 **Looks like:** `STATE`, `RESULT` and their neighbours are arrays of numbers that somebody forgot to turn into an enum.
 
-**Really is:** the meeting point of the main loop and the interrupt handler. The handler can break in between any two instructions of the loop. An ordinary `static` that both sides change is refused by the compiler. An `AtomicU32` is accepted: each load and each store happens as a whole ([chapter 5](05-rust-without-a-system.md)). Atomics hold numbers and not enums, so the states have [names as constants](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/usb.rs#L36-L44).
+**Really is:** the meeting point of the main loop and the interrupt handler. The handler can break in between any two instructions of the loop. An ordinary `static` that both sides change is refused by the compiler. An `AtomicU32` is accepted: each load and each store happens as a whole ([chapter 5](05-rust-without-a-system.md)). Atomics hold numbers and not enums, so the states have [names as constants](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs#L36-L44).
 
 **Without it:** the program would not compile, or, with `unsafe`, the compiler could assume that nobody else changes the numbers, and keep an old value.
 
-Whole loads and stores are not enough, however. When `poll` sees `FINISHED`, may it rely on `RESULT` and `LEFT`? On this board it may, for two reasons. There is one core, and the handler runs from its beginning to its end between two instructions of the loop. The loop therefore never sees a handler that is half done, whatever the order of its three stores. The second reason is on the side of the loop: it has to read `STATE` first and the other two afterwards. A load with `Acquire` is the way to ask for this order, and in practice the compiler keeps to it.
+Whole loads and stores are not enough, however. When `poll` sees `FINISHED`, it relies on `RESULT` and `LEFT`, so they have to be written before that. There is one core, and the handler runs with interrupts masked, from its beginning to its end, between two instructions of the loop. The loop therefore never sees a handler that is half done. For most accesses, plain loads and stores are enough for that reason, and `Ordering::Relaxed` asks for no more. The [comment above the statics](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs#L54-L56) says so.
 
-This is an argument about one core, and not a promise of the language. The [documentation of `Ordering`](https://doc.rust-lang.org/core/sync/atomic/enum.Ordering.html) promises that the other values are visible only if an `Acquire` load meets a store with `Release`. The handler stores with `Relaxed`, which promises nothing about other variables. With a second core, the store of `FINISHED` would have to be a `Release`.
+One thing remains: the order in which the compiler puts the accesses. Within the handler and within `poll`, it may move accesses to different variables past each other, as long as each function alone computes the same. The handler therefore stores `FINISHED` with `Release`, and `poll` loads `STATE` with `Acquire`. `Release` forbids the compiler to move the stores to `LEFT` and `RESULT` to after the store of `FINISHED`. `Acquire` forbids it to move the loads of these two to before the load of `STATE`. The [documentation of `Ordering`](https://doc.rust-lang.org/core/sync/atomic/enum.Ordering.html) gives the promise for the pair: a load with `Acquire` that sees a value stored with `Release` also sees everything that was written before that store.
 
 **Also used in:** the counters of the timer ([chapter 8](08-interrupts-and-time.md)).
 
@@ -174,13 +175,13 @@ stateDiagram-v2
   STOPPING --> IDLE: wanted again after 10 ms, is off
 ```
 
-When a transfer is cancelled, the clerk does not drop the pen at once. The controller may still write into the buffer. If the channel counted as free immediately, the next transfer would share its memory with the old one. So `cancel` sets `STOPPING`, and `start` refuses until the bell has confirmed the stop. If the bell never comes, [`look_after`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/usb.rs#L344-L372) examines the register when the channel is wanted again and at least 10 ms have passed: either the channel is off and only the interrupt was missed, or it is told to stop once more. Without this, one lost interrupt would cost a channel until the next restart.
+When a transfer is cancelled, the clerk does not drop the pen at once. The controller may still write into the buffer. If the channel counted as free immediately, the next transfer would share its memory with the old one. So `cancel` sets `STOPPING`, and `start` refuses until the bell has confirmed the stop. If the bell never comes, [`look_after`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs#L346-L374) examines the register when the channel is wanted again and at least 10 ms have passed: either the channel is off and only the interrupt was missed, or it is told to stop once more. Without this, one lost interrupt would cost a channel until the next restart.
 
 ## The answer comes up
 
 Back in the main loop, `Usb::poll` picks up the result:
 
-[`crates/vts-kernel/src/usb.rs`, lines 464 to 492](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/usb.rs#L464-L492)
+[`crates/vts-kernel/src/usb.rs`, lines 466 to 494](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs#L466-L494)
 
 ```rust
     fn poll(&mut self, ch: usize) -> Option<Outcome> {
@@ -217,7 +218,7 @@ This is the second half of the cache rule. Together, the two halves are: *clean 
 
 Now the report can be read. Look at the comment on `unsafe`:
 
-[`crates/vts-kernel/src/usb.rs`, lines 503 to 510](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/usb.rs#L503-L510)
+[`crates/vts-kernel/src/usb.rs`, lines 505 to 512](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs#L505-L512)
 
 ```rust
     fn data(&self, ch: usize) -> &[u8] {
@@ -268,16 +269,16 @@ The compiler cannot see a device that writes to memory. These are the places whe
 
 | Place | Promise | Who keeps it |
 | --- | --- | --- |
-| [`start`, copy for OUT](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/usb.rs#L418-L421) | the controller does not use this buffer now | the check for `IDLE` directly before |
-| [`poll`, invalidate](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/usb.rs#L482-L483) | the range is whole cache lines of this buffer | `align(32)` and an assertion while compiling |
-| [`data`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/usb.rs#L505-L509) | nobody writes while the slice exists | `received` is 0 during a transfer, and the borrow |
-| [`buffer`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/usb.rs#L91-L92) | the index is inside the array | Rust checks it anyway |
+| [`start`, copy for OUT](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs#L420-L423) | the controller does not use this buffer now | the check for `IDLE` directly before |
+| [`poll`, invalidate](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs#L484-L485) | the range is whole cache lines of this buffer | `align(32)` and an assertion while compiling |
+| [`data`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs#L507-L511) | nobody writes while the slice exists | `received` is 0 during a transfer, and the borrow |
+| [`buffer`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs#L91-L92) | the index is inside the array | Rust checks it anyway |
 
-All of them are inside one file. Whoever uses the trait writes no `unsafe`, and the crate above the seam [forbids it completely](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/lib.rs#L24).
+All of them are inside one file. Whoever uses the trait writes no `unsafe`, and the crate above the seam [forbids it completely](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/lib.rs#L24).
 
 ## Waking the controller
 
-All this needs a controller that is awake. [`init`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/usb.rs#L167-L259) runs once during start-up. It is the only part of the driver that is allowed to wait, and each wait has a limit. The controller gets 100 ms for each answer and the firmware 1 s, and once there is a fixed pause of 50 ms:
+All this needs a controller that is awake. [`init`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs#L168-L260) runs once during start-up. It is the only part of the driver that is allowed to wait, and each wait has a limit. The controller gets 100 ms for each answer and the firmware 1 s, and once there is a fixed pause of 50 ms:
 
 1. Ask the firmware to switch the power on, through the mailbox.
 2. Read the identification register. If the upper half is not `0x4f54`, the letters "OT", no such controller is there.
@@ -296,7 +297,7 @@ If any step fails, `init` returns an error, a line goes to the log, and the term
 
 So the harmless pattern "read, change, write back" would confirm events that nobody has looked at, and disconnect every device. The project makes the correct way the short one:
 
-[`crates/vts-usb/src/dwc2.rs`, lines 150 to 154](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/dwc2.rs#L150-L154)
+[`crates/vts-usb/src/dwc2.rs`, lines 150 to 154](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/dwc2.rs#L150-L154)
 
 ```rust
     /// The value to write back without clearing changes or switching the

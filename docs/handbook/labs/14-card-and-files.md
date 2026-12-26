@@ -28,7 +28,7 @@ xxd -s 446 -l 66 ../work/card.img
 ```
 
 ```text
-000001be: 0001 0100 0bfe ffff 3f00 0000 a1ff 0100  ........?.......
+000001be: 0001 0100 0bfe ffff 3f00 0000 c0ff 0100  ........?.......
 ...
 000001fe: 55aa                                     U.
 ```
@@ -44,7 +44,7 @@ xxd -s $((63 * 512)) -l 64 ../work/card.img
 ```text
 00007e00: eb58 9042 5344 2020 342e 3400 0201 2000  .X.BSD  4.4... .
 00007e10: 0200 0000 00f8 0000 2000 1000 3f00 0000  ........ ...?...
-00007e20: a1ff 0100 f003 0000 0000 0000 0200 0000  ................
+00007e20: c0ff 0100 f003 0000 0000 0000 0200 0000  ................
 00007e30: 0100 0600 0000 0000 0000 0000 0000 0000  ................
 ```
 
@@ -66,36 +66,36 @@ xxd -s $((2111 * 512)) -l 224 ../work/card.img
 
 ```text
 ...
-00107e60: 4174 0065 0072 006d 0069 000f 00ee 6e00  At.e.r.m.i....n.
-00107e70: 6100 6c00 2e00 7400 6f00 0000 6d00 6c00  a.l...t.o...m.l.
-00107e80: 5445 524d 494e 7e33 544f 4d20 0098 286b  TERMIN~3TOM ..(k
-00107e90: 995d 995d 0000 286b 995d 0f00 4600 0000  .].]..(k.]..F...
+00107e20: 4174 0065 0072 006d 0069 000f 002e 6e00  At.e.r.m.i....n.
+00107e30: 6100 6c00 2e00 7400 6f00 0000 6d00 6c00  a.l...t.o...m.l.
+00107e40: 5445 524d 494e 7e31 544f 4d20 00c3 5900  TERMIN~1TOM ..Y.
+00107e50: 9b5d 9b5d 0000 5900 9b5d 0b00 4600 0000  .].]..Y..]..F...
 ...
 ```
 
-The two lines at `00107e80` are the record of our file. Bytes 26 and 27 are `0f 00`: it begins in cluster 15. Bytes 28 to 31 are its size: `46 00 00 00`, which is 70 bytes. The record before it holds the long name. The short name in yours may have another number, because macOS writes files of its own as well.
+The two lines at `00107e40` are the record of our file. Bytes 26 and 27 are `0b 00`: it begins in cluster 11. Bytes 28 to 31 are its size: `46 00 00 00`, which is 70 bytes. The record before it holds the long name. The short name in yours may have another number, because macOS writes files of its own as well.
 
-**5. The FAT** says what follows cluster 15. Each entry has 4 bytes.
+**5. The FAT** says what follows cluster 11. Each entry has 4 bytes.
 
 ```sh
-xxd -s $(((63 + 32) * 512 + 15 * 4)) -l 4 ../work/card.img
+xxd -s $(((63 + 32) * 512 + 11 * 4)) -l 4 ../work/card.img
 ```
 
 ```text
-0000be3c: ffff ff0f                                ....
+0000be2c: ffff ff0f                                ....
 ```
 
 This is the mark for "last cluster". The file has only one.
 
-**6. The file.** Cluster 15 is block 2,111 + (15 - 2) x 1 = 2,124.
+**6. The file.** Cluster 11 is block 2,111 + (11 - 2) x 1 = 2,120.
 
 ```sh
-xxd -s $((2124 * 512)) -l 80 ../work/card.img
+xxd -s $((2120 * 512)) -l 80 ../work/card.img
 ```
 
 ```text
-00109800: 2320 4d79 2074 6572 6d69 6e61 6c0a 5b68  # My terminal.[h
-00109810: 6f73 745d 0a6e 616d 6520 3d20 2262 6f78  ost].name = "box
+00109000: 2320 4d79 2074 6572 6d69 6e61 6c0a 5b68  # My terminal.[h
+00109010: 6f73 745d 0a6e 616d 6520 3d20 2262 6f78  ost].name = "box
 ...
 ```
 
@@ -168,7 +168,7 @@ cargo test --locked -p vts-sd my_bad -- --nocapture
 ...
 ```
 
-The time is that of the simulation. More faults to try are in [`enum Fault`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/tests/sim/mod.rs#L20-L24).
+The time is that of the simulation. More faults to try are in [`enum Fault`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sd/tests/sim/mod.rs#L20-L24).
 
 **10. Poll a job by hand.** A save is an `async` job, and nobody runs it but the caller. Append to `crates/vts-files/tests/files.rs`:
 

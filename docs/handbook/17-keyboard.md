@@ -2,7 +2,7 @@
 
 The USB driver delivers 8 bytes that say which keys are down. The host at the other end of the network expects text and control codes. Between the two lie Shift, Caps Lock, four keyboard layouts, keys that repeat when you hold them, and keys that are meant for the terminal itself. If this part is wrong, the terminal is unusable, even if everything else works.
 
-**You need:** [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) for enums, options and closures, [chapter 15](15-usb.md) for how the report arrives. **Code:** [`crates/vts-usb/src/hid.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/hid.rs), [`crates/vts-core/src/keyboard.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/keyboard.rs), [`crates/vts-core/src/layout.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/layout.rs), [`crates/vts-kernel/src/input.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/input.rs).
+**You need:** [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) for enums, options and closures, [chapter 15](15-usb.md) for how the report arrives. **Code:** [`crates/vts-usb/src/hid.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/hid.rs), [`crates/vts-core/src/keyboard.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/keyboard.rs), [`crates/vts-core/src/layout.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/layout.rs), [`crates/vts-kernel/src/input.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/input.rs).
 
 ## The question
 
@@ -54,7 +54,7 @@ flowchart TB
 
 This is the comparison, without the part that deals with "too many keys":
 
-[`crates/vts-usb/src/hid.rs`, lines 48 to 68](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/hid.rs#L48-L68)
+[`crates/vts-usb/src/hid.rs`, lines 50 to 70](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/hid.rs#L50-L70)
 
 ```rust
         let old = self.keys;
@@ -85,11 +85,11 @@ What to notice:
 - **The order is chosen.** First releases, then modifiers one by one, then presses. If Shift and A arrive in the same photograph, Shift comes first, and the letter is a capital. The keyboard itself gives no order: according to the standard (appendix C), the places in the list mean nothing.
 - `modifiers ^ self.modifiers` has a 1 for each modifier that has changed. A press or release of a modifier becomes an event like any other, with the usages `e0` to `e7`.
 - `emit` is a function that the caller passes in, `&mut impl FnMut(KeyEvent)`. The method does not return a list. A list of unknown length would need memory from the heap; calling `emit` for each event needs none.
-- When a keyboard is pulled out, [`release_all`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/hid.rs#L70-L73) feeds the function a photograph without keys. Every key is released by the ordinary way.
+- When a keyboard is pulled out, [`release_all`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/hid.rs#L72-L75) feeds the function a photograph without keys. Every key is released by the ordinary way.
 
 An event is small, and its type is shared by the whole terminal:
 
-[`crates/vts-core/src/lib.rs`, lines 206 to 213](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/lib.rs#L206-L213)
+[`crates/vts-core/src/lib.rs`, lines 222 to 229](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/lib.rs#L222-L229)
 
 ```rust
 pub struct KeyEvent {
@@ -108,28 +108,28 @@ Between USB and the main loop there is a queue for 128 events. What should happe
 
 So the driver turns the question around. It asks a keyboard for a report only if there is room for everything that could come:
 
-[`crates/vts-usb/src/host.rs`, lines 677 to 684](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs#L677-L684)
+[`crates/vts-usb/src/host.rs`, lines 750 to 757](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L750-L757)
 
 ```rust
     /// Whether one more report can come in and nothing would be dropped: neither
     /// from the polls that are on their way, nor if all keyboards go away.
     fn room_for_report(&self) -> bool {
-        let keyboards = self.keyboards.iter().flatten();
+        let keyboards = self.inputs.iter().flatten().filter(|i| i.is_keyboard());
         let running = keyboards.clone().filter(|k| k.running).count();
         let may_come = keyboards.count() * RELEASE_EVENTS + (running + 1) * REPORT_EVENTS;
         self.keys.len + may_come <= KEY_QUEUE
     }
 ```
 
-One report can cause at most 20 events: eight modifiers, six keys up, six keys down. A keyboard that is pulled out causes at most 14. The function adds the worst case for all keyboards. If there is no room, nobody asks, and the keyboard waits with its news. [A check while compiling](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs#L97) makes sure that the queue is large enough for the numbers above.
+One report can cause at most 20 events: eight modifiers, six keys up, six keys down. A keyboard that is pulled out causes at most 14. The function adds the worst case for all keyboards. If there is no room, nobody asks, and the keyboard waits with its news. [A check while compiling](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L99) makes sure that the queue is large enough for the numbers above.
 
 This is the same idea as with the Ethernet chip in [chapter 16b](16b-ethernet-over-usb.md): do not drop, but stop asking.
 
 ## Once in every frame
 
-The main loop collects the events in its first phase. The heart of [`Input::keys`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/input.rs#L383-L445):
+The main loop collects the events in its first phase. The heart of [`Input::keys`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/input.rs#L429-L504):
 
-[`crates/vts-kernel/src/input.rs`, lines 407 to 432](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/input.rs#L407-L432)
+[`crates/vts-kernel/src/input.rs`, lines 455 to 491](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/input.rs#L455-L491)
 
 ```rust
             if !idle.key(&ev, now) {
@@ -144,6 +144,7 @@ The main loop collects the events in its first phase. The heart of [`Input::keys
                 pressed.setup = true;
                 break;
             }
+            // ...
             if !bytes.is_empty() {
                 send(&bytes);
             }
@@ -151,18 +152,18 @@ The main loop collects the events in its first phase. The heart of [`Input::keys
         if let Some(ev) = self.repeat.poll(now) {
             idle.active(now);
             let bytes = self.encoder.encode_repeat(&ev, modes);
-            if !bytes.is_empty() {
+            if repeats && !bytes.is_empty() {
                 send(&bytes);
             }
         }
 ```
 
-For each event, four questions are asked in this order:
+For each event, four questions are asked in this order. The last lines of the listing send what the autorepeat has due, if `repeats` allows it.
 
-1. **Did this key only wake the screen?** After some time without a key and without output from the host, the screen goes dark. The key that wakes it is not sent. Think of Ctrl+C: Ctrl already wakes the screen, and the C would interrupt a program that you had not even seen. So [all presses are swallowed](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/idle.rs#L45-L60) until the waking key is up again. Releases always pass, so that the next station knows what is held.
+1. **Did this key only wake the screen?** After some time without a key, without the mouse and without output from the host, the screen goes dark. The key that wakes it is not sent. Think of Ctrl+C: Ctrl already wakes the screen, and the C would interrupt a program that you had not even seen. So [all presses are swallowed](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/idle.rs#L49-L64) until the waking key is up again. Releases always pass, so that the next station knows what is held.
 2. **Does it start or end a repetition?** See below.
 3. **Which bytes?** The encoder decides. An empty result means "nothing for the host".
-4. **Is it the setup key?** Print Screen opens the menu of the terminal. What you type after it stays in the queue and goes to the menu.
+4. **Is it a key for the terminal itself?** Print Screen, the setup key, opens the menu of the terminal. What you type after it stays in the queue and goes to the menu. Two more keys are caught here in the same way, in lines left out of the listing: Ctrl+Shift+Space for copying and Shift+Insert for pasting. Others, such as Shift+Page Up, go on as bytes, and a later station keeps them ([chapter 14b](14b-selecting-and-looking-back.md)).
 
 There are at most 16 events for each frame. More wait for the next one.
 
@@ -172,7 +173,7 @@ There are at most 16 events for each frame. More wait for the next one.
 
 A key has up to four *levels*: alone, with Shift, with AltGr, and with both. *AltGr* is the right Alt key on layouts that need more characters. The data are tables. These are lines of the Polish one:
 
-[`crates/vts-core/src/layout.rs`, lines 235 to 242](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/layout.rs#L235-L242)
+[`crates/vts-core/src/layout.rs`, lines 235 to 242](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/layout.rs#L235-L242)
 
 ```rust
     (k(b'q'), ['q', 'Q', 'π', 'Ω']),
@@ -187,7 +188,7 @@ A key has up to four *levels*: alone, with Shift, with AltGr, and with both. *Al
 
 Each row has a key and four characters, all as readable text. `k(b'e')` turns the letter of the US key into its usage while compiling. The Polish and the British table contain only what differs. Whatever is missing there is looked up in a common Latin table:
 
-[`crates/vts-core/src/layout.rs`, lines 82 to 89](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/layout.rs#L82-L89)
+[`crates/vts-core/src/layout.rs`, lines 82 to 89](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/layout.rs#L82-L89)
 
 ```rust
     fn row(self, key: u8) -> Option<[char; 4]> {
@@ -202,13 +203,13 @@ Each row has a key and four characters, all as readable text. `k(b'e')` turns th
 
 `find` gives an `Option`. `or_else` tries the second table only if the first has nothing. It takes a closure, so that the second search is not even started without need. The US layout uses the first two columns of the Latin table and has no AltGr: there, the right Alt key is an ordinary Alt.
 
-Two special marks appear in the tables. `NONE` means "no such level", and AltGr is then ignored. `DEAD` is a *dead key*. On a typewriter it prints an accent and does not move on, so that the next letter goes under it. This version of the terminal does not combine characters, so [a dead key sends nothing](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/layout.rs#L98-L104).
+Two special marks appear in the tables. `NONE` means "no such level", and AltGr is then ignored. `DEAD` is a *dead key*. On a typewriter it prints an accent and does not move on, so that the next letter goes under it. This version of the terminal does not combine characters, so [a dead key sends nothing](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/layout.rs#L98-L104).
 
 ### What is a letter?
 
 Caps Lock works like Shift, but only for letters. With Caps Lock on, `a` becomes `A`, but `1` stays `1`. How does the program know what a letter is, in Ukrainian too? It needs no list:
 
-[`crates/vts-core/src/keyboard.rs`, lines 499 to 504](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/keyboard.rs#L499-L504)
+[`crates/vts-core/src/keyboard.rs`, lines 499 to 504](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/keyboard.rs#L499-L504)
 
 ```rust
         let is_letter = match (plain, shifted) {
@@ -223,7 +224,7 @@ A key has a letter if its shifted character is the upper case of its plain one. 
 
 `m.shift() != (...)` is an exclusive or for truth values. Shift together with Caps Lock gives a small letter again.
 
-The light on the key is a separate matter. The keyboard does not switch it. The computer has to send it a report of one byte. The driver compares what each keyboard shows with [what it should show](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs#L1495-L1505), so a keyboard that is plugged in later gets the right light too.
+The light on the key is a separate matter. The keyboard does not switch it. The computer has to send it a report of one byte. The driver compares what each keyboard shows with [what it should show](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L1728-L1746), so a keyboard that is plugged in later gets the right light too.
 
 ## From a character to bytes
 
@@ -231,7 +232,7 @@ Most characters go out as UTF-8. The rest are conventions from the time of real 
 
 The encoder is one `match`. Some of its arms:
 
-[`crates/vts-core/src/keyboard.rs`, lines 448 to 475](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/keyboard.rs#L448-L475)
+[`crates/vts-core/src/keyboard.rs`, lines 448 to 475](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/keyboard.rs#L448-L475)
 
 ```rust
         match ev.usage {
@@ -275,7 +276,7 @@ How to read them:
 - **`1b` is Escape.** With Alt, an Escape goes in front of the character. `1b 5b` is Escape and `[`, the start of a control sequence ([chapter 13](13-escape-sequences-and-grid.md)). The terminal sends such sequences as well as receiving them.
 - **Modifiers are a number.** In `ESC [ 1 ; 5 A` the 5 is 1 plus the sum of Shift (1), Alt (2) and Ctrl (4).
 - **Ctrl clears bits.** C has the code 0x43, and `0x43 & 0x1f` is 3. Only the lowest five bits of the letter are left.
-- **Ctrl+C works on a Ukrainian layout.** The key gives `с` there, a Cyrillic letter that has no control code. With Ctrl or Alt, [the character of the US layout is used](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/keyboard.rs#L524-L531) if the own one is not ASCII.
+- **Ctrl+C works on a Ukrainian layout.** The key gives `с` there, a Cyrillic letter that has no control code. With Ctrl or Alt, [the character of the US layout is used](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/keyboard.rs#L524-L531) if the own one is not ASCII.
 - **Two modes change the result.** A program on the host can ask for other codes for the cursor keys, and for another end of line. These wishes count only while a session is open. A password in a login prompt always ends with a plain carriage return.
 
 `KeyBytes`, the result, is an array of 8 bytes with a length. The longest sequence has 7. Nothing is taken from the heap, so a key press can never fail for lack of memory.
@@ -298,7 +299,7 @@ stateDiagram-v2
 
 The state is a single field, `choice: Option<usize>`. `None` is Settled, `Some(place)` is Choosing. The list is kept in the order of last use:
 
-[`crates/vts-core/src/keyboard.rs`, lines 326 to 331](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/keyboard.rs#L326-L331)
+[`crates/vts-core/src/keyboard.rs`, lines 326 to 331](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/keyboard.rs#L326-L331)
 
 ```rust
     fn activate(&mut self, layout: usize) {
@@ -319,7 +320,7 @@ Some details are there for people in a hurry. If you type a letter before you ha
 
 You hold the space bar, and the cursor runs. The keyboard does not do that. In the standard (HID 1.11, appendix F.4), repetition is the task of the computer. This is all of it:
 
-[`crates/vts-core/src/keyboard.rs`, lines 653 to 663](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/keyboard.rs#L653-L663)
+[`crates/vts-core/src/keyboard.rs`, lines 667 to 677](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/keyboard.rs#L667-L677)
 
 ```rust
     /// The next repeat, if one is due. Returns at most one event per call
@@ -346,14 +347,20 @@ The comment at the constant speaks of 30 repetitions a second. That is the upper
 
 ## To the session, or into a full buffer
 
-The bytes of one frame are collected key by key and then given to whoever is listening: the setup menu, or the SSH session. Afterwards the buffer is wiped, because it may have contained a password.
+The bytes of one frame are collected key by key and then given to whoever is listening: the setup menu, or the SSH session. In a session, each key first passes the view, which takes it while you look back or copy ([chapter 14b](14b-selecting-and-looking-back.md)). Afterwards the buffer is wiped, because it may have contained a password.
 
 In an open session, up to 1,024 bytes wait until SSH can send them. As a rule the network phase of the same frame empties it. If the host accepts nothing for a while, it fills. This happens then:
 
-[`crates/vts-session/src/lib.rs`, lines 440 to 446](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L440-L446)
+[`crates/vts-session/src/lib.rs`, lines 453 to 465](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L453-L465)
 
 ```rust
             State::Shell => {
+                // Ctrl+C is for a paste by mistake, too: the rest of it does not go out.
+                if bytes == b"\x03"
+                    && let Some(paste) = &mut self.pasting
+                {
+                    paste.stop();
+                }
                 if self.typed.len() + bytes.len() > TYPED {
                     self.dropped = self.dropped.wrapping_add(1);
                 } else {
@@ -362,15 +369,27 @@ In an open session, up to 1,024 bytes wait until SSH can send them. As a rule th
             }
 ```
 
-A key that does not fit is dropped *whole*. Half a control sequence would be worse than none. The dropped keys are counted, and the number goes to the serial log. Nobody else is told: the screen shows nothing.
+A key that does not fit is dropped *whole*. Half a control sequence would be worse than none. The dropped keys are counted, and the number goes to the serial log. Nobody else is told: the screen shows nothing. The first lines of the arm are about pasting: Ctrl+C also stops a paste that is still on its way.
 
-Repetitions of a held key are treated like any other key. The code above does not know which of the two it gets, and nothing asks earlier how full the buffer is. If you hold a key while SSH takes nothing more, a repetition is added each time one is due, until the 1,024 bytes are full. From then on, new presses are dropped as well as repetitions, and if not even one byte is free, that includes Ctrl+C. If the host accepts data again, everything in the buffer is sent first, the repetitions too. The desktop program for development does it differently and sends [no repetitions as long as earlier bytes are waiting](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-desktop/src/main.rs#L269-L278).
+Repetitions of a held key could fill this buffer by themselves. Then a new key would find no room, even Ctrl+C, and the host would receive all the repetitions before it. So the main loop asks the session first:
+
+[`crates/vts-session/src/lib.rs`, lines 441 to 445](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L441-L445)
+
+```rust
+    /// Whether a repeat of a held key may go to [`typed`](Self::typed). Not while bytes wait
+    /// there: repeats would fill the room for fresh keys, and run on the host before a Ctrl+C.
+    pub fn takes_repeats(&self) -> bool {
+        self.typed.is_empty()
+    }
+```
+
+While typed bytes wait, a due repetition for the host is skipped. It is not saved for later. The main loop [makes the choice](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L652-L660): in the setup menu, a held key repeats as always, and while you look back or copy, repetitions are skipped as long as the last picture is not complete. What the network has already taken still reaches the host before a later Ctrl+C. The desktop program for development follows the same idea and sends [no repetitions as long as earlier bytes are waiting](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-desktop/src/main.rs#L280-L289).
 
 ## Where keys come from: the trait `Keyboard`
 
 `vts-core` also defines what a source of keys is:
 
-[`crates/vts-core/src/lib.rs`, lines 215 to 220](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/lib.rs#L215-L220)
+[`crates/vts-core/src/lib.rs`, lines 231 to 236](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/lib.rs#L231-L236)
 
 ```rust
 /// Input device: a source of key events.
@@ -381,7 +400,7 @@ pub trait Keyboard {
 }
 ```
 
-The desktop program [implements it](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-desktop/src/window.rs#L189) with the events of a Mac window. It translates the Mac's key codes into the same usages, so that the same encoder and the same layouts run in both programs. The kernel does not need the trait. It has only one source and calls `Host::key` directly.
+The desktop program [implements it](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-desktop/src/window.rs#L189) with the events of a Mac window. It translates the Mac's key codes into the same usages, so that the same encoder and the same layouts run in both programs. The kernel does not need the trait. It has only one source and calls `Host::key` directly.
 
 ## Why it is done this way
 
@@ -406,9 +425,9 @@ A desktop system reads complete report descriptors, loads layouts from files and
 
 | File | What it does |
 | --- | --- |
-| [`layoutbar.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/layoutbar.rs) | Shows the name of a new layout at the right end of the last line for a second, or the list while you choose. It lies *over* the screen: a type that implements the trait `Screen` holds another screen inside and replaces a few cells. The real cells stay untouched, so nothing has to be restored. |
-| [`idle.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/idle.rs) | Decides when the screen goes dark and which key wakes it. |
-| [`input.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/input.rs) | Ties USB, encoder, repetition, layout bar and network together for the main loop. |
+| [`layoutbar.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/layoutbar.rs) | Shows the name of a new layout at the right end of the last line for a second, or the list while you choose. It lies *over* the screen, as a [layer](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/layer.rs) that replaces a few cells on their way to the renderer. The real cells stay untouched, so nothing has to be restored. |
+| [`idle.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/idle.rs) | Decides when the screen goes dark and which key wakes it. |
+| [`input.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/input.rs) | Ties USB, encoder, repetition, layout bar, mouse and network together for the main loop. |
 
 ## Summary
 
@@ -438,4 +457,4 @@ A desktop system reads complete report descriptors, loads layouts from files and
 
 </details>
 
-Next: [the SD card and its files](18-sd-and-fat.md).
+Next: [the mouse](17b-mouse.md).

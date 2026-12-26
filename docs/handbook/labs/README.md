@@ -33,7 +33,7 @@ If you want the shortest way to a kernel that you have changed yourself, do labs
 
 ## What you need
 
-- **A Mac with an Apple processor.** The cryptography is C code, and [its build script](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/cbuild.rs#L60-L72) knows two targets: the board, and macOS on Apple processors. On any other computer the build of that crate stops with `no C flags for target`.
+- **A Mac with an Apple processor.** The cryptography is C code, and [its build script](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/cbuild.rs#L60-L72) knows two targets: the board, and macOS on Apple processors. On any other computer the build of that crate stops with `no C flags for target`.
 - **Rust through [rustup](https://rustup.rs/).** The file `rust-toolchain.toml` names the exact compiler, and rustup installs it when you use it for the first time.
 - **clang 23.1.8, exactly**, for the C code. The build refuses any other version.
 - **QEMU** with `qemu-system-arm`. These labs were tried with 11.2.0.
@@ -64,12 +64,12 @@ If Homebrew has a newer clang by now, look for a versioned package (`brew search
 
 ## A tree of your own
 
-The handbook describes version 0.1.2. Take exactly this version, and make a branch for your experiments:
+The handbook describes version 0.2.0. Take exactly this version, and make a branch for your experiments:
 
 ```sh
 git clone https://github.com/jankkhvej/vts1176
 cd vts1176
-git switch --detach v0.1.2
+git switch --detach v0.2.0
 git switch -c my-labs
 mkdir ../work
 ```

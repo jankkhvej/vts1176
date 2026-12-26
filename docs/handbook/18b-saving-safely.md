@@ -2,7 +2,7 @@
 
 A terminal has no "shut down". People switch it off at the wall. If that happens while the settings are being saved, they must still be there the next time. They may be the old ones or the new ones, but never something in between. This chapter follows one save, write by write, and asks at each step: what if the power goes *now*?
 
-**You need:** [chapter 18](18-sd-and-fat.md) (clusters, the FAT, directory records). **Code:** [`vts-fat/src/write.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/src/write.rs), [`vts-fat/tests/write.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/tests/write.rs).
+**You need:** [chapter 18](18-sd-and-fat.md) (clusters, the FAT, directory records). **Code:** [`vts-fat/src/write.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/src/write.rs), [`vts-fat/tests/write.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/tests/write.rs).
 
 ## The question
 
@@ -29,11 +29,11 @@ A change that happens completely or not at all is called *atomic*, after the Gre
 **Write a second file, delete the first, rename the second.** Many programs do this on other file systems, where renaming *over* an existing file is one indivisible step. On FAT it is several writes. Between them there is no file with the right name.
 
 > [!IMPORTANT]
-> Step 2 is only as indivisible as the card makes it. The method assumes that the card stores a block of 512 bytes as a whole or not at all when the power goes, and leaves its other blocks alone. The comment at the top of `write.rs` and [the brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L342) say so openly. We have no document that promises it for SD cards, and no program can make up for a card that behaves differently.
+> Step 2 is only as indivisible as the card makes it. The method assumes that the card stores a block of 512 bytes as a whole or not at all when the power goes, and leaves its other blocks alone. The comment at the top of `write.rs` and [the brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L343) say so openly. We have no document that promises it for SD cards, and no program can make up for a card that behaves differently.
 
 ## One save, write by write
 
-Here is the log of a real save. The card was made by the project's own tool, and it had been saved to once before. The file `terminal.toml` has 3,100 bytes in clusters 5 and 6. Its backup `terminal.toml.bak` has 3,000 bytes in clusters 3 and 4. Now 3,200 new bytes are saved. The numbers were recorded with the code of v0.1.2 and a disk in memory that writes down each access.
+Here is the log of a real save. The card was made by the project's own tool, and it had been saved to once before. The file `terminal.toml` has 3,100 bytes in clusters 5 and 6. Its backup `terminal.toml.bak` has 3,000 bytes in clusters 3 and 4. Now 3,200 new bytes are saved. The numbers were recorded with a disk in memory that writes down each access.
 
 | Write | What | Name leads to | Backup leads to |
 | --- | --- | --- | --- |
@@ -57,9 +57,9 @@ You may wonder why there are two FATs. The format keeps a second copy of the tab
 
 `save` begins with questions. Is the name good? Are the directories whole? Does the file have these contents already? In that case it returns, and nothing is written. This saves the card, and it saves the backup: if you save the same settings twice, the backup is still the version *before*, and not a copy of the present one.
 
-Then the chains of the old file and of the old backup are followed to their ends. [`whole`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/src/write.rs#L321-L349) returns `None` for a chain that does not fit the size. Last comes the space:
+Then the chains of the old file and of the old backup are followed to their ends. [`whole`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/src/write.rs#L321-L349) returns `None` for a chain that does not fit the size. Last comes the space:
 
-[`crates/vts-fat/src/write.rs`, lines 144 to 149](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/src/write.rs#L144-L149)
+[`crates/vts-fat/src/write.rs`, lines 144 to 149](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/src/write.rs#L144-L149)
 
 ```rust
         // Two more, should the directory have to grow.
@@ -74,7 +74,7 @@ It looks for as many free clusters as the file needs, and two more in case a dir
 
 ### Then the writes
 
-[`crates/vts-fat/src/write.rs`, lines 151 to 163](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/src/write.rs#L151-L163)
+[`crates/vts-fat/src/write.rs`, lines 151 to 163](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/src/write.rs#L151-L163)
 
 ```rust
         self.forget_free_count().await?;
@@ -101,7 +101,7 @@ What to notice:
 
 The sign itself:
 
-[`crates/vts-fat/src/write.rs`, lines 313 to 319](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/src/write.rs#L313-L319)
+[`crates/vts-fat/src/write.rs`, lines 313 to 319](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/src/write.rs#L313-L319)
 
 ```rust
     /// Make an entry point to other contents, with one write.
@@ -119,7 +119,7 @@ It reads the block of the directory, changes 32 of its bytes, and writes the blo
 
 This is the core of `store`:
 
-[`crates/vts-fat/src/write.rs`, lines 294 to 309](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/src/write.rs#L294-L309)
+[`crates/vts-fat/src/write.rs`, lines 294 to 309](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/src/write.rs#L294-L309)
 
 ```rust
         for piece in bytes.chunks(self.cluster_bytes() as usize) {
@@ -146,7 +146,7 @@ For a directory that has to grow, the danger is direct, because its chain is alr
 
 ### Believe nothing, not even your own writes
 
-[`crates/vts-fat/src/write.rs`, lines 522 to 535](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/src/write.rs#L522-L535)
+[`crates/vts-fat/src/write.rs`, lines 522 to 535](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/src/write.rs#L522-L535)
 
 ```rust
     /// Write a block and see that it is there: cards that have reached the end of
@@ -191,7 +191,7 @@ It is worth asking what is *not* in this table: a file of which nobody knows whe
 
 ## The unpleasant cases
 
-**A new file.** There is no old record to switch. The long name needs several records of its own, and they must not appear one by one. So [`create`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/src/write.rs#L369-L436) looks for a place where all of them fit into a single block. That limits a new name to 169 characters. If the present block has too little room, the records go into the next block, *behind* the mark that ends the directory, where nobody looks. The mark is removed with a second write, and then the file is there.
+**A new file.** There is no old record to switch. The long name needs several records of its own, and they must not appear one by one. So [`create`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/src/write.rs#L369-L436) looks for a place where all of them fit into a single block. That limits a new name to 169 characters. If the present block has too little room, the records go into the next block, *behind* the mark that ends the directory, where nobody looks. The mark is removed with a second write, and then the file is there.
 
 **The old file is damaged.** Its chain is too short or too long for its size, or leads to clusters that count as free. It would be tempting to tidy up and mark them all as free. But if the chain is wrong, they may belong to another file. So a damaged chain is left alone, does not become a backup, and the old backup stays, because it may be the only good copy.
 
@@ -203,7 +203,7 @@ It is worth asking what is *not* in this table: a file of which nobody knows whe
 
 You do not pull a plug a thousand times. You write down every write, and then build the card as it would have been after the first, after the second, and so on:
 
-[`crates/vts-fat/tests/write.rs`, lines 309 to 321](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/tests/write.rs#L309-L321)
+[`crates/vts-fat/tests/write.rs`, lines 309 to 321](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/tests/write.rs#L309-L321)
 
 ```rust
     let mut now = d.clone();
@@ -225,7 +225,7 @@ You do not pull a plug a thousand times. You write down every write, and then bu
 
 `look` has the actual promise in one line:
 
-[`crates/vts-fat/tests/write.rs`, lines 357 to 359](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/tests/write.rs#L357-L359)
+[`crates/vts-fat/tests/write.rs`, lines 357 to 359](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/tests/write.rs#L357-L359)
 
 ```rust
                     let (old, bak) = (before.get(NAME), before.get(BAK));
@@ -233,7 +233,7 @@ You do not pull a plug a thousand times. You write down every write, and then bu
                     assert!(file == old || file == Some(&new), "after write {i}");
 ```
 
-Other tests let each write *fail* in turn, damage the volume at random before the save, or use a disk that accepts writes and drops them. In QEMU the emulator is stopped in the middle of a save. On the board, says [the brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L355), files were saved about 15 times a second, while the power was cut six times and the card pulled out once. The file and its backup were whole every time.
+Other tests let each write *fail* in turn, damage the volume at random before the save, or use a disk that accepts writes and drops them. In QEMU the emulator is stopped in the middle of a save. On the board, says [the brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L356), files were saved about 15 times a second, while the power was cut six times and the card pulled out once. The file and its backup were whole every time.
 
 Each kind of test sees something else. The first shows that the *order* of the writes is right, at every moment of the saves that it tries, under the assumption about whole blocks. Only the last one says anything about a real card, and only about that one.
 

@@ -2,7 +2,7 @@
 
 The settings, the SSH keys, the list of known hosts and the terminal's own program are files on an SD card. To read one, this program has to talk to the card, and then find the file among numbered blocks. This chapter covers both. Without a card the terminal still starts, but it knows no host and has to be set up by hand each time.
 
-**You need:** [chapter 3](03-the-machine.md) (registers, bits, polling), [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) (enums, traits), [chapter 11](11-main-loop.md) (why nothing may wait). **Code:** [`vts-sd/src/lib.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/lib.rs), [`vts-kernel/src/sd.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/sd.rs), [`vts-fat/src/lib.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/src/lib.rs). Saving is the subject of [the next chapter](18b-saving-safely.md).
+**You need:** [chapter 3](03-the-machine.md) (registers, bits, polling), [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) (enums, traits), [chapter 11](11-main-loop.md) (why nothing may wait). **Code:** [`vts-sd/src/lib.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sd/src/lib.rs), [`vts-kernel/src/sd.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/sd.rs), [`vts-fat/src/lib.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/src/lib.rs). Saving is the subject of [the next chapter](18b-saving-safely.md).
 
 ## The question
 
@@ -62,7 +62,7 @@ fn read_block(&mut self, block: u32, buf: &mut [u8; 512]) {
 
 Each `while` stops the whole terminal, and if the card has been pulled out in this moment, for ever. In the real driver, each of these loops is a state:
 
-[`crates/vts-sd/src/lib.rs`, lines 134 to 153](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/lib.rs#L134-L153)
+[`crates/vts-sd/src/lib.rs`, lines 134 to 153](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sd/src/lib.rs#L134-L153)
 
 ```rust
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -119,7 +119,7 @@ stateDiagram-v2
 
 `read` only notes what is wanted:
 
-[`crates/vts-sd/src/lib.rs`, lines 267 to 288](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/lib.rs#L267-L288)
+[`crates/vts-sd/src/lib.rs`, lines 267 to 288](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sd/src/lib.rs#L267-L288)
 
 ```rust
     pub fn read(&mut self, first: u32, len: usize, now: u64) -> Result<(), Error> {
@@ -142,7 +142,7 @@ stateDiagram-v2
 
 All work is done by `poll`. This is its form, with some of the states:
 
-[`crates/vts-sd/src/lib.rs`, lines 320 to 373](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/lib.rs#L320-L373)
+[`crates/vts-sd/src/lib.rs`, lines 320 to 373](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sd/src/lib.rs#L320-L373)
 
 ```rust
     pub fn poll(&mut self, now: u64, buf: &mut [u8]) -> Status {
@@ -174,7 +174,7 @@ All work is done by `poll`. This is its form, with some of the states:
 
 And its end, which is as important as the rest:
 
-[`crates/vts-sd/src/lib.rs`, lines 374 to 387](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/lib.rs#L374-L387)
+[`crates/vts-sd/src/lib.rs`, lines 374 to 387](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sd/src/lib.rs#L374-L387)
 
 ```rust
         // Still the same after its time: the deadline moves with each new
@@ -199,7 +199,7 @@ The caller gives the time as an argument. The driver has no clock of its own, so
 
 ### Copying a block
 
-[`crates/vts-sd/src/lib.rs`, lines 681 to 692](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/lib.rs#L681-L692)
+[`crates/vts-sd/src/lib.rs`, lines 681 to 692](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sd/src/lib.rs#L681-L692)
 
 ```rust
         } else if done < count && flags & READ_RDY != 0 {
@@ -216,7 +216,7 @@ The caller gives the time as an argument. The driver has no clock of its own, so
             self.deadline = now + DATA_US;
 ```
 
-The controller has a register `DATA`, through which a block is read, 4 bytes at each access. `to_le_bytes` takes the number apart, lowest byte first. The longest work of one poll in a read is this loop: 128 accesses. On the board the longest poll took 23 µs in the project's [reading test](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L326).
+The controller has a register `DATA`, through which a block is read, 4 bytes at each access. `to_le_bytes` takes the number apart, lowest byte first. The longest work of one poll in a read is this loop: 128 accesses. On the board the longest poll took 23 µs in the project's [reading test](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L327).
 
 Look at the order. The flag `READ_RDY` says "a block is ready". It is cleared *before* the block is read. As soon as the block has been read, the controller may announce the next one with the same flag. If we cleared it after that, we would delete the news of a block that we have not seen, and wait until the deadline.
 
@@ -226,7 +226,7 @@ And one thing cannot be seen here: the bytes in the buffer do not count yet. A w
 
 ### Hardware note: the pause after each write
 
-[`crates/vts-sd/src/lib.rs`, lines 404 to 409](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/lib.rs#L404-L409)
+[`crates/vts-sd/src/lib.rs`, lines 404 to 409](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sd/src/lib.rs#L404-L409)
 
 ```rust
     /// Two writes within two card clocks can get lost in this controller,
@@ -271,7 +271,7 @@ sequenceDiagram
 
 Three details in the code deserve a look.
 
-**Silence is an answer.** Cards from before version 2 of the standard do not know CMD8 and say nothing. So a missing answer to CMD8 means "old card, go on". A missing answer to the CMD55 that follows means "no card". A missing answer later means "it was there, and now it is not". [`no_answer`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/lib.rs#L629-L650) makes these distinctions.
+**Silence is an answer.** Cards from before version 2 of the standard do not know CMD8 and say nothing. So a missing answer to CMD8 means "old card, go on". A missing answer to the CMD55 that follows means "no card". A missing answer later means "it was there, and now it is not". [`no_answer`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sd/src/lib.rs#L629-L650) makes these distinctions.
 
 **The same argument means two things.** To a card of high capacity (SDHC and SDXC) the address of a read is the number of a *block*. To an old one (SDSC) it is the number of a *byte*. With the wrong choice, a read could succeed and deliver data from the wrong place. That is also why the driver refuses an old card that claims to be larger than 4 GiB. Its byte addresses would not fit into 32 bits, and a write would go to a wrong block.
 
@@ -281,11 +281,11 @@ Three details in the code deserve a look.
 
 A transfer that fails is not given up at once. `recover` resets the lines, sends CMD12 ("stop"), asks for the card's state with CMD13, and tries the transfer again, three times in all. Each repetition is counted. The tests for the card write this number to the log.
 
-The kernel starts the card at boot, by polling until it is ready. `finish` in [`crates/vts-kernel/src/sd.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/sd.rs#L122-L141) is the loop that waits. It is allowed to, as there is no main loop yet, and it kicks the watchdog in each round. In the main loop the same driver is polled in small portions.
+The kernel starts the card at boot, by polling until it is ready. `finish` in [`crates/vts-kernel/src/sd.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/sd.rs#L122-L141) is the loop that waits. It is allowed to, as there is no main loop yet, and it kicks the watchdog in each round. In the main loop the same driver is polled in small portions.
 
 ### Rust note: hardware as a parameter
 
-[`crates/vts-sd/src/lib.rs`, lines 40 to 48](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/lib.rs#L40-L48)
+[`crates/vts-sd/src/lib.rs`, lines 40 to 48](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sd/src/lib.rs#L40-L48)
 
 ```rust
 /// Access to the controller.
@@ -303,7 +303,7 @@ pub trait Regs {
 
 **Really is** the line between what can be tested on a Mac and what cannot. The driver is a type `Sd<R>`, where `R` is anything that offers these three functions. On the board that is `Emmc`, a struct without any content, whose functions access the real registers:
 
-[`crates/vts-kernel/src/sd.rs`, lines 37 to 47](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/sd.rs#L37-L47)
+[`crates/vts-kernel/src/sd.rs`, lines 37 to 47](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/sd.rs#L37-L47)
 
 ```rust
 pub(crate) struct Emmc;
@@ -321,7 +321,7 @@ impl Regs for Emmc {
 
 A struct without fields takes no memory. The compiler makes a version of the driver for this one `R`, so no table is looked up while the program runs.
 
-In the tests, `R` is [a simulated controller with a card](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/tests/sim/mod.rs#L10-L65), which can be told to misbehave in more than twenty ways: silence, wrong checksums, a card that is pulled out between two blocks, a write after which the card reports that it could not store the block.
+In the tests, `R` is [a simulated controller with a card](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sd/tests/sim/mod.rs#L10-L65), which can be told to misbehave in more than twenty ways: silence, wrong checksums, a card that is pulled out between two blocks, a write after which the card reports that it could not store the block.
 
 **Without it** the error paths would be untested, as no real card fails on request. And as `vts-sd` has the line `#![forbid(unsafe_code)]`, it is certain that all access goes through the trait.
 
@@ -335,11 +335,11 @@ The crate `vts-fat` does not know that there is an SD card. It asks for blocks t
 
 Block 0 of a card is the *partition table*. It says where on the card the volume begins. `Volume::mount` takes the first partition of type FAT32 that holds a volume, or the whole card if there is no table. The first block of the volume then has the measurements: blocks in a cluster, size and number of the tables, the cluster of the root directory.
 
-Nothing of this is believed. [`layout`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/src/lib.rs#L517-L582) checks that the parts fit into the volume, that the table is large enough for all clusters, that the root directory exists. All later calculations rest on these numbers, so a lie is caught here.
+Nothing of this is believed. [`layout`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/src/lib.rs#L517-L582) checks that the parts fit into the volume, that the table is large enough for all clusters, that the root directory exists. All later calculations rest on these numbers, so a lie is caught here.
 
 ### One step in a chain
 
-[`crates/vts-fat/src/lib.rs`, lines 447 to 469](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/src/lib.rs#L447-L469)
+[`crates/vts-fat/src/lib.rs`, lines 447 to 469](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/src/lib.rs#L447-L469)
 
 ```rust
     /// The cluster after this one in its chain, `None` after the last one.
@@ -384,7 +384,7 @@ The defence is counting. A directory ends with an error after 65,536 records. A 
 
 But there is a second danger. The volume keeps one block in memory, so that the table is not read again for each step. Some work only follows the links and reads no contents, for example the checks before a save. In a circle of two entries in one block, every look is then answered from memory. The card is never asked, and so the function never gives control back. The whole terminal would stand still until the counting ends it. This is the remedy:
 
-[`crates/vts-fat/src/lib.rs`, lines 471 to 485](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/src/lib.rs#L471-L485)
+[`crates/vts-fat/src/lib.rs`, lines 471 to 485](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/src/lib.rs#L471-L485)
 
 ```rust
     async fn load(&mut self, block: u32) -> Result<&[u8; BLOCK], B::Error> {
@@ -408,7 +408,7 @@ After 256 looks at the same block, `pause` gives the others a turn. [Chapter 19]
 
 ### Names
 
-A record has room for 8 characters and 3 more after the dot, in capitals. `terminal.toml` does not fit. FAT32 keeps the real name in additional records *before* that of the file, 13 characters in each, the last part first. Each has a checksum of the short name. A program that does not know long names may delete only the short record. The checksum then shows that the parts left behind are orphans. [`Long`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/src/name.rs#L60-L128) collects the parts and falls back to the short name if one is missing. Upper and lower case count as the same when a name is looked up.
+A record has room for 8 characters and 3 more after the dot, in capitals. `terminal.toml` does not fit. FAT32 keeps the real name in additional records *before* that of the file, 13 characters in each, the last part first. Each has a checksum of the short name. A program that does not know long names may delete only the short record. The checksum then shows that the parts left behind are orphans. [`Long`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/src/name.rs#L60-L128) collects the parts and falls back to the short name if one is missing. Upper and lower case count as the same when a name is looked up.
 
 ## Why it is done this way
 
@@ -416,7 +416,7 @@ A record has room for 8 characters and 3 more after the dot, in capitals. `termi
 
 **Why blocks of 512 bytes, and one at a time?** One poll must be short. Larger reads of several blocks are possible with one command, and faster: the brief measured 1.6 MB/s in pieces of 512 bytes and 10.7 MB/s in pieces of 64 KB. Still, each poll copies one block at most.
 
-**Why a file system of our own?** The brief [lists two others](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L160) that were not selected, because a small one covers what is needed. It reads files, removes them, and saves small ones in one special way. It makes no directories and formats no cards.
+**Why a file system of our own?** The brief [lists two others](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L161) that were not selected, because a small one covers what is needed. It reads files, removes them, and saves small ones in one special way. It makes no directories and formats no cards.
 
 **What is absent:** no faster modes of the card, no other partition tables, no other file systems.
 
@@ -436,10 +436,10 @@ An operating system has a general layer for block devices below its file systems
 
 | Module | What it does |
 | --- | --- |
-| [`vts-sd/src/regs.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/regs.rs) | Offsets and bits of the controller's registers, and the divider for the clock. |
-| [`vts-sd/src/csd.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/csd.rs) | Takes the card's own description apart: size and product name. |
-| [`vts-fat/src/name.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/src/name.rs) | Reads and writes long names, makes short names such as `TERMIN~1.TOM`. |
-| [`vts-kernel/src/sd.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/sd.rs) | Sets up the GPIOs of the card slot, the power and the clock; reads the settings and the seed for the random numbers during the boot; has a speed test. |
+| [`vts-sd/src/regs.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sd/src/regs.rs) | Offsets and bits of the controller's registers, and the divider for the clock. |
+| [`vts-sd/src/csd.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sd/src/csd.rs) | Takes the card's own description apart: size and product name. |
+| [`vts-fat/src/name.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/src/name.rs) | Reads and writes long names, makes short names such as `TERMIN~1.TOM`. |
+| [`vts-kernel/src/sd.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/sd.rs) | Sets up the GPIOs of the card slot, the power and the clock; reads the settings and the seed for the random numbers during the boot; has a speed test. |
 
 ## Summary
 

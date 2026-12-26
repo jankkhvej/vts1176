@@ -79,14 +79,14 @@ usb: hub 1 port 5 device 2, 0627:0001, full speed: keyboard
 usb: hub 1 port 5 device 2: lights 0x00
 ```
 
-**5. Change a layout.** In [`crates/vts-core/src/layout.rs`, lines 235 to 237](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/layout.rs#L235-L237), change `'ę'` to `'é'`. Run `cargo test --locked -p vts-core`:
+**5. Change a layout.** In [`crates/vts-core/src/layout.rs`, lines 235 to 237](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/layout.rs#L235-L237), change `'ę'` to `'é'`. Run `cargo test --locked -p vts-core`:
 
 ```text
 ...
     keyboard::tests::ctrl_and_alt_use_us_positions_on_cyrillic
     layout::tests::polish_letters_on_altgr
 
-test result: FAILED. 114 passed; 2 failed; ...
+test result: FAILED. 143 passed; 2 failed; ...
 ...
 ```
 
@@ -94,7 +94,7 @@ Take it back, and change `'π'` two lines above to `'ß'`:
 
 ```text
 ...
-test result: ok. 116 passed; 0 failed; ...
+test result: ok. 145 passed; 0 failed; ...
 ...
 ```
 
@@ -106,7 +106,7 @@ VTS_SESSIONS=10000 cargo test --locked --release -p vts-usb liar -- --nocapture
 
 ```text
 ...
-10000 sessions, longest wait 1009750 µs: Seen { hubs: 3650, keyboards: 2556, networks: 487, behind_it: 3402, deepest: 4, failures: 17731, given_up: 111, keys: 1732540, frames: 35615 }
+10000 sessions, longest wait 1009750 µs: Seen { hubs: 3023, keyboards: 2304, mice: 917, clicks: 5304, networks: 398, behind_it: 2912, deepest: 5, failures: 17191, given_up: 109, keys: 1559150, frames: 26046 }
 ...
 ```
 

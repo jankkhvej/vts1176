@@ -2,7 +2,7 @@
 
 Everything that a person types reaches the terminal through USB, and everything that goes to the network leaves through it. Without this part the screen would still work, but you could neither type nor log in. This chapter explains the rules of the bus, and how the program keeps to them without ever standing still. [Chapter 15b](15b-usb-controller.md) then follows one question down to the registers of the controller and back.
 
-**You need:** [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) for enums and traits, [chapter 8](08-interrupts-and-time.md) for interrupts. **Code:** [`crates/vts-usb/src/lib.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/lib.rs), and the keyboard part of [`crates/vts-usb/src/host.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs).
+**You need:** [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) for enums and traits, [chapter 8](08-interrupts-and-time.md) for interrupts. **Code:** [`crates/vts-usb/src/lib.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/lib.rs), and the part of [`crates/vts-usb/src/host.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs) that reads keyboards and mice.
 
 ## The question
 
@@ -53,7 +53,7 @@ There are few possible answers, and the driver has to deal with all of them (spe
 
 In the code these four lines are an enum:
 
-[`crates/vts-usb/src/lib.rs`, lines 118 to 133](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/lib.rs#L118-L133)
+[`crates/vts-usb/src/lib.rs`, lines 118 to 133](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/lib.rs#L118-L133)
 
 ```rust
 pub enum Outcome {
@@ -83,7 +83,7 @@ A *transfer* is a job for the bus. It consists of one or more transactions. The 
 | Kind | For | Used here |
 | --- | --- | --- |
 | Control | orders and questions to endpoint 0 | to set up every device |
-| Interrupt | a little data, asked for regularly | keyboards |
+| Interrupt | a little data, asked for regularly | keyboards and mice |
 | Bulk | much data, whenever there is time | network frames |
 | Isochronous | sound and video, no repetition | not at all |
 
@@ -110,7 +110,7 @@ The rule is the *data toggle* (section 8.6). Data packets come in two colours, `
 
 Both sides have to keep count. The next colour depends on how many packets went through:
 
-[`crates/vts-usb/src/lib.rs`, lines 86 to 97](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/lib.rs#L86-L97)
+[`crates/vts-usb/src/lib.rs`, lines 86 to 97](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/lib.rs#L86-L97)
 
 ```rust
 impl Pid {
@@ -135,11 +135,11 @@ Between the program and the wire sits the *host controller*, a separate machine 
 
 The controller has 8 *channels*. Think of 8 clerks at 8 desks. You hand a clerk a form: which device, which endpoint, which direction, how much, and where in memory the data are. The clerk then does the whole job alone and rings a bell at the end. While one clerk waits for a slow device, the others work.
 
-The terminal uses 7 of them: one for control transfers, four for up to four keyboards, and two for network frames, out and in. Each desk has its own purpose, so there is no queue in front of the clerks.
+The terminal uses 7 of them: one for control transfers, four for keyboards and mice, and two for network frames, out and in. Each desk has its own purpose, so there is no queue in front of the clerks.
 
 This division also gives the seam where the code is cut in two. Above it is all the thinking, in the crate `vts-usb`, which has no access to hardware. Below it is a thin layer in the kernel. Between them is a trait:
 
-[`crates/vts-usb/src/lib.rs`, lines 152 to 175](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/lib.rs#L152-L175)
+[`crates/vts-usb/src/lib.rs`, lines 152 to 175](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/lib.rs#L152-L175)
 
 ```rust
 /// The host controller. No call waits.
@@ -168,7 +168,7 @@ pub trait Controller {
     fn poll(&mut self, channel: usize) -> Option<Outcome>;
 ```
 
-Three more methods follow: [`packets_moved`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/lib.rs#L179), [`data`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/lib.rs#L182) and [`cancel`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/lib.rs#L185). What to notice:
+Three more methods follow: [`packets_moved`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/lib.rs#L179), [`data`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/lib.rs#L182) and [`cancel`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/lib.rs#L185). What to notice:
 
 - **"No call waits."** `start` hands over the form and returns. `poll` asks "is it finished?" and returns `None` if not. No method could be written that says "read from the keyboard" and returns the keys, because it would have to stand still.
 - `start` returns a `bool`. A desk can still be occupied, and the caller has to live with that.
@@ -176,9 +176,9 @@ Three more methods follow: [`packets_moved`](https://github.com/jankkhvej/vts117
 
 ## The loop asks, and later looks
 
-The main loop calls `Host::poll` in every frame and also while it waits for the next one. For each keyboard, this is the end of the function that looks after it:
+The main loop calls `Host::poll` in every frame and also while it waits for the next one. For each keyboard and each mouse, this is the end of the function that looks after it:
 
-[`crates/vts-usb/src/host.rs`, lines 1720 to 1730](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs#L1720-L1730)
+[`crates/vts-usb/src/host.rs`, lines 1987 to 1997](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L1987-L1997)
 
 ```rust
             let split = k.ep.tt.is_some();
@@ -194,9 +194,9 @@ The main loop calls `Host::poll` in every frame and also while it waits for the 
             }
 ```
 
-`k` is the driver's record of one keyboard. If its time has come (`now >= k.next`), a transfer is started on its channel: direction IN, with the colour `k.pid`, for as many bytes as its longest packet has. `room` and `split` are explained in chapters [17](17-keyboard.md) and [16](16-usb-host-driver.md). The function does not wait. At some later call it finds the answer:
+`k` is the driver's record of one keyboard or mouse. If its time has come (`now >= k.next`), a transfer is started on its channel: direction IN, with the colour `k.pid`, for as many bytes as its longest packet has. `room` says that the queue for key events has room; for a mouse it is always true ([chapter 17](17-keyboard.md)). `split` is explained in [chapter 16](16-usb-host-driver.md). The function does not wait. At some later call it finds the answer:
 
-[`crates/vts-usb/src/host.rs`, lines 1699 to 1717](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs#L1699-L1717)
+[`crates/vts-usb/src/host.rs`, lines 1949 to 1981](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L1949-L1981)
 
 ```rust
                 match outcome {
@@ -205,7 +205,12 @@ The main loop calls `Host::poll` in every frame and also while it waits for the 
                         k.errors = 0;
                         let data = ctl.data(channel);
                         let report = data.get(..len).unwrap_or(data);
-                        k.state.report(report, &mut |e| self.keys.push(e));
+                        match &mut k.kind {
+                            InputKind::Keyboard { state, .. } => {
+                                state.report(report, &mut |e| self.keys.push(e));
+                            }
+                            // ...
+                        }
                     }
                     Outcome::Nak => k.errors = 0,
                     Outcome::Stall => device.failed = Some(Failure::Stall),
@@ -220,9 +225,9 @@ The main loop calls `Host::poll` in every frame and also while it waits for the 
                 k.next = (k.next + k.interval).max(now);
 ```
 
-This is where the table of answers becomes behaviour. `Nak` only resets the counter of errors: the keyboard is alive and has nothing to say. `Error` is counted, and only the fifth in a row is taken seriously. The last line sets the time for the next question. A device may ask to be polled at a certain pace; the driver [keeps it between 4 and 16 ms](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs#L1895-L1902).
+This is where the table of answers becomes behaviour. `Nak` only resets the counter of errors: the device is alive and has nothing to say. `Error` is counted, and only the fifth in a row is taken seriously. A report from a keyboard goes to the comparison of [chapter 17](17-keyboard.md). The arm left out reads a report from a mouse, which [chapter 17b](17b-mouse.md) explains. The line with `k.next` sets the time for the next question. A device may ask to be polled at a certain pace; the driver [keeps it between 4 and 16 ms](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L2162-L2169).
 
-For each keyboard, one call of this function collects one answer or starts one question, never more. This is the shape of every driver in the terminal: *look, note, leave*.
+For each keyboard and mouse, one call of this function collects one answer or starts one question, never more. This is the shape of every driver in the terminal: *look, note, leave*.
 
 ## Why it is done this way
 

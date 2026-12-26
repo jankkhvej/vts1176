@@ -2,7 +2,7 @@
 
 The connection is encrypted, and the host has proven that it owns its key. Now the terminal proves who *you* are and asks for a shell. After that, two streams run through one connection: your keys to the host and its text to the screen. If the text were not limited, one `cat` of a large file could fill the memory of the terminal.
 
-**You need:** [chapter 22](22-ssh.md), [chapter 20b](20b-tcp.md#the-window-how-a-slow-reader-slows-a-fast-writer) (windows). **Code:** [`cliauth.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/cliauth.rs), [`channel.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/channel.rs) and [`traffic.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/traffic.rs) in `crates/vts-sunset/src`, [`crates/vts-kernel/src/ssh.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/ssh.rs).
+**You need:** [chapter 22](22-ssh.md), [chapter 20b](20b-tcp.md#the-window-how-a-slow-reader-slows-a-fast-writer) (windows). **Code:** [`cliauth.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/cliauth.rs), [`channel.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/channel.rs) and [`traffic.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/traffic.rs) in `crates/vts-sunset/src`, [`crates/vts-kernel/src/ssh.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/ssh.rs).
 
 ## The question
 
@@ -59,7 +59,7 @@ Offering a key takes two rounds. First the public key is sent without a signatur
 
 This function decides which question comes next:
 
-[`crates/vts-sunset/src/cliauth.rs`, lines 135 to 146](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/cliauth.rs#L135-L146)
+[`crates/vts-sunset/src/cliauth.rs`, lines 135 to 146](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/cliauth.rs#L135-L146)
 
 ```rust
 /// What to ask for next.
@@ -80,7 +80,7 @@ fn next(&mut self, key_allowed: bool) -> Result<AuthEvent> {
 
 ### What is signed
 
-[`crates/vts-sunset/src/cliauth.rs`, lines 184 to 200](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/cliauth.rs#L184-L200)
+[`crates/vts-sunset/src/cliauth.rs`, lines 184 to 200](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/cliauth.rs#L184-L200)
 
 ```rust
 /// The slow part, in a call of its own. Returns whether there was one.
@@ -115,7 +115,7 @@ The key is an `Arc<SigningKey>`. *Arc* is a pointer that counts its owners. The 
 
 Message 60 means "yes, I would take this key" after a key, and "your password has expired" after a password. Its number alone does not say which. So the state decides:
 
-[`crates/vts-sunset/src/cliauth.rs`, lines 168 to 182](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/cliauth.rs#L168-L182)
+[`crates/vts-sunset/src/cliauth.rs`, lines 168 to 182](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/cliauth.rs#L168-L182)
 
 ```rust
 pub fn auth60(&mut self, details: &[u8]) -> Result<()> {
@@ -141,23 +141,24 @@ The host has to repeat the key. If it names a different one, the connection ends
 
 It is sent in plain text, but inside the encrypted connection. The host thus sees it. That is one more reason why the host key is checked first, and why a key is better than a password.
 
-Two details in [`send_secret`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/traffic.rs#L282-L292) protect it. The packet is filled up to a multiple of 64 bytes, so that its size says less about the length of the password. And while new keys are being made, when other messages have to wait in a queue, a password is not put into it. The caller gets `NoRoom` and tries again.
+Two details in [`send_secret`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/traffic.rs#L282-L292) protect it. The packet is filled up to a multiple of 64 bytes, so that its size says less about the length of the password. And while new keys are being made, when other messages have to wait in a queue, a password is not put into it. The caller gets `NoRoom` and tries again.
 
 ## A channel with a shell
 
-SSH can carry several *channels* in one connection. This client opens one. Then it sends three requests in a row:
+SSH can carry several *channels* in one connection. This client opens one. Then it sends four requests in a row:
 
 | Request | Contents |
 | --- | --- |
 | `pty-req` | "give me a terminal" of type `xterm-256color`, with so many columns and rows |
 | `env` | the variable `LANG`, for the language |
+| `env` | the variable `COLORTERM` with the value `truecolor`, as `TERM` alone promises only 256 colours; a host may ignore it |
 | `shell` | start the login shell |
 
 A *pty*, pseudo terminal, is an invention of Unix: a pair of ends that behaves towards a program like a real terminal with a cable. Programs such as `vim` ask it for the size of the screen. When the size of the font is changed, the terminal sends a `window-change`.
 
 One mode is set in `pty-req`: `IUTF8`. It tells the host that a character can have several bytes. Without it, the backspace key would delete half a Cyrillic letter in programs that leave the editing of a line to the host's system.
 
-If the host tries to open a channel to *us*, it is [refused](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/conn.rs#L339-L348). This client offers nothing that could be reached in this way.
+If the host tries to open a channel to *us*, it is [refused](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/conn.rs#L339-L348). This client offers nothing that could be reached in this way.
 
 ## Who may send how much
 
@@ -167,7 +168,7 @@ The credit is 64 KiB, and a packet may have at most 16 KiB of data. The second n
 
 The credit is raised here:
 
-[`crates/vts-sunset/src/channel.rs`, lines 179 to 193](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/channel.rs#L179-L193)
+[`crates/vts-sunset/src/channel.rs`, lines 179 to 193](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/channel.rs#L179-L193)
 
 ```rust
 pub fn adjust_window(&mut self, s: &mut TrafSend) -> Result<()> {
@@ -193,7 +194,7 @@ pub fn adjust_window(&mut self, s: &mut TrafSend) -> Result<()> {
 
 What if the host sends more than it may?
 
-[`crates/vts-sunset/src/channel.rs`, lines 221 to 228](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/channel.rs#L221-L228)
+[`crates/vts-sunset/src/channel.rs`, lines 221 to 228](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/channel.rs#L221-L228)
 
 ```rust
 self.recv_window = u32::try_from(len)
@@ -237,7 +238,7 @@ The same holds in the other direction, only in a small way. `send_data` sends no
 
 The more has been encrypted with one key, the more material an attacker has. [Section 9 of RFC 4253](https://www.rfc-editor.org/rfc/rfc4253#section-9) recommends new keys after 1 GB or after one hour, whichever comes first. This code goes by the amount only. It counts the bytes in each direction, and the two limits are slightly different:
 
-[`crates/vts-sunset/src/encrypt.rs`, lines 21 to 25](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/encrypt.rs#L21-L25)
+[`crates/vts-sunset/src/encrypt.rs`, lines 21 to 25](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/encrypt.rs#L21-L25)
 
 ```rust
 /// New keys after this many bytes in one direction: 1 GB, as RFC 4253
@@ -282,7 +283,7 @@ stateDiagram-v2
 
 In the same file there is a field that looks like a typing error:
 
-[`crates/vts-kernel/src/ssh.rs`, lines 132 to 137](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/ssh.rs#L132-L137)
+[`crates/vts-kernel/src/ssh.rs`, lines 132 to 137](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/ssh.rs#L132-L137)
 
 ```rust
 pub(crate) struct Ssh {
@@ -311,19 +312,19 @@ The code in `step` takes it apart in the same way: `if let Some(config) = self.n
 
 ## How it is tested
 
-The sans-IO style pays off in the tests in [`crates/vts-sunset/tests`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/tests).
+The sans-IO style pays off in the tests in [`crates/vts-sunset/tests`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/tests).
 
 - **`session.rs`** runs whole connections against a small server in the same program. The server has hooks at which a test can falsify something: another host key at the second exchange, more data than allowed, an extra packet at the start.
 - **`broken_packets.rs`** makes hostile servers by chance. Each scenario has a number, and everything random in it follows from that number. So a failure can be repeated exactly. 1,500 run each time, and more on request. At the end the test checks its own statistics: did enough scenarios get as far as the login, the session, the new keys? A random test that always fails at the first packet would always be green and examine nothing.
 - **`openssh.rs`** connects to a real `sshd`, with new keys in the middle of the data. It runs only on request, because it starts a server.
 
-The brief also reports a test of the tests: 23 checks in the code were broken on purpose, one at a time, and each time a test failed ([line 218](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md#L218)).
+The brief also reports a test of the tests: 23 checks in the code were broken on purpose, one at a time, and each time a test failed ([line 220](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L220)).
 
 ## Why it is done this way
 
 **Why only one channel?** The terminal shows one session. More channels would mean forwarding ports or several windows, and each function that does not exist cannot be attacked.
 
-**Why no request to the host to show that it still lives?** The library has a function for it, but the session does not use it. TCP does the job: after 10 s of silence it asks, and when nothing at all has come from the host for 20 s it [gives up](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/ssh.rs#L44-L47).
+**Why no request to the host to show that it still lives?** The library has a function for it, but the session does not use it. TCP does the job: after 10 s of silence it asks, and when nothing at all has come from the host for 20 s it [gives up](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/ssh.rs#L44-L47).
 
 **Why is an error always the end?** Repairing a damaged encrypted connection is not possible in SSH, and guessing would be dangerous. A new connection takes a moment.
 
@@ -333,7 +334,7 @@ The brief also reports a test of the tests: 23 checks in the code were broken on
 
 **"The window of SSH and the window of TCP are the same thing twice."** TCP's window protects the buffer of the connection, SSH's that of a single channel. With several channels in one connection, one must not block the others.
 
-**"`none` as a login method is a hole."** It is a question. If a host really says yes, the terminal [tells the user](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L618-L624). [Chapter 23](23-session.md) explains why.
+**"`none` as a login method is a hole."** It is a question. If a host really says yes, the terminal [tells the user](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L661-L667). [Chapter 23](23-session.md) explains why.
 
 ## In larger systems
 
@@ -343,12 +344,12 @@ OpenSSH's client can log in with several keys, with certificates, or through an 
 
 | Module | What it does |
 | --- | --- |
-| [`ident.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/ident.rs) | The version lines, with limits for what comes before. |
-| [`sshwire.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/sshwire.rs) | SSH's data types: numbers, strings with their length, big numbers. Each read is checked against the bytes that are there. |
-| [`namelist.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/namelist.rs) | Lists of names with commas, and the first common name. |
-| [`sshnames.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/sshnames.rs) | The names and numbers of the protocol. |
-| [`traffic.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/traffic.rs) | The buffers: one packet in, encrypted bytes out, and the queue for what must wait. |
-| [`error.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/error.rs) | All errors. Each is final, apart from "no room" and wrong use. |
+| [`ident.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/ident.rs) | The version lines, with limits for what comes before. |
+| [`sshwire.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/sshwire.rs) | SSH's data types: numbers, strings with their length, big numbers. Each read is checked against the bytes that are there. |
+| [`namelist.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/namelist.rs) | Lists of names with commas, and the first common name. |
+| [`sshnames.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/sshnames.rs) | The names and numbers of the protocol. |
+| [`traffic.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/traffic.rs) | The buffers: one packet in, encrypted bytes out, and the queue for what must wait. |
+| [`error.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/error.rs) | All errors. Each is final, apart from "no room" and wrong use. |
 
 ## Summary
 

@@ -10,7 +10,7 @@ Before each command, write down what you think will notice: the compiler, a scri
 
 ## Steps
 
-**1. A guard that is too small.** Below the stack is a hole in the memory map. If one function needs more stack at once than the hole is wide, it jumps over it. In [`crates/vts-kernel/link.ld`, line 21](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/link.ld#L19-L24):
+**1. A guard that is too small.** Below the stack is a hole in the memory map. If one function needs more stack at once than the hole is wide, it jumps over it. In [`crates/vts-kernel/link.ld`, line 21](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/link.ld#L19-L24):
 
 ```diff
 -SVC_GUARD_SIZE = 32K;
@@ -23,9 +23,9 @@ scripts/build-kernel.sh
 
 ```text
 ...
-stack: 16904 bytes: _RNvNtCs7iMjL7eyukE_10vts_kernel6engine5check
-stack: 25216 bytes: _RNvNtCs7iMjL7eyukE_10vts_kernel7fbbench3run
-stack: the largest frame is 25216 bytes, the guard 16384
+stack: 17040 bytes: _RNvNtCscmJRmrQJWfQ_10vts_kernel6engine5check
+stack: 25280 bytes: _RNvNtCscmJRmrQJWfQ_10vts_kernel7fbbench3run
+stack: the largest frame is 25280 bytes, the guard 16384
 ```
 
 The script ends with an error, and makes no new `kernel.img`. An old one is still there.
@@ -54,7 +54,7 @@ called `Result::unwrap()` on an `Err` value: Overlap(0, 1)
 ...
 ```
 
-**3. The wrong interrupt number.** The timer rings at interrupt 3. Tell the kernel that it is 2, in [`crates/vts-kernel/src/timer.rs`, line 27](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/timer.rs#L26-L27):
+**3. The wrong interrupt number.** The timer rings at interrupt 3. Tell the kernel that it is 2, in [`crates/vts-kernel/src/timer.rs`, line 32](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/timer.rs#L26-L32):
 
 ```diff
 -pub(crate) const IRQ: Irq = Irq::Gpu(3);
@@ -73,7 +73,7 @@ timer: 10 ms sleep took 10027 us, 0 wake-up interrupt(s)
 ...
 ```
 
-**4. Rust and C disagree.** A C function takes a length of 32 bits. Tell Rust that it has 64, in [`crates/vts-crypto/src/ffi.rs`, line 47](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/ffi.rs#L47):
+**4. Rust and C disagree.** A C function takes a length of 32 bits. Tell Rust that it has 64, in [`crates/vts-crypto/src/ffi.rs`, line 47](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/ffi.rs#L47):
 
 ```diff
 -    pub(crate) fn Hacl_MAC_Poly1305_mac(out: *mut u8, input: *const u8, len: u32, key: *const u8);
@@ -90,7 +90,7 @@ static assertion failed due to requirement '__builtin_types_compatible_p(void (u
 ...
 ```
 
-**5. Two writes in the wrong order.** When a file is saved, first its name is pointed to the new contents, and then the backup's name to the old ones. Do the second first, in [`crates/vts-fat/src/write.rs`, lines 162 to 180](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/src/write.rs#L162-L180):
+**5. Two writes in the wrong order.** When a file is saved, first its name is pointed to the new contents, and then the backup's name to the old ones. Do the second first, in [`crates/vts-fat/src/write.rs`, lines 162 to 180](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/src/write.rs#L162-L180):
 
 ```diff
          let new = self.store(bytes).await?;
@@ -118,7 +118,7 @@ cluster 3 is used twice
 ...
 ```
 
-**6. A safeguard against an attack.** In [`crates/vts-sunset/src/kex.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/kex.rs#L252-L256), delete the lines 253 to 255. Then the client accepts a host without the protection against the [attack from 2023](../22-ssh.md#counting-and-an-attack-from-2023):
+**6. A safeguard against an attack.** In [`crates/vts-sunset/src/kex.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/kex.rs#L252-L256), delete the lines 253 to 255. Then the client accepts a host without the protection against the [attack from 2023](../22-ssh.md#counting-and-an-attack-from-2023):
 
 ```diff
          if self.sess_id.is_none() {
@@ -160,7 +160,7 @@ assertion `left == right` failed
 ## If it fails
 
 - **Step 1 builds without a message about the stack:** you used `cargo kernel`. The check is in the script.
-- **The names of functions in step 1 are different:** the part `Cs7iMjL7eyukE` is a hash, and may differ.
+- **The names of functions in step 1 are different:** the part `CscmJRmrQJWfQ` is a hash, and may differ.
 - **Step 3 shows `1 wake-up interrupt(s)`:** the old kernel ran. Build again.
 
 ## Clean up

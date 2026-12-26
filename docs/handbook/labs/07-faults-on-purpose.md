@@ -16,12 +16,12 @@ scripts/run-qemu.sh --cmdline "vts.fault=text-write"
 
 ```text
 ...
-fault test text-write: expect a permission fault writing code at 0x0005b50c
+fault test text-write: expect a permission fault writing code at 0x00063de0
 
-*** data abort at pc 0x0005b9dc, in supervisor mode
+*** data abort at pc 0x000642b4, in supervisor mode
     while running a fault test
-    write to 0x0005b50c: permission fault (page) (DFSR 0x80f)
-    r0  0x0005b50c      r1  0x00000000      r2  0x00000001      r3  0x00000000
+    write to 0x00063de0: permission fault (page) (DFSR 0x80f)
+    r0  0x00063de0      r1  0x00000000      r2  0x00000001      r3  0x00000000
 ...
 stopped.
 ```
@@ -36,7 +36,7 @@ scripts/run-qemu.sh --cmdline "vts.fault=null-write"
 
 ```text
 ...
-*** data abort at pc 0x0005b9fc, in supervisor mode
+*** data abort at pc 0x000642d4, in supervisor mode
     while running a fault test
     write to 0x00000000: permission fault (page) (DFSR 0x80f)
 ...
@@ -50,18 +50,18 @@ scripts/run-qemu.sh --cmdline "vts.fault=stack-overflow"
 
 ```text
 ...
-fault test stack-overflow: expect a translation fault in the guard 0x00237000..0x0023f000
+fault test stack-overflow: expect a translation fault in the guard 0x00247000..0x0024f000
 
-*** data abort at pc 0x000fcdc8, in supervisor mode
+*** data abort at pc 0x00108750, in supervisor mode
     while running a fault test
-    write to 0x0023ec90: translation fault (page): address not mapped (DFSR 0x807)
+    write to 0x0024ec98: translation fault (page): address not mapped (DFSR 0x807)
 ...
 ```
 
-**5. From the address to the source.** The report of step 1 says `pc 0x0005b9dc`. Ask LLVM who that is:
+**5. From the address to the source.** The report of step 1 says `pc 0x000642b4`. Ask LLVM who that is:
 
 ```sh
-/opt/homebrew/opt/llvm/bin/llvm-symbolizer --obj=target/armv6-none-eabihf/release/vts-kernel 0x5b9dc
+/opt/homebrew/opt/llvm/bin/llvm-symbolizer --obj=target/armv6-none-eabihf/release/vts-kernel 0x642b4
 ```
 
 ```text
@@ -131,7 +131,7 @@ fault test hang: what the last run left in RAM is gone
 
 - **Other addresses:** the kernel is not the unchanged one. Look at the first lines: the test says what address it expects.
 - **`unknown test`:** a spelling mistake. The kernel reports it and boots on.
-- **The restart in step 8 comes at once,** and not after 2 seconds: that is QEMU. It does not imitate the time of the watchdog.
+- **The restart in step 8 comes at once,** and not after about 2 seconds: that is an older QEMU. Version 11.1 does not imitate the time of the watchdog.
 - **`llvm-symbolizer` prints `??`:** the file and the running kernel do not belong together. Build again.
 
 ## Clean up

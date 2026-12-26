@@ -2,7 +2,7 @@
 
 Lines of text that scroll off the top, a file from the SD card, an SSH session: the terminal does not know in advance how much of each it will need. In a normal program, `Vec` and `Box` get their memory from the operating system. Here the kernel has to supply it. If this fails, there is no scrollback and no session. If it fails quietly, two owners get the same memory, and any part of the program can break any other.
 
-**You need:** [chapter 3](03-the-machine.md) (stack and heap), [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) (ownership, traits, closures), [chapter 5](05-rust-without-a-system.md) (`UnsafeCell`, `Sync`, `TakeOnce`, allocator hook), [chapter 7](07-memory-and-caches.md) (clean). **Code:** [`crates/vts-kernel/src/heap.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/heap.rs), [`crates/vts-board/src/heaprange.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/heaprange.rs), [`crates/vts-board/src/ramsample.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/ramsample.rs), [`start_memory` in `main.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L209-L237).
+**You need:** [chapter 3](03-the-machine.md) (stack and heap), [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) (ownership, traits, closures), [chapter 5](05-rust-without-a-system.md) (`UnsafeCell`, `Sync`, `TakeOnce`, allocator hook), [chapter 7](07-memory-and-caches.md) (clean). **Code:** [`crates/vts-kernel/src/heap.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/heap.rs), [`crates/vts-board/src/heaprange.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/heaprange.rs), [`crates/vts-board/src/ramsample.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/ramsample.rs), [`start_memory` in `main.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs#L209-L237).
 
 ## The question
 
@@ -52,19 +52,19 @@ flowchart TD
     G --> H
 ```
 
-The project did not write this algorithm. It uses the library [`rlsf`](https://github.com/yvt/rlsf), version 0.2.3. [An allocator of its own](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L63) was dropped in review, because it could not join free blocks of different sizes. What the project did write is everything around it: which memory, in which state, for whom.
+The project did not write this algorithm. It uses the library [`rlsf`](https://github.com/yvt/rlsf), version 0.2.3. [An allocator of its own](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L63) was dropped in review, because it could not join free blocks of different sizes. What the project did write is everything around it: which memory, in which state, for whom.
 
 ## Before the heap: which memory?
 
 The firmware has said where the ARM's RAM ends ([chapter 7](07-memory-and-caches.md)). The heap goes from 16 MiB to there. On the board that makes 176 MiB. Below 16 MiB are the kernel, its stacks and the two copies of the reset note.
 
-One guest may be in the way. If the firmware passes a device tree, it may lie in this RAM. [`heap_region`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/heaprange.rs#L7-L28) cuts the region in two around it and gives the heap the larger part.
+One guest may be in the way. If the firmware passes a device tree, it may lie in this RAM. [`heap_region`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/heaprange.rs#L7-L28) cuts the region in two around it and gives the heap the larger part.
 
 ### Rust note: a value that is a permission
 
 The RAM needs three treatments, in this order: clear it, test it, hand it over. After the handover, clearing it would destroy everything on the heap. How do you prevent a call in the wrong order? The usual answer is a comment, or a flag checked at run time. Here it is the type:
 
-[`crates/vts-kernel/src/heap.rs`, lines 172 to 178](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/heap.rs#L172-L178)
+[`crates/vts-kernel/src/heap.rs`, lines 172 to 178](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/heap.rs#L172-L178)
 
 ```rust
 /// The RAM that the heap will get, and that nothing uses yet.
@@ -76,7 +76,7 @@ pub(crate) struct Free {
 }
 ```
 
-[`crates/vts-kernel/src/heap.rs`, lines 184 to 190](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/heap.rs#L184-L190)
+[`crates/vts-kernel/src/heap.rs`, lines 184 to 190](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/heap.rs#L184-L190)
 
 ```rust
 pub(crate) fn free(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -> Option<Free> {
@@ -98,13 +98,13 @@ let block = free.start();
 free.clear();   // error[E0382]: borrow of moved value: `free`
 ```
 
-- **Also used in** the fault report: [`hold_then_stop(self)`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/console.rs#L379) takes the report, so nothing can be written to it afterwards.
+- **Also used in** the fault report: [`hold_then_stop(self)`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/console.rs#L379) takes the report, so nothing can be written to it afterwards.
 
 This is a small form of a pattern called *typestate*: the state of a thing is visible in the types, and forbidden transitions do not compile. The full form has a type of its own for each state.
 
 ## Clear, test, hand over
 
-[`crates/vts-kernel/src/main.rs`, lines 210 to 237](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L210-L237)
+[`crates/vts-kernel/src/main.rs`, lines 210 to 237](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs#L210-L237)
 
 ```rust
 fn start_memory(boot: &Boot) {
@@ -138,7 +138,7 @@ fn start_memory(boot: &Boot) {
 
 **Testing.** The test does not try each cell. That would take too long. It asks a more modest question: is this RAM grossly broken? You have seen this function in [chapter 4b](04b-rust-for-many-types.md#closures), as an example of closures. Here is what it does for the memory:
 
-[`crates/vts-board/src/ramsample.rs`, lines 44 to 61](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/ramsample.rs#L44-L61)
+[`crates/vts-board/src/ramsample.rs`, lines 44 to 61](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/ramsample.rs#L44-L61)
 
 ```rust
 pub fn test(
@@ -169,11 +169,11 @@ What to notice:
 - The first samples are one word in the middle and those whose addresses differ from it in a single bit. They test the address lines. The others are spread over the whole region, one in every 32 KiB. There are so many that they do not fit into the caches. Otherwise the test would examine the cache and not the RAM.
 - `write` and `read` are closures. In the kernel they go to addresses, in the tests to a `HashMap` that plays broken RAM.
 
-If a sample is wrong, the kernel panics. This is unusual, as the kernel otherwise avoids panics. The reason is in the comment: nothing can be trusted any more. According to [the brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L460), the test takes 4 ms on the board.
+If a sample is wrong, the kernel panics. This is unusual, as the kernel otherwise avoids panics. The reason is in the comment: nothing can be trusted any more. According to [the brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L462), the test takes 4 ms on the board.
 
 **Handing over.** `start` gives the range to the library:
 
-[`crates/vts-kernel/src/heap.rs`, lines 230 to 243](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/heap.rs#L230-L243)
+[`crates/vts-kernel/src/heap.rs`, lines 230 to 243](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/heap.rs#L230-L243)
 
 ```rust
     pub(crate) fn start(self) -> Option<(usize, usize)> {
@@ -198,7 +198,7 @@ If a sample is wrong, the kernel panics. This is unusual, as the kernel otherwis
 
 ## Becoming the global allocator
 
-[`crates/vts-kernel/src/heap.rs`, lines 78 to 91](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/heap.rs#L78-L91)
+[`crates/vts-kernel/src/heap.rs`, lines 78 to 91](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/heap.rs#L78-L91)
 
 ```rust
 #[global_allocator]
@@ -221,7 +221,7 @@ static HEAP: KernelHeap = KernelHeap {
 
 The type must implement the trait `GlobalAlloc`, and there is a snag. Its methods take `&self`, a *shared* reference. An allocator changes its lists with every call. So the lists are in an `UnsafeCell`, and something else must ensure that no two calls work on them at once:
 
-[`crates/vts-kernel/src/heap.rs`, lines 96 to 109](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/heap.rs#L96-L109)
+[`crates/vts-kernel/src/heap.rs`, lines 96 to 109](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/heap.rs#L96-L109)
 
 ```rust
 impl KernelHeap {
@@ -242,7 +242,7 @@ impl KernelHeap {
 
 What to notice:
 
-- Everything goes through `with`. It is the only place that makes a `&mut Heap` from the cell. That is also what allows [`unsafe impl Sync for KernelHeap`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/heap.rs#L74-L76), without which the static would not compile.
+- Everything goes through `with`. It is the only place that makes a `&mut Heap` from the cell. That is also what allows [`unsafe impl Sync for KernelHeap`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/heap.rs#L74-L76), without which the static would not compile.
 - `swap(true)` sets the flag and returns the old value in a single step. If it was already `true`, somebody is in the middle of a change.
 - Who can that be, with one core and no threads? An interrupt handler that allocates, although the rules forbid it. Or the panic handler, if the panic arose inside the allocator.
 - A mutex would *wait* here. The interrupted code could never continue to release it, and the kernel would hang for ever. So the second caller is **refused**.
@@ -251,7 +251,7 @@ Here `swap` is allowed, in contrast to [`TakeOnce`](07-memory-and-caches.md#rust
 
 ### The answer "no"
 
-[`crates/vts-kernel/src/heap.rs`, lines 116 to 128](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/heap.rs#L116-L128)
+[`crates/vts-kernel/src/heap.rs`, lines 116 to 128](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/heap.rs#L116-L128)
 
 ```rust
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
@@ -269,7 +269,7 @@ Here `swap` is allowed, in contrast to [`TakeOnce`](07-memory-and-caches.md#rust
     }
 ```
 
-This function belongs to an [`unsafe impl GlobalAlloc`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/heap.rs#L111-L115). With `unsafe impl`, the author of the allocator makes a promise to every user of memory: each block is large enough, is aligned as requested, and belongs to nobody else. The library keeps it, on the range that `Free` stands for. The word `unsafe` before `fn` is a condition for the other side: the caller must not ask for 0 bytes ([core, `GlobalAlloc`](https://doc.rust-lang.org/core/alloc/trait.GlobalAlloc.html)). `Vec` and `Box` keep to that, so ordinary code never meets it.
+This function belongs to an [`unsafe impl GlobalAlloc`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/heap.rs#L111-L115). With `unsafe impl`, the author of the allocator makes a promise to every user of memory: each block is large enough, is aligned as requested, and belongs to nobody else. The library keeps it, on the range that `Free` stands for. The word `unsafe` before `fn` is a condition for the other side: the caller must not ask for 0 bytes ([core, `GlobalAlloc`](https://doc.rust-lang.org/core/alloc/trait.GlobalAlloc.html)). `Vec` and `Box` keep to that, so ordinary code never meets it.
 
 - **It looks like** a careless default value: `unwrap_or_default()` on an `Option<*mut u8>`.
 - **It really is** the answer that the trait asks for. The default of a raw pointer is the null pointer, and `GlobalAlloc` uses null to say "no memory".
@@ -294,14 +294,14 @@ The heap has 240 MiB in QEMU, and one could expect 240 blocks. How many were the
 
 A failed allocation usually means panic, and panic means restart. If the server on the other side could fill the heap by sending text, it could restart the terminal at will.
 
-The allocator cannot prevent this, because it does not know what the memory is for. The protection is one floor higher. The scrollback has a limit in lines. There is also a limit for all the bytes in use on the heap, three quarters of its size, and the scrollback has to give way when it is passed ([`vts_core::memory`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/memory.rs#L1-L40)). After each portion of text from the server, the loop compares the number `in_use` with this limit. If it is too high, the older half of the lines goes. So the counters in [`Stats`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/heap.rs#L37-L50) are not only for the log. They are an input for a decision. [Chapter 13](13-escape-sequences-and-grid.md) continues from there.
+The allocator cannot prevent this, because it does not know what the memory is for. The protection is one floor higher. The scrollback has a limit in lines. There is also a limit for all the bytes in use on the heap, three quarters of its size, and the scrollback has to give way when it is passed ([`vts_core::memory`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/memory.rs#L1-L40)). After each portion of text from the server, the loop compares the number `in_use` with this limit. If it is too high, the older half of the lines goes. So the counters in [`Stats`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/heap.rs#L37-L50) are not only for the log. They are an input for a decision. [Chapter 13](13-escape-sequences-and-grid.md) continues from there.
 
 ## Why it is done this way
 
 - **Heap only where sizes are unknown.** Buffers for USB and network packets are fixed statics. They exist whether or not the heap is full, and their addresses do not change.
 - **One region, one limit.** There is no growing and no returning of memory to a system. The size is known at the start.
 - **No allocation in interrupt handlers.** The flag `busy` is the net below this rule. The counter `NESTED` should always be 0.
-- **The heap is tested at each start.** [`heap_check`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L632-L662) lets a `Vec` grow to 1,000 numbers, adds a `Box`, checks the sum and frees both. The log then says `peak 4100 bytes, 0 in use`: 1,024 places of 4 bytes, and the 4 bytes of the box.
+- **The heap is tested at each start.** [`heap_check`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs#L632-L662) lets a `Vec` grow to 1,000 numbers, adds a `Box`, checks the sum and frees both. The log then says `peak 4100 bytes, 0 in use`: 1,024 places of 4 bytes, and the 4 bytes of the box.
 
 ## Common misreadings
 

@@ -2,7 +2,7 @@
 
 A password travels from your fingers into the terminal and from there into the encrypted connection. A key lies on the SD card, which anybody can take out. Both must be usable for you and useless for others. If this chapter's code fails, a person who finds the card can log in on your servers.
 
-**You need:** [chapter 23](23-session.md), [chapter 21b](21b-secrets-and-randomness.md) (wiping). **Code:** [`password.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/password.rs) and [`key_file.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/key_file.rs) in `crates/vts-session/src`, [`crates/vts-crypto/src/bcrypt.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/bcrypt.rs).
+**You need:** [chapter 23](23-session.md), [chapter 21b](21b-secrets-and-randomness.md) (wiping). **Code:** [`password.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/password.rs) and [`key_file.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/key_file.rs) in `crates/vts-session/src`, [`crates/vts-crypto/src/bcrypt.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/bcrypt.rs).
 
 ## The question
 
@@ -22,7 +22,7 @@ How do you protect a key with a passphrase that a person can remember? How do yo
 
 Somebody has found your card and copied the file. Now they try passphrases, all words of a dictionary, on fast computers. The file cannot count their attempts or refuse them. The only defence is to make each attempt expensive.
 
-So a passphrase is not used as a key directly. It first runs through a function that is slow by design, a *key derivation function*. The one here is called `bcrypt_pbkdf`. On the terminal it takes about 4.3 seconds, according to the [brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md#L201). You wait for it once, but whoever guesses pays for each guess. (A modern computer is much faster than this board, but it, too, needs the same number of steps for each attempt.)
+So a passphrase is not used as a key directly. It first runs through a function that is slow by design, a *key derivation function*. The one here is called `bcrypt_pbkdf`. On the terminal it takes about 4.3 seconds, according to the [brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L202). You wait for it once, but whoever guesses pays for each guess. (A modern computer is much faster than this board, but it, too, needs the same number of steps for each attempt.)
 
 An example with invented numbers. Say an attacker can make one guess in 10 ms. For a list of a million words they need 10,000 seconds, not quite three hours. For five random words out of a list of 7,776 there are about 2.8 × 10<sup>19</sup> possibilities, which would take some nine billion years. The slow function helps, but a good passphrase helps far more.
 
@@ -32,7 +32,7 @@ The *salt* belongs to it, too. These are random bytes that stand openly in the f
 
 The screen shows nothing, not even stars, for they would betray the length. The whole type fits on one page:
 
-[`crates/vts-session/src/password.rs`, lines 29 to 61](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/password.rs#L29-L61)
+[`crates/vts-session/src/password.rs`, lines 29 to 61](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/password.rs#L29-L61)
 
 ```rust
     /// A key press other than Enter.
@@ -67,11 +67,11 @@ impl Drop for Password {
 - `if self.0.len() + bytes.len() <= MAX_PASSWORD`: a character that does not fit completely is not accepted at all.
 - `drop` is the clever part. Suppose you have typed `secret1` and deleted the `1`. The `Vec` now has the length 6, but the 7th byte still lies behind it in memory. `resize` extends the length to all 256 bytes, and then `wipe` erases the whole place.
 
-Backspace removes a whole character. In UTF-8 the following bytes of a character begin with the bits `10`, so [`backspace`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/password.rs#L45-L52) takes away bytes until it has removed one that does not.
+Backspace removes a whole character. In UTF-8 the following bytes of a character begin with the bits `10`, so [`backspace`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/password.rs#L45-L52) takes away bytes until it has removed one that does not.
 
 After three wrong passwords the terminal ends the connection. OpenSSH's client does the same.
 
-There is a last place where a password could show up: the log of the pressed keys, which exists for finding errors. When the session starts, it is [switched off](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/input.rs#L145-L146).
+There is a last place where a password could show up: the log of the pressed keys, which exists for finding errors. When the session starts, it is [switched off](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/input.rs#L176-L177).
 
 ## The key file
 
@@ -102,7 +102,7 @@ One restriction: `ssh-keygen` encrypts with AES unless told otherwise, and the t
 
 A file on a card can come from anybody. The type that takes it apart is small, and it is a pattern worth copying:
 
-[`crates/vts-session/src/key_file.rs`, lines 90 to 118](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/key_file.rs#L90-L118)
+[`crates/vts-session/src/key_file.rs`, lines 90 to 118](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/key_file.rs#L90-L118)
 
 ```rust
 /// Takes a file apart from its start.
@@ -137,7 +137,7 @@ impl<'a> Reader<'a> {
 
 The function `read` makes use of it:
 
-[`crates/vts-session/src/key_file.rs`, lines 178 to 188](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/key_file.rs#L178-L188)
+[`crates/vts-session/src/key_file.rs`, lines 178 to 188](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/key_file.rs#L178-L188)
 
 ```rust
 if cipher != CIPHER || kdf != KDF {
@@ -157,7 +157,7 @@ The rounds are limited to 1,024. Rounds are the measure of the slow function, an
 
 At the end comes a check whose purpose does not show at first sight:
 
-[`crates/vts-session/src/key_file.rs`, lines 243 to 257](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/key_file.rs#L243-L257)
+[`crates/vts-session/src/key_file.rs`, lines 243 to 258](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/key_file.rs#L243-L258)
 
 ```rust
     let (public_again, secret) = (r.array::<32>()?, r.array::<64>()?);
@@ -168,8 +168,9 @@ At the end comes a check whose purpose does not show at first sight:
     #[expect(clippy::expect_used, reason = "the size is fixed")]
     let (seed, public_in_secret) = secret.split_first_chunk().expect("64 bytes");
     let key = Arc::new(SigningKey::from_seed(seed));
-    // A signature with a public key that does not belong to the secret one
-    // would give the secret away.
+    // Two signatures of the same text, one with the right public key and one with another,
+    // would give the secret away: both have the same secret number in them, so it can be
+    // computed. So a wrong public key never signs.
     if public_again != public || !equal(public_in_secret, public) || !equal(key.public(), public) {
         return Err(Problem::NotAKey);
     }
@@ -177,9 +178,9 @@ At the end comes a check whose purpose does not show at first sight:
 }
 ```
 
-The public key is in the file three times. All three must be equal, and equal to the one calculated from the secret key. Why so strict? An Ed25519 signature is calculated from both. Suppose a program takes the public key from the file and signs the same text twice, once with the right public key and once with a *false* one. From these two signatures anybody can calculate the secret key. And the first of the three copies is a weak point: it stands in the readable part of the file, which the tag does not cover. Whoever has the card can change it without knowing the passphrase. This terminal always calculates the public key from the secret one, so it would not sign with a false one in any case. The check is a second barrier, and it finds damaged files.
+The public key is in the file three times. All three must be equal, and equal to the one calculated from the secret key. Why so strict? An Ed25519 signature is calculated from both keys, and it contains a secret number that depends on the secret key and the text. Suppose a program takes the public key from the file and signs the same text twice, once with the right public key and once with a *false* one. From these two signatures anybody can calculate the secret key. And the first of the three copies is a weak point: it stands in the readable part of the file, which the tag does not cover. Whoever has the card can change it without knowing the passphrase. This terminal always calculates the public key from the secret one, so it would not sign with a false one in any case. The check is a second barrier, and it finds damaged files.
 
-A test flips each single bit of a key file, one after the other, and [expects a refusal](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/tests/key_file.rs). The salt and the lowest bits of the rounds are exceptions in this test, since it uses a key that was made beforehand. In real use a change there leads to a different key, and the tag does not fit. [Another test](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/tests/key_file_memory.rs) gives the program its own memory allocator. It looks into every piece of memory that is given back, and searches it for parts of the key.
+A test flips each single bit of a key file, one after the other, and [expects a refusal](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/tests/key_file.rs). The salt and the lowest bits of the rounds are exceptions in this test, since it uses a key that was made beforehand. In real use a change there leads to a different key, and the tag does not fit. [Another test](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/tests/key_file_memory.rs) gives the program its own memory allocator. It looks into every piece of memory that is given back, and searches it for parts of the key.
 
 ## Four seconds in small pieces
 
@@ -198,7 +199,7 @@ flowchart TB
 
 So the loops were turned inside out. The counters are no longer variables of a running function, but fields of a value:
 
-[`crates/vts-crypto/src/bcrypt.rs`, lines 161 to 168](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/bcrypt.rs#L161-L168)
+[`crates/vts-crypto/src/bcrypt.rs`, lines 161 to 168](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/bcrypt.rs#L161-L168)
 
 ```rust
 /// Do a little of the work, about as much as encrypting 4 KB. Returns
@@ -211,7 +212,7 @@ pub fn step(&mut self) -> Option<&Secret<N>> {
 }
 ```
 
-[`crates/vts-crypto/src/bcrypt.rs`, lines 177 to 202](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/bcrypt.rs#L177-L202)
+[`crates/vts-crypto/src/bcrypt.rs`, lines 177 to 202](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/bcrypt.rs#L177-L202)
 
 ```rust
 fn work(&mut self) {
@@ -246,7 +247,7 @@ fn work(&mut self) {
 
 The session takes 32 of these steps for each frame:
 
-[`crates/vts-session/src/lib.rs`, lines 899 to 909](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L899-L909)
+[`crates/vts-session/src/lib.rs`, lines 943 to 953](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L943-L953)
 
 ```rust
 fn unlock(&mut self) -> Step {
@@ -262,13 +263,13 @@ fn unlock(&mut self) -> Step {
     };
 ```
 
-8,320 / 32 are 260 frames of 16 ms, a little more than 4 seconds. The brief gives 4.3 seconds, measured on the board, and 10.6 ms for 32 steps. In the meantime the cursor blinks, and Ctrl+C still [ends the attempt](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L478-L483).
+8,320 / 32 are 260 frames of 16 ms, a little more than 4 seconds. The brief gives 4.3 seconds, measured on the board, and 10.6 ms for 32 steps. In the meantime the cursor blinks, and Ctrl+C still [ends the attempt](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L509-L514).
 
 This is the same idea as in the key exchange ([chapter 22](22-ssh.md#states-that-carry-their-data)) and in the futures of [chapter 19](19-async-without-a-runtime.md). There the compiler turns a function into a value with a bookmark. Here a person has done it, since the bookmark is only three numbers.
 
 ### Rust note: calculated for the size that is needed
 
-[`crates/vts-crypto/src/bcrypt.rs`, lines 119 to 124](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/bcrypt.rs#L119-L124)
+[`crates/vts-crypto/src/bcrypt.rs`, lines 119 to 124](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/bcrypt.rs#L119-L124)
 
 ```rust
 impl<const N: usize> Bcrypt<N> {

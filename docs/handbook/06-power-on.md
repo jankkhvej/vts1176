@@ -2,7 +2,7 @@
 
 When you switch the terminal on, a processor starts that has no operating system, no loader and no working stack. This chapter follows it from the first instruction to the first function written in Rust, and then through the list of things that function sets up. For the person at the terminal, this is the time before the boot log appears. If one step is missing or in the wrong place, there is usually no error message at all: the screen stays black.
 
-**You need:** [chapter 3](03-the-machine.md) (addresses, registers, stack), [chapter 4](04-rust-to-read.md) and [chapter 5](05-rust-without-a-system.md) (`no_std`, `extern "C"`, `asm!`). **Code:** [`crates/vts-kernel/src/start.s`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/start.s), [`crates/vts-kernel/link.ld`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/link.ld), [`crates/vts-kernel/src/main.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs), [`scripts/build-kernel.sh`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/scripts/build-kernel.sh).
+**You need:** [chapter 3](03-the-machine.md) (addresses, registers, stack), [chapter 4](04-rust-to-read.md) and [chapter 5](05-rust-without-a-system.md) (`no_std`, `extern "C"`, `asm!`). **Code:** [`crates/vts-kernel/src/start.s`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/start.s), [`crates/vts-kernel/link.ld`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/link.ld), [`crates/vts-kernel/src/main.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs), [`scripts/build-kernel.sh`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/scripts/build-kernel.sh).
 
 ## The question
 
@@ -20,7 +20,7 @@ Such a file is a *flat image*. It has no header, no list of functions and no not
 
 ### A worked example: the first eight bytes
 
-These are the first eight bytes of a `kernel.img` built from v0.1.2:
+These are the first eight bytes of a `kernel.img` built from v0.2.0:
 
     db 00 0e f1  78 d0 9f e5
 
@@ -71,7 +71,7 @@ The official step-by-step description of the boot is written for a later chip. F
 
 The project's `config.txt` contains the agreement about the chalk mark:
 
-[`boot/config.txt`, lines 6 to 9](https://github.com/jankkhvej/vts1176/blob/v0.1.2/boot/config.txt#L6-L9)
+[`boot/config.txt`, lines 6 to 9](https://github.com/jankkhvej/vts1176/blob/v0.2.0/boot/config.txt#L6-L9)
 
 ```text
 # Our image, loaded as a 32-bit kernel. 0x8000 is the firmware default for
@@ -88,7 +88,7 @@ What is the state of the processor at that moment? The core's manual describes i
 
 The compiler translates each function without knowing where in memory it will end up. The *linker* puts all pieces together and gives them addresses. For an ordinary program its default plan is fine. Here the project supplies the plan, in the file `link.ld`.
 
-[`crates/vts-kernel/link.ld`, lines 27 to 46](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/link.ld#L27-L46)
+[`crates/vts-kernel/link.ld`, lines 27 to 46](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/link.ld#L27-L46)
 
 ```text
 SECTIONS
@@ -123,7 +123,7 @@ What to notice:
 
 The rest of the plan holds what may change:
 
-[`crates/vts-kernel/link.ld`, lines 51 to 61](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/link.ld#L51-L61)
+[`crates/vts-kernel/link.ld`, lines 51 to 61](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/link.ld#L51-L61)
 
 ```text
     .data : {
@@ -139,11 +139,11 @@ The rest of the plan holds what may change:
     }
 ```
 
-`.data` holds statics that begin with a value other than zero. `.bss` holds those that begin as zero. There is no point in storing hundreds of kilobytes of zeros in a file, so `.bss` is marked `NOLOAD`: it has addresses, but no bytes in the image. In a build of v0.1.2 it covers about 895 KiB. Somebody has to write these zeros at the start, and that is a task for `_start`.
+`.data` holds statics that begin with a value other than zero. `.bss` holds those that begin as zero. There is no point in storing hundreds of kilobytes of zeros in a file, so `.bss` is marked `NOLOAD`: it has addresses, but no bytes in the image. In a build of v0.2.0 it covers about 895 KiB. Somebody has to write these zeros at the start, and that is a task for `_start`.
 
 Behind `.bss` come the stacks. The last lines of the file are checks. If the image grows beyond 3 MiB, the build stops with a sentence that says so:
 
-[`crates/vts-kernel/link.ld`, lines 101 to 103](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/link.ld#L101-L103)
+[`crates/vts-kernel/link.ld`, lines 101 to 103](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/link.ld#L101-L103)
 
 ```text
 /* The RAM test writes from 3 MB on (ramtest.rs), the reset note's copies are at 8 and
@@ -155,7 +155,7 @@ ASSERT(__kernel_end <= 0x00300000, "kernel image and stacks must end below 3 MB"
 
 ### A stack for each mode
 
-[`crates/vts-kernel/src/start.s`, lines 13 to 29](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/start.s#L13-L29)
+[`crates/vts-kernel/src/start.s`, lines 13 to 29](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/start.s#L13-L29)
 
 ```asm
 _start:
@@ -191,7 +191,7 @@ The comment about `r2` in the first line matters too. The firmware passes the ad
 
 ### Zeros
 
-[`crates/vts-kernel/src/start.s`, lines 31 to 47](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/start.s#L31-L47)
+[`crates/vts-kernel/src/start.s`, lines 31 to 47](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/start.s#L31-L47)
 
 ```asm
     // Clear .bss (both ends are 4-byte aligned by the linker script).
@@ -219,7 +219,7 @@ The second loop does the same for the stacks. No language asks for that. The rea
 
 ### Floating point
 
-[`crates/vts-kernel/src/start.s`, lines 49 to 60](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/start.s#L49-L60)
+[`crates/vts-kernel/src/start.s`, lines 49 to 60](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/start.s#L49-L60)
 
 ```asm
     // Enable VFP: full access to coprocessors 10 and 11 (CPACR), wait for
@@ -244,7 +244,7 @@ The last two lines call Rust. By the calling convention the first argument trave
 
 ## The first function in Rust
 
-[`crates/vts-kernel/src/main.rs`, lines 106 to 123](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L106-L123)
+[`crates/vts-kernel/src/main.rs`, lines 106 to 123](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs#L106-L123)
 
 ```rust
 core::arch::global_asm!(include_str!("start.s"));
@@ -289,17 +289,17 @@ There is a consequence that surprises people. A function that never returns neve
 
 | Step | Function | Why at this point |
 | --- | --- | --- |
-| 1 | [`watchdog::registers`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/watchdog.rs#L95-L101) | Read what the firmware left behind, before anything changes it |
-| 2 | [`uart::init`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/uart.rs#L52-L72) | From here on there is a voice: text on the serial line |
-| 3 | [`exceptions::init`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/exceptions.rs#L29-L42) | From here on a forbidden access gives a report |
-| 4 | [`rng::start`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/rng.rs#L22-L27) | The random number generator needs time to warm up |
-| 5 | [`memory_map`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L571-L603) | Ask how the RAM is divided, then switch on memory management and caches |
-| 6 | [`note::init`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/note.rs#L35-L52) | Read why the last run ended; needs mapped memory |
-| 7 | [`console::init_screen`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/console.rs#L174-L185) | The log so far appears on the screen |
-| 8 | [`boottags::cmdline`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/boottags.rs#L18-L30) | Read the options from the SD card's `cmdline.txt` |
-| 9 | [`start_memory`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L210-L237) | Clear and test RAM, start the heap: `Vec` works from here |
-| 10 | [`irq::init`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/irq.rs#L60-L66), [`timer::init`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/timer.rs#L55-L76) | Switch all interrupt sources off, then one on |
-| 11 | [`cpu::enable_irq`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/cpu.rs#L177-L183) | Now interrupts may come |
+| 1 | [`watchdog::registers`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/watchdog.rs#L94-L105) | Read what the firmware left behind, before anything changes it |
+| 2 | [`uart::init`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/uart.rs#L51-L73) | From here on there is a voice: text on the serial line |
+| 3 | [`exceptions::init`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/exceptions.rs#L29-L42) | From here on a forbidden access gives a report |
+| 4 | [`rng::start`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/rng.rs#L22-L27) | The random number generator needs time to warm up |
+| 5 | [`memory_map`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs#L571-L603) | Ask how the RAM is divided, then switch on memory management and caches |
+| 6 | [`note::init`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/note.rs#L35-L52) | Read why the last run ended; needs mapped memory |
+| 7 | [`console::init_screen`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/console.rs#L174-L185) | The log so far appears on the screen |
+| 8 | [`boottags::cmdline`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/boottags.rs#L18-L30) | Read the options from the SD card's `cmdline.txt` |
+| 9 | [`start_memory`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs#L210-L237) | Clear and test RAM, start the heap: `Vec` works from here |
+| 10 | [`irq::init`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/irq.rs#L66-L74), [`timer::init`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/timer.rs#L57-L83) | Switch all interrupt sources off, then one on |
+| 11 | [`cpu::enable_irq`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs#L177-L183) | Now interrupts may come |
 
 After it returns, `kernel_main` arms the watchdog, checks the terminal engine and the cryptography, looks at the SD card and enters the main loop.
 
@@ -314,7 +314,7 @@ Step 2 deserves a closer look, because a serial port is the first thing most peo
 
 The hardware wants this as a whole number and a fraction in 64ths. The compiler does the sum:
 
-[`crates/vts-kernel/src/uart.rs`, lines 29 to 34](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/uart.rs#L29-L34)
+[`crates/vts-kernel/src/uart.rs`, lines 29 to 34](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/uart.rs#L29-L34)
 
 ```rust
 /// UART reference clock. Pinned to 48 MHz by `init_uart_clock` in
@@ -333,7 +333,7 @@ Before a byte is written, the code asks whether the queue in the hardware has ro
 
 Register `r2` holds the address of data left by the firmware. It can have two forms: a list called *ATAGS*, or a *device tree*, a binary description of the hardware. From either the kernel wants one thing, the command line.
 
-[`crates/vts-board/src/atags.rs`, lines 22 to 33](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/atags.rs#L22-L33)
+[`crates/vts-board/src/atags.rs`, lines 22 to 33](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/atags.rs#L22-L33)
 
 ```rust
     let mut rest = memory;
@@ -352,24 +352,24 @@ Register `r2` holds the address of data left by the firmware. It can have two fo
 
 The list is a row of items. Each begins with its own length, counted in words of four bytes, and a number that says what it is. To get to the next item, you add the length.
 
-This is data from outside. A damaged length could point anywhere. So the function never trusts it: `split_first_chunk`, `split_at_checked` and `checked_mul` give an `Option` instead of reading out of bounds or wrapping around, and `?` turns every doubt into "there is no command line". The number of items is limited as well. The reader for device trees, [`fdt::bootargs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/fdt.rs#L28-L62), works the same way.
+This is data from outside. A damaged length could point anywhere. So the function never trusts it: `split_first_chunk`, `split_at_checked` and `checked_mul` give an `Option` instead of reading out of bounds or wrapping around, and `?` turns every doubt into "there is no command line". The number of items is limited as well. The reader for device trees, [`fdt::bootargs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/fdt.rs#L28-L62), works the same way.
 
 ## What you see
 
-This is the beginning of the serial log of v0.1.2 in the emulator QEMU, with one long line cut:
+This is the beginning of the serial log of v0.2.0 in the emulator QEMU, with one long line cut:
 
 ```text
-VTS1176 0.1.2
+VTS1176 0.2.0
 imprecise aborts: on
 memory: ARM 0x0+0x1c000000, GPU 0x1c000000+0x4000000
 mmu: on, 3 page table(s), control 0x0085187d
 cpu: control 0x0085187d, aux control 0x00000007, ...
-memory: 240 MB cleared in 64 ms
-memory: 7706 samples fine, 8086 us
+memory: 240 MB cleared in 61 ms
+memory: 7706 samples fine, 4558 us
 heap: 240 MB at 0x1000000..0x10000000, self-test ok (peak 4100 bytes, 0 in use)
 Last reset: power-on (no note from the last run)
 power management at entry: RSTC 0x00000102, RSTS 0x00001000, WDOG 0x00000000 (0 ms)
-timer: 10 ms sleep took 12722 us, 1 wake-up interrupt(s)
+timer: 10 ms sleep took 12730 us, 1 wake-up interrupt(s)
 r2 = 0x0 (ATAGS found at 0x100), cmdline: vts.watchdog=off (+0 firmware words)
 watchdog: off (vts.watchdog=off)
 ```
@@ -378,11 +378,11 @@ You can now match lines with the table of steps. The next chapters explain the r
 
 ## From source to `kernel.img`
 
-The build has four stages, all in [`scripts/build-kernel.sh`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/scripts/build-kernel.sh):
+The build has four stages, all in [`scripts/build-kernel.sh`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/scripts/build-kernel.sh):
 
-1. `cargo kernel` compiles. This is not a Cargo command but an alias, defined in [`.cargo/config.toml`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/.cargo/config.toml#L4-L13). For this target no ready-made standard library exists, so `core` and `alloc` are compiled from source as a part of the build (`-Zbuild-std`).
-2. [`crates/vts-kernel/build.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/build.rs) runs on your computer during that build. It hands `link.ld` to the linker and packs the fonts.
-3. [`scripts/check-frames.sh`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/scripts/check-frames.sh) looks at the finished machine code for functions that need too much stack. [Chapter 26](26-build-and-release.md#hardware-note-a-guard-that-can-be-jumped-over) says why.
+1. `cargo kernel` compiles. This is not a Cargo command but an alias, defined in [`.cargo/config.toml`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/.cargo/config.toml#L4-L13). For this target no ready-made standard library exists, so `core` and `alloc` are compiled from source as a part of the build (`-Zbuild-std`).
+2. [`crates/vts-kernel/build.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/build.rs) runs on your computer during that build. It hands `link.ld` to the linker and packs the fonts.
+3. [`scripts/check-frames.sh`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/scripts/check-frames.sh) looks at the finished machine code for functions that need too much stack. [Chapter 26](26-build-and-release.md#hardware-note-a-guard-that-can-be-jumped-over) says why.
 4. `llvm-objcopy -O binary` strips everything a loader would have read. What is left is the flat image.
 
 ## Why it is done this way
@@ -404,11 +404,11 @@ The build has four stages, all in [`scripts/build-kernel.sh`](https://github.com
 
 | Module | What it does |
 | --- | --- |
-| [`console.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/console.rs#L66-L90) | `Log` accepts formatted text. It sends each line to the serial port and, once there is one, to the screen. The last 48 lines are kept, so that those from before the screen can be painted later |
-| [`led.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/led.rs#L1-L9) | Makes the green light blink from the main loop. A light that stays the same says that the loop has stopped, even without a cable |
-| [`crates/vts-kernel/src/rng.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/rng.rs), [`crates/vts-board/src/rng.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/rng.rs) | Start and read the hardware random number generator. The public datasheet does not describe it, so offsets and order are taken from FreeBSD's driver. [Chapter 21b](21b-secrets-and-randomness.md) uses the numbers |
-| [`crates/vts-kernel/src/boottags.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/boottags.rs) | Decides which of the two forms of boot data is present. If `r2` is 0, which has been seen, it looks at the usual address `0x100` |
-| [`crates/vts-kernel/src/tests.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/tests.rs), [`crates/vts-kernel/src/no_tests.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/no_tests.rs) | The same module in two versions. The build for users has the second one, without the built-in tests. [Chapter 25](25-testing.md) tells more |
+| [`console.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/console.rs#L66-L90) | `Log` accepts formatted text. It sends each line to the serial port and, once there is one, to the screen. The last 48 lines are kept, so that those from before the screen can be painted later |
+| [`led.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/led.rs#L1-L9) | Makes the green light blink from the main loop. A light that stays the same says that the loop has stopped, even without a cable |
+| [`crates/vts-kernel/src/rng.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/rng.rs), [`crates/vts-board/src/rng.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/rng.rs) | Start and read the hardware random number generator. The public datasheet does not describe it, so offsets and order are taken from FreeBSD's driver. [Chapter 21b](21b-secrets-and-randomness.md) uses the numbers |
+| [`crates/vts-kernel/src/boottags.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/boottags.rs) | Decides which of the two forms of boot data is present. If `r2` is 0, which has been seen, it looks at the usual address `0x100` |
+| [`crates/vts-kernel/src/tests.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/tests.rs), [`crates/vts-kernel/src/no_tests.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/no_tests.rs) | The same module in two versions. The build for users has the second one, without the built-in tests. [Chapter 25](25-testing.md) tells more |
 
 ## Summary
 

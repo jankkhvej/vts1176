@@ -54,8 +54,8 @@ The TRM describes a core that a chip maker can configure. It leaves the size of 
 | Short name | Document | Good for | Take care |
 | --- | --- | --- | --- |
 | **USB 2.0** | Universal Serial Bus Specification 2.0, USB Implementers Forum. No link: a local copy was read | Transfers, hubs, split transactions, all waiting times | Long. Begin with chapters 4, 5, 8 and 9; chapter 11 for hubs |
-| **HID 1.11** | Device Class Definition for Human Interface Devices 1.11, same publisher. No link: a local copy was read | Reports of the keyboard; appendix B for the format that every boot keyboard has | |
-| **HUT** | [HID Usage Tables 1.5](https://www.usb.org/sites/default/files/hut1_5.pdf) | The number of each key | The numbers are positions on a US keyboard, not letters |
+| **HID 1.11** | [Device Class Definition for Human Interface Devices 1.11](https://www.usb.org/sites/default/files/hid1_11.pdf), same publisher | Reports of keyboards and mice ([chapters 16](../16-usb-host-driver.md), [17](../17-keyboard.md), [17b](../17b-mouse.md)): report descriptors (5.4, 6.2.2), the choice of protocol (7.2.6), the boot formats (appendix B), an example mouse (E.10) | |
+| **HUT** | [HID Usage Tables 1.5](https://www.usb.org/sites/default/files/hut1_5.pdf) | The number of each key ([chapter 17](../17-keyboard.md)); what the values of a mouse mean, sections 4 and 12 ([chapter 17b](../17b-mouse.md)) | The numbers of keys are positions on a US keyboard, not letters |
 | **Cyclone V manual** | Cyclone V Hard Processor System TRM, Altera (now Intel), chapter 18. No link: only a copy at a university was read | The best public description of the registers of this family of USB controllers | It describes another chip. Number of channels and defaults differ |
 | **LAN9512** | [Data sheet DS00002304A](https://ww1.microchip.com/downloads/en/DeviceDoc/00002304A.pdf), Microchip | What the chip is, and its connections | Does not contain the registers of the Ethernet part |
 | **LAN950x** | [Data sheet DS00001875E](https://ww1.microchip.com/downloads/aemDocuments/documents/UNG/ProductDocuments/DataSheets/LAN950x-Data-Sheet-DS00001875.pdf), Microchip | Registers and frame format of the related Ethernet chips | The project relies on the relationship |
@@ -80,7 +80,9 @@ The TRM describes a core that a chip maker can configure. It leaves the size of 
 | OpenSSH: [the cipher](https://raw.githubusercontent.com/openssh/openssh-portable/V_10_0_P1/PROTOCOL.chacha20poly1305), [its additions to SSH](https://raw.githubusercontent.com/openssh/openssh-portable/master/PROTOCOL) | What the RFCs do not contain. The cipher is **not** the one of RFC 8439, although the name is similar |
 | [ECMA-48](https://ecma-international.org/wp-content/uploads/ECMA-48_5th_edition_june_1991.pdf) | The form of control sequences |
 | [A parser for DEC's terminals](https://vt100.net/emu/dec_ansi_parser) | The parser as a diagram of states. It knows neither UTF-8 nor the colon in colours |
-| [XTerm Control Sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) | What programs of today really send |
+| [XTerm Control Sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html) | What programs of today really send ([chapter 13](../13-escape-sequences-and-grid.md)). ["Mouse Tracking"](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Mouse-Tracking) ([chapter 17b](../17b-mouse.md)); OSC 52, under ["Operating System Commands"](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Operating-System-Commands), and ["Bracketed Paste Mode"](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Bracketed-Paste-Mode) ([chapter 14b](../14b-selecting-and-looking-back.md)) |
+| [Synchronised output](https://github.com/contour-terminal/vt-extensions/blob/master/synchronized-output.md) | Mode 2026 ([chapter 14](../14-renderer.md)) |
+| [GNU Unifont](https://unifoundry.com/unifont/) | The `.hex` format, and 74 of the symbols that the fonts add ([chapter 12b](../12b-fonts.md)) |
 
 ## Emulator
 
@@ -94,13 +96,13 @@ Sometimes no document exists, and a driver with an open licence is the only desc
 
 | Source | Licence | What the project took from it |
 | --- | --- | --- |
-| [FreeBSD, `bcm2835_wdog.c`](https://github.com/freebsd/freebsd-src/blob/main/sys/arm/broadcom/bcm2835/bcm2835_wdog.c) | BSD | Watchdog: password, fields ([`wdog.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/wdog.rs#L34-L59)) |
-| [FreeBSD, `bcm2835_rng.c`](https://github.com/freebsd/freebsd-src/blob/main/sys/arm/broadcom/bcm2835/bcm2835_rng.c) | BSD | Generator of random numbers ([`rng.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/rng.rs#L36-L67)) |
-| FreeBSD, `dwc_otgreg.h` and [`dwc_otg.c`](https://github.com/freebsd/freebsd-src/blob/main/sys/dev/usb/controller/dwc_otg.c) | BSD | USB controller: registers from the first, split transactions from the second ([`dwc2.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/dwc2.rs#L28-L38) names the parts) |
+| [FreeBSD, `bcm2835_wdog.c`](https://github.com/freebsd/freebsd-src/blob/main/sys/arm/broadcom/bcm2835/bcm2835_wdog.c) | BSD | Watchdog: password, fields ([`wdog.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/wdog.rs#L34-L59)) |
+| [FreeBSD, `bcm2835_rng.c`](https://github.com/freebsd/freebsd-src/blob/main/sys/arm/broadcom/bcm2835/bcm2835_rng.c) | BSD | Generator of random numbers ([`rng.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/rng.rs#L36-L67)) |
+| FreeBSD, `dwc_otgreg.h` and [`dwc_otg.c`](https://github.com/freebsd/freebsd-src/blob/main/sys/dev/usb/controller/dwc_otg.c) | BSD | USB controller: registers from the first, split transactions from the second ([`dwc2.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/dwc2.rs#L28-L38) names the parts) |
 | FreeBSD, `if_smsc.c`, and the drivers for SD cards | BSD | Only read, for the order of steps and for what the manuals leave out |
 | Plan 9, `usbdwc.c` | MIT | Only read, for the set-up of the USB controller and its direct memory access |
 
-The full list of third-party code, with the exact revisions, is in [DEPENDENCIES.md](https://github.com/jankkhvej/vts1176/blob/v0.1.2/DEPENDENCIES.md).
+The full list of third-party code, with the exact revisions, is in [DEPENDENCIES.md](https://github.com/jankkhvej/vts1176/blob/v0.2.0/DEPENDENCIES.md).
 
 ## What is not documented in public
 
@@ -110,14 +112,14 @@ The full list of third-party code, with the exact revisions, is in [DEPENDENCIES
 | The generator of random numbers at `0x2010_4000` | FreeBSD. How good its numbers are is not documented in any text that was read here |
 | Most registers of the USB controller | The datasheet refers to a manual of Synopsys that is not public. FreeBSD and the Cyclone V manual replace it |
 | The timer runs at 1 MHz | The project's own statement. The datasheet does not give the rate |
-| Interrupts 1, 3 and 9 | The datasheet's table (p. 113) leaves these entries empty, and says that empty entries should not be enabled, because that interferes with the GPU. The kernel [`tests number 3 at the start`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/timer.rs#L50-L76) |
-| Alarms 0 and 2 belong to the graphics processor | FreeBSD's practice, named in [`timer.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/timer.rs#L1-L5) |
-| Bit 12 of the reset status means "switched on" | [`Seen on the board`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/wdog.rs#L88-L90) on 24 December 2026. Five days earlier the bit was set after restarts too |
-| Power bits of the card controller | The datasheet calls them reserved. FreeBSD sets them ([`regs.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/regs.rs#L40-L45)) |
-| Bus address for the mailbox | The wiki asks for a physical address on this channel. The kernel sends the [`bus address`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mailbox.rs#L31-L44), and this works on the board |
+| Interrupts 1, 3 and 9 | The datasheet's table (p. 113) leaves these entries empty, and says that empty entries should not be enabled, because that interferes with the GPU. The kernel [`tests number 3 at the start`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/timer.rs#L57-L83) |
+| Alarms 0 and 2 belong to the graphics processor | FreeBSD's practice, named in [`timer.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/timer.rs#L1-L5) |
+| Bit 12 of the reset status means "switched on" | [`Seen on the board`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/wdog.rs#L88-L90) on 24 December 2026. Five days earlier the bit was set after restarts too |
+| Power bits of the card controller | The datasheet calls them reserved. FreeBSD sets them ([`regs.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sd/src/regs.rs#L40-L45)) |
+| Bus address for the mailbox | The wiki asks for a physical address on this channel. The kernel sends the [`bus address`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mailbox.rs#L31-L44), and this works on the board |
 | Lamp on GPIO 16, on when the wire is low | Raspberry Pi's Linux, [description of the Model B](https://raw.githubusercontent.com/raspberrypi/linux/rpi-6.12.y/arch/arm/boot/dts/broadcom/bcm2835-rpi-b.dts) (`led_act`) |
 | Pin 16 of the connector belongs to GPIO 23 | [Raspberry Pi GPIO Pinout](https://pinout.xyz/pinout/pin16_gpio23) |
-| 700 MHz, caches of 16 KB | The project's [brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L24-L39) |
+| 700 MHz, caches of 16 KB | The project's [brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L24-L39) |
 | The format of the start parameters (ATAGs), the partition table, RGB565 | No primary document was found for this handbook |
 
 Not public either are the HDMI specification and the manual of the card controller's maker. This handbook therefore says nothing about the signals on the HDMI cable.

@@ -15,7 +15,7 @@ scripts/run-qemu.sh -display cocoa
 A window shows the screen of the imitated board. The serial log appears in your terminal (long lines are cut here):
 
 ```text
-VTS1176 0.1.2
+VTS1176 0.2.0
 imprecise aborts: on
 memory: ARM 0x0+0x1c000000, GPU 0x1c000000+0x4000000
 mmu: on, 3 page table(s), control 0x0085187d
@@ -23,11 +23,11 @@ mmu: on, 3 page table(s), control 0x0085187d
 heap: 240 MB at 0x1000000..0x10000000, self-test ok (peak 4100 bytes, 0 in use)
 Last reset: power-on (no note from the last run)
 ...
-timer: 10 ms sleep took 12955 us, 1 wake-up interrupt(s)
+timer: 10 ms sleep took 12738 us, 1 wake-up interrupt(s)
 ...
-cryptography: ok, 48 ms
+cryptography: ok, 26 ms
 ...
-sd: no card (6 ms)
+sd: no card (3 ms)
 settings: no terminal.toml, using the defaults
 usb: DWC2 0x4f54294a, 8 channels, 4096 words of FIFO
 keyboard: layouts us uk ua pl, gui-space switches
@@ -69,9 +69,9 @@ screendump ../work/demo.png -f png
 
 ```text
 (qemu) xp /1wx 0x20003004
-20003004: 0x00605ff9
+20003004: 0x007de16b
 (qemu) xp /1wx 0x20003004
-20003004: 0x00668f4b
+20003004: 0x0085897d
 ```
 
 **6. The version of the USB controller:**

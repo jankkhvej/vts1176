@@ -2,7 +2,7 @@
 
 Between the terminal and the host there are cables, switches and computers of other people. Whatever you type passes through them, your password included. Cryptography makes sure that these computers can carry the bytes but neither read nor change them. This chapter explains the five tools that SSH needs, without mathematics. Then it shows where the tools come from: C code that was proven correct, and a careful border between it and Rust.
 
-**You need:** [chapter 4](04-rust-to-read.md), [chapter 5](05-rust-without-a-system.md) (unsafe, `extern "C"`, `repr`). **Code:** [`crates/vts-crypto`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/lib.rs), [`crates/vts-crypto/cbuild.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/cbuild.rs), [`third_party/hacl-star`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/third_party/hacl-star).
+**You need:** [chapter 4](04-rust-to-read.md), [chapter 5](05-rust-without-a-system.md) (unsafe, `extern "C"`, `repr`). **Code:** [`crates/vts-crypto`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/lib.rs), [`crates/vts-crypto/cbuild.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/cbuild.rs), [`third_party/hacl-star`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/third_party/hacl-star).
 
 ## The question
 
@@ -87,7 +87,7 @@ flowchart TD
 
 The calculations consist of a few hundred lines each, and it is said that one should never write them oneself. The dangers are special. A mistake may show only for one input in 2^150, so no test will ever find it. And a function can give the right result and still betray the secret: if it takes a little longer for a 1 than for a 0, somebody can measure that. Good code therefore has no branch and no table look-up that depends on a secret.
 
-The project uses [HACL\*](https://github.com/hacl-star/hacl-star). Its authors wrote the functions in a language in which one can also write proofs. A program checked the proofs and then generated C code. This is what the claims rest on, as the project's brief states them (["SSH and crypto"](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md#L162)):
+The project uses [HACL\*](https://github.com/hacl-star/hacl-star). Its authors wrote the functions in a language in which one can also write proofs. A program checked the proofs and then generated C code. This is what the claims rest on, as the project's brief states them (["SSH and crypto"](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L163)):
 
 | | |
 | --- | --- |
@@ -106,7 +106,7 @@ C is a language close to the machine. The C function that checks a signature get
 
 For Rust such a function is declared:
 
-[`crates/vts-crypto/src/ffi.rs`, lines 17 to 47](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/ffi.rs#L17-L47)
+[`crates/vts-crypto/src/ffi.rs`, lines 17 to 47](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/ffi.rs#L17-L47)
 
 ```rust
 unsafe extern "C" {
@@ -142,7 +142,7 @@ unsafe extern "C" {
 
 Every call is packed into a safe function. This one checks a signature:
 
-[`crates/vts-crypto/src/lib.rs`, lines 280 to 293](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/lib.rs#L280-L293)
+[`crates/vts-crypto/src/lib.rs`, lines 280 to 293](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/lib.rs#L280-L293)
 
 ```rust
 /// Whether `signature` is `public`'s Ed25519 signature of `message`. All of
@@ -173,7 +173,7 @@ With the C function a caller could exchange `public` and `signature`, and it wou
 
 HACL\* leaves some duties to its caller. The wrapper fulfils them in a way that nobody can forget:
 
-[`crates/vts-crypto/src/lib.rs`, lines 191 to 200](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/lib.rs#L191-L200)
+[`crates/vts-crypto/src/lib.rs`, lines 191 to 200](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/lib.rs#L191-L200)
 
 ```rust
 pub fn x25519(secret: &[u8; 32], public: &[u8; 32]) -> Option<Secret<32>> {
@@ -190,9 +190,9 @@ pub fn x25519(secret: &[u8; 32], public: &[u8; 32]) -> Option<Secret<32>> {
 
 `Secret`, `quiet` and `wipe_stack` make sure that no copy of the secret stays behind ([chapter 21b](21b-secrets-and-randomness.md#secrets-that-vanish)). The rest is the trap with the 0 from above. The C function returns `false` if the result is all zeros. A C programmer can overlook that. Here the secret is inside an `Option`. To get at it, the caller has to deal with `None`, and [RFC 8731, section 3](https://www.rfc-editor.org/rfc/rfc8731.txt) says what to do then: end the connection.
 
-`small_order(public)` in the function before is a similar case. There are a few public keys for which one can make signatures that fit many messages. The crate has [a list of them](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/lib.rs#L246-L269), and such keys are refused.
+`small_order(public)` in the function before is a similar case. There are a few public keys for which one can make signatures that fit many messages. The crate has [a list of them](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/lib.rs#L246-L269), and such keys are refused.
 
-And `SigningKey` keeps the secret and the public key [in one value](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/lib.rs#L202-L208). There is no function that takes them one by one. Why? If a program signs with a public key that does not belong to the secret one, the signature can give the secret away. A comment could warn of it. A type makes it impossible.
+And `SigningKey` keeps the secret and the public key [in one value](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/lib.rs#L202-L208). There is no function that takes them one by one. Why? If a program signs with a public key that does not belong to the secret one, the signature can give the secret away. A comment could warn of it. A type makes it impossible.
 
 ## The compiler believes every word
 
@@ -212,7 +212,7 @@ flowchart TB
 
 The script reads `ffi.rs` as text. It cuts out the `extern` block and takes each function apart. Here is the end of that loop:
 
-[`crates/vts-crypto/cbuild.rs`, lines 165 to 180](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/cbuild.rs#L165-L180)
+[`crates/vts-crypto/cbuild.rs`, lines 165 to 180](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/cbuild.rs#L165-L180)
 
 ```rust
     let parameters: Vec<String> = parameters
@@ -243,7 +243,7 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(Hacl_Ed25519_verify),
 
 `_Static_assert` is C's version of `const { assert!(...) }`. The question is whether the function from the real header has the type that Rust believes in. The file is compiled once and never used for anything else. Whoever changes a declaration, or takes a new version of the library with other parameters, gets this message and no kernel.
 
-A struct that both sides use, the state of a hash, [is compared as well](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/cbuild.rs#L187-L222): its size, and the place and type of each field.
+A struct that both sides use, the state of a hash, [is compared as well](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/cbuild.rs#L187-L222): its size, and the place and type of each field.
 
 What the check cannot see: whether a parameter with the right type has the right *meaning*. `Hacl_Ed25519_verify` has two parameters of the type `*const u8` in a row at its end. If the names were exchanged, the types would agree. That is what the tests are for.
 
@@ -253,7 +253,7 @@ The script understands only the plain form of Rust in this one file. When it mee
 
 The same script compiles the C code, and first it asks the compiler for its version:
 
-[`crates/vts-crypto/cbuild.rs`, lines 86 to 95](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/cbuild.rs#L86-L95)
+[`crates/vts-crypto/cbuild.rs`, lines 86 to 95](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/cbuild.rs#L86-L95)
 
 ```rust
 let version = run(Command::new(&path).arg("--version"));
@@ -272,7 +272,7 @@ Why so strict? The proof is about the C code. The processor runs machine code. A
 
 ## Rust note: one text, two types
 
-**Looks like** a function with dollar signs: `macro_rules! hash { ... }` in [`sha2.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/sha2.rs#L5-L27).
+**Looks like** a function with dollar signs: `macro_rules! hash { ... }` in [`sha2.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/sha2.rs#L5-L27).
 
 **Really is** a *declarative macro*, a template for code. SHA-256 and SHA-512 work in the same way, but with words of 4 or 8 bytes, blocks of 64 or 128, and different C functions. The compiler writes both types from one text. [Chapter 5b](05b-rust-at-compile-time.md#code-that-writes-code) shows this macro and how to read it.
 
@@ -284,7 +284,7 @@ Why so strict? The proof is about the C code. The processor runs machine code. A
 
 **Looks like** a clumsy way to write `a == b`:
 
-[`crates/vts-crypto/src/lib.rs`, lines 118 to 130](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/lib.rs#L118-L130)
+[`crates/vts-crypto/src/lib.rs`, lines 118 to 130](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/lib.rs#L118-L130)
 
 ```rust
 pub fn equal(a: &[u8], b: &[u8]) -> bool {
@@ -304,7 +304,7 @@ pub fn equal(a: &[u8], b: &[u8]) -> bool {
 
 **Really is** a comparison that looks at all bytes, always. `==` may stop at the first difference. Then its duration tells how many bytes were right. An attacker who can try often could find a tag byte by byte: 256 attempts for each byte in place of 2^128 for all. So the loop collects all differences with `|` and decides at the end.
 
-The optimiser is allowed to notice that `difference` can never become 0 again, and to leave the loop. `black_box` asks it not to look. But the [comment](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/lib.rs#L125-L127) promises more than the function can: the [documentation of `black_box`](https://doc.rust-lang.org/core/hint/fn.black_box.html) says that it is a best effort and no guarantee, least of all for cryptography. Rust has no means to demand constant time. Only a look at the machine code shows what has become of it. In SSH the danger is small in any case: after one wrong tag the connection ends, and the next one has new keys.
+The optimiser is allowed to notice that `difference` can never become 0 again, and to leave the loop. `black_box` asks it not to look. But the [comment](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/lib.rs#L125-L127) promises more than the function can: the [documentation of `black_box`](https://doc.rust-lang.org/core/hint/fn.black_box.html) says that it is a best effort and no guarantee, least of all for cryptography. Rust has no means to demand constant time. Only a look at the machine code shows what has become of it. In SSH the danger is small in any case: after one wrong tag the connection ends, and the next one has new keys.
 
 **Without it** the check would work, and pass every test of its results.
 
@@ -313,11 +313,11 @@ The optimiser is allowed to notice that `difference` can never become 0 again, a
 ## How do we know that it works?
 
 - **Examples from the standards.** The RFCs give inputs and results.
-- **Wycheproof**, a public collection of malicious inputs: keys of small order, tags with one wrong bit, numbers at the edge of their range. The [test](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/tests/wycheproof.rs) also counts the cases and compares the number with the one in the file. Otherwise a mistake in reading the file could skip half of them, and all would look well.
-- **A second opinion.** The crate [`vts-crypto-check`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto-check/src/lib.rs) contains code from OpenBSD and LibreSSL. A test gives both the same random inputs, new ones in each run. If they disagree, the seed is printed, and with it the case can be repeated. This crate never gets into the kernel.
+- **Wycheproof**, a public collection of malicious inputs: keys of small order, tags with one wrong bit, numbers at the edge of their range. The [test](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/tests/wycheproof.rs) also counts the cases and compares the number with the one in the file. Otherwise a mistake in reading the file could skip half of them, and all would look well.
+- **A second opinion.** The crate [`vts-crypto-check`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto-check/src/lib.rs) contains code from OpenBSD and LibreSSL. A test gives both the same random inputs, new ones in each run. If they disagree, the seed is printed, and with it the case can be repeated. This crate never gets into the kernel.
 - **On the board itself.** All this runs on a Mac, but the kernel has other machine code. So there is a chain of calculations in which each result goes into the next, and which uses every function. Its final value is a constant in the source. The kernel calculates one round of it at each start:
 
-[`crates/vts-kernel/src/main.rs`, lines 454 to 462](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L454-L462)
+[`crates/vts-kernel/src/main.rs`, lines 454 to 462](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs#L454-L462)
 
 ```rust
 /// One round of the cryptography's self-test, on this board's own processor and memory.
@@ -335,7 +335,7 @@ If the value is wrong, the network stays off for as long as the board runs. The 
 
 ## What it costs
 
-The processor has no instructions made for these ciphers and hashes, so everything is ordinary arithmetic. The project's brief has these times, measured on the board on 23 December 2026 ([line 171](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md#L171)):
+The processor has no instructions made for these ciphers and hashes, so everything is ordinary arithmetic. The project's brief has these times, measured on the board on 23 December 2026 ([line 172](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L172)):
 
 | Work | Time |
 | --- | --- |
@@ -353,7 +353,7 @@ A round of the main loop has 16 ms. The key agreement cannot be interrupted, so 
 
 **Why only one method for each job?** SSH allows many. With one choice there is nothing to negotiate, and no attacker can talk the two sides into the weakest. The host has to support these methods, and current versions of OpenSSH do.
 
-**What is absent:** protection against a future *quantum computer*. Such a machine could undo X25519, also for traffic that is recorded today. OpenSSH has used a combined method by default since [version 9.0](https://www.openssh.com/txt/release-9.0), and since [version 10.1](https://www.openssh.com/txt/release-10.1) its client warns when a connection has none. HACL\* has no function for the present method, and so the terminal has none ([brief, line 251](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md#L251)).
+**What is absent:** protection against a future *quantum computer*. Such a machine could undo X25519, also for traffic that is recorded today. OpenSSH has used a combined method by default since [version 9.0](https://www.openssh.com/txt/release-9.0), and since [version 10.1](https://www.openssh.com/txt/release-10.1) its client warns when a connection has none. HACL\* has no function for the present method, and so the terminal has none ([brief, line 252](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L252)).
 
 ## Common misreadings
 
