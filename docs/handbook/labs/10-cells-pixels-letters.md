@@ -1,6 +1,6 @@
 # Lab 10. Cells, pixels, letters
 
-**Goal:** follow one letter through three forms: 12 bytes in the memory of the terminal, a pattern in a font file, and pixels.
+**Goal:** see the three forms in which the terminal handles a picture: a letter as 12 bytes in memory, a letter as a pattern in a font file, and pixels on the screen.
 
 **You need:** [lab 2](02-inside-the-kernel-image.md), [lab 5](05-first-boot.md). **Chapters:** [3](../03-the-machine.md), [12](../12-framebuffer.md), [12b](../12b-fonts.md). **Wait:** a minute.
 

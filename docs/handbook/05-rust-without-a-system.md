@@ -311,8 +311,9 @@ The *FIFO* in the comment is the queue in the device: first in, first out. `wait
 
 ### What volatile does not do
 
-- It does not make an access *atomic*. If an interrupt comes between a volatile read and a volatile write, the usual problems follow.
-- It binds the compiler, not the hardware. The chip may let accesses to *different* devices arrive in another order. A *memory barrier* prevents this: [`cpu::dmb()`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/cpu.rs#L5-L15), called when the program changes from one device to another. [Chapter 7](07-memory-and-caches.md) explains barriers.
+- It is not a tool for sharing a variable with an interrupt handler. For that Rust has the atomic types, which come later in this chapter.
+- It does not join several steps into one. If an interrupt comes between a volatile read and a volatile write, a change made by the handler is lost. (An atomic `load` followed by an atomic `store` has the same gap. Only a single operation such as `fetch_add` closes it, or masking the interrupts.)
+- It binds the compiler, not the hardware. The chip may let accesses to *different* devices arrive in another order. A *memory barrier* prevents this: [`cpu::dmb()`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/cpu.rs#L5-L15), used where the program changes from one device to another. [Chapter 7](07-memory-and-caches.md) explains barriers.
 
 ## Rust note: unsafe
 
@@ -370,7 +371,7 @@ error[E0277]: `Cell<u32>` cannot be shared between threads safely
   = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock` or `std::sync::atomic::AtomicU32` instead
 ```
 
-*`Sync`* is a trait without functions, a label: "several threads may use a shared reference to this at the same time". The compiler puts the label on types by itself, if all their parts have it. Each static needs it. This kernel has no threads, but the compiler does not know that, and an interrupt is similar enough: it comes in the middle of something else.
+*`Sync`* is a trait without functions, a label: "several threads may use a shared reference to this at the same time". The compiler puts the label on types by itself, if all their parts have it. Each static needs it, except a `static mut`, for which the author alone is responsible. This kernel has no threads, but the compiler does not know that, and an interrupt is similar enough: it comes in the middle of something else.
 
 `Cell` is one of the types with *interior mutability*: they can be changed although only a shared reference exists. All of them are built on one basic type, `UnsafeCell`. Rust normally assumes that data behind a `&T` does not change. `UnsafeCell` lifts this assumption for its content, and leaves it to the author to prevent chaos ([core, `UnsafeCell`](https://doc.rust-lang.org/core/cell/struct.UnsafeCell.html)).
 
@@ -420,7 +421,7 @@ The difference is visible in the machine code. This is what the pinned compiler 
 | `cmp r2, #0` | |
 | `bne` back to the first line | |
 
-`ldrex` and `strex` are the *exclusive* instructions: the store succeeds only if nobody came in between, otherwise the program tries again.
+`ldrex` and `strex` are the *exclusive* instructions: `ldrex` leaves a mark, and `strex` stores only if the mark is still there. Otherwise the program tries again. On this processor another `strex` removes the mark. A plain store, such as the `str` in the right column, does not ([ARM1176JZF-S TRM](https://documentation-service.arm.com/static/5e8e294efd977155116a6ca3), 8.2). So `fetch_add` protects a number only if everybody who changes it uses such an operation.
 
 `Ordering::Relaxed` says that this access gives no promise about the order of *other* accesses around it. For a counter that is enough. Stronger orderings, `Acquire` and `Release`, say: "whoever sees this value also sees everything that was written before it". You find them in the heap.
 
@@ -680,7 +681,7 @@ What to notice:
 
 The project makes use of this. A guard value marks the time in which secret keys are in use. After a panic it has not been dropped, so the report knows that it has to leave the message out. [Chapter 9](09-faults-and-watchdog.md#rust-note-the-report-that-keeps-a-secret) has the details.
 
-The same fact has a second side. The kernel's main function never returns either, so its variables are never dropped. A secret that has to be wiped must live in a function that ends. This is the reason for a small function of its own:
+The same fact has a second side. The kernel's main function never returns either, so the variables that live until its end are never dropped. A secret that has to be wiped must live in a function that ends. This is the reason for a small function of its own:
 
 [`crates/vts-kernel/src/main.rs`, lines 500 to 509](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L500-L509)
 
@@ -722,7 +723,7 @@ A second hook is `#[global_allocator]`. It marks the static that `Vec` and `Box`
 - `no_std` leaves `core`, and `alloc` if somebody supplies memory. `no_main` leaves the entry to assembly.
 - `unsafe` allows a few operations and moves the proof to a person. The project keeps such code behind safe functions that no caller can misuse.
 - Device registers need volatile accesses, or the compiler removes and combines them. Volatile gives neither atomicity nor order between devices.
-- A static must be `Sync`. Numbers become atomics, single things a `TakeOnce`, device memory a `static mut` with raw pointers.
+- A static must be `Sync`, unless it is a `static mut`. Numbers become atomics, single things a `TakeOnce`, device memory a `static mut` with raw pointers.
 - A panic ends in one function, and no `drop` runs on the way.
 
 ## Try it
@@ -744,7 +745,7 @@ Anybody could write `Reg(3)` and pass it to `read`. The function would still be 
 <details>
 <summary>Answer</summary>
 
-No. The interrupt can come between the load and the store of the main loop. Then the main loop writes back an old number, and the additions of the handler are lost. It would have to use `fetch_add`, or mask the interrupts for these steps. There would be no undefined behaviour, since the variable is atomic, but the count would be wrong.
+No. The interrupt can come between the load and the store of the main loop. Then the main loop writes back an old number, and the additions of the handler are lost. It would have to mask the interrupts for these steps. `fetch_add` in the main loop alone would not be enough: the handler uses a plain store, and on this processor that does not make the interrupted `strex` fail. Both sides would have to use `fetch_add`. There would be no undefined behaviour, since the variable is atomic, but the count would be wrong.
 
 </details>
 

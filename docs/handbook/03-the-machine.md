@@ -14,22 +14,30 @@ The kernel makes a small lamp on the board blink. There is no lamp library, no d
 
 Picture a very long wall of numbered boxes. Each holds one small number. You can look into a box, or put a new number in. That is all a processor can do with the world outside itself: *read the box with this number*, and *write to the box with this number*.
 
-Most boxes only keep what you put in. They are the memory. But some boxes are fakes. Behind their doors are wires. If you put a number into one of them, a lamp goes on. If you look into another, you do not see what somebody put there, but what time it is.
+Most boxes only keep what you put in. They are the memory. But some boxes are fakes. Behind their doors is not a store but a piece of machinery. If you put a number into one of them, a lamp goes on. If you look into another, you do not see what somebody put there, but what time it is.
 
 From the outside all doors look alike. The program has to know which is which, and the maker of the chip has written that down in a book, the *datasheet*.
 
 - The number of a box is its *address*.
-- A box with wires behind it is a *register of a device*, or *device register*.
+- A box with machinery behind it is a *register of a device*, or *device register*.
 - The method of reaching devices by reading and writing addresses is called *memory-mapped input and output*.
 
-### The answer in one line
+### The answer in two lines
 
-The lamp hangs on wire number 16 of the chip. This is the whole secret:
+The chip has 54 wires to the outside that have no fixed job. The program decides what each of them is: an input, which it can read, or an output, which it can switch between a low and a high voltage. They are called *general-purpose input/output*, or GPIO, and are numbered from 0 to 53. On this board the lamp is connected to GPIO 16.
 
-    write the number 0x00010000 to the address 0x2020001C
-    write the number 0x00010000 to the address 0x20200028
+> **Which 16?** It is the number that the chip's registers and its datasheet use. It is *not* pin 16 of the connector on the board: that pin belongs to GPIO 23. Nor is it the position of a contact on the chip's case. On this board GPIO 16 does not reach the connector at all. It leads from the chip to the lamp.
 
-One of the two lines switches the lamp on, the other off. The rest of this chapter explains the four numbers, and why there are two addresses for one lamp.
+When GPIO 16 has once been made an output, two writes are enough to make the lamp blink:
+
+    write the number 0x00010000 to the address 0x20200028     # GPIO 16 low:  lamp on
+    write the number 0x00010000 to the address 0x2020001C     # GPIO 16 high: lamp off
+
+The number is the same both times, because it says **which** GPIO is meant: only its bit 16 is set. The address says **what to do** with it. Behind the two addresses are two different registers. One switches outputs to low, the other switches them to high.
+
+So the lamp is not connected to an address. The address selects a register, and the register controls the wire to the lamp. It may look odd that "low" means "on", but the lamp of this board is wired that way.
+
+The rest of this chapter explains these numbers, how GPIO 16 is made an output, and why there are two registers for one lamp.
 
 ## The board
 
@@ -40,7 +48,7 @@ flowchart LR
   subgraph chip["BCM2835, the main chip"]
     arm["ARM core:<br/>runs our program"]
     gpu["Graphics processor:<br/>runs the firmware"]
-    dev["Timer, interrupt controller,<br/>pins, serial port"]
+    dev["Timer, interrupt controller,<br/>GPIO, serial port"]
     emmc["Card controller"]
     usb["USB controller"]
   end
@@ -66,15 +74,15 @@ flowchart LR
 | RAM | 256 MB, shared by both processors | Program, data, picture |
 | Timer | A counter that never stops, with four alarms | All times and all waiting |
 | Interrupt controller | Collects the signals of all devices | Wakes the ARM core |
-| Pins (GPIO) | Wires of the chip that a program can switch or read | The lamp, the serial port, the SD card |
-| Serial port (UART) | Sends text over one wire, bit by bit | The log for developers |
+| GPIO | 54 wires of the chip that a program can switch or read, or hand over to another part of the chip | The lamp, the serial port, the SD card |
+| Serial port (UART) | Sends and receives text bit by bit, with one wire for each direction | The log for developers |
 | Card controller | Speaks to the SD card | Settings and keys |
-| USB controller | Speaks to one USB device, the chip LAN9512 | See the next row |
+| USB controller | Has a single connection, and the chip LAN9512 is on it. Every other USB device is reached through that chip | See the next row |
 | LAN9512 | A USB hub and an Ethernet adapter in one chip | **Keyboard and network share this one connection** |
 
-The speed, the size of the RAM and the list of parts are from [the project's brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L24-L39). The [data sheet of the LAN9512](https://ww1.microchip.com/downloads/en/DeviceDoc/00002304A.pdf) describes the hub and the Ethernet adapter in one chip.
+The speed, the size of the RAM and the parts outside the main chip are from [the project's brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L24-L39). The timer, the interrupt controller and the GPIO are described in the [datasheet of the main chip](https://datasheets.raspberrypi.com/bcm2835/bcm2835-peripherals.pdf). The [data sheet of the LAN9512](https://ww1.microchip.com/downloads/en/DeviceDoc/00002304A.pdf) describes the hub and the Ethernet adapter in one chip.
 
-Two things are missing that you may expect. There is no battery-backed clock, so the machine does not know the date when it starts. And there is no disk that a program could be loaded from later: what is not in `kernel.img` or on the card does not exist.
+Two things are missing that you may expect. There is no battery-backed clock, so the machine does not know the date when it starts. And no further program is ever loaded: all the code is in `kernel.img`. The card holds only the files for the start, the settings and the keys.
 
 ## Bits, bytes and hexadecimal
 
@@ -114,7 +122,7 @@ What to notice:
 
 - The character is a number of four bytes. The letter `a` has the number `0x61`, as in every program that uses Unicode.
 - **The smallest part comes first.** The Ukrainian letter `ґ` has the number `0x0491`, and its four bytes are `91 04 00 00`. This order is called *little-endian*. You meet it whenever you look at raw memory.
-- Byte 7 holds eight separate yes-or-no answers, one for each bit. Bit 0 means *bold*. A bold `a` has `01` there.
+- Byte 7 holds separate yes-or-no answers, one for each bit. Seven of its eight bits are used. Bit 0 means *bold*. A bold `a` has `01` there.
 - Byte 11 has no meaning. It is there so that every cell begins at an address that is a multiple of four. This is called *alignment*. The gap is called *padding*.
 
 ### Addresses and pointers
@@ -145,32 +153,32 @@ A *mask* is a number whose 1 bits mark the bits you care about. `1 << 16` is a m
 
 ### Reading a field by hand
 
-Each pin of the chip can do several jobs. A field of three bits says which. The [datasheet](https://datasheets.raspberrypi.com/bcm2835/bcm2835-peripherals.pdf) (section 6.1, pp. 91 to 94) gives the meaning: `000` is an input, `001` an output, `100` is "alternate function 0", and so on.
+Each GPIO can do several jobs. (The datasheet calls them *pins* as well. This handbook says "GPIO 14", so that nobody looks for pin 14 of the connector.) A field of three bits says which job it has. The [datasheet](https://datasheets.raspberrypi.com/bcm2835/bcm2835-peripherals.pdf) (section 6.1, pp. 91 to 94) gives the meaning: `000` is an input, `001` an output, `100` is "alternate function 0", and so on. An *alternate function* means that the wire is handed over to another part of the chip, such as the serial port.
 
-Ten pins share one register. Pins 10 to 19 are in the register `GPFSEL1`, at the address `0x2020_0004`:
+Ten GPIOs share one register. GPIO 10 to 19 are in the register `GPFSEL1`, at the address `0x2020_0004`:
 
 | Bits | 31, 30 | 29 to 27 | 26 to 24 | 23 to 21 | 20 to 18 | 17 to 15 | 14 to 12 | 11 to 9 | 8 to 6 | 5 to 3 | 2 to 0 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Pin | unused | 19 | 18 | 17 | **16** | 15 | 14 | 13 | 12 | 11 | 10 |
+| GPIO | unused | 19 | 18 | 17 | **16** | 15 | 14 | 13 | 12 | 11 | 10 |
 
-Suppose that you read this register and get `0x0002_4000`. What does pin 14 do? Its field begins at bit 12.
+Suppose that you read this register and get `0x0002_4000`. What does GPIO 14 do? Its field begins at bit 12. Note that this is not bit 14: in this register each GPIO takes three bits.
 
     0x00024000  =  0000 0000 0000 0010 0100 0000 0000 0000
 
     step 1: shift right by 12     0x00024000 >> 12  =  0x24  =  0b10_0100
     step 2: keep three bits       0x24 & 0b111      =  0b100
 
-The answer is `100`, alternate function 0. For pin 14 that is the outgoing wire of the serial port. Do the same for pin 15 with a shift of 15, and you get `100` as well: the incoming wire. All the other pins are `000`, inputs.
+The answer is `100`, alternate function 0. For GPIO 14 that is the outgoing wire of the serial port. Do the same for GPIO 15 with a shift of 15, and you get `100` as well: the incoming wire. The other eight GPIOs of this register are `000`, inputs.
 
 ### Writing a field by hand
 
-Now make pin 16, the lamp, an output. Its field has to become `001`.
+Now make GPIO 16, the one with the lamp, an output. Its field has to become `001`.
 
 **The naive way** is to write the value you want:
 
     write(GPFSEL1, 0b001 << 18)          # wrong
 
-A register cannot be written in part. This line sets all 32 bits. Pin 16 is now an output, and pins 14 and 15 have become inputs, because their fields are zero now. The serial port is dead. The lamp blinks, and the log has gone silent in a part of the program that nobody has touched.
+A register cannot be written in part. This line sets all 32 bits. GPIO 16 is now an output, and GPIO 14 and 15 have become inputs, because their fields are zero now. The serial port is dead. The lamp blinks, and the log has gone silent in a part of the program that nobody has touched.
 
 **The repair** has three steps, called *read, modify, write*:
 
@@ -211,7 +219,7 @@ You write 5 to a variable. When you read it, you get 5. Nobody else has changed 
 | `CLO`, timer | `0x2000_3004` | not possible | the time, a different number each microsecond | |
 | `DR`, serial port | `0x2020_1000` | a byte to send | a byte that was *received* | writing sends the byte; reading takes one out of the queue |
 | `CS`, timer | `0x2000_3000` | 1 to **clear** a bit | which alarms have gone off | clears the signal |
-| `GPSET0`, pins | `0x2020_001c` | 1 to raise a pin | nothing useful | a 0 changes nothing |
+| `GPSET0`, GPIO | `0x2020_001c` | 1 to switch an output to high | nothing useful | a 0 changes nothing |
 | `WDOG`, watchdog | `0x2010_0024` | a time, with a password | the time that is left | every write has to carry the password |
 
 (Datasheet, chapters 6, 12 and 13. The watchdog is not in it; the values come from [FreeBSD's driver](https://raw.githubusercontent.com/freebsd/freebsd-src/main/sys/arm/broadcom/bcm2835/bcm2835_wdog.c).)
@@ -219,24 +227,24 @@ You write 5 to a variable. When you read it, you get 5. Nobody else has changed 
 Three consequences run through the whole kernel:
 
 1. **Number and order of accesses matter.** Write the same byte to `DR` twice, and it is sent twice. A compiler that "saves" one of two equal writes breaks the program. [Chapter 5](05-rust-without-a-system.md) shows how the compiler is told to keep its hands off. [Chapter 7](07-memory-and-caches.md) does the same with the processor.
-2. **You cannot find out the state by looking.** Some registers cannot be read back. The program has to remember what it wrote.
+2. **You cannot always find out the state by looking.** Some registers cannot be read back. The program has to remember what it wrote.
 3. **You cannot test it by thinking.** Only the datasheet or the hardware says what an address does.
 
 ### Hardware note: one register to set, another to clear
 
-- **It looks like** a waste: `GPSET0` raises a pin and `GPCLR0` lowers it. One register with a 1 or a 0 for each pin would do.
-- **It really is** a protection. Changing one pin in a shared register takes a read, a change and a write. If something else changes another pin between the read and the write, that change is lost. With two registers, one write is enough. It names the pins that shall change, and all the others are left alone.
-- **Without it** every change of a pin would have to be protected against interruptions.
+- **It looks like** a waste: `GPSET0` switches a GPIO to high and `GPCLR0` switches it to low. One register with a 1 or a 0 for each GPIO would do.
+- **It really is** a protection. Changing one GPIO in a shared register takes a read, a change and a write. If something else changes another GPIO between the read and the write, that change is lost. With two registers, one write is enough. Each 1 in the number names a GPIO that shall change. Each 0 means "leave this one alone", and not "switch it to low".
+- **Without it** every change of a GPIO would have to be protected against interruptions.
 - **Also used in** the interrupt controller, which has separate registers to switch sources on and off. (Datasheet, p. 95 and chapter 7.)
 
-This explains the two lines from the beginning. `0x0001_0000` is the mask for bit 16, so it names pin 16. The first address is `GPSET0`, the second `GPCLR0`. Which of them lights the lamp depends on how the lamp is wired. For blinking it does not matter, and the [`comment in the code`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/led.rs#L5-L9) says so.
+This explains the two lines from the beginning. `0x0001_0000` is the mask for bit 16. These two registers have one bit for each GPIO from 0 to 31, so bit 16 stands for GPIO 16. The first address is `GPCLR0`, the second `GPSET0`. Which of them lights the lamp depends on how the lamp is wired. On this board it is on when GPIO 16 is low; the [description of the board in Linux](https://raw.githubusercontent.com/raspberrypi/linux/rpi-6.12.y/arch/arm/boot/dts/broadcom/bcm2835-rpi-b.dts) calls that `GPIO_ACTIVE_LOW`. For blinking it does not matter, and the [`comment in the code`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/led.rs#L5-L9) says so.
 
 ### Hardware note: the address in the datasheet is not the address in the code
 
-- **It looks like** a mistake: the datasheet puts the pins at `0x7E20_0000`, the kernel at `0x2020_0000`.
+- **It looks like** a mistake: the datasheet puts the GPIO registers at `0x7E20_0000`, the kernel at `0x2020_0000`.
 - **It really is** one place with two numbers. The datasheet uses *bus addresses*, the numbers that the devices use among themselves. The ARM core sees the same registers from `0x2000_0000` on. (Datasheet, 1.2.3, p. 6.)
-- **The rule:** replace the leading `7E` by `20`.
-- **Also used in** the other direction, for RAM, when the USB controller has to be told an address. [Chapter 7](07-memory-and-caches.md) explains that.
+- **The rule** for device registers: replace the leading `7E` by `20`.
+- **Also used in** RAM, with *another* rule. A byte of RAM has two numbers too, and the USB controller has to be told the bus address. [Chapter 7](07-memory-and-caches.md) explains that.
 
 ## Registers inside the processor
 
@@ -280,13 +288,13 @@ In memory, the pile is one stretch of addresses, and the register `sp` marks its
 Handing out memory is one subtraction, and giving it back is one addition. Nothing could be faster. But there are two limits:
 
 - **A variable on the stack dies with its function.** Its place is used again by the next call. An address of it that somebody has kept now points into a stranger's data.
-- **The stack has a fixed size.** Nobody extends it. If a program puts 100 KiB of local variables on a stack of 64 KiB, it writes over what lies below. This kernel leaves a gap of 32 KiB there that must not be touched, so that the mistake is noticed ([`link.ld`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/link.ld#L78-L82); [chapter 9](09-faults-and-watchdog.md)).
+- **The stack has a fixed size.** Nobody extends it. A stack that grows too far writes over what lies below. This kernel leaves a gap of 32 KiB below its main stack, and touching the gap stops the program, so that the mistake is noticed. A single function with a tray larger than the gap could step over it, so a check of the finished program refuses such functions ([`link.ld`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/link.ld#L78-L82); [chapter 9](09-faults-and-watchdog.md)).
 
 ### The heap
 
 Some things must live longer than the function that made them, or their size is known only while the program runs. They come from the *heap*, a large region from which pieces of any size can be asked for and given back in any order. Somebody has to keep a list of what is free. That is the *allocator*.
 
-In Python or JavaScript nearly everything is on the heap, and a garbage collector gives back what is no longer used. Here there is no collector. Rust decides while compiling where each piece is given back, as [chapter 4](04-rust-to-read.md) shows. On the board the heap begins at 16 MiB and has 176 MiB ([brief, memory pressure](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L126)). It works only from a certain point of the start on, since the kernel has to build it first ([chapter 10](10-heap.md)).
+In Python or JavaScript nearly everything is on the heap, and a garbage collector gives back what is no longer used. Here there is no collector. Rust decides while compiling where each piece is given back, as [chapter 4](04-rust-to-read.md) shows. On the board the heap [begins at 16 MiB](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/heap.rs#L170). The ARM core has 192 MiB of the RAM, so 176 MiB are left for the heap ([brief, memory pressure](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L126)). It works only from a certain point of the start on, since the kernel has to build it first ([chapter 10](10-heap.md)).
 
 ### And a third kind
 
@@ -315,13 +323,13 @@ So two conclusions stand at the beginning of the whole design. The renderer must
 
 ### Caches, in one paragraph
 
-RAM is much slower than the processor. So the processor keeps copies of what it used recently in a small, fast memory of its own, the *cache*. It works in pieces of 32 bytes, called *lines*. This chip has one cache of 16 KiB for instructions and one for data (the sizes are from the project's brief). Usually nobody notices a cache, except by the speed. It becomes visible when somebody else reads the same RAM, such as the graphics processor or the USB controller. The processor has put a new value into its cache, and the other one still sees the old value in the RAM. [Chapter 7](07-memory-and-caches.md) is about that.
+RAM is much slower than the processor. So the processor keeps copies of what it used recently in a small, fast memory of its own, the *cache*. It works in pieces of 32 bytes, called *lines*. This chip has one cache of 16 KiB for instructions and one for data (the sizes are from the project's brief). Usually nobody notices a cache, except by the speed. It becomes visible when somebody else uses the same RAM, such as the graphics processor or the USB controller. The processor has put a new value into its cache, and the other one still sees the old value in the RAM. Or the other way round: the USB controller has put a new value into the RAM, and the processor still sees the old one in its cache. [Chapter 7](07-memory-and-caches.md) is about that.
 
 ## How the processor learns that something has happened
 
 A key is pressed, a packet arrives, a character has left the serial port. There are three patterns, and the kernel uses all of them.
 
-**Polling: ask again and again.** The program reads a status register in a loop until a bit changes. The code is short and the order is clear. While it waits, nothing else is done. The kernel polls where the wait is very short or happens only at the start, and it always limits the number of questions. A broken device must not hold it for ever.
+**Polling: ask again and again.** The program reads a status register in a loop until a bit changes. The code is short and the order is clear. While it waits, nothing else is done. The kernel polls where the wait is very short, where it happens only at the start, and where it uses no interrupt, as with the SD card. There it asks in small portions between other work. It always limits the waiting. A broken device must not hold it for ever.
 
 **Interrupt: be called.** The device raises a signal. The processor leaves the running program between two instructions, runs a short function, the *interrupt handler*, and returns to where it was. No time is lost with asking, and the processor can even sleep until the signal comes. The price is that the handler can run at *any* point of the program, also in the middle of `counter += 1`. [Chapter 8](08-interrupts-and-time.md) takes this apart.
 
@@ -361,7 +369,7 @@ On a laptop, a program that writes to a wrong address is stopped by the operatin
 | `0x2000_0000` to `0x20ff_ffff` | device registers |
 | most other addresses | nothing |
 
-By default nothing stops a faulty pointer. If it hits the framebuffer, a coloured dot appears. If it hits a device register, a device does something that nobody has asked for. The kernel therefore builds its own protection. It uses a part of the processor that checks each address ([chapter 7](07-memory-and-caches.md)), and the rules of Rust ([chapter 4](04-rust-to-read.md)).
+By default nothing stops a faulty pointer. If it hits the framebuffer, a coloured dot appears. If it hits a device register, a device does something that nobody has asked for. The kernel therefore builds its own protection, in two parts. A part of the processor checks each address ([chapter 7](07-memory-and-caches.md)). It stops writes to code and constants, and every access to addresses where nothing is. It does *not* stop a wrong write to data, to the framebuffer or to a device register, because the kernel itself has to write there. Against those there are only the rules of Rust ([chapter 4](04-rust-to-read.md)).
 
 ## Common misreadings
 
@@ -380,7 +388,7 @@ An operating system gives each program an address space of its own, and only the
 - To change one field: read, clear with a mask, put in the new value, write. Or use a set or clear register, if there is one.
 - A device register is not a variable: reading can change it, writing can mean "clear", and it changes by itself.
 - Local variables are on a stack of fixed size and die with their function. The heap is for what lives longer.
-- 16 ms are 11.2 million cycles, but only 3.6 for each pixel. So the terminal draws little and never waits.
+- 16 ms are 11.2 million cycles, but only 3.6 for each pixel. So the terminal draws little and does not stand waiting for slow devices.
 - A device is asked (polling), calls (interrupt) or moves the data itself (DMA).
 
 ## Try it
@@ -388,21 +396,21 @@ An operating system gives each program an address space of its own, and only the
 - Read a device register in QEMU and take its fields apart: [lab 5](labs/05-first-boot.md), steps 5 to 7.
 - Read the 12 bytes of a real cell in QEMU: [lab 10](labs/10-cells-pixels-letters.md), steps 1 to 3.
 
-1. The serial port's flag register reads `0x90`. Bit 7 means "nothing left to send", bit 5 "send queue full", bit 4 "nothing received", and bit 3 "busy". What is the port doing?
+1. The serial port's flag register reads `0x90`. Bit 7 means "send queue empty", bit 5 "send queue full", bit 4 "nothing received", and bit 3 "busy". What is the port doing?
 
 <details>
 <summary>Answer</summary>
 
-`0x90` is `1001 0000`, so bits 7 and 4 are set. There is nothing left to send, and nothing was received. Bits 5 and 3 are 0: the queue is not full, and the port is not busy. It is idle.
+`0x90` is `1001 0000`, so bits 7 and 4 are set. The send queue is empty, and nothing was received. Bits 5 and 3 are 0: the queue is not full, and the port is not busy, so the last byte has left as well. The port is idle.
 
 </details>
 
-2. Pins 32 to 53 have a register of their own for "raise this pin". The datasheet calls it `GPSET1` and gives the address `0x7E20_0020`. Which number does our program write to which address to raise pin 47?
+2. GPIO 32 to 53 have a register of their own for "switch to high". The datasheet calls it `GPSET1` and gives the address `0x7E20_0020`. Which number does our program write to which address to switch GPIO 47 to high?
 
 <details>
 <summary>Answer</summary>
 
-The leading `7E` becomes `20`, so the address is `0x2020_0020`. Pin 32 is bit 0 there, so pin 47 is bit 15. The number is `1 << 15` = `0x0000_8000`. The pin must have been made an output before.
+The leading `7E` becomes `20`, so the address is `0x2020_0020`. GPIO 32 is bit 0 there, so GPIO 47 is bit 15. The number is `1 << 15` = `0x0000_8000`. GPIO 47 must have been made an output before.
 
 </details>
 

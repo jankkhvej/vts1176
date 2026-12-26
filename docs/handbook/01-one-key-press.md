@@ -17,7 +17,7 @@ A terminal is therefore two pipelines that meet only at the host:
 - **outward:** key, characters, encryption, network;
 - **inward:** network, decryption, commands and text, pixels.
 
-The next diagram shows both. Read it clockwise, starting at the keyboard.
+The next diagram shows both. Start at the keyboard, follow the arrows to the host, and from there to the display.
 
 ```mermaid
 flowchart TB
@@ -92,7 +92,7 @@ You can read this without knowing Rust. What to notice:
 
 ## Three thoughts that explain most of the design
 
-**Nothing may wait.** In an ordinary program you call `read()` and it returns when there is data. Here, a function that waited would stop the whole machine. So every driver works in small steps: "do what is possible now, and tell me whether you are finished". You will meet this pattern in the USB driver, the SD card, the network and SSH.
+**Nothing may wait for long.** In an ordinary program you call `read()` and it returns when there is data. Here, a function that waited would stop the whole machine. So in the main loop every driver works in small steps: "do what is possible now, and tell me whether you are finished". You will meet this pattern in the USB driver, the SD card, the network and SSH.
 
 **Everything has a limit.** The host may send endless output, a device may send nonsense, a cable may be pulled at any moment. Every queue has a fixed size and a rule for what happens when it is full, and every phase that does heavy work has a time budget. The terminal may become slower, but it must not stop.
 
@@ -104,14 +104,14 @@ You can read this without knowing Rust. What to notice:
 
 **"Kernel means the core of an operating system."** The name `vts-kernel` comes from the file name that the firmware looks for. This kernel has no programs to manage. It is the application.
 
-**"Rust makes it safe, so nothing can go wrong."** Rust rules out large classes of mistakes, and the project uses that with care. But a program without a system must also do things that no compiler can check, such as writing to an address that is in truth a switch of a device. These places are marked with the word `unsafe`. Much of this handbook is about how they are kept few and small.
+**"Rust makes it safe, so nothing can go wrong."** Rust rules out large classes of mistakes, and the project uses that with care. But a program without a system must also do things that no compiler can check, such as writing to an address that is in truth a switch of a device. The places where this really happens are marked with the word `unsafe`. Much of this handbook is about how they are kept few and small.
 
 ## Summary
 
 - The terminal sends what you type and draws what the host sends. The echo is the host's work.
 - One program contains everything from the USB driver to the font.
 - A single loop with frames of 16 ms gives each part a short turn, and the keyboard comes first.
-- Nothing waits, everything has a limit, and only one crate knows the hardware.
+- Nothing waits for long, everything has a limit, and only one crate knows the hardware.
 
 ## Try it
 

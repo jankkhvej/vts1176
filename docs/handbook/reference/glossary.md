@@ -166,7 +166,7 @@ The terms of the handbook, each with the chapters that explain it. Words that ha
 | generic | Code with a type or number as a parameter. | [4b](../04b-rust-for-many-types.md) |
 | glyph | The picture of one character in a font. | [12b](../12b-fonts.md) |
 | glyph cache | A small table of masks of the letters drawn last. | [14](../14-renderer.md) |
-| GPIO | General-purpose input and output: wires of the chip that a program can switch or read. | [3](../03-the-machine.md) |
+| GPIO | General-purpose input/output: 54 wires of the chip that a program can switch or read. Their numbers, 0 to 53, are not the pin numbers of the connector on the board. | [3](../03-the-machine.md) |
 | grid | The table of cells that says what is on the screen. | [13](../13-escape-sequences-and-grid.md) |
 | guard | Address space below a stack that is not mapped, so that an overflow is a fault. | [9](../09-faults-and-watchdog.md) |
 | guard (in a match) | A condition after a pattern: `Some(n) if n > 0`. | [4](../04-rust-to-read.md) |

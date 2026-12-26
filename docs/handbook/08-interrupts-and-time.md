@@ -315,7 +315,7 @@ The repair is to read the upper half twice:
 
 The timer has four *compare registers*. When the lower half of the counter is **equal** to such a value, the timer signals. The kernel uses channel 3 to wake itself, and channel 1 as an alarm for the USB driver. Channels 0 and 2 are left alone. The comment in the code says that they belong to the graphics processor's firmware, and names FreeBSD, which avoids them as well.
 
-"Equal" is the word to watch. If you want to be woken in 3 microseconds, and need 4 to write the register, then the value has passed when it gets there. The next time the counter has this value is after 71 minutes. The terminal would stand still for that long.
+"Equal" is the word to watch. If you want to be woken in 3 microseconds, and need 4 to write the register, then the value has passed when it gets there. The next time the counter has this value is after 71 minutes. If no other interrupt came, the processor would sleep that long. In the main loop the watchdog would restart the board after 2 seconds.
 
 Two functions in `vts-board` guard against that. The first rejects times that are too near, and limits those that are too far:
 
@@ -371,7 +371,7 @@ You can now read this function line by line:
 1. If the test at the start has failed, do not sleep at all.
 2. Remember whether interrupts were masked, and mask them.
 3. Ask `ready()`. **This happens under the mask.** For the main loop, `ready` is `usb::finished`: has a USB transfer ended that nobody has picked up yet?
-4. If the time is not yet over, write the compare register. The barrier makes sure that the write comes before the next read.
+4. If the time is not yet over, write the compare register. Then comes a barrier. For these two accesses it is only a precaution, because both go to the timer, and within one device the order is kept anyway.
 5. Look at the clock again. If the moment is over, do not sleep.
 6. Sleep.
 7. Lift the mask. Now the pending handler runs.
@@ -473,7 +473,7 @@ Operating systems with many programs use the timer interrupt to take the process
 <details>
 <summary>Answer</summary>
 
-`compare` worked with a time that was read earlier. Between that and the write to the register, some time passes. How much is not guaranteed: a barrier may have to wait for a slow device. Five microseconds are normally enough. "Normally" is not good enough if the price is 71 minutes.
+`compare` worked with a time that was read earlier. Between that and the write to the register, some time passes. How much is not guaranteed: the way to the device may be busy. Five microseconds are normally enough. "Normally" is not good enough if the price is a restart, or a sleep of up to 71 minutes before the watchdog runs.
 
 </details>
 

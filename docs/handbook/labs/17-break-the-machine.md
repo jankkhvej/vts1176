@@ -1,6 +1,6 @@
 # Lab 17. Break the machine
 
-**Goal:** make six mistakes that the Rust compiler cannot see, because they are about memory, wires, C, power cuts and attackers. For each, find out what notices it.
+**Goal:** make six mistakes that the Rust compiler cannot see, because they are about memory, interrupt numbers, C, power cuts and attackers. For each, find out what notices it.
 
 **You need:** [lab 3](03-the-compiler-says-no.md). **Wait:** a few minutes.
 
@@ -54,7 +54,7 @@ called `Result::unwrap()` on an `Err` value: Overlap(0, 1)
 ...
 ```
 
-**3. The wrong wire.** The timer rings at interrupt 3. Tell the kernel that it is 2, in [`crates/vts-kernel/src/timer.rs`, line 27](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/timer.rs#L26-L27):
+**3. The wrong interrupt number.** The timer rings at interrupt 3. Tell the kernel that it is 2, in [`crates/vts-kernel/src/timer.rs`, line 27](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/timer.rs#L26-L27):
 
 ```diff
 -pub(crate) const IRQ: Irq = Irq::Gpu(3);

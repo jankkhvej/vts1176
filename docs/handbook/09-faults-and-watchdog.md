@@ -60,7 +60,7 @@ So the two numbers together already form a sentence: "Somebody tried to write to
 
 ## A forbidden write, from the instruction to the report
 
-For testing, the kernel can break its own rules on request. With `vts.fault=text-write` on the command line, it writes a zero into its own code:
+For testing, the kernel can break its own rules on request. (Only a test build can do this. A released kernel does not contain these tests.) With `vts.fault=text-write` on the command line, it writes a zero into its own code:
 
 [`crates/vts-kernel/src/faulttest.rs`, lines 59 to 67](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/faulttest.rs#L59-L67)
 
@@ -220,7 +220,7 @@ fault test stack-overflow: expect a translation fault in the guard 0x00237000..0
     write to 0x0023ec90: translation fault (page): address not mapped (DFSR 0x807)
 ```
 
-`0x0023ec90` is 880 bytes below the end of the stack at `0x0023f000`. This is also the case for which abort mode needs a stack of its own. The main stack is full.
+`0x0023ec90` is 880 bytes below the lower end of the stack at `0x0023f000`. This is also the case for which abort mode needs a stack of its own. The main stack is full.
 
 Why 32 KiB, when one page of 4 KiB is a guard as well? A function reserves all its stack at once, by subtracting a number from `sp`. If it needs 20 KiB and touches only the far end, it can *step over* a guard of 4 KiB without a fault. Some targets have the compiler insert test accesses for this case; this one does not. Therefore a script looks at the finished machine code in every build:
 
@@ -362,7 +362,7 @@ fn check(magic: u32, words: &[u32; 5]) -> u32 {
 What to notice:
 
 - After a real power-on there is noise in this place. How does the reader know a note from noise? By the *magic* number, which spells "VTS1", and by the *check* word, computed from all others. `fold` goes through the words with an accumulator; `rotate_left(7) ^ w` mixes each one in.
-- Beyond that, [`read`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/resetnote.rs#L191-L221) rejects unknown kinds and phases and bits that are never set. The result is an `Option<Record>`. A number becomes a `Phase` only through [a search in the list of phases](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/resetnote.rs#L70-L85). To force it into the enum would take `unsafe`, and a number that is no variant would be undefined behaviour at once.
+- Beyond that, [`read`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/resetnote.rs#L191-L221) rejects unknown kinds and phases and bits that are never set. The result is an `Option<Record>`. A number becomes a `Phase` only through [a search in the list of phases](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/resetnote.rs#L71-L87). To force it into the enum would take `unsafe`, and a number that is no variant would be undefined behaviour at once.
 - `Reason` is an enum with data. An `Exception` has an address, a `Panic` has none. Packed into five words it becomes a format; as a Rust type it cannot be read wrongly.
 
 ### The trick: "running" is a cause of death
@@ -382,7 +382,7 @@ pub enum Reason {
 }
 ```
 
-The main loop writes `Running(phase)` before each phase of its work: `Running(Render)`, `Running(Network)`. In a normal life that has no effect. If the loop hangs, nobody can write "I hang". But the last entry is still there. If the next boot finds `Running`, it knows that the previous run neither crashed nor restarted by choice. It stopped, and in this phase:
+The main loop writes `Running(phase)` before each phase of its work: `Running(Render)`, `Running(Network)`. In a normal life that has no effect. If the loop hangs, nobody can write "I hang". But the last entry is still there. If the next boot finds `Running`, it knows that the previous run recorded neither a crash nor a wanted restart. Most likely it hung, and in this phase. (The reset button, or a very short power cut that the RAM survives, leaves the same entry.)
 
 ```text
 Last reset: restarted while running a fault test, by the watchdog or the reset button [note at 8 MB: yes, at 12 MB: yes]
@@ -407,32 +407,33 @@ This line is from the test `vts.fault=hang`.
     }
 ```
 
-The call of `clean_dcache` is the one from chapter 7. Without it the note would be in the processor's cache, and a reset empties the cache. The very last entry, the important one, would be missing. The volatile write sees to it that the compiler does not combine several notes into one, although nobody in the program reads them.
+The call of `clean_dcache` is the one from chapter 7. Without it the note would be in the processor's cache, and a reset empties the cache. The very last entry, the important one, would be missing. The volatile write sees to it that the compiler does not combine several notes into one, although nobody reads them during this run.
 
 ### A place that survives
 
 Why two copies, and why at 8 and 12 MiB? Because the firmware also uses RAM while it starts, and does not say where. [The project measured it](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L117), with 124 restarts of the board after filling the memory with a pattern:
 
-- Everything from the end of the kernel to `0x3e3000`, just under 4 MiB, was overwritten each time.
+- Everything from the end of the kernel up to the address `0x3e3000`, just below the 4 MiB mark, was overwritten each time.
 - From there to 16 MiB nothing was ever lost.
-- Between 16 and 144 MiB there was damage in places after most restarts. The cause is not known.
+- Just above 16 MiB some cache lines had lost their last writes. The paragraph below says why.
+- Higher up, as far as 144 MiB, there was damage in places after most restarts of the second and third test. What writes there is not known.
 
 There was a second surprise. Some words were lost although the processor's cache had been cleaned. They had been *read* shortly before the restart. The explanation in the brief is the second cache from chapter 7, the one of the graphics processor. It keeps lines that the ARM core has read, takes up later writes to them, and is lost at a reset. In normal work the terminal soon reads so much that the note's lines leave this cache. Only a restart right after the start can still cost the last entries.
 
-The measuring program is part of the kernel. It is a good example of the attitude behind this chapter: do not guess what the hardware does, ask it.
+The measuring program is part of the kernel's test build. It is a good example of the attitude behind this chapter: do not guess what the hardware does, ask it.
 
 ## Late faults
 
 One kind of fault does not fit the picture. A write goes into the write buffer, and the program continues. If the bus refuses the write later, the fault arrives when the program is somewhere else. It is called an *imprecise abort*. Its `pc` is not that of the culprit.
 
-The processor starts with these faults masked (TRM, 2.12.11). The kernel unmasks them early, for a report with an inexact address is better than none. But one may already be waiting, caused by whoever ran before. It would kill the new kernel for a fault that is not its own. [`unmask_aborts`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/vectors.s#L67-L102) solves this with a second vector table that is in force for a few instructions only. Its slot for data aborts notes "there was one" and continues. Then the normal table comes back. The boot log says which case it was: `imprecise aborts: on`.
+The processor starts with these faults masked (TRM, 2.12.11). The kernel unmasks them early, for a report with an inexact address is better than none. But one may already be waiting, caused by whoever ran before. It would kill the new kernel for a fault that is not its own. [`unmask_aborts`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/vectors.s#L67-L102) solves this with a second vector table that is in force for a few instructions only. Its slot for data aborts notes "there was one" and continues. Then the normal table comes back. The boot log says which case it was: `imprecise aborts: on`, or `imprecise aborts: on, one from before the start was dropped`.
 
 ## Why it is done this way
 
 - **Every fault is final.** The kernel does not try to repair and go on. After a forbidden write nobody knows what else is damaged. A fresh start after a few seconds is more honest.
 - **Interrupts are masked during the report**, and time is measured by polling. So the report depends on as little as possible.
 - **There is no "blue screen" that waits for a key.** Reading a key would need the USB driver. The terminal comes back by itself, even if nobody is there.
-- **An unbroken circle is prevented.** Suppose the check of the terminal engine crashes at the start. The next boot sees that in the note and [skips it once](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L290-L303). Otherwise the board would restart for ever.
+- **One endless circle of restarts is prevented.** Suppose the check of the terminal engine crashes at the start. The next boot sees that in the note and [skips it once](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L290-L303). Otherwise the board would restart for ever.
 
 ## Common misreadings
 
@@ -446,17 +447,17 @@ The processor starts with these faults masked (TRM, 2.12.11). The kernel unmasks
 
 | Module | What it does |
 | --- | --- |
-| [`crates/vts-kernel/src/faulttest.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/faulttest.rs) | 13 faults on request, from `text-write` to `svc`. Each runs once per power-on, which a flag in the note ensures. `exec-data` uses `transmute`, which declares the bytes of one type to be another: here an address of data becomes a function. It is the only `transmute` in the kernel. [Chapter 25](25-testing.md) shows how a tool compares the reports with what is expected |
+| [`crates/vts-kernel/src/faulttest.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/faulttest.rs) | 13 faults on request, from `text-write` to `svc`. Only one of them runs per power-on, which a flag in the note ensures. `exec-data` uses `transmute`, which declares the bytes of one type to be another: here an address of data becomes a function. It is the only `transmute` in the kernel. [Chapter 25](25-testing.md) shows how a tool compares the reports with what is expected |
 | [`crates/vts-kernel/src/ramtest.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/ramtest.rs), [`crates/vts-board/src/ramsurvey.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/ramsurvey.rs) | The measurement of what survives a restart. It fills the RAM with a pattern made from each address, restarts 30 times and looks for damage |
 | [`crates/vts-board/src/fault.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/fault.rs) | Names and explanations for the numbers of the hardware |
 
 ## Summary
 
-- A fault changes the processor's mode. The mode's own stack makes a report possible even if the main stack is full.
+- A memory fault changes the processor's mode. The mode's own stack makes a report possible even if the main stack is full.
 - The note comes before the report, because the report can fail.
 - Unmapped memory below the stack turns silent damage into a fault. A check of each build ensures that no function can step over it.
 - The watchdog catches what nobody inside can notice. The running loop kicks it in one place only.
-- `Running(phase)`, found after a restart, means "it hung there".
+- `Running(phase)`, found after a restart, means "it most likely hung there".
 - After a panic no `Drop` runs.
 
 ## Try it
@@ -487,7 +488,7 @@ In a hang, no code of ours recognises that something is going wrong. The entry h
 <details>
 <summary>Answer</summary>
 
-The interrupt still comes while the main loop hangs. The watchdog would be kicked for ever, and the terminal would stay frozen. The kick has to come from the part whose life it is meant to prove.
+A regular timer interrupt would still come while the main loop hangs. The watchdog would be kicked for ever, and the terminal would stay frozen. The kick has to come from the part whose life it is meant to prove.
 
 </details>
 

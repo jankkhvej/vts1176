@@ -180,7 +180,7 @@ _start:
 What to notice:
 
 - The processor has several *modes*. Normal kernel code runs in *supervisor* mode. When an interrupt comes, the processor changes to *IRQ* mode by itself; after a forbidden memory access, to *abort* mode.
-- Most registers are shared by all modes, but each of these modes has **its own `sp`**. Registers of this kind are called *banked*: one name, but a different box in each mode. (TRM, 2.9.)
+- Most registers are shared by all modes, but each of these modes has **its own `sp`**. Registers of this kind are called *banked*: one name, but a different storage place inside the processor in each mode. (TRM, 2.9.)
 - So the code visits each mode once and leaves a stack pointer there. `cps #0x17` means "change processor state to mode `0x17`". Then `ldr sp, =__abt_stack_top` loads an address from the linker script.
 - It loads the **top** of each stack, because a stack grows towards lower addresses.
 - The last mode is `0x13`, supervisor, and there the kernel stays.

@@ -268,7 +268,7 @@ This call is also the reason for a detail in `take`. An atomic `swap` would read
 
 You work with a photocopy of a form, because the archive is far away. You make changes on your copy. As long as you alone need the form, that is fine, and much quicker. Then a colleague fetches the form from the archive. They see the old text.
 
-The *cache* is the desk with copies. It is small and close to the processor. It works in *lines* of 32 bytes: whoever needs one byte gets the whole line. A write changes only the copy at first. The line is then *dirty*, and goes to memory later, when its space is needed. This is a *write-back* cache.
+The *cache* is the desk with copies. It is small and close to the processor. It works in *lines* of 32 bytes: whoever needs one byte gets the whole line. If the line is on the desk, a write changes only the copy at first. The line is then *dirty*, and goes to memory later, when its space is needed. This is a *write-back* cache. (If the line is not on the desk, this processor sends the write on to memory and makes no copy.)
 
 The program itself never notices. It always looks at the desk first. The colleague is a device that reads or writes memory **without going through the processor's cache**. Two operations bring the sides together:
 
@@ -393,7 +393,7 @@ The answer is written **over the question**. In QEMU word 6 is afterwards `0x1c0
 
 ### The journey
 
-The next diagram shows the way of a message through cache and memory.
+The very first question is asked while the MMU and the data cache are still off, because the map cannot be built without its answer. For every later message the caches matter. The next diagram shows the way of such a message through cache and memory.
 
 ```mermaid
 sequenceDiagram
@@ -447,7 +447,7 @@ And this is the code:
 What to notice:
 
 - The message is copied into the static `SHARED`, cleaned, sent, awaited, invalidated and copied back. You can tick off the two rules from above.
-- The letter must not arrive before its contents. The `dsb()` at the end of `clean_dcache` sees to that: it waits until the cleaned lines have left the processor. The `dmb()` before the write to the mailbox register then follows the rule of the kernel that a barrier stands at each change from one device to another.
+- The letter must not arrive before its contents. The `dsb()` at the end of `clean_dcache` sees to that: it waits until the cleaned lines have left the processor. The `dmb()` before the write to the mailbox register then follows the rule of the datasheet: a barrier where the program changes from one device to another.
 - `bus | CHANNEL_PROPERTY` packs address and channel into one number. This works because the lowest four bits of the address are 0, which `align(32)` guarantees.
 - The `unsafe` blocks promise that the GPU does not have `SHARED` at that moment. `call` itself keeps this promise, with the flag `PENDING` that is explained below. So `call` is a safe function and the safe boundary.
 - `call` is generic over the length `N` of the message. The line `const { assert!(N <= MAX_WORDS) }` further up is checked by the compiler for each length that is used.
