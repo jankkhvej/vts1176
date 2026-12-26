@@ -633,11 +633,18 @@ impl<'a> MainLoop<'a> {
         } else {
             self.screen.key_modes()
         };
-        let pressed = self
-            .input
-            .keys(modes, in_menu, &mut self.idle, &mut self.serial, &mut |b| {
+        // Repeats for the host wait for nothing: they are skipped while it takes no data.
+        let repeats = in_menu || self.view.is_copying() || self.input.takes_repeats();
+        let pressed = self.input.keys(
+            modes,
+            in_menu,
+            repeats,
+            &mut self.idle,
+            &mut self.serial,
+            &mut |b| {
                 self.typed.push(b.as_bytes());
-            });
+            },
+        );
         let mouse_modes = if self.input.is_session_open() {
             self.screen.mouse_modes()
         } else {

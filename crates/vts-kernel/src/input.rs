@@ -276,6 +276,13 @@ impl Input {
             .map_or(usize::MAX, |ssh| ssh.session.room_for_answers())
     }
 
+    /// The session has sent all that was typed (see `Session::takes_repeats`).
+    pub(crate) fn takes_repeats(&mut self) -> bool {
+        self.network
+            .ssh()
+            .is_none_or(|ssh| ssh.session.takes_repeats())
+    }
+
     /// Bytes for the host: one key, or answers of the terminal.
     pub(crate) fn send_to_host(&mut self, bytes: &[u8]) {
         if let Some(ssh) = self.network.ssh() {
@@ -420,11 +427,12 @@ impl Input {
     }
 
     /// Turn waiting key events and a due repeat into bytes for the host. A key that only
-    /// turns the screen on is not among them.
+    /// turns the screen on is not among them. Without `repeats` a due repeat is skipped.
     pub(crate) fn keys(
         &mut self,
         modes: KeyModes,
         in_menu: bool,
+        repeats: bool,
         idle: &mut Idle,
         log: &mut impl Write,
         send: &mut impl FnMut(&KeyBytes),
@@ -477,7 +485,7 @@ impl Input {
         if let Some(ev) = self.repeat.poll(now) {
             idle.active(now);
             let bytes = self.encoder.encode_repeat(&ev, modes);
-            if !bytes.is_empty() {
+            if repeats && !bytes.is_empty() {
                 send(&bytes);
             }
         }
