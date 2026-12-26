@@ -210,7 +210,7 @@ cargo test --locked -p vts-files my_polls -- --nocapture
 ## If it fails
 
 - **Your numbers in steps 2 to 6 lead nowhere:** check the order of the bytes. `f0 03` is `0x03f0`, not `0xf003`.
-- **The `card` tool reports an error from `hdiutil` or `diskutil`:** look with `diskutil list` for a disk image that is still attached.
+- **The `card` tool reports an error from `diskutil`:** look with `diskutil list` for a disk image that is still attached.
 
 ## Clean up
 

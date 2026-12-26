@@ -119,7 +119,7 @@ error[E0063]: missing field `name_not_found` in initializer of `Strings`
 
 - **The menu closes at once:** you pressed Enter before Tab.
 - **The menu looks broken:** make the window larger, and start it again.
-- **The `card` tool reports an error from `hdiutil` or `diskutil`:** look with `diskutil list` for a disk image that is still attached.
+- **The `card` tool reports an error from `diskutil`:** look with `diskutil list` for a disk image that is still attached.
 
 ## Clean up
 
