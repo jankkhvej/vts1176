@@ -404,7 +404,7 @@ pub(crate) fn run(fb: Option<Framebuffer>, hold_s: Option<u32>) -> Option<Frameb
     };
     let fonts = Fonts {
         normal,
-        bold: Some(normal.bold()),
+        bold: Some(text::bold_font(large)),
     };
     let (cols, rows) = render::grid_size(size, rotation, &normal);
     // On the heap, so the main loop's shadow stays free for `vts.run=all`.

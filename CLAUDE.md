@@ -152,8 +152,9 @@ with the C headers; a new C interface gets the same check.
   hard-coded in one language.
 - The SSH session sends the matching `LANG` (`en_US.UTF-8`, `en_GB.UTF-8`,
   `uk_UA.UTF-8`, `pl_PL.UTF-8`).
-- Font: GNU Unifont (OFL), its glyphs of one cell, and our own symbols
-  (`assets/fonts/`). 8x16; 16x32 and bold are computed from it.
+- MVP font: Terminus (OFL), 8x16 and 16x32, covering Latin, Latin Extended,
+  Cyrillic and Greek. The build adds a small set of symbols that it lacks, from
+  GNU Unifont (OFL) and our own (`assets/fonts/`).
 
 ## Testing
 

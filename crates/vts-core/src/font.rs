@@ -1,5 +1,4 @@
-//! Bitmap fonts: readers for BDF and Unifont's `.hex` files, and a compact
-//! packed format.
+//! Bitmap fonts: a BDF reader and a compact packed format.
 //!
 //! BDF is the Glyph Bitmap Distribution Format (Adobe, version 2.1), a plain
 //! text format. The reader here needs no allocation, so it runs on the
@@ -8,9 +7,10 @@
 //! wide and 64 high.
 //!
 //! The packed format ([`PackedFont`]) is what the renderer uses: a sorted
-//! code point table for binary search, then one bitmap per glyph. It can also
-//! show the font at twice its size and bold: both are computed from the
-//! same bitmaps when a glyph is asked for.
+//! code point table for binary search, then one bitmap per glyph.
+//!
+//! Characters that a font lacks can be added when it is packed
+//! ([`pack_bdf_with`]), from `.hex` files as GNU Unifont has them.
 
 #[cfg(any(feature = "pack", test))]
 use alloc::vec::Vec;
@@ -31,6 +31,8 @@ pub enum BdfError {
     NotFixedCell,
     /// Bad `ENCODING`, `BITMAP` row or missing `ENDCHAR`.
     Glyph,
+    /// Bad line in a `.hex` file, or a font that is not 8x16 or 16x32.
+    Extra,
 }
 
 /// Read a fixed-cell BDF font. Calls `on_glyph(code_point, rows)` for each
@@ -137,13 +139,7 @@ pub struct PackedFont<'a> {
     count: usize,
     codes: &'a [u8],
     bitmaps: &'a [u8],
-    doubled: bool,
-    bold: bool,
 }
-
-/// The rows of a glyph, top to bottom; the leftmost pixel is in bit
-/// `width - 1`. Rows below the glyph are 0.
-pub type Rows = [u32; MAX_HEIGHT as usize];
 
 impl<'a> PackedFont<'a> {
     /// Check the header and sizes. Returns None for malformed data.
@@ -171,74 +167,26 @@ impl<'a> PackedFont<'a> {
             count,
             codes,
             bitmaps,
-            doubled: false,
-            bold: false,
         })
-    }
-
-    /// The same font at twice its size, with the steps of slanted lines
-    /// smoothed. None if the cells would be too large.
-    pub fn doubled(self) -> Option<Self> {
-        (!self.doubled && self.width * 2 <= MAX_WIDTH && self.height * 2 <= MAX_HEIGHT).then_some(
-            PackedFont {
-                doubled: true,
-                ..self
-            },
-        )
-    }
-
-    /// The same font with strokes one pixel thicker (before doubling).
-    pub fn bold(self) -> Self {
-        PackedFont { bold: true, ..self }
     }
 
     /// Width of a glyph in pixels.
     pub fn width(&self) -> u32 {
-        self.width << u32::from(self.doubled)
+        self.width
     }
 
     /// Height of a glyph in pixels.
     pub fn height(&self) -> u32 {
-        self.height << u32::from(self.doubled)
+        self.height
     }
 
-    fn bytes_per_row(&self) -> usize {
+    /// Bytes from one row of a bitmap to the next.
+    pub fn bytes_per_row(&self) -> usize {
         self.width.div_ceil(8) as usize
     }
 
-    /// The rows of `ch` as they are drawn, or None if the font has no such
-    /// glyph.
-    pub fn rows(&self, ch: char) -> Option<Rows> {
-        self.glyph(ch).map(|bitmap| self.drawn(bitmap, ch))
-    }
-
-    /// Like [`rows`](Self::rows), falling back to U+FFFD, then '?'.
-    pub fn rows_or_replacement(&self, ch: char) -> Option<Rows> {
-        [ch, '\u{fffd}', '?'].into_iter().find_map(|c| self.rows(c))
-    }
-
-    fn drawn(&self, bitmap: &[u8], ch: char) -> Rows {
-        let row_bytes = self.bytes_per_row();
-        let mut rows = [0; MAX_HEIGHT as usize];
-        for (row, bytes) in rows.iter_mut().zip(bitmap.chunks_exact(row_bytes)) {
-            let v = bytes.iter().fold(0u32, |acc, &b| acc << 8 | u32::from(b));
-            *row = v >> (row_bytes as u32 * 8 - self.width);
-        }
-        // Lines, blocks and dots have to meet those of the next cell.
-        let joins = matches!(ch, '\u{2500}'..='\u{259f}' | '\u{2800}'..='\u{28ff}');
-        if self.bold && !joins {
-            for row in &mut rows {
-                *row |= *row >> 1;
-            }
-        }
-        if self.doubled {
-            rows = double(&rows, self.width, self.height as usize, !joins);
-        }
-        rows
-    }
-
-    /// The stored bitmap of `ch`, or None if the font has no such glyph.
-    fn glyph(&self, ch: char) -> Option<&'a [u8]> {
+    /// The bitmap of `ch`, or None if the font has no such glyph.
+    pub fn glyph(&self, ch: char) -> Option<&'a [u8]> {
         let wanted = ch as u32;
         let (mut lo, mut hi) = (0usize, self.count);
         while lo < hi {
@@ -262,81 +210,52 @@ impl<'a> PackedFont<'a> {
         }
         None
     }
-}
 
-/// Each of the 16 lower bits of `v` moved to twice its place, in four steps
-/// (halves, quarters, ...): a loop over the bits takes much longer.
-const fn spread(v: u32) -> u32 {
-    let v = (v | v << 8) & 0x00ff_00ff;
-    let v = (v | v << 4) & 0x0f0f_0f0f;
-    let v = (v | v << 2) & 0x3333_3333;
-    (v | v << 1) & 0x5555_5555
-}
-
-/// Each pixel of the `width` x `height` glyph in `rows` as 2x2 pixels. If
-/// `smooth`, the steps of slanted lines are filled: a quarter of an empty
-/// pixel is set where the two pixels beside that corner are set, but
-/// neither the one between them nor those on the other side.
-fn double(rows: &Rows, width: u32, height: usize, smooth: bool) -> Rows {
-    let mask = (1 << width) - 1;
-    let mut out = [0; MAX_HEIGHT as usize];
-    let mut above = 0;
-    for (y, pair) in out
-        .as_chunks_mut::<2>()
-        .0
-        .iter_mut()
-        .take(height)
-        .enumerate()
-    {
-        let row = rows[y];
-        let below = rows.get(y + 1).copied().unwrap_or(0);
-        let (left, right) = (row >> 1, row << 1);
-        for (line, near, far) in [(0, above, below), (1, below, above)] {
-            let steps = if smooth { near & !far & !row } else { 0 };
-            let on_left = steps & left & !right & !(near >> 1);
-            let on_right = steps & right & !left & !(near << 1);
-            pair[line] = spread((row | on_left) & mask) << 1 | spread((row | on_right) & mask);
-        }
-        above = row;
+    /// Like [`glyph`](Self::glyph), falling back to U+FFFD, then '?'.
+    pub fn glyph_or_replacement(&self, ch: char) -> Option<&'a [u8]> {
+        self.glyph(ch)
+            .or_else(|| self.glyph('\u{fffd}'))
+            .or_else(|| self.glyph('?'))
     }
-    out
 }
 
 /// Build a packed font from a BDF file (host side: build scripts, tools).
 #[cfg(any(feature = "pack", test))]
 pub fn pack_bdf(src: &str) -> Result<Vec<u8>, BdfError> {
-    let mut glyphs = Vec::new();
-    let (width, height) = read_bdf(src, |code, rows| glyphs.push((code, rows.to_vec())))?;
-    Ok(pack(width, height, glyphs))
+    pack_bdf_with(src, &[], false)
 }
 
-/// Build a packed 8x16 font from `.hex` files as Unifont has them: lines with a code
-/// point, a colon and 32 hexadecimal digits. Lines that begin with `#` are
-/// comments. If a character is in several files, the first one counts.
-/// The error is the line that cannot be read.
+/// Like [`pack_bdf`], for a font of 8x16 or 16x32, with the 8x16 characters
+/// of the `.hex` files in `extra` added. For 16x32 they are doubled, and
+/// `bold` makes them thicker, so they fit a bold font. A character in `extra`
+/// replaces the font's own.
+///
+/// Each line of a `.hex` file has a code point, a colon and 32 hexadecimal
+/// digits; lines that begin with `#` are comments.
 #[cfg(any(feature = "pack", test))]
-pub fn pack_hex<'s>(files: &[&'s str]) -> Result<Vec<u8>, &'s str> {
+pub fn pack_bdf_with(src: &str, extra: &[&str], bold: bool) -> Result<Vec<u8>, BdfError> {
+    let mut font: Vec<(u32, Vec<u32>)> = Vec::new();
+    let (width, height) = read_bdf(src, |code, rows| font.push((code, rows.to_vec())))?;
     let mut glyphs = Vec::new();
-    for line in files.iter().flat_map(|file| file.lines()) {
+    for line in extra.iter().flat_map(|file| file.lines()) {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        glyphs.push(hex_glyph(line).ok_or(line)?);
+        let (code, mut rows) = hex_glyph(line).ok_or(BdfError::Extra)?;
+        // Lines, blocks and dots have to meet those of the next cell.
+        let joins = matches!(code, 0x2500..=0x259f | 0x2800..=0x28ff);
+        if bold && !joins {
+            rows = rows.map(|row| row | row >> 1);
+        }
+        let rows = match (width, height) {
+            (8, 16) => rows.to_vec(),
+            (16, 32) => double(&rows, !joins),
+            _ => return Err(BdfError::Extra),
+        };
+        glyphs.push((code, rows));
     }
-    Ok(pack(8, 16, glyphs))
-}
-
-#[cfg(any(feature = "pack", test))]
-fn hex_glyph(line: &str) -> Option<(u32, Vec<u32>)> {
-    let (code, bitmap) = line.split_once(':')?;
-    let bits = u128::from_str_radix(bitmap, 16).ok()?;
-    let rows = bits.to_be_bytes().map(u32::from).to_vec();
-    let code = u32::from_str_radix(code, 16).ok()?;
-    (bitmap.len() == 32).then_some((code, rows))
-}
-
-#[cfg(any(feature = "pack", test))]
-fn pack(width: u32, height: u32, mut glyphs: Vec<(u32, Vec<u32>)>) -> Vec<u8> {
+    // The sort is stable and the first of equal ones stays: `extra` wins.
+    glyphs.append(&mut font);
     glyphs.sort_by_key(|g| g.0);
     glyphs.dedup_by_key(|g| g.0);
 
@@ -355,6 +274,38 @@ fn pack(width: u32, height: u32, mut glyphs: Vec<(u32, Vec<u32>)>) -> Vec<u8> {
             let aligned = row << (row_bytes as u32 * 8 - width);
             out.extend_from_slice(&aligned.to_be_bytes()[4 - row_bytes..]);
         }
+    }
+    Ok(out)
+}
+
+#[cfg(any(feature = "pack", test))]
+fn hex_glyph(line: &str) -> Option<(u32, [u32; 16])> {
+    let (code, bitmap) = line.split_once(':')?;
+    let bits = u128::from_str_radix(bitmap, 16).ok()?;
+    let code = u32::from_str_radix(code, 16).ok()?;
+    (bitmap.len() == 32).then_some((code, bits.to_be_bytes().map(u32::from)))
+}
+
+/// Each pixel of an 8x16 glyph as 2x2 pixels. If `smooth`, the steps of
+/// slanted lines are filled: a quarter of an empty pixel is set where the two
+/// pixels beside that corner are set, but neither the one between them nor
+/// those on the other side.
+#[cfg(any(feature = "pack", test))]
+fn double(rows: &[u32; 16], smooth: bool) -> Vec<u32> {
+    // Each bit at twice its place.
+    let spread = |v: u32| (0..8).fold(0, |acc, i| acc | (v >> i & 1) << (2 * i));
+    let mut out = Vec::new();
+    let mut above = 0;
+    for (y, &row) in rows.iter().enumerate() {
+        let below = rows.get(y + 1).copied().unwrap_or(0);
+        let (left, right) = (row >> 1, row << 1);
+        for (near, far) in [(above, below), (below, above)] {
+            let steps = if smooth { near & !far & !row } else { 0 };
+            let on_left = steps & left & !right & !(near >> 1);
+            let on_right = steps & right & !left & !(near << 1);
+            out.push(spread(row | on_left) << 1 | spread(row | on_right));
+        }
+        above = row;
     }
     out
 }
@@ -410,92 +361,7 @@ ENDFONT
         assert_eq!(font.glyph('A'), Some(&[0x60, 0xf0, 0x90][..]));
         assert_eq!(font.glyph('B'), Some(&[0xf0, 0x90, 0xf0][..]));
         assert_eq!(font.glyph('C'), None);
-        assert_eq!(font.rows_or_replacement('C'), None);
-        assert_eq!(font.rows('A').unwrap()[..4], [0b0110, 0b1111, 0b1001, 0]);
-    }
-
-    #[test]
-    fn packs_hex_and_the_first_file_wins() {
-        let own = "# ours\n0041:FF000000000000000000000000000000\n";
-        let other =
-            "0041:00000000000000000000000000000000\n1F600:000000000000000000000000000000FF\n";
-        let data = pack_hex(&[own, other]).unwrap();
-        let font = PackedFont::new(&data).unwrap();
-        assert_eq!((font.width(), font.height()), (8, 16));
-        assert_eq!(font.rows('A').unwrap()[0], 0xff);
-        assert_eq!(font.rows('\u{1f600}').unwrap()[15], 0xff);
-        // Two cells wide.
-        let wide = "0042:0000000000000000000000000000000000000000000000000000000000000000";
-        assert_eq!(pack_hex(&[wide]), Err(wide));
-        assert_eq!(pack_hex(&["0042"]), Err("0042"));
-    }
-
-    /// `rows` as a font whose only glyph is `ch`.
-    fn one(ch: char, rows: [u8; 3]) -> Vec<u8> {
-        pack(8, 3, alloc::vec![(ch as u32, rows.map(u32::from).to_vec())])
-    }
-
-    #[test]
-    fn bold_is_one_pixel_wider() {
-        let data = one('x', [0b0100_0000, 0b0001_1000, 1]);
-        let font = PackedFont::new(&data).unwrap().bold();
-        assert_eq!(font.rows('x').unwrap()[..3], [0b0110_0000, 0b0001_1100, 1]);
-        // Lines that go on in the next cell stay as they are.
-        let data = one('\u{2502}', [0b0001_0000; 3]);
-        let font = PackedFont::new(&data).unwrap().bold();
-        assert_eq!(font.rows('\u{2502}').unwrap()[..3], [0b0001_0000; 3]);
-    }
-
-    #[test]
-    fn spread_moves_each_bit() {
-        for v in 0..=0xffff {
-            let slow = (0..16).fold(0, |acc, i| acc | (v >> i & 1) << (2 * i));
-            assert_eq!(spread(v), slow);
-        }
-    }
-
-    #[test]
-    fn doubled_smooths_slanted_lines_only() {
-        let data = one('\\', [0b1000_0000, 0b0100_0000, 0b0010_0000]);
-        let font = PackedFont::new(&data).unwrap().doubled().unwrap();
-        assert_eq!((font.width(), font.height()), (16, 6));
-        let rows = font.rows('\\').unwrap();
-        let expected = [
-            0b1100_0000,
-            0b1110_0000,
-            0b0111_0000,
-            0b0011_1000,
-            0b0001_1100,
-            0b0000_1100,
-        ];
-        assert_eq!(rows[..6], expected.map(|row| row << 8));
-        // A straight line and a cross stay as they are.
-        let data = one('+', [0b0001_0000, 0b0011_1000, 0b0001_0000]);
-        let font = PackedFont::new(&data).unwrap().doubled().unwrap();
-        let (thin, wide) = (0b11 << 8, 0b11_1111 << 6);
-        assert_eq!(
-            font.rows('+').unwrap()[..6],
-            [thin, thin, wide, wide, thin, thin]
-        );
-        assert!(font.doubled().is_none());
-    }
-
-    /// The built-in font has what the keyboard layouts, VT100 line drawing,
-    /// shell prompts and Claude Code need.
-    #[test]
-    fn the_built_in_font_has_the_usual_characters() {
-        let data = pack_hex(&[
-            include_str!("../../../assets/fonts/symbols/symbols.hex"),
-            include_str!("../../../assets/fonts/unifont/unifont-18.0.02-narrow.hex"),
-        ])
-        .unwrap();
-        let font = PackedFont::new(&data).unwrap();
-        let text = "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ абвгґдеєжзиіїйклмнопрстуфхцчшщьюя ҐЄІЇ £€¬ \
-                    ◆▒␉␌␍␊°±␤␋┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠· ⏺⎿❯⏵✳✢✶✻✽➜✔✘⏸⚠☐☒ \
-                    \u{a0}\u{e0a0}\u{e0a1}\u{e0a2}\u{e0b0}\u{e0b1}\u{e0b2}\u{e0b3}\u{fffd}";
-        let ascii = (' '..='~').chain(text.chars());
-        let missing: Vec<char> = ascii.filter(|&c| font.rows(c).is_none()).collect();
-        assert_eq!(missing, []);
+        assert_eq!(font.glyph_or_replacement('C'), None);
     }
 
     #[test]
@@ -508,5 +374,110 @@ ENDFONT
     fn rejects_truncated_packed_data() {
         let data = pack_bdf(SAMPLE).unwrap();
         assert!(PackedFont::new(&data[..data.len() - 1]).is_none());
+    }
+
+    /// A font of `width` x `height` whose only glyph is an empty `A`.
+    fn empty_a(width: u32, height: u32) -> alloc::string::String {
+        let row = "0".repeat(width.div_ceil(8) as usize * 2) + "\n";
+        alloc::format!(
+            "FONTBOUNDINGBOX {width} {height} 0 0\nSTARTCHAR A\nENCODING 65\n\
+             BBX {width} {height} 0 0\nBITMAP\n{}ENDCHAR\n",
+            row.repeat(height as usize)
+        )
+    }
+
+    #[test]
+    fn extra_characters_are_added_and_win() {
+        let extra = "# ours\n0041:FF000000000000000000000000000000\n\
+                     0042:18000000000000000000000000000000\n\
+                     2502:10101010101010101010101010101010\n";
+        let data = pack_bdf_with(&empty_a(8, 16), &[extra], false).unwrap();
+        let font = PackedFont::new(&data).unwrap();
+        assert_eq!(font.glyph('A').unwrap()[0], 0xff);
+        assert_eq!(font.glyph('B').unwrap()[0], 0x18);
+        // Bold is one pixel wider, but not for lines that go on in the next cell.
+        let data = pack_bdf_with(&empty_a(8, 16), &[extra], true).unwrap();
+        let font = PackedFont::new(&data).unwrap();
+        assert_eq!(font.glyph('B').unwrap()[0], 0x1c);
+        assert_eq!(font.glyph('\u{2502}').unwrap()[0], 0x10);
+    }
+
+    #[test]
+    fn rejects_bad_extra_characters() {
+        for (font, extra) in [
+            (empty_a(8, 16), "0042"),
+            (empty_a(8, 16), "0042:00"),
+            (empty_a(12, 24), "0042:18000000000000000000000000000000"),
+        ] {
+            assert_eq!(pack_bdf_with(&font, &[extra], false), Err(BdfError::Extra));
+        }
+    }
+
+    #[test]
+    fn doubled_smooths_slanted_lines_only() {
+        let mut rows = [0; 16];
+        rows[..3].copy_from_slice(&[0b1000_0000, 0b0100_0000, 0b0010_0000]);
+        let expected = [
+            0b1100_0000,
+            0b1110_0000,
+            0b0111_0000,
+            0b0011_1000,
+            0b0001_1100,
+            0b0000_1100,
+        ];
+        assert_eq!(double(&rows, true)[..6], expected.map(|row| row << 8));
+        // A straight line and a cross stay as they are.
+        rows[..3].copy_from_slice(&[0b0001_0000, 0b0011_1000, 0b0001_0000]);
+        let (thin, wide) = (0b11 << 8, 0b11_1111 << 6);
+        assert_eq!(
+            double(&rows, true)[..6],
+            [thin, thin, wide, wide, thin, thin]
+        );
+    }
+
+    /// The built-in fonts have what the keyboard layouts, VT100 line drawing,
+    /// shell prompts and Claude Code need.
+    #[test]
+    fn the_built_in_fonts_have_the_usual_characters() {
+        let extra = [
+            include_str!("../../../assets/fonts/symbols/symbols.hex"),
+            include_str!("../../../assets/fonts/unifont/unifont-18.0.02-subset.hex"),
+        ];
+        let text = "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ абвгґдеєжзиіїйклмнопрстуфхцчшщьюя ҐЄІЇ £€¬ \
+                    ◆▒␉␌␍␊°±␤␋┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠· ⏺⎿❯⏵✳✢✶✻✽➜✔✘⏸⚠☐☒ ✕✖✚⎇⏎┆╎⠿⣿ \
+                    \u{a0}\u{e0a0}\u{e0a1}\u{e0a2}\u{e0b0}\u{e0b1}\u{e0b2}\u{e0b3}\u{fffd}";
+        for (src, bold) in [
+            (
+                include_str!("../../../assets/fonts/terminus/ter-u16n.bdf"),
+                false,
+            ),
+            (
+                include_str!("../../../assets/fonts/terminus/ter-u16b.bdf"),
+                true,
+            ),
+            (
+                include_str!("../../../assets/fonts/terminus/ter-u32n.bdf"),
+                false,
+            ),
+            (
+                include_str!("../../../assets/fonts/terminus/ter-u32b.bdf"),
+                true,
+            ),
+        ] {
+            let data = pack_bdf_with(src, &extra, bold).unwrap();
+            let font = PackedFont::new(&data).unwrap();
+            let missing: Vec<char> = (' '..='~')
+                .chain(text.chars())
+                .filter(|&c| font.glyph(c).is_none())
+                .collect();
+            assert_eq!(missing, []);
+            // Only the Braille patterns replace characters of the font.
+            let own = pack_bdf(src).unwrap();
+            let own = PackedFont::new(&own).unwrap();
+            let replaced = (' '..='\u{ffff}')
+                .filter(|c| !('\u{2800}'..='\u{28ff}').contains(c))
+                .find(|&c| own.glyph(c).is_some() && own.glyph(c) != font.glyph(c));
+            assert_eq!(replaced, None);
+        }
     }
 }

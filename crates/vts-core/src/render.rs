@@ -723,9 +723,12 @@ impl<'a> Renderer<'a> {
                 Some(bold) if cell.attrs.has(Attrs::BOLD) => bold,
                 _ => self.fonts.normal,
             };
-            if let Some(rows) = font.rows_or_replacement(cell.ch) {
-                for (bits, row) in bits.iter_mut().zip(rows) {
-                    *bits = row;
+            if let Some(glyph) = font.glyph_or_replacement(cell.ch) {
+                let row_bytes = font.bytes_per_row();
+                for (gy, bits) in bits.iter_mut().enumerate() {
+                    let row = &glyph[gy * row_bytes..(gy + 1) * row_bytes];
+                    let v = row.iter().fold(0u32, |acc, &b| acc << 8 | u32::from(b));
+                    *bits = v >> (row_bytes as u32 * 8 - cw);
                 }
             }
             if cell.attrs.has(Attrs::UNDERLINE) {
@@ -955,11 +958,12 @@ fn opposite(c: Rgb) -> Rgb {
 
 /// The rows of `ch`'s glyph that have any pixel set, as a bit mask.
 fn glyph_rows(font: &PackedFont<'_>, ch: char) -> Option<u64> {
-    let mask = font
-        .rows(ch)?
-        .iter()
+    let glyph = font.glyph(ch)?;
+    let row_bytes = font.bytes_per_row();
+    let mask = glyph
+        .chunks(row_bytes)
         .enumerate()
-        .filter(|&(_, &row)| row != 0)
+        .filter(|(_, row)| row.iter().any(|&b| b != 0))
         .fold(0u64, |acc, (y, _)| acc | 1 << y);
     (mask != 0).then_some(mask)
 }

@@ -92,7 +92,7 @@ const TYPING_US: u64 = 30_000_000;
 /// In the demo's slow scroll, one line this often.
 const LINE_US: u64 = 50_000;
 
-/// Most cells the renderer's shadow holds: two pages of 8x16 on
+/// Most cells the renderer's shadow holds: two pages of Terminus 8x16 on
 /// the panel (256x96) with 16 spare rows each.
 const MAX_CELLS: usize = 2 * 256 * 112;
 
@@ -341,7 +341,7 @@ impl Picture {
         };
         let fonts = Fonts {
             normal,
-            bold: Some(normal.bold()),
+            bold: Some(text::bold_font(large)),
         };
         let (cols, rows) = render::grid_size(size, rotation, &normal);
         // A very large screen with the small font has more cells than the
