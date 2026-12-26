@@ -131,6 +131,11 @@ impl Pending {
         }
         core::mem::take(&mut self.notches)
     }
+
+    /// The view goes back to the end: what the wheel did before must not move it again.
+    pub fn forget_scroll(&mut self) {
+        self.notches = 0;
+    }
 }
 
 #[cfg(test)]
@@ -229,5 +234,11 @@ mod tests {
         assert_eq!(p.scroll(-1, true), 0);
         assert_eq!(p.scroll(0, false), 1);
         assert_eq!(p.scroll(0, false), 0);
+        // A key for the host has ended looking back. The selection's place still waits.
+        assert_eq!(p.to(at(6, false), true), None);
+        assert_eq!(p.scroll(3, true), 0);
+        p.forget_scroll();
+        assert_eq!(p.scroll(0, false), 0);
+        assert_eq!(p.take(), Some(at(6, false)));
     }
 }

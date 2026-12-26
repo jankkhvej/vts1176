@@ -716,7 +716,10 @@ impl<'a> MainLoop<'a> {
             }
             self.typed
                 .give(|key| match self.view.typed(key, &mut self.screen) {
-                    Key::Host => self.input.send_to_host(key),
+                    Key::Host => {
+                        self.pending.forget_scroll();
+                        self.input.send_to_host(key);
+                    }
                     Key::Taken => {}
                     Key::Copied(text) => self.clipboard = text,
                     Key::Paste(text) => {
@@ -726,6 +729,9 @@ impl<'a> MainLoop<'a> {
                 });
             if pressed.copy {
                 self.view.copy(&mut self.screen);
+            }
+            if paste {
+                self.pending.forget_scroll();
             }
             // In copy mode nothing goes to the host.
             if paste
