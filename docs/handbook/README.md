@@ -4,7 +4,7 @@ This handbook explains a complete terminal, from the first instruction after pow
 
 You do not need to know Rust. You do not need to have worked with hardware, drivers or C. You should have written programs before, in any language, and be comfortable with functions, loops, types and tests. Everything else is explained here, at the place where it is first needed.
 
-The text describes **release v0.1.2**. Each link to the code leads to exactly that version, so line numbers stay right even when the project moves on. [What is different since then](#what-is-different-since-v012) lists the changes that matter for the text.
+The text describes **release v0.2.0**. Each link to the code leads to exactly that version, so line numbers stay right even when the project moves on. The [changelog](../../CHANGELOG.md) lists what has changed for users since then.
 
 ## What you will be able to do
 
@@ -31,7 +31,7 @@ You do not have to read everything. Choose a route:
 | at home in Rust | 1 to 3, 5, then from 6 onwards; look up what surprises you in the [Rust index](reference/rust-index.md) |
 | at home with hardware | 1, 2, 4 to 5b, then the parts that interest you |
 | in a hurry | 1, 2, 11 and 27 |
-| interested in the screen only | 1 to 4, then 12 to 14. This part runs on a Mac without any hardware |
+| interested in the screen only | 1 to 4, then 12 to 14b. This part runs on a Mac without any hardware |
 
 Chapters whose number ends in *b* continue the one before.
 
@@ -65,14 +65,16 @@ Chapters whose number ends in *b* continue the one before.
 - [12b. Fonts and glyphs](12b-fonts.md)
 - [13. Escape sequences and the grid](13-escape-sequences-and-grid.md)
 - [14. The renderer](14-renderer.md)
+- [14b. Selecting, copying, looking back](14b-selecting-and-looking-back.md)
 
-### Part V: USB and the keyboard
+### Part V: USB, keyboard and mouse
 
 - [15. USB: how a computer asks its devices](15-usb.md)
 - [15b. The USB controller: a question on its way through the hardware](15b-usb-controller.md)
 - [16. The host driver: enumeration, hubs, split transactions, recovery](16-usb-host-driver.md)
 - [16b. The Ethernet chip on the USB bus](16b-ethernet-over-usb.md)
 - [17. From a key report to bytes](17-keyboard.md)
+- [17b. The mouse](17b-mouse.md)
 
 ### Part VI: Files
 
@@ -109,34 +111,9 @@ The [labs](labs/README.md) run on a Mac and in the emulator QEMU. No board is ne
 - [Hardware index](reference/hardware-index.md): tricks, memory map, registers
 - [Sources](reference/sources.md): the documents behind the facts, and what is not documented anywhere
 
-## What is different since v0.1.2
-
-The newest release does more than this text describes. The construction is the same: the same crates, one main loop, the same way from a key to the screen. The [README of the project](../../README.md#install) explains how to use what is new, and the [brief](../brief.md) gives the reasons.
-
-New, and not in any chapter:
-
-- a USB mouse with a pointer, and mouse reports to programs on the host;
-- a clipboard that programs on the host can fill, selecting with the mouse, and a copy mode for the keyboard;
-- looking back at text that has scrolled away;
-- the window title of the host in the setup menu.
-
-Different from what a chapter says:
-
-| Chapter | In v0.1.2 | Now |
-| --- | --- | --- |
-| [7](07-memory-and-caches.md), [8](08-interrupts-and-time.md) | some accesses to the interrupt controller, the timer, the watchdog and the serial port have no barrier | each function that uses one of these devices has barriers at its start and end |
-| [11](11-main-loop.md) | the next frame is planned from the time that was planned for this one, so two frames can start almost 32 ms apart | it is planned from the real start of this one, so they start 16 ms apart unless there is too much work |
-| [12b](12b-fonts.md) | the font is Terminus alone | the build adds 98 symbols to it, from GNU Unifont and our own |
-| [14](14-renderer.md) | an update that does not end holds the picture for 150 ms | after about 48 ms it is shown as far as it is |
-| [15b](15b-usb-controller.md) | the interrupt handler stores the end of a transfer with `Relaxed` | with `Release` |
-| [16](16-usb-host-driver.md) | a mouse is configured and left alone | it is used |
-| [17](17-keyboard.md) | a held key repeats even while the host takes nothing | for the host it repeats only when no typed bytes wait |
-
-For the labs, use the version that they name: v0.1.2.
-
 ## What you can rely on
 
-- **Listings are copied from v0.1.2.** Code that is not from the project says so. A line `// ...` marks an omission.
+- **Listings are copied from v0.2.0.** Code that is not from the project says so. A line `// ...` marks an omission.
 - **Statements about the code** were checked against the code, and statements about hardware and protocols against the documents that are linked. Where no public document exists, the text says so.
 - **Measured times** come from the project's [brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md), unless the text says otherwise. They were taken on one board or in the emulator, and the text says which. The emulator's times say little about the board.
 - **Labs** show output from real runs. Your times and some addresses will differ.

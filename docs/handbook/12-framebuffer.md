@@ -323,7 +323,7 @@ The function is `unsafe`, and its comment lists what the caller must guarantee: 
 
 **Really is** a matter of how the processor talks to memory. The framebuffer is not cached, so every store must leave the processor. Stores wait in a queue called the *write buffer*. The [ARM1176JZF-S Technical Reference Manual](https://developer.arm.com/documentation/ddi0301/h/) (DDI 0301H, section 7.6) describes it as a set of addresses and a set of data words, and says that for a sequence of words it keeps one address together with the size of the store multiple. Eight words in one `stm` thus need one address entry instead of eight.
 
-**Without it** the same bytes take about four times as long. The project measured the rates into the framebuffer on the board (["Event loop and robustness"](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md#L101)):
+**Without it** the same bytes take about four times as long. The project measured the rates into the framebuffer on the board (["Event loop and robustness"](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L101)):
 
 | Stores | MB per second |
 | --- | --- |

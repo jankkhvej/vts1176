@@ -52,7 +52,7 @@ flowchart TD
     G --> H
 ```
 
-The project did not write this algorithm. It uses the library [`rlsf`](https://github.com/yvt/rlsf), version 0.2.3. [An allocator of its own](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L63) was dropped in review, because it could not join free blocks of different sizes. What the project did write is everything around it: which memory, in which state, for whom.
+The project did not write this algorithm. It uses the library [`rlsf`](https://github.com/yvt/rlsf), version 0.2.3. [An allocator of its own](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L63) was dropped in review, because it could not join free blocks of different sizes. What the project did write is everything around it: which memory, in which state, for whom.
 
 ## Before the heap: which memory?
 

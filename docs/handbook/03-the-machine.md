@@ -276,14 +276,14 @@ A program needs memory for its variables. There are two ways to hand it out, and
 
 Think of a pile of trays. A function that is called puts a tray on the pile for its local variables. When it returns, its tray is taken away. The last one on is the first one off.
 
-In memory, the pile is one stretch of addresses, and the register `sp` marks its end. On this processor the pile by custom grows **downwards**, towards smaller addresses. In one build of v0.1.2, the main stack covers the 64 KiB from `0x0023_f000` to `0x0024_f000`. Suppose that three functions are called, each with a tray of a different size:
+In memory, the pile is one stretch of addresses, and the register `sp` marks its end. On this processor the pile by custom grows **downwards**, towards smaller addresses. In one build of v0.2.0, the main stack covers the 64 KiB from `0x0024_f000` to `0x0025_f000`. Suppose that three functions are called, each with a tray of a different size:
 
 | Step | `sp` | Bytes in use |
 | --- | --- | --- |
-| at the start | `0x0024_f000` | 0 |
-| `a` is called, needs 32 bytes | `0x0024_efe0` | 32 |
-| `a` calls `b`, needs 256 bytes | `0x0024_eee0` | 288 |
-| `b` returns | `0x0024_efe0` | 32 |
+| at the start | `0x0025_f000` | 0 |
+| `a` is called, needs 32 bytes | `0x0025_efe0` | 32 |
+| `a` calls `b`, needs 256 bytes | `0x0025_eee0` | 288 |
+| `b` returns | `0x0025_efe0` | 32 |
 
 Handing out memory is one subtraction, and giving it back is one addition. Nothing could be faster. But there are two limits:
 
@@ -315,7 +315,7 @@ A processor works in steps that a *clock* gives it. According to the brief the A
 | --- | --- | --- |
 | 1 microsecond | 700 | one tick of the timer |
 | 87 microseconds | about 61,000 | one character on the serial line (10 bits at 115,200 bits per second) |
-| 16 milliseconds | 11,200,000 | one turn of the main loop |
+| 16 milliseconds | 11,200,000 | one frame: from one start of the main loop's round to the next |
 
 Eleven million sounds like plenty. But the picture on the project's panel has 2048 × 1536 pixels, that is 3,145,728. If a turn of the loop did nothing but draw, it would have 3.6 cycles for each pixel. A cycle is not a finished job, either. Many instructions take more than one, and waiting for memory takes longer still.
 

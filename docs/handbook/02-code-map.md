@@ -44,14 +44,14 @@ A *crate* is the unit that the Rust compiler builds: a library or a program. A g
 | Crate | What it does | Chapters |
 | --- | --- | --- |
 | [`vts-board`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-board) | Arithmetic about the hardware without touching it: page tables, meaning of fault codes, timer queue, watchdog values, the description that a display sends of itself. | [7](07-memory-and-caches.md) to [11](11-main-loop.md) |
-| [`vts-core`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-core) | Fonts, renderer, keyboard layouts, settings, texts in three languages, and the traits at the borders. | [12](12-framebuffer.md), [12b](12b-fonts.md), [14](14-renderer.md), [17](17-keyboard.md), [24](24-settings-and-menu.md) |
-| [`vts-term`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-term) | Connects the terminal engine (two of the forks below) with the renderer. | [13](13-escape-sequences-and-grid.md) |
-| [`vts-usb`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-usb) | Everything about USB except the registers: finding devices, hubs, keyboards, the Ethernet chip. | [15](15-usb.md) to [17](17-keyboard.md) |
+| [`vts-core`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-core) | Fonts, renderer, keyboard layouts, the mouse pointer and what the mouse tells the host, settings, texts in three languages, and the traits at the borders. | [12](12-framebuffer.md), [12b](12b-fonts.md), [14](14-renderer.md), [14b](14b-selecting-and-looking-back.md), [17](17-keyboard.md), [17b](17b-mouse.md), [24](24-settings-and-menu.md) |
+| [`vts-term`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-term) | Connects the terminal engine (two of the forks below) with the renderer. Also looks back at old text and selects from it. | [13](13-escape-sequences-and-grid.md), [14b](14b-selecting-and-looking-back.md) |
+| [`vts-usb`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-usb) | Everything about USB except the registers: finding devices, hubs, keyboards, mice, the Ethernet chip. | [15](15-usb.md) to [17b](17b-mouse.md) |
 | [`vts-sd`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-sd) | The SD card: start-up, reading and writing blocks. | [18](18-sd-and-fat.md) |
 | [`vts-fat`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-fat) | The FAT32 file system on the card, with a way of saving that survives a power cut. | [18](18-sd-and-fat.md), [18b](18b-saving-safely.md) |
 | [`vts-files`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-files) | Reads and saves files in small steps while the main loop goes on. | [19](19-async-without-a-runtime.md) |
 | [`vts-crypto`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-crypto) | A safe Rust surface over the cryptography, which is C code, and the random numbers. | [21](21-cryptography.md), [21b](21b-secrets-and-randomness.md) |
-| [`vts-session`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-session) | An SSH session as a person sees it: questions, messages, known hosts, key files. | [23](23-session.md), [23b](23b-passwords-and-key-files.md) |
+| [`vts-session`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-session) | An SSH session as a person sees it: questions, messages, known hosts, key files, pasted text. | [14b](14b-selecting-and-looking-back.md), [23](23-session.md), [23b](23b-passwords-and-key-files.md) |
 | [`vts-setup`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-setup) | The setup menu. | [24](24-settings-and-menu.md) |
 
 ### Forks
@@ -137,14 +137,15 @@ These are the traits at the borders, and who fulfils them.
 | Trait | Defined in | On the board | Elsewhere |
 | --- | --- | --- | --- |
 | [`Display`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/lib.rs#L184) | `vts-core` | `FbDisplay`: writes to the framebuffer | a window or a picture file in `vts-desktop`; arrays in tests |
-| [`Screen`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/screen.rs#L17) | `vts-core` | `Alacritty` in `vts-term`; `Overlay` in `vts-core`, which lays a small box over the grid | the same; small fake grids in tests |
+| [`Screen`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/screen.rs#L17) | `vts-core` | `Alacritty` in `vts-term`; `Layered` in `vts-core`, a screen with something laid over it | the same; small fake grids in tests |
+| [`Layer`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/layer.rs#L14) | `vts-core` | `Pointer` and `LayoutBar` in `vts-core`, `View` in `vts-term` | the same |
 | [`Controller`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/lib.rs#L153) | `vts-usb` | `Usb`: the registers of the USB controller | `Bus`: simulated devices |
 | [`Regs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sd/src/lib.rs#L41) | `vts-sd` | `Emmc`: the registers of the card controller | `Card`: a simulated SD card |
 | [`Blocks`, `BlocksMut`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/src/lib.rs#L61) | `vts-fat` | `Disk` in `vts-files`, `BootDisk` in the kernel | disks in memory, one of which cuts the power |
 | [`Driver`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/driver/mod.rs) | `vts-xarxa` | `Port` in the kernel | a pretend network in tests |
 | [`Keyboard`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/lib.rs#L232), [`Transport`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/lib.rs#L247) | `vts-core` | not used: the kernel calls `vts-usb` and `vts-session` directly | the window's keys and the local shell in `vts-desktop` |
 
-The last row is worth a second look. A comment in the code speaks of the "SSH channel on the Pi" as one kind of `Transport`. In v0.1.2 nothing on the board implements it. When you explore a code base, search for `impl NAME for` before you believe that an interface is used.
+The last row is worth a second look. A comment in the code speaks of the "SSH channel on the Pi" as one kind of `Transport`. In v0.2.0 nothing on the board implements it. When you explore a code base, search for `impl NAME for` before you believe that an interface is used.
 
 ## Where unsafe code may be
 

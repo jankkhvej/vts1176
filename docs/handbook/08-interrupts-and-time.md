@@ -150,22 +150,27 @@ A test uses this in a nice way. It passes a function that panics if it is called
 
 In the kernel, the same places are filled with real registers:
 
-[`crates/vts-kernel/src/irq.rs`, lines 50 to 57](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/irq.rs#L50-L57)
+[`crates/vts-kernel/src/irq.rs`, lines 54 to 64](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/irq.rs#L54-L64)
 
 ```rust
 pub(crate) fn pending() -> Option<Irq> {
+    cpu::dmb();
     let basic = read(BASE.plus(reg::PENDING_BASIC));
-    intc::next_pending(
+    let irq = intc::next_pending(
         basic,
         || read(BASE.plus(reg::PENDING_1)),
         || read(BASE.plus(reg::PENDING_2)),
-    )
+    );
+    cpu::dmb();
+    irq
 }
 ```
 
+The two calls of `cpu::dmb` are *barriers*: they keep the accesses to the controller apart from those to other devices ([chapter 7](07-memory-and-caches.md#where-the-barriers-stand)).
+
 ### Hardware note: which number belongs to whom
 
-The kernel uses three sources: 1 and 3 for two channels of the system timer, 9 for USB. If you look for them in the public datasheet, you will not find them. Its table of sources has gaps at these places. The numbers are constants of the project, [`crates/vts-kernel/src/timer.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/timer.rs#L26-L30) and [`crates/vts-kernel/src/usb.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/usb.rs#L26-L28). At the start the kernel tests whether number 3 is right, as we shall see.
+The kernel uses three sources: 1 and 3 for two channels of the system timer, 9 for USB. If you look for them in the public datasheet, you will not find them. Its table of sources has gaps at these places (p. 113), and it says that such sources should not be enabled, because that interferes with the graphics processor. According to the [comment in the code](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/timer.rs#L26-L32), these three belong to devices that the firmware leaves to the kernel, and nothing of the kind was seen on the board. The numbers are constants of the project, in the same file and in [`crates/vts-kernel/src/usb.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs#L27-L28). At the start the kernel tests whether number 3 is right, as we shall see.
 
 ### Station 2: the vector table
 
@@ -193,13 +198,14 @@ The table is eight instructions long. Each is a jump, and its position decides w
 
 ### Station 3: the bookmark
 
-[`crates/vts-kernel/src/vectors.s`, lines 50 to 65](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/vectors.s#L50-L65)
+[`crates/vts-kernel/src/vectors.s`, lines 50 to 70](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/vectors.s#L50-L70)
 
 ```asm
 // IRQ, taken in IRQ mode with IRQ masked (no nesting). Saves what a Rust
 // function may change (AAPCS: r0-r3, r12, lr; VFP d0-d7 and FPSCR), calls
 // irq_handler, restores, and returns to the interrupted instruction with
 // its CPSR (SPSR_irq). 6 + 16 + 2 words keep sp 8-byte aligned.
+// ...
 irq_entry:
     sub     lr, lr, #4
     push    {r0-r3, r12, lr}
@@ -222,17 +228,17 @@ What to notice:
 - `sub lr, lr, #4`: the hardware stores an address that is four bytes too far. This is a leftover of how the processor fetches instructions in advance (TRM, 2.12.2).
 - `movs pc, lr` does two things at once. It jumps back, and the letter `s` with `pc` as the target also restores the old status register. The mode and the mask change back in the same step.
 
+The lines left out explain why the entry does not clear the *exclusive monitor*, the mark that `ldrex` leaves for `strex` ([chapter 5](05-rust-without-a-system.md#a-counter-and-an-interrupt)): no variable that the main program changes with these two is written by a handler with a plain store.
+
 Why could this not be an ordinary Rust function? The compiler creates code that follows the convention for calls, and an interrupt is not a call.
 
 ### Station 4: the handler
 
-[`crates/vts-kernel/src/irq.rs`, lines 82 to 112](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/irq.rs#L82-L112)
+[`crates/vts-kernel/src/irq.rs`, lines 92 to 124](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/irq.rs#L92-L124)
 
 ```rust
 extern "C" fn irq_handler() {
-    // Accesses to another peripheral may have been in flight when the
-    // interrupt came (BCM2835 ARM Peripherals 1.3).
-    cpu::dmb();
+    // ...
     for _ in 0..MAX_PER_IRQ {
         let Some(irq) = pending() else {
             break;
@@ -251,13 +257,16 @@ extern "C" fn irq_handler() {
             usb::on_interrupt();
         } else {
             disable(irq);
-        // ...
-        }
+    // ...
     }
+    // From the last source back to that work.
+    cpu::dmb();
+}
 ```
 
 What to notice:
 
+- **Barriers.** The interrupted program may have been in the middle of work with another device. `pending` begins and ends with a barrier, so one stands before the first access here and one between each source and the next. The `dmb` at the end leads from the last source back to that work ([chapter 7](07-memory-and-caches.md#where-the-barriers-stand)).
 - **The loop has a limit.** Several sources can be pending, so the handler looks again after each. But a faulty device could keep signalling for ever. After 16 rounds the handler returns, so no loop inside it is endless. This does not help against a signal that never stops: the processor takes the next interrupt at once, and in the end the watchdog restarts the board ([chapter 9](09-faults-and-watchdog.md)).
 - **Unknown sources are switched off.** If nobody can acknowledge a signal, it would come again at once, without end. This is called an *interrupt storm*. The handler disables the source at the controller. The lines left out here count it and remember the first one for the log.
 - **`load` and then `store`** would be wrong on a machine with several cores: two of them could read the same old value. Here there is one core, and a handler is not interrupted by another. The `AtomicU32` is still needed. Safe Rust allows a change to a static only through a type that is made for sharing ([chapter 5](05-rust-without-a-system.md#a-counter-and-an-interrupt)).
@@ -294,7 +303,7 @@ The processor can read only 32 bits at once. That holds a trap. Assume the count
 3. Read the lower half: `0`.
 4. The result is `0x0000_0001_0000_0000`, more than 71 minutes in the past.
 
-The repair is to read the upper half twice:
+The repair is to read the upper half twice, in a private function, `counter`:
 
 [`crates/vts-kernel/src/timer.rs`, lines 101 to 108](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/timer.rs#L101-L108)
 
@@ -308,6 +317,8 @@ The repair is to read the upper half twice:
     }
 }
 ```
+
+The rest of the kernel calls [`now`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/timer.rs#L85-L94), which is `counter` between two barriers, because the time is often asked for in the middle of work with another device ([chapter 7](07-memory-and-caches.md#where-the-barriers-stand)).
 
 `combine` returns `None` if the two upper halves differ, and the loop reads again. The error would occur once in 71 minutes, and only if a read falls into the wrong microsecond. No test on the board would find it. The [test on the Mac](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/systimer.rs#L81-L85) does it in one line.
 
@@ -336,7 +347,7 @@ The second, [`missed`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/v
 
 ### Sleep, all together
 
-[`crates/vts-kernel/src/timer.rs`, lines 131 to 157](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/timer.rs#L131-L157)
+[`crates/vts-kernel/src/timer.rs`, lines 151 to 178](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/timer.rs#L151-L178)
 
 ```rust
 pub(crate) fn sleep_unless(deadline: u64, ready: impl FnOnce() -> bool) {
@@ -356,11 +367,11 @@ pub(crate) fn sleep_unless(deadline: u64, ready: impl FnOnce() -> bool) {
         }
     }
     if was_masked {
-        // The interrupt will not be taken: acknowledge the match here so
-        // it does not stay pending.
+        // ...
         write(CS, MATCH_3);
-        cpu::dmb();
-    } else {
+    }
+    cpu::dmb();
+    if !was_masked {
         cpu::enable_irq();
     }
 }
@@ -374,7 +385,7 @@ You can now read this function line by line:
 4. If the time is not yet over, write the compare register. Then comes a barrier. For these two accesses it is only a precaution, because both go to the timer, and within one device the order is kept anyway.
 5. Look at the clock again. If the moment is over, do not sleep.
 6. Sleep.
-7. Lift the mask. Now the pending handler runs.
+7. A barrier closes the work with the timer. Then lift the mask. Now the pending handler runs. (If interrupts were masked before the call, they stay masked, and the match is acknowledged here.)
 
 The function may return early, and says so in its comment. Any interrupt ends the sleep. The caller has to look at the clock. `delay_ms` shows this pattern: a loop `while now() < end`.
 
@@ -384,10 +395,11 @@ The function may return early, and says so in its comment. Any interrupt ends th
 
 What if number 3 were the wrong number for the timer? Then the first `wfi` would last for ever, before there is anything on the screen that explains it. So `timer::init` tests the way first, while interrupts are masked:
 
-[`crates/vts-kernel/src/timer.rs`, lines 55 to 68](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/timer.rs#L55-L68)
+[`crates/vts-kernel/src/timer.rs`, lines 60 to 74](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/timer.rs#L60-L74)
 
 ```rust
 pub(crate) fn init() -> Result<(), WakeupError> {
+    cpu::dmb();
     write(CS, MATCH_3);
     irq::enable(IRQ);
     let start = now();

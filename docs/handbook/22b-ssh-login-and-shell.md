@@ -145,12 +145,13 @@ Two details in [`send_secret`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/
 
 ## A channel with a shell
 
-SSH can carry several *channels* in one connection. This client opens one. Then it sends three requests in a row:
+SSH can carry several *channels* in one connection. This client opens one. Then it sends four requests in a row:
 
 | Request | Contents |
 | --- | --- |
 | `pty-req` | "give me a terminal" of type `xterm-256color`, with so many columns and rows |
 | `env` | the variable `LANG`, for the language |
+| `env` | the variable `COLORTERM` with the value `truecolor`, as `TERM` alone promises only 256 colours; a host may ignore it |
 | `shell` | start the login shell |
 
 A *pty*, pseudo terminal, is an invention of Unix: a pair of ends that behaves towards a program like a real terminal with a cable. Programs such as `vim` ask it for the size of the screen. When the size of the font is changed, the terminal sends a `window-change`.
@@ -323,7 +324,7 @@ The brief also reports a test of the tests: 23 checks in the code were broken on
 
 **Why only one channel?** The terminal shows one session. More channels would mean forwarding ports or several windows, and each function that does not exist cannot be attacked.
 
-**Why no request to the host to show that it still lives?** The library has a function for it, but the session does not use it. TCP does the job: after 10 s of silence it asks, and when nothing at all has come from the host for 20 s it [gives up](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/ssh.rs#L44-L47).
+**Why no request to the host to show that it still lives?** The library has a function for it, but the session does not use it. TCP does the job: after 10 s of silence it asks, and when nothing at all has come from the host for 20 s it [gives up](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/ssh.rs#L44-L47).
 
 **Why is an error always the end?** Repairing a damaged encrypted connection is not possible in SSH, and guessing would be dangerous. A new connection takes a moment.
 

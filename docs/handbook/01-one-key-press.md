@@ -33,7 +33,7 @@ flowchart TB
   host --> inw
 ```
 
-On a laptop, most of these boxes belong to somebody else. The operating system has the USB driver and the TCP/IP code, an SSH client does the encryption, and a terminal program draws. Here all the boxes are in one program of about 1.2 MB, the file `kernel.img`. There is nothing below it that could be asked for help: no processes, no threads, no files, no `sleep`, no `malloc`. Whatever the terminal needs, this repository contains.
+On a laptop, most of these boxes belong to somebody else. The operating system has the USB driver and the TCP/IP code, an SSH client does the encryption, and a terminal program draws. Here all the boxes are in one program of about 1.3 MB, the file `kernel.img`. There is nothing below it that could be asked for help: no processes, no threads, no files, no `sleep`, no `malloc`. Whatever the terminal needs, this repository contains.
 
 ## The key press in ten steps
 

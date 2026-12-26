@@ -9,6 +9,11 @@ what the terminal understands and sends. Before 1.0.0 all of it can still change
 
 ## [Unreleased]
 
+### Changed
+
+- The [handbook](docs/handbook/README.md) describes version 0.2.0. New chapters explain the mouse,
+  and how to select, copy and look back.
+
 ## [0.2.0] - 2026-12-26
 
 ### Added

@@ -393,14 +393,26 @@ A letter and a cursor are drawn so quickly that hardly anybody can see them half
 
 ## When is it time to draw?
 
-The function [`draws`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L675-L697) in the main loop decides, and its questions come in this order:
+The function [`draws`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L790-L816) in the main loop decides, and its questions come in this order:
 
 1. Is the screen switched off? Then no.
 2. Is the last state unfinished? Then yes, go on.
 3. Have fewer than 33.3 ms passed since the last picture was begun? Then no, as the panel could not show more pictures.
-4. Is the host in the middle of an update? Then wait, for 150 ms at most.
+4. Is the host in the middle of an update? Then wait, for 47 ms at a time.
 
-The last point is about programs such as `btop`, which clear a part of the screen and fill it again. A program can wrap such a change in `ESC [ ? 2026 h` and `ESC [ ? 2026 l`, a convention called [synchronised output](https://github.com/contour-terminal/vt-extensions/blob/master/synchronized-output.md). The engine processes the text at once, and only the picture waits. If the end never comes, for example because the program has crashed, the picture is drawn after the 150 ms as it is.
+The last point is about programs such as `btop`, which clear a part of the screen and fill it again. A program can wrap such a change in `ESC [ ? 2026 h` and `ESC [ ? 2026 l`, a convention called [synchronised output](https://github.com/contour-terminal/vt-extensions/blob/master/synchronized-output.md). The engine processes the text at once, and only the picture waits. [`vts_core::hold`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/hold.rs#L38-L54) answers with one of three things:
+
+| Answer | When | What the loop does |
+| --- | --- | --- |
+| `Next::Wait` | the picture has waited less than 47 ms | nothing in this round |
+| `Next::Draw` | it has waited 47 ms | shows the screen as far as it is; the update goes on |
+| `Next::End` | the update has been open for 1 s | takes the update for ended and draws |
+
+So a long update is shown as it stands, again and again, and does not end early. That matters for `tmux`. When the terminal cannot keep up with a fast pane, `tmux` throws away what it has not sent, sometimes the end of an update too, waits, and draws everything anew within the same update. Bytes keep coming, so silence would not tell that the end is lost. After 1 s, for example after a program has crashed, the terminal stops waiting for it.
+
+## Drawing over the screen
+
+Some things that the terminal shows are its own and not the host's: the mouse pointer, the names of the keyboard layouts, the view of what has scrolled away. Each is a *layer*, which the renderer sees in place of the cells below while the engine never knows of it ([`crates/vts-core/src/layer.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/layer.rs#L13-L34); [chapter 14b](14b-selecting-and-looking-back.md) explains it).
 
 ## Memory from outside
 
@@ -410,7 +422,7 @@ A `&mut` to a static must exist only once. [`crates/vts-kernel/src/once.rs`](htt
 
 ## Does it work?
 
-The project's brief has these times for the grid of 128 by 48, measured on the board at different stages of the development in December 2026 (["Event loop and robustness"](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md#L101)):
+The project's brief has these times for the grid of 128 by 48, measured on the board at different stages of the development in December 2026 (["Event loop and robustness"](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L101)):
 
 | Work | Time |
 | --- | --- |
@@ -449,10 +461,11 @@ Desktop terminals often let the graphics processor draw: the glyphs are in its m
 
 | Module | What it does |
 | --- | --- |
-| [`crates/vts-core/src/hold.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/hold.rs) | Counts the 150 ms of an update that does not end. |
+| [`crates/vts-core/src/hold.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/hold.rs) | Says whether a picture waits for the end of an update: 47 ms at a time, and at most 1 s for the end. |
 | [`crates/vts-core/src/bell.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/bell.rs) | The bell: the screen in inverse colours for 0.1 s, at most once a second, because fast flashing can harm people with photosensitive epilepsy. |
-| [`crates/vts-core/src/idle.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/idle.rs) | Switches the screen off after a time without a key and without output from the host. The key that wakes it is not sent to the host. |
-| [`crates/vts-core/src/layoutbar.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/layoutbar.rs) | Shows the keyboard layout in the last row. Its type `Overlay` wraps a `Screen` and replaces some cells while they are read, so the engine never knows. |
+| [`crates/vts-core/src/idle.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/idle.rs) | Switches the screen off after a time without a key or a mouse and without output from the host. The key or click that wakes it is not sent to the host. |
+| [`crates/vts-core/src/layoutbar.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/layoutbar.rs) | A layer that shows the keyboard layout in the last row. |
+| [`crates/vts-core/src/layer.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/layer.rs) | The trait `Layer`, and `Layered`, a `Screen` with a layer over it ([chapter 14b](14b-selecting-and-looking-back.md)). |
 
 ## Summary
 
@@ -493,4 +506,4 @@ There is one loop for everything. Up to 34 ms of waiting would delay the keyboar
 
 </details>
 
-Next: the terminal can show what the host says. For the other direction it needs a keyboard, and [chapter 15](15-usb.md) begins with the bus on which it hangs.
+Next: the terminal can show what the host says, and [chapter 14b](14b-selecting-and-looking-back.md) shows how a person selects, copies and looks back through it.

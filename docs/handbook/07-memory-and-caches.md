@@ -41,9 +41,9 @@ In hexadecimal this can be done by eye: three digits, two digits, three digits.
 
 ### A worked example: three addresses
 
-The addresses are from a build of v0.1.2.
+The addresses are from a build of v0.2.0.
 
-**`0x0005b50c`**, an instruction in the middle of the code. The parts are `000`, `5b`, `50c`. Entry 0 of the first level is a pointer, because the first MiB holds boot data, code and constants. Entry `0x5b` of the second-level table is `0x0005b21e`. The upper 20 bits give the physical page, `0x0005b`, the same as before. The rest are the labels: cached, read-only, executable.
+**`0x00063de0`**, an instruction in the code. The parts are `000`, `63`, `de0`. Entry 0 of the first level is a pointer, because the first MiB holds boot data and code, which carry different labels. Entry `0x63` of the second-level table is `0x0006321e`. The upper 20 bits give the physical page, `0x00063`, the same as before. The rest are the labels: cached, read-only, executable.
 
 **`0x01234567`**, somewhere in the heap. The first part is `012`. The entry is `0x0120041e`. Its last two bits are `10`, which means "section". The whole MiB is cached, may be written, and must not be executed. No second table is needed.
 
@@ -366,7 +366,28 @@ A *barrier* is an instruction for such places. There are two kinds:
 
 Later ARM processors have instructions with these names. This one does it by writing to a control register, so the code contains `mcr p15, 0, {0}, c7, c10, 5` (TRM, 3.2.22). That is why the kernel uses `asm!` even for something so small.
 
-The write buffer is also a friend. If one instruction stores eight registers at once, the buffer keeps it under one address with its size, not as eight separate writes (TRM, 7.6). According to the comment in the code, it leaves as one burst. For the framebuffer, which is not cached, the difference is large. [The project measured](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L101) 253 MB/s with single 32-bit writes on the board and 1,018 MB/s with writes of eight words. [`copy_bursts`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs#L81-L102) does this, and [chapter 14](14-renderer.md) uses it.
+### Where the barriers stand
+
+The datasheet suggests a barrier before the first write to a device and another after the last read from it (BCM2835 ARM Peripherals, 1.3). A function cannot know which device its caller was busy with, or which one comes next. So the kernel gives this job to the functions of each device: those through which the rest of the program reaches the interrupt controller, the system timer, the watchdog and the serial port begin and end with `dmb`. Switching off an interrupt source looks like this:
+
+[`crates/vts-kernel/src/irq.rs`, lines 83 to 88](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/irq.rs#L83-L88)
+
+```rust
+pub(crate) fn disable(irq: Irq) {
+    let (offset, mask) = intc::control(irq, false);
+    cpu::dmb();
+    write(BASE.plus(offset), mask);
+    cpu::dmb();
+}
+```
+
+The clock is a special case. It is read in the middle of work with other devices, for example while the USB or SD card driver waits for an answer. So [`timer::now`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/timer.rs#L85-L94) has the barriers inside, and no caller has to think of them. A few short helpers that run only inside such a function, or inside the interrupt handler, have none of their own.
+
+A missing barrier is hard to find by testing. A fault would show only on the chip and only now and then, and QEMU does everything in order.
+
+### The write buffer as a friend
+
+A store of eight registers at once helps with speed. For memory that is not cached, such a store to an address that is a multiple of 32 leaves the processor as one *burst*, one transfer of 32 bytes; elsewhere it leaves as two. A single store is a transfer of its own (TRM, 8.5.24 and 8.5.31). For the framebuffer, which is not cached, the difference is large. [The project measured](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L101) 253 MB/s with single 32-bit writes on the board and 1,018 MB/s with writes of eight words. [`copy_bursts`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs#L81-L102) does this, and [chapter 14](14-renderer.md) uses it.
 
 ## The mailbox: all of it in one call
 

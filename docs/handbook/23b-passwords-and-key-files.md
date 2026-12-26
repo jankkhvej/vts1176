@@ -157,7 +157,7 @@ The rounds are limited to 1,024. Rounds are the measure of the slow function, an
 
 At the end comes a check whose purpose does not show at first sight:
 
-[`crates/vts-session/src/key_file.rs`, lines 243 to 257](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/key_file.rs#L243-L257)
+[`crates/vts-session/src/key_file.rs`, lines 243 to 258](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/key_file.rs#L243-L258)
 
 ```rust
     let (public_again, secret) = (r.array::<32>()?, r.array::<64>()?);
@@ -168,8 +168,9 @@ At the end comes a check whose purpose does not show at first sight:
     #[expect(clippy::expect_used, reason = "the size is fixed")]
     let (seed, public_in_secret) = secret.split_first_chunk().expect("64 bytes");
     let key = Arc::new(SigningKey::from_seed(seed));
-    // A signature with a public key that does not belong to the secret one
-    // would give the secret away.
+    // Two signatures of the same text, one with the right public key and one with another,
+    // would give the secret away: both have the same secret number in them, so it can be
+    // computed. So a wrong public key never signs.
     if public_again != public || !equal(public_in_secret, public) || !equal(key.public(), public) {
         return Err(Problem::NotAKey);
     }
@@ -177,7 +178,7 @@ At the end comes a check whose purpose does not show at first sight:
 }
 ```
 
-The public key is in the file three times. All three must be equal, and equal to the one calculated from the secret key. Why so strict? An Ed25519 signature is calculated from both. Suppose a program takes the public key from the file and signs the same text twice, once with the right public key and once with a *false* one. From these two signatures anybody can calculate the secret key. And the first of the three copies is a weak point: it stands in the readable part of the file, which the tag does not cover. Whoever has the card can change it without knowing the passphrase. This terminal always calculates the public key from the secret one, so it would not sign with a false one in any case. The check is a second barrier, and it finds damaged files.
+The public key is in the file three times. All three must be equal, and equal to the one calculated from the secret key. Why so strict? An Ed25519 signature is calculated from both keys, and it contains a secret number that depends on the secret key and the text. Suppose a program takes the public key from the file and signs the same text twice, once with the right public key and once with a *false* one. From these two signatures anybody can calculate the secret key. And the first of the three copies is a weak point: it stands in the readable part of the file, which the tag does not cover. Whoever has the card can change it without knowing the passphrase. This terminal always calculates the public key from the secret one, so it would not sign with a false one in any case. The check is a second barrier, and it finds damaged files.
 
 A test flips each single bit of a key file, one after the other, and [expects a refusal](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/tests/key_file.rs). The salt and the lowest bits of the rounds are exceptions in this test, since it uses a key that was made beforehand. In real use a change there leads to a different key, and the tag does not fit. [Another test](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/tests/key_file_memory.rs) gives the program its own memory allocator. It looks into every piece of memory that is given back, and searches it for parts of the key.
 

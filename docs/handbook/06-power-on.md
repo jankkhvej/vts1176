@@ -20,7 +20,7 @@ Such a file is a *flat image*. It has no header, no list of functions and no not
 
 ### A worked example: the first eight bytes
 
-These are the first eight bytes of a `kernel.img` built from v0.1.2:
+These are the first eight bytes of a `kernel.img` built from v0.2.0:
 
     db 00 0e f1  78 d0 9f e5
 
@@ -139,7 +139,7 @@ The rest of the plan holds what may change:
     }
 ```
 
-`.data` holds statics that begin with a value other than zero. `.bss` holds those that begin as zero. There is no point in storing hundreds of kilobytes of zeros in a file, so `.bss` is marked `NOLOAD`: it has addresses, but no bytes in the image. In a build of v0.1.2 it covers about 895 KiB. Somebody has to write these zeros at the start, and that is a task for `_start`.
+`.data` holds statics that begin with a value other than zero. `.bss` holds those that begin as zero. There is no point in storing hundreds of kilobytes of zeros in a file, so `.bss` is marked `NOLOAD`: it has addresses, but no bytes in the image. In a build of v0.2.0 it covers about 895 KiB. Somebody has to write these zeros at the start, and that is a task for `_start`.
 
 Behind `.bss` come the stacks. The last lines of the file are checks. If the image grows beyond 3 MiB, the build stops with a sentence that says so:
 
@@ -289,8 +289,8 @@ There is a consequence that surprises people. A function that never returns neve
 
 | Step | Function | Why at this point |
 | --- | --- | --- |
-| 1 | [`watchdog::registers`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/watchdog.rs#L95-L101) | Read what the firmware left behind, before anything changes it |
-| 2 | [`uart::init`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/uart.rs#L52-L72) | From here on there is a voice: text on the serial line |
+| 1 | [`watchdog::registers`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/watchdog.rs#L94-L105) | Read what the firmware left behind, before anything changes it |
+| 2 | [`uart::init`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/uart.rs#L51-L73) | From here on there is a voice: text on the serial line |
 | 3 | [`exceptions::init`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/exceptions.rs#L29-L42) | From here on a forbidden access gives a report |
 | 4 | [`rng::start`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/rng.rs#L22-L27) | The random number generator needs time to warm up |
 | 5 | [`memory_map`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs#L571-L603) | Ask how the RAM is divided, then switch on memory management and caches |
@@ -298,7 +298,7 @@ There is a consequence that surprises people. A function that never returns neve
 | 7 | [`console::init_screen`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/console.rs#L174-L185) | The log so far appears on the screen |
 | 8 | [`boottags::cmdline`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/boottags.rs#L18-L30) | Read the options from the SD card's `cmdline.txt` |
 | 9 | [`start_memory`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs#L210-L237) | Clear and test RAM, start the heap: `Vec` works from here |
-| 10 | [`irq::init`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/irq.rs#L60-L66), [`timer::init`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/timer.rs#L55-L76) | Switch all interrupt sources off, then one on |
+| 10 | [`irq::init`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/irq.rs#L66-L74), [`timer::init`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/timer.rs#L57-L83) | Switch all interrupt sources off, then one on |
 | 11 | [`cpu::enable_irq`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs#L177-L183) | Now interrupts may come |
 
 After it returns, `kernel_main` arms the watchdog, checks the terminal engine and the cryptography, looks at the SD card and enters the main loop.
@@ -356,20 +356,20 @@ This is data from outside. A damaged length could point anywhere. So the functio
 
 ## What you see
 
-This is the beginning of the serial log of v0.1.2 in the emulator QEMU, with one long line cut:
+This is the beginning of the serial log of v0.2.0 in the emulator QEMU, with one long line cut:
 
 ```text
-VTS1176 0.1.2
+VTS1176 0.2.0
 imprecise aborts: on
 memory: ARM 0x0+0x1c000000, GPU 0x1c000000+0x4000000
 mmu: on, 3 page table(s), control 0x0085187d
 cpu: control 0x0085187d, aux control 0x00000007, ...
-memory: 240 MB cleared in 64 ms
-memory: 7706 samples fine, 8086 us
+memory: 240 MB cleared in 61 ms
+memory: 7706 samples fine, 4558 us
 heap: 240 MB at 0x1000000..0x10000000, self-test ok (peak 4100 bytes, 0 in use)
 Last reset: power-on (no note from the last run)
 power management at entry: RSTC 0x00000102, RSTS 0x00001000, WDOG 0x00000000 (0 ms)
-timer: 10 ms sleep took 12722 us, 1 wake-up interrupt(s)
+timer: 10 ms sleep took 12730 us, 1 wake-up interrupt(s)
 r2 = 0x0 (ATAGS found at 0x100), cmdline: vts.watchdog=off (+0 firmware words)
 watchdog: off (vts.watchdog=off)
 ```

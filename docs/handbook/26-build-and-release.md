@@ -75,11 +75,13 @@ echo "$img: $(wc -c < "$img" | tr -d ' ') bytes, sha256 $(shasum -a 256 "$img" |
 `llvm-objcopy -O binary` writes the bytes as they shall lie in memory, beginning with the first one. This only works because the linker script has put the very first instruction at the front ([chapter 6](06-power-on.md)). The last line prints size and checksum, for example:
 
 ```text
-stack: the largest frame is 25216 bytes, the guard 32768
-target/kernel.img: 1335316 bytes, sha256 61a78030b057820cafb7642e579573a6a6233e8c2fbf6ec4e3f38f6eefd31bae
+stack: the largest frame is 25280 bytes, the guard 32768
+target/kernel.img: 1400852 bytes, sha256 bb79db447ddb137af65d04e85cfde44a954a12f7429b9787adda4af5095e3535
 ```
 
-This is the build with the tests inside. The file of a release, without them, has about 1.2 MB.
+This is the build with the tests inside. The file of a release, without them, has 1,286,160 bytes, about 1.3 MB.
+
+Some bytes of the file come from text. The build script of the kernel, which runs on your computer, reads the font files in [`assets/fonts`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/assets/fonts), packs them and hands the result to the compiler ([chapter 12b](12b-fonts.md)). It reads only files of the repository.
 
 ### Hardware note: a guard that can be jumped over
 
@@ -279,9 +281,17 @@ fn path_inside(kernel: &[u8]) -> Option<String> {
 }
 ```
 
-4. The texts of the **licences** of all that is linked into the kernel are collected. If one has none, the tool stops.
+4. The texts of the **licences** of all that is linked into the kernel, the two fonts from others included, are collected. If one has none, the tool stops.
 5. The **image of the card** is written. This is done by code of our own, not by the tools of macOS, because those put the present time into it.
 6. It is packed with `xz`, with **one thread**. With several, the packed file would look different.
+
+One part of a release is written by hand. [`CHANGELOG.md`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/CHANGELOG.md) says for the people who use the terminal what differs from the version before, and its [rules](https://github.com/jankkhvej/vts1176/blob/v0.2.0/CLAUDE.md#L164-L188) are short:
+
+- A change that a user can notice, or that matters for security, gets its entry under `[Unreleased]`, in the same pull request. Refactoring, tests and tools get none.
+- The groups are `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed` and `Security`. What stops working after an update is always listed.
+- For a release, the entries move under the number and the date of the new version.
+
+The text of the release on GitHub is made from that section and must not say anything different.
 
 ### Reproducible: the same bytes again
 

@@ -193,14 +193,14 @@ What if the report fails with a second fault? Then the processor jumps to the sa
 This is the real output from QEMU, shortened by two lines of registers:
 
 ```text
-fault test text-write: expect a permission fault writing code at 0x0005b50c
+fault test text-write: expect a permission fault writing code at 0x00063de0
 
-*** data abort at pc 0x0005b9dc, in supervisor mode
+*** data abort at pc 0x000642b4, in supervisor mode
     while running a fault test
-    write to 0x0005b50c: permission fault (page) (DFSR 0x80f)
-    r0  0x0005b50c      r1  0x00000000      r2  0x00000001      r3  0x00000000
+    write to 0x00063de0: permission fault (page) (DFSR 0x80f)
+    r0  0x00063de0      r1  0x00000000      r2  0x00000001      r3  0x00000000
     ...
-    r12 0x00000000      sp  0x0024cf70  lr  0x00000002  cpsr 0x60000053
+    r12 0x00000000      sp  0x0025cf78  lr  0x00000002  cpsr 0x60000053
 stopped.
 ```
 
@@ -213,14 +213,14 @@ The main stack has 64 KiB. Each call of a function takes a piece of it. If calls
 Here the 32 KiB below the stack are not mapped. The first access there is a fault:
 
 ```text
-fault test stack-overflow: expect a translation fault in the guard 0x00237000..0x0023f000
+fault test stack-overflow: expect a translation fault in the guard 0x00247000..0x0024f000
 
-*** data abort at pc 0x000fcdc8, in supervisor mode
+*** data abort at pc 0x00108750, in supervisor mode
     while running a fault test
-    write to 0x0023ec90: translation fault (page): address not mapped (DFSR 0x807)
+    write to 0x0024ec98: translation fault (page): address not mapped (DFSR 0x807)
 ```
 
-`0x0023ec90` is 880 bytes below the lower end of the stack at `0x0023f000`. This is also the case for which abort mode needs a stack of its own. The main stack is full.
+`0x0024ec98` is 872 bytes below the lower end of the stack at `0x0024f000`. This is also the case for which abort mode needs a stack of its own. The main stack is full.
 
 Why 32 KiB, when one page of 4 KiB is a guard as well? A function reserves all its stack at once, by subtracting a number from `sp`. If it needs 20 KiB and touches only the far end, it can *step over* a guard of 4 KiB without a fault. Some targets have the compiler insert test accesses for this case; this one does not. Therefore a script looks at the finished machine code in every build:
 
@@ -236,7 +236,7 @@ Why 32 KiB, when one page of 4 KiB is a guard as well? A function reserves all i
 ```
 
 ```text
-stack: the largest frame is 25216 bytes, the guard 32768
+stack: the largest frame is 25280 bytes, the guard 32768
 ```
 
 If a function ever needs as much as the guard, the build fails. An assumption has become a check.
@@ -296,7 +296,7 @@ The test `vts.fault=crypto-panic` panics with a "key" in its message, and the re
 
 ## The watchdog
 
-[`crates/vts-kernel/src/watchdog.rs`, lines 45 to 63](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/watchdog.rs#L45-L63)
+[`crates/vts-kernel/src/watchdog.rs`, lines 45 to 64](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/watchdog.rs#L45-L64)
 
 ```rust
 /// Restart the countdown. Does nothing if the watchdog was not started.
@@ -308,6 +308,7 @@ pub(crate) fn kick() {
 
 /// Arm even if the watchdog is off (the hang test).
 pub(crate) fn arm() {
+    cpu::dmb();
     write(
         PM.plus(wdog::WDOG),
         wdog::wdog(TIMEOUT.load(Ordering::Relaxed)),
@@ -326,9 +327,10 @@ What to notice:
 
 - `write` always goes through functions such as `wdog::wdog(...)`. They add the *password*: `0x5a` in the upper eight bits. FreeBSD's driver sends it with every write. Such a password protects a register from a program that has gone wrong and writes numbers at random.
 - `kick` does nothing if the watchdog was not started. So all other code can call it without asking.
+- The barriers at the start and the end of `arm` keep these accesses apart from those to other devices ([chapter 7](07-memory-and-caches.md#where-the-barriers-stand)).
 - The time field has 20 bits, in units of 1/65,536 of a second. That gives just under 16 seconds at most.
 
-The main loop kicks once per frame, at the beginning, with a limit of 2 seconds. A frame lasts 16 milliseconds. In the running loop, [this is the only kick](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L603-L606). If every driver kicked as well, a driver that hangs in a loop with a kick would never be noticed. Other kicks belong to code outside the loop: the wait for the SD card at the start, where [each state has a deadline](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/sd.rs#L122-L142), the holds that keep a text on the screen, and the tests.
+The main loop kicks once per frame, at the beginning, with a limit of 2 seconds. A new frame normally begins 16 milliseconds after the one before. In the running loop, [this is the only kick](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L625-L628). If every driver kicked as well, a driver that hangs in a loop with a kick would never be noticed. Other kicks belong to code outside the loop: the wait for the SD card at the start, where [each state has a deadline](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/sd.rs#L122-L142), the holds that keep a text on the screen, and the tests.
 
 > [!NOTE]
 > The public datasheet of the chip does not describe the watchdog. Registers, password and layout are taken from FreeBSD's driver, whose licence allows it. [The file](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/wdog.rs#L29-L36) says exactly from which version. In the emulator QEMU the restart comes as soon as the watchdog is armed, so tests run with `vts.watchdog=off`.

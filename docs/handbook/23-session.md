@@ -40,7 +40,7 @@ flowchart TB
 
 The session knows none of its neighbours. It has functions, and somebody else calls them. This is the sans-IO style of the last chapter, one level higher. Keys come in as bytes, the text for the screen goes out as bytes. If the session needs a file, it cannot open it. It lays a *job* on the table: "read `known_hosts`". The kernel fetches it, has the card do it, and brings the *outcome* a few frames later.
 
-Therefore 51 tests of whole sessions run on a Mac within moments, with a host, a keyboard and a card that do not exist. And in the whole crate `unsafe` is [forbidden](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L21): `#![forbid(unsafe_code)]`.
+Therefore 54 tests of whole sessions run on a Mac within moments, with a host, a keyboard and a card that do not exist. And in the whole crate `unsafe` is [forbidden](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L21): `#![forbid(unsafe_code)]`.
 
 ## Where it is, in four small types
 
@@ -62,7 +62,7 @@ The kernel calls `step` again and again in each frame, until nothing moves any m
 1. Take text of the host out of the connection, as long as there is room for the screen.
 2. If a key is being unlocked, do a part of that, and nothing else.
 3. If a password is ready, hand it over.
-4. If keys were typed and the shell is open, send them.
+4. If the shell is open, send the next part of a pasted text, or else the keys that were typed.
 5. Call `progress` of the SSH client, and react to the event.
 
 The fifth point contains a detail that everybody who learns Rust meets sooner or later:
@@ -259,9 +259,13 @@ Once the shell is open, the whole screen belongs to the host. That is the purpos
 
 ## The shell is open
 
-From now on everything typed goes to the host. The buffer for it holds 1,024 bytes. That is enough for a person, but the terminal itself also "types": a program on the host can ask "where is the cursor?", and the answer goes the same way as the keys. A hostile program could ask a thousand times and never read. Then the buffer would be full of answers, and there would be no room for your Ctrl+C.
+From now on what is typed goes to the host, apart from the keys that the terminal keeps for itself, such as Print Screen and those for [looking back and copying](14b-selecting-and-looking-back.md). The buffer for it holds 1,024 bytes. That is enough for a person, but the terminal itself also "types": a program on the host can ask "where is the cursor?", and the answer goes the same way as the keys. A hostile program could ask a thousand times and never read. Then the buffer would be full of answers, and there would be no room for your Ctrl+C.
 
 Therefore [`room_for_answers`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L432-L439) leaves 256 bytes for keys alone. This helps against answers, not against everything: if the host takes nothing for long enough, the keys themselves fill the buffer. A key that does not fit is dropped completely and counted. Half an arrow key would be worse than none.
+
+Held keys follow a stricter rule. A repeat is taken only while no bytes wait in the buffer ([`takes_repeats`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L441-L445)). Otherwise repeats would fill the room for fresh keys, and they would run on the host before your Ctrl+C.
+
+A pasted text does not go through this buffer: it is sent beside it in parts of 4 KiB, and Ctrl+C leaves out what has not been sent yet. Before it pastes a text with line ends, the terminal asks, unless the program on the host can tell pasted text from typed text. In the other direction a host can put text into the clipboard with OSC 52, but it can never read it. [Chapter 14b](14b-selecting-and-looking-back.md) explains both.
 
 ### Rust note: a trait that the kernel does not use
 
@@ -293,11 +297,11 @@ pub trait Transport {
 
 ## The end, and a new beginning
 
-A session ends for many reasons: `exit`, a dead network, a host with a changed key, a hostile packet. All paths lead to one function, [`end`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L963-L982):
+A session ends for many reasons: `exit`, a dead network, a host with a changed key, a hostile packet. All paths lead to one function, [`end`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L1007-L1027):
 
 1. The last output of the host is still shown.
 2. If the shell was open, the modes of the terminal are reset. Perhaps the connection broke in the middle of an editor, with a hidden cursor, mouse reports and a second screen. The constant [`RESET`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L76-L83) switches all of it back. The text on the screen stays.
-3. Question, key work and open jobs are dropped. A job that is already with the card cannot be called back. A note makes sure that its outcome is ignored.
+3. Question, key work, open jobs and the rest of a pasted text are dropped. A job that is already with the card cannot be called back. A note makes sure that its outcome is ignored.
 4. A message in the user's language appears, and "Enter: connect again".
 
 When the farewell message has been sent, `self.runner = None` drops the whole SSH client. Its keys are wiped by their `Drop`. According to the [brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L240), a pulled network cable led to the message after 16 seconds on the board.

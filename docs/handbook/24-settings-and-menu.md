@@ -31,7 +31,7 @@ screen_off = 5
 screen_off = 30
 ```
 
-This is what the parser of v0.1.2 says about it:
+This is what the parser says about it:
 
 ```text
 terminal.toml, line 3: this value is not possible, the default is used: host.port
@@ -157,7 +157,7 @@ pub struct Strings {
     pub no_host: &'static str,
 ```
 
-There is one constant of this type for each language, `EN`, `UK` and `PL`. The example shows the beginning of the Ukrainian one:
+The struct also holds what the terminal writes over the session, such as the keys of copy mode and the question before a paste. There is one constant of this type for each language, `EN`, `UK` and `PL`. The example shows the beginning of the Ukrainian one:
 
 [`crates/vts-core/src/strings.rs`, lines 447 to 451](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/strings.rs#L447-L451)
 
@@ -238,6 +238,8 @@ flowchart LR
 ```
 
 The text goes to a second terminal screen, which lies over that of the session. So the menu is drawn by the parser and the renderer of the preceding chapters, like a program on the host. The session behind it goes on, and its picture is back when the menu closes.
+
+The first row names the terminal and the page. If a session is open and its host has set a window title, the title follows, after the words "Title from the host:". It is the only text of a host in the menu, so it must neither control the screen nor pass for a text of the terminal. [`set_host_title`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-setup/src/menu.rs#L210-L216) takes out all control characters and keeps at most 240 characters, and the row is cut at the edge of the screen. The title is the one the host had set when the menu was opened.
 
 The keys come in as the bytes that a host would get. So the menu can run in *any* terminal. `cargo run -p vts-setup --example menu -- DIRECTORY` starts it on a Mac, with a directory in place of the card.
 

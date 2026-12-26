@@ -87,7 +87,7 @@ Now the registers. Each channel has a small group of them:
         true
 ```
 
-The order matters. `STATE` says `RUNNING` before the hardware starts, because the bell could ring at once. The last write sets the enable bit in `HCCHAR` and is the start button; everything else must be in place by then. `cpu::dmb()` is a barrier, as [chapter 7](07-memory-and-caches.md) explains.
+The order matters. `STATE` says `RUNNING` before the hardware starts, because the bell could ring at once. The last write sets the enable bit in `HCCHAR` and is the start button; everything else must be in place by then. `cpu::dmb()` is a barrier, as [chapter 7](07-memory-and-caches.md) explains. The chip may answer accesses to different devices out of order. Therefore the functions of this driver that the main loop calls, if they touch the controller, put a barrier before their first access and one after their last. For the interrupt handlers, [`irq.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/irq.rs#L90-L124) does the same around them.
 
 `mailbox::arm_to_bus` translates the address. The same memory cell has another number when it is seen from a device: 0x40000000 is added. If you forget this, the controller writes the report to some other place.
 
@@ -116,7 +116,7 @@ Because `hcchar` takes plain values and returns a number, it can be tested on a 
 
 The controller works alone. When a channel stops, for whatever reason, it raises interrupt number 9, and the processor leaves the main loop for a moment:
 
-[`crates/vts-kernel/src/usb.rs`, lines 283 to 315](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/usb.rs#L283-L315)
+[`crates/vts-kernel/src/usb.rs`, lines 284 to 317](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs#L284-L317)
 
 ```rust
     let halted = read(reg::HAINT) & ALL_CHANNELS;
@@ -133,7 +133,8 @@ The controller works alone. When a channel stops, for whatever reason, it raises
                 // ...
                 LEFT[ch].store(read(reg::hctsiz(ch)), Ordering::Relaxed);
                 RESULT[ch].store(result, Ordering::Relaxed);
-                STATE[ch].store(state::FINISHED, Ordering::Relaxed);
+                // With what was stored before it, for the `Acquire` in `poll`.
+                STATE[ch].store(state::FINISHED, Ordering::Release);
             }
 ```
 
@@ -154,9 +155,9 @@ One bell for each transfer is a deliberate choice. The controller could also rin
 
 **Without it:** the program would not compile, or, with `unsafe`, the compiler could assume that nobody else changes the numbers, and keep an old value.
 
-Whole loads and stores are not enough, however. When `poll` sees `FINISHED`, may it rely on `RESULT` and `LEFT`? On this board it may, for two reasons. There is one core, and the handler runs from its beginning to its end between two instructions of the loop. The loop therefore never sees a handler that is half done, whatever the order of its three stores. The second reason is on the side of the loop: it has to read `STATE` first and the other two afterwards. A load with `Acquire` is the way to ask for this order, and in practice the compiler keeps to it.
+Whole loads and stores are not enough, however. When `poll` sees `FINISHED`, it relies on `RESULT` and `LEFT`, so they have to be written before that. There is one core, and the handler runs with interrupts masked, from its beginning to its end, between two instructions of the loop. The loop therefore never sees a handler that is half done. For most accesses, plain loads and stores are enough for that reason, and `Ordering::Relaxed` asks for no more. The [comment above the statics](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs#L54-L56) says so.
 
-This is an argument about one core, and not a promise of the language. The [documentation of `Ordering`](https://doc.rust-lang.org/core/sync/atomic/enum.Ordering.html) promises that the other values are visible only if an `Acquire` load meets a store with `Release`. The handler stores with `Relaxed`, which promises nothing about other variables. With a second core, the store of `FINISHED` would have to be a `Release`.
+One thing remains: the order in which the compiler puts the accesses. Within the handler and within `poll`, it may move accesses to different variables past each other, as long as each function alone computes the same. The handler therefore stores `FINISHED` with `Release`, and `poll` loads `STATE` with `Acquire`. `Release` forbids the compiler to move the stores to `LEFT` and `RESULT` to after the store of `FINISHED`. `Acquire` forbids it to move the loads of these two to before the load of `STATE`. The [documentation of `Ordering`](https://doc.rust-lang.org/core/sync/atomic/enum.Ordering.html) gives the promise for the pair: a load with `Acquire` that sees a value stored with `Release` also sees everything that was written before that store.
 
 **Also used in:** the counters of the timer ([chapter 8](08-interrupts-and-time.md)).
 

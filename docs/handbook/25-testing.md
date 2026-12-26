@@ -285,7 +285,7 @@ After the test of a login, the tool has QEMU copy the *entire* memory of the mac
 
 QEMU's clock normally follows that of the Mac. If the Mac is busy, the emulated machine gets less done in the same time, and phases look too long. Then a budget is exceeded that is fine on the board. For some tests of the main loop, therefore, the clock is replaced:
 
-[`crates/vts-tools/src/suite.rs`, lines 29 to 36](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/suite.rs#L29-L36)
+[`crates/vts-tools/src/suite.rs`, lines 29 to 36](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/suite.rs#L29-L36)
 
 ```rust
 /// QEMU's clock goes on while this computer does something else, so a few overruns say
@@ -293,7 +293,7 @@ QEMU's clock normally follows that of the Mac. If the Mac is busy, the emulated 
 const MAIN_LOOP: &str = r"main loop: render avg \d+ max \d+ us \(\d+ runs, \d overruns\)";
 /// With this option the clock counts instructions instead (1,000 are 1 us), so there must be
 /// none. Not for tests with work on the SD card: the loop then asks the controller all the time
-/// instead of sleeping, which takes minutes. Nor for the hang test, which gets no reset.
+/// instead of sleeping, which takes minutes (`cards::sd_write_in_time` counts differently). Nor for the hang test, which gets no reset.
 const COUNTED: [&str; 2] = ["-icount", "shift=0"];
 const IN_TIME: &str = r"main loop: render avg \d+ max \d+ us \(\d+ runs, 0 overruns\)";
 ```
@@ -303,7 +303,9 @@ With `-icount`, time passes with the number of instructions. 1,000 instructions 
 > [!WARNING]
 > Neither of the two clocks is that of the board. With the counted clock every instruction takes the same time. On the real processor, an instruction that finds its data in the cache is much faster than one that has to wait for the memory. QEMU's numbers are good for comparing two versions of the code. They do not say whether the terminal is fast enough.
 
-This is also the reason why a test with work on the SD card may fail on a computer that is busy with other things. It cannot use the counted clock. If that happens, run it alone before you look for a mistake.
+Work on the SD card needs a trick. While a file is being saved, the loop asks the controller all the time, and with 1,000 instructions for each microsecond the test would take minutes. So the test [`sd-write-in-time`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/suite/cards.rs#L371-L392) counts 250 instructions as one microsecond (`-icount shift=2`), and demands that the loop, the renderer and the card keep their times. The other test of saving, `sd-write`, does not demand it, as a busy computer would make it fail.
+
+A third test, [`frame-starts`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/suite/boots.rs#L84-L96), asks whether each frame of the loop begins at most 16 ms after the one before. It adds `sleep=off`, so that the emulated clock does not wait for the Mac while the kernel sleeps.
 
 ### What QEMU does not have
 
@@ -339,7 +341,7 @@ No row can take the place of another. The first is the only one that is complete
 
 **Why test programs in Rust and not in a script language?** The tools for QEMU are a crate without dependencies. It is built with the same compiler. Apart from QEMU it needs only programs that macOS brings along, such as `sshd` and `fsck_msdos`.
 
-**Why are the test functions in the kernel at all?** Deliberate faults and speed tests are part of the kernel, behind the feature `tests`. The kernel of a release is built without them. So that this kernel is tested, too, `make qemu-release` runs the 26 of the 52 cases that do not need them. One more asks for a test and expects the answer "this is a release, without tests".
+**Why are the test functions in the kernel at all?** Deliberate faults and speed tests are part of the kernel, behind the feature `tests`. The kernel of a release is built without them. So that this kernel is tested, too, `make qemu-release` runs the 34 of the 61 cases that do not need them. One more asks for a test and expects the answer "this is a release, without tests".
 
 ## Common misreadings
 

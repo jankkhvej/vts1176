@@ -88,7 +88,7 @@ echo $?
 0
 ```
 
-**6. Forget to report a change.** In [`crates/vts-alacritty/src/term/mod.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/term/mod.rs#L1112-L1120), the engine is about to go to the next line, because the last column is full. Delete line 1093, which reports the text of the old line as changed:
+**6. Forget to report a change.** In [`crates/vts-alacritty/src/term/mod.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/term/mod.rs#L1112-L1120), the engine is about to go to the next line, because the last column is full. Delete line 1117, which reports the text of the old line as changed:
 
 ```diff
          // goes back to the first column of the same line, and the text before it was not reported.

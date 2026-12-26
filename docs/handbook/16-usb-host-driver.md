@@ -45,7 +45,7 @@ A device describes itself in *descriptors*, small blocks of bytes. Each begins w
 | --- | --- |
 | `09 02 22 00 01 01 ...` | 9 bytes, kind 2: a *configuration*. All that follows is 0x0022 = 34 bytes long |
 | `09 04 00 00 01 03 01 01 00` | 9 bytes, kind 4: *interface* 0 with one endpoint. Class 3 is input devices, subclass 1 "boot", protocol 1 keyboard |
-| `09 21 ...` | 9 bytes, kind 0x21: only for drivers that want to know more |
+| `09 21 ...` | 9 bytes, kind 0x21: more about an input device, among it the length of its *report descriptor* |
 | `07 05 81 03 08 00 0a` | 7 bytes, kind 5: *endpoint* 1, direction IN, interrupt transfers, packets of up to 8 bytes, wants to be asked every 10 ms |
 
 The length at the front has a purpose. A program that does not know a kind can skip the block. But it is also a trap: these bytes come from outside, and a length of 0 would make a careless loop run for ever.
@@ -83,7 +83,7 @@ enum Job {
 }
 ```
 
-`Wait(until, step)` means: at this time, go on with `step`. `Request(step)` means: when the control transfer on its way has ended, go on with `step`. [`Step`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs#L336-L393) is a list of all places at which a conversation can go on. Some of them carry what has to be remembered:
+`Wait(until, step)` means: at this time, go on with `step`. `Request(step)` means: when the control transfer on its way has ended, go on with `step`. [`Step`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L381-L440) is a list of all places at which a conversation can go on. Some of them carry what has to be remembered:
 
 [`crates/vts-usb/src/host.rs`, lines 401 to 419](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L401-L419)
 
@@ -123,10 +123,10 @@ enum Job {
 
 The reader of the note is `Host::poll`, which the main loop calls again and again:
 
-[`crates/vts-usb/src/host.rs`, lines 612 to 632](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs#L612-L632)
+[`crates/vts-usb/src/host.rs`, lines 685 to 705](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L685-L705)
 
 ```rust
-        self.poll_keyboards(now, ctl);
+        self.poll_inputs(now, ctl);
         self.poll_net(now, ctl);
         for _ in 0..4 {
             match self.job {
@@ -152,8 +152,8 @@ The reader of the note is `Host::poll`, which the main loop calls again and agai
 What to notice:
 
 - **Two ways to leave early.** If the time has not come, or the transfer is still running, `break` ends the round. The function returns, and the terminal does something else.
-- `for _ in 0..4` limits the work. Even if everything were ready at once, one call takes at most four steps. A test checks that [one call starts only a few transfers](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host/tests.rs#L1001-L1010).
-- Keyboards and the network come first. They have channels of their own, so they run *beside* the current job. You can type on one keyboard while another is being set up.
+- `for _ in 0..4` limits the work. Even if everything were ready at once, one call takes at most four steps. A test checks that [one call starts only a few transfers](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host/tests.rs#L1059-L1068).
+- Keyboards, mice and the network come first. They have channels of their own, so they run *beside* the current job. You can type on one keyboard while another is being set up.
 
 `advance` then runs the arm of a large `match`, and that arm writes the next note. Here are three arms in a row:
 
@@ -235,7 +235,7 @@ fn descriptors(mut rest: &[u8]) -> impl Iterator<Item = &[u8]> {
 
 What each block means is decided by a *slice pattern*. This is the start of the `match` in `read_configuration`:
 
-[`crates/vts-usb/src/host.rs`, lines 1338 to 1360](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs#L1338-L1360)
+[`crates/vts-usb/src/host.rs`, lines 1425 to 1450](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L1425-L1450)
 
 ```rust
             match *d {
@@ -252,16 +252,46 @@ What each block means is decided by a *slice pattern*. This is the start of the 
                     ..,
                 ] => {
                     // ...
-                    // Class HID, boot interface, keyboard.
-                    if setting == 0 && [class, subclass, protocol] == [3, 1, 1] {
-                        interface = Some(number);
+                    // Class HID, boot interface.
+                    if setting == 0
+                        && [class, subclass] == [3, 1]
+                        && matches!(protocol, KEYBOARD | MOUSE)
+                    {
+                        interface = Some((number, protocol, 0));
                     }
                 }
 ```
 
 The pattern describes the block: anything, then the constant for "interface", then a number, a setting, and so on. `_` is a byte that does not matter, and `..` means "and perhaps more". The arm runs only if the slice is long enough **and** has the right kind. There is no index, so no index can be wrong. In a language without such patterns you would check the length first, and then write `d[5]`, `d[6]`, `d[7]` and hope that both parts stay in agreement.
 
-`[class, subclass, protocol] == [3, 1, 1]` is the question "is this a keyboard?" A mouse gets as far as this, is configured, and is left alone.
+`[class, subclass] == [3, 1]` with a protocol of 1 or 2 is the question "is this a keyboard or a mouse that knows the boot protocol?" The *boot protocol* is a report format with a fixed layout ([chapter 17](17-keyboard.md)).
+
+### What a device becomes
+
+The arm above only takes a note. The interrupt IN endpoint that follows completes it. A HID descriptor between the two adds the length of the report descriptor. The driver keeps the first keyboard and the first mouse that it finds. At the end of the list, the device gets its *role*:
+
+| What the configuration holds | Role |
+| --- | --- |
+| the interface of a hub | `Hub` |
+| a boot keyboard | `Keyboard` |
+| a boot mouse | `Mouse` |
+| both, for example the receiver of a wireless set | `KeyboardAndMouse` |
+| none of these, but a network adapter | `Network` |
+| nothing that the driver can use | `Unused` |
+
+Each keyboard and each mouse takes one of 4 slots, and with it a channel of its own. A device with both takes two. If only one slot is free, [the keyboard gets it](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L1497-L1537) and the mouse is left out. If no slot is free, the device counts as failed.
+
+### Two or three more questions for keyboards and mice
+
+After "use this configuration", the driver sets up the device's slots [one after the other](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L1637-L1669):
+
+| Step | Keyboard | Mouse |
+| --- | --- | --- |
+| `MouseDescriptor`: fetch the report descriptor | not asked | asked, if its length is known |
+| `ProtocolSet`: choose the reports | boot protocol | its own reports if the descriptor describes a mouse, else boot protocol |
+| `IdleSet`: report only changes | asked | asked |
+
+Each of these steps carries the number of the slot. A mouse is asked for its report descriptor because the boot protocol has no wheel. [Chapter 17b](17b-mouse.md) explains how the descriptor is read. After the last slot, the device is ready.
 
 ## One question to a device
 
@@ -295,7 +325,7 @@ And what happens when it has not:
 
 - **NAK:** try again after 1 ms.
 - **Error:** start the whole question again from SETUP. A device must accept a new SETUP at any time, so this always leads back to firm ground. The third error ends it.
-- **STALL:** the device refuses. For a few requests that is acceptable. Some keyboards do not know the order "report only changes", and work all the same.
+- **STALL:** the device refuses. For a few requests that is acceptable. Some keyboards and mice refuse one of the three requests above, and work all the same. A mouse that refuses to give its report descriptor is read in the boot protocol.
 - **One second in all.** This limit includes every repetition.
 
 One detail shows how careful such code has to be. Assume that a device has sent two packets of an answer and then says NAK. "Try again" would go on with the third packet. But the first two were never handed to the program. The rest would be stored at the beginning of the buffer, and every number in it would be wrong. So the driver starts this question from the beginning. This has [not been seen on the board](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L259), but it is handled and tested.
@@ -369,7 +399,7 @@ What to notice:
 
 **Without it:** key reports would get lost whenever the program was busy, and nobody could say why.
 
-Two more rules keep this simple enough to trust. Only one split transaction is on its way at any time; `self.split` notes whose it is. And when a question of the current job has gone through a translator, the keyboards get their turn before the next one.
+Two more rules keep this simple enough to trust. Only one split transaction is on its way at any time; `self.split` notes whose it is. And when a question of the current job has gone through a translator, the keyboards and mice get their turn before the next one.
 
 On the board, every ordinary keyboard uses this path. In QEMU none does, because its hub is a slow one.
 
@@ -433,7 +463,7 @@ The translator in the hub has little space: the specification asks for at least 
 
 `remove` forgets a device and everything behind it. A hub may have hubs behind it, so this is a tree. The usual tool for a tree is a function that calls itself. Here it is a loop that goes over the list of devices, five times, once for each level that is allowed. That needs a fixed amount of stack, whatever is plugged in.
 
-One line in it is about people: the keys that were held when the keyboard was pulled out [are released](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs#L763-L764). Otherwise a letter would repeat without end, and there would be no key to let go of.
+One line in it is about people: the keys that were held when the keyboard was pulled out [are released](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L837-L847). Otherwise a letter would repeat without end, and there would be no key to let go of. A mouse button that was held counts as let go, too.
 
 ## Devices that lie
 
@@ -444,11 +474,12 @@ A USB device is a small computer that somebody else has programmed. Some have mi
 | send a descriptor with length 0, or one beyond the end | stops reading there |
 | claim a packet size of 0 or 65 | refuses the device |
 | announce 255 configurations and answer each one slowly | looks at four, and allows 5 s for everything |
+| give a report descriptor in which no mouse can be found | reads the mouse in the boot protocol |
 | be a hub with 255 ports | uses seven |
 | form an endless chain of hubs | refuses more than five in a row |
 | never answer | gives up after 1 s |
 
-There are places for 8 devices and 4 keyboards. All lists have a fixed size, so a device cannot use up the memory. A lint in the crate also [warns about every index without a check](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/lib.rs#L17-L21).
+There are places for 8 devices, and 4 for keyboards and mice. All lists have a fixed size, so a device cannot use up the memory. A lint in the crate also [warns about every index without a check](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/lib.rs#L17-L21).
 
 The tests replace the bus with a simulated one. One of the simulated devices answers at random. It passes [300 sessions in each run](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host/tests/liar.rs), and a well-behaved keyboard on the same hub has to keep working all the while. What cannot be excluded is a device that behaves perfectly and says that it is a keyboard. It can type, like any keyboard.
 
@@ -459,7 +490,7 @@ The tests replace the bus with a simulated one. One of the simulated devices ans
 - **Why is each port asked every 100 ms, although hubs can report changes?** Hubs have an endpoint for that. It would need a channel for every hub, and the channels are few. Asking in turn needs only the channel for control transfers, and nobody notices a tenth of a second.
 - **Why one job at a time?** Address 0 demands it for the first steps. For the rest, one conversation is far simpler to follow than several. The price is that a slow device holds up others, so its enumeration has a limit of 5 s.
 - **Why addresses that follow from the place in a list?** Address = index + 1. There is no second table that could disagree with the first.
-- **What is deliberately absent:** report descriptors, drivers for storage, sound or mice, and any power saving. The terminal needs keyboards and one network chip.
+- **What is deliberately absent:** drivers for storage or sound, and any power saving. Of the report descriptors, only those of mice are read. The terminal needs keyboards, mice and one network chip.
 
 ## Common misreadings
 

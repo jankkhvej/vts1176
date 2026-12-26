@@ -2,7 +2,7 @@
 
 A terminal draws characters, and a framebuffer knows only coloured dots. This chapter covers what lies between them: where the shapes of the letters come from, how they get into the kernel, and how one of them is found. The boot log depends on it as much as the session does. Without the fonts built into the kernel, a machine whose SD card has failed could not even say so.
 
-**You need:** [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) (lifetimes, closures), [chapter 12](12-framebuffer.md) (pixels and spans). **Code:** [`crates/vts-core/src/font.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/font.rs), [`crates/vts-kernel/build.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/build.rs), [`crates/vts-kernel/src/text.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/text.rs).
+**You need:** [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) (lifetimes, closures), [chapter 12](12-framebuffer.md) (pixels and spans). **Code:** [`crates/vts-core/src/font.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/font.rs), [`crates/vts-kernel/build.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/build.rs), [`crates/vts-kernel/src/text.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/text.rs); the font files in [`assets/fonts`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/assets/fonts).
 
 ## The question
 
@@ -53,7 +53,7 @@ flowchart TB
 
 ## Where the glyphs come from
 
-The font is Terminus, in the version 4.49.1. The files are in the folder [`assets/fonts/terminus`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/assets/fonts/terminus), in two sizes (8 by 16 and 16 by 32 pixels), each normal and bold. Every file has 1,356 glyphs: Latin, Polish, Cyrillic, Greek, lines and boxes.
+The main font is Terminus, in the version 4.49.1. The files are in the folder [`assets/fonts/terminus`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/assets/fonts/terminus), in two sizes (8 by 16 and 16 by 32 pixels), each normal and bold. Every file has 1,356 glyphs: Latin, Polish, Cyrillic, Greek, lines and boxes. Some symbols that terminal programs use are missing, and [a later section](#symbols-that-terminus-does-not-have) shows how the build adds them.
 
 They are text files in a format of Adobe called *BDF*, "Glyph Bitmap Distribution Format". This is the entry of the letter A:
 
@@ -76,22 +76,26 @@ They are text files in a format of Adobe called *BDF*, "Glyph Bitmap Distributio
 
 The kernel could contain these text files and read them at start-up. That would cost memory and time at each start, for a result that is always the same. The work is done while the kernel is being built instead. Cargo, the build tool of Rust, compiles a file named `build.rs` first and runs it *on the computer that builds*, here a Mac:
 
-[`crates/vts-kernel/build.rs`, lines 33 to 40](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/build.rs#L33-L40)
+[`crates/vts-kernel/build.rs`, lines 51 to 62](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/build.rs#L51-L62)
 
 ```rust
-for (src, dst) in FONTS {
-    let path = dir.join(src);
-    println!("cargo:rerun-if-changed={}", path.display());
-    let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let packed =
-        vts_core::font::pack_bdf(&text).unwrap_or_else(|e| panic!("{}: {e:?}", path.display()));
-    fs::write(out.join(dst), packed).expect("write packed font");
-}
+    let read = |src: &str| {
+        let path = dir.join(src);
+        println!("cargo:rerun-if-changed={}", path.display());
+        fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    };
+    let extra = EXTRA.map(read);
+    let extra = extra.each_ref().map(String::as_str);
+    for &(src, dst, bold) in FONTS {
+        let packed = vts_core::font::pack_bdf_with(&read(src), &extra, bold)
+            .unwrap_or_else(|e| panic!("{src}: {e:?}"));
+        fs::write(out.join(dst), packed).expect("write packed font");
+    }
 ```
 
-For each font it reads the text, packs it and writes the result to a folder that Cargo has chosen, `OUT_DIR`. The line with `rerun-if-changed` is a message to Cargo: run me again only if this file has changed. If a file cannot be read as a font, because a line is missing or a number makes no sense, the build stops here, with the name of the file. A wrong pixel in a well-formed file is not noticed.
+`read` is a closure that reads one file. `EXTRA.map(read)` calls it for the two files with added symbols. For each of the four fonts the loop then reads the text, packs it together with those symbols and writes the result to a folder that Cargo has chosen, `OUT_DIR`. The line with `rerun-if-changed` is a message to Cargo: run me again only if this file has changed. If a file cannot be read as a font, because a line is missing or a number makes no sense, the build stops here with an error. A wrong pixel in a well-formed file is not noticed.
 
-The function `pack_bdf` belongs to `vts-core`, the same crate that later reads the packed form. Writer and reader of a format thus stand in one file and change together. The writer needs a heap and is of no use on the board, so it exists only if the feature `pack` is switched on, which the build script does.
+The function `pack_bdf_with` belongs to `vts-core`, the same crate that later reads the packed form. Writer and reader of a format thus stand in one file and change together. The writer needs a heap and is of no use on the board, so it exists only if the feature `pack` is switched on, which the build script does.
 
 The packed format is as plain as can be:
 
@@ -104,7 +108,52 @@ The packed format is as plain as can be:
 | next 4 * n | the character numbers, in ascending order |
 | the rest | the bitmaps, in the same order |
 
-The small font has 1,356 glyphs with 16 bytes each: 12 + 1,356 * (4 + 16) = 27,132 bytes. That is the exact size of the file.
+The small font has 1,454 glyphs after the symbols have been added, with 16 bytes each: 12 + 1,454 * (4 + 16) = 29,092 bytes. That is the exact size of the file.
+
+### Symbols that Terminus does not have
+
+Programs such as `btop`, coding assistants and many shell prompts draw with symbols that Terminus lacks. The build adds them from two files in the `.hex` format of [GNU Unifont](https://unifoundry.com/unifont/):
+
+| File | Content |
+| --- | --- |
+| [`symbols.hex`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/assets/fonts/symbols/symbols.hex) | 24 symbols drawn for this project, and the 256 Braille patterns |
+| [`unifont-18.0.02-subset.hex`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/assets/fonts/unifont/unifont-18.0.02-subset.hex) | 74 symbols taken unchanged from GNU Unifont 18.0.02 |
+
+A line of such a file is a whole glyph of 8 by 16 pixels: the code point in hexadecimal, a colon, and 32 hexadecimal digits, two for each row. A line that begins with `#` is a comment. This is the sign for "pause", U+23F8:
+
+    23F8:0000000000006C6C6C6C6C6C6C000000
+
+Terminus has Braille patterns of its own, and ours replace them. Programs draw charts with these characters, one dot for each value. Our dots are 2 by 2 pixels and lie 4 pixels apart, across and down, also from one cell to the next. That gives 98 new characters, 24 and 74, and 1,356 + 98 = 1,454 glyphs in each of the four fonts.
+
+The files have only the small, normal shape. The build makes the other three from it:
+
+[`crates/vts-core/src/font.rs`, lines 244 to 260](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/font.rs#L244-L260)
+
+```rust
+        let (code, mut rows) = hex_glyph(line).ok_or(BdfError::Extra)?;
+        // Lines, blocks and dots have to meet those of the next cell.
+        let joins = matches!(code, 0x2500..=0x259f | 0x2800..=0x28ff);
+        if bold && !joins {
+            rows = rows.map(|row| row | row >> 1);
+        }
+        let rows = match (width, height) {
+            (8, 16) => rows.to_vec(),
+            (16, 32) => double(&rows, !joins),
+            _ => return Err(BdfError::Extra),
+        };
+        glyphs.push((code, rows));
+    }
+    // The sort is stable and the first of equal ones stays: `extra` wins.
+    glyphs.append(&mut font);
+    glyphs.sort_by_key(|g| g.0);
+    glyphs.dedup_by_key(|g| g.0);
+```
+
+- **Bold** is each row laid over itself, shifted right by one pixel, so that every stroke becomes wider.
+- **Large** is made by `double`: each pixel becomes a square of 2 by 2. It also fills the steps of slanted lines, so that they look less like stairs.
+- **Lines, blocks and Braille** get neither change to their shape, because they have to meet the pixels of the neighbouring cell. The code points from U+2500 to U+259F and from U+2800 to U+28FF are only scaled.
+
+When two glyphs have the same code point, the added one wins over that of Terminus. The added glyphs stand first in the list, the sort keeps the order of equal ones, and `dedup_by_key` keeps the first of each. The letters of Terminus are unchanged.
 
 ### Rust note: a file inside the program
 
@@ -177,7 +226,7 @@ pub fn glyph(&self, ch: char) -> Option<&'a [u8]> {
 }
 ```
 
-This is a *binary search*: look in the middle and continue in the half that can contain the number. With 1,356 entries it takes at most 11 steps. The code points are read byte by byte with `from_le_bytes`. That makes the function independent of where the bytes lie. A 32-bit load from an address that is not a multiple of four is a trap for the unwary on some processors, and here nobody has to think about it.
+This is a *binary search*: look in the middle and continue in the half that can contain the number. With 1,454 entries it takes at most 11 steps. The code points are read byte by byte with `from_le_bytes`. That makes the function independent of where the bytes lie. A 32-bit load from an address that is not a multiple of four is a trap for the unwary on some processors, and here nobody has to think about it.
 
 If a character is not in the font, `glyph_or_replacement` tries U+FFFD, the official sign for "unknown character", and then the question mark. A host can send any character it likes, and the screen always has something to show.
 
@@ -195,7 +244,7 @@ pub fn read_bdf(src: &str, mut on_glyph: impl FnMut(u32, &[u32])) -> Result<(u32
 
 **Really is** a function that calls *you* back, once for each glyph. `impl FnMut(u32, &[u32])` means: any closure that takes a number and a slice of rows, and that may change its surroundings each time it is called. That is what `Mut` stands for.
 
-**Without it** the function would have to collect all glyphs in a list, and for that it would need a heap. This way it works with a small array on the stack, and the caller decides what to do. The build script pushes the glyphs into a `Vec`. A kernel could draw them at once. The slice is valid only during the call, and the compiler enforces that.
+**Without it** the function would have to collect all glyphs in a list, and for that it would need a heap. This way it works with a small array on the stack, and the caller decides what to do. The function `pack_bdf_with`, which the build script calls, pushes the glyphs into a `Vec`. A kernel could draw them at once. The slice is valid only during the call, and the compiler enforces that.
 
 **Also used in** the damage reports of [chapter 13](13-escape-sequences-and-grid.md) and [chapter 14](14-renderer.md).
 
@@ -245,16 +294,17 @@ What is wrong with it? A page that is completely full has 128 * 48 = 6,144 chara
 
 **"A character that is missing in the font leaves a gap."** It shows the replacement sign, so that the reader can see that something was there.
 
-**"Unicode support means that the font has all characters."** The terminal understands every character that a host sends. Terminus has pictures for 1,356 of them.
+**"Unicode support means that the font has all characters."** The terminal understands every character that a host sends. The built-in fonts have pictures for 1,454 of them. Another character, such as most emoji, shows the replacement sign.
 
 ## In larger systems
 
-A desktop system draws letters from outlines, smooths their edges with shades between the two colours, and moves neighbouring letters closer together. If a font lacks a character, another font supplies it. We leave out all of that. Each letter has its own cell, each pixel is either text or background, and there is one font family.
+A desktop system draws letters from outlines, smooths their edges with shades between the two colours, and moves neighbouring letters closer together. If a font lacks a character, another font supplies it while the program runs. We leave out all of that. Each letter has its own cell, each pixel is either text or background, and there is one built-in font, completed while it is built.
 
 ## Summary
 
 - A glyph is a grid of bits, and all glyphs of a font here have the same size.
 - The build script turns text files into a compact table, and the compiler puts the table into the kernel.
+- Symbols that Terminus lacks, and our own Braille patterns, are merged into the table while it is built.
 - `PackedFont` checks the table once and then only borrows from it.
 - Finding a glyph is a binary search with at most 11 steps, and there is always a replacement.
 
@@ -262,12 +312,12 @@ A desktop system draws letters from outlines, smooths their edges with shades be
 
 - One letter from the font file to the screen: [lab 10](labs/10-cells-pixels-letters.md), steps 5 and 6.
 
-**1.** How large is the packed file of the font with 16 by 32 pixels? It has 1,356 glyphs too.
+**1.** How large is the packed file of the font with 16 by 32 pixels? It has 1,454 glyphs too.
 
 <details>
 <summary>Answer</summary>
 
-A row has 16 bits, or 2 bytes, and a glyph has 32 rows: 64 bytes. With 4 bytes for the character number and 12 for the header: 12 + 1,356 * 68 = 92,220 bytes.
+A row has 16 bits, or 2 bytes, and a glyph has 32 rows: 64 bytes. With 4 bytes for the character number and 12 for the header: 12 + 1,454 * 68 = 98,884 bytes.
 
 </details>
 

@@ -65,7 +65,7 @@ stateDiagram-v2
     OscString --> Ground: BEL, or ESC and backslash
 ```
 
-*OSC*, "operating system command", carries text such as a window title or a colour definition. The other states serve forms with extra characters, and commands that this terminal reads and ignores.
+*OSC*, "operating system command", carries text such as a window title, a colour definition or text for the clipboard. The other states serve forms with extra characters, and commands that this terminal reads and ignores.
 
 In the code a state is a `match` over the byte. This is the state directly after `ESC [`:
 
@@ -123,7 +123,9 @@ fn action_paramnext(&mut self, byte: u8) {
 }
 ```
 
-`saturating_mul` and `saturating_add` stop at the largest value. An ordinary `*` would panic here, as the kernel is built with overflow checks, and one line of text could halt the terminal. All other sizes are fixed too: 32 numbers for a command, 2 extra characters, 1,024 bytes for an OSC. A command with more numbers or extra characters than that is not carried out at all, and an OSC is cut. No input makes the parser ask for more memory.
+`saturating_mul` and `saturating_add` stop at the largest value. An ordinary `*` would panic here, as the kernel is built with overflow checks, and one line of text could halt the terminal. All other sizes are limited too: 32 numbers for a command, 2 extra characters, 1,024 bytes for an OSC. A command with more numbers or extra characters than that is not carried out at all, and an OSC is cut.
+
+There is one exception. OSC 52 carries text for the clipboard, encoded in *base64*, which writes 3 bytes as 4 characters. Only such a sequence may grow past 1,024 bytes: the parser then collects it on the heap, up to [`MAX_OSC_CLIPBOARD`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-vte/src/lib.rs#L55-L57), 87,400 bytes, enough for 64 KiB of text. A longer one is dropped whole, because a text that is cut is worse than none. The memory is given back as soon as the sequence ends. What happens to the text afterwards is the subject of [chapter 14b](14b-selecting-and-looking-back.md).
 
 ### Text, the fast way
 
@@ -164,7 +166,7 @@ Self::ground_dispatch(performer, parsed);
 
 In Rust, a `&str` is *always* valid UTF-8, and the library relies on it. `from_utf8_unchecked` makes a `&str` without looking. The promise is "these bytes are valid", and the line before keeps it: `valid_up_to()` is the result of a check that has already been done. The safe boundary is this function, as nobody outside can bring in another length.
 
-The parser has one more kind of `unsafe`, in [`osc_dispatch`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-vte/src/lib.rs#L578-L595). It needs an array of up to 16 slices and does not want to fill it first. `MaybeUninit<T>` is a place for a `T` that may not have a value yet. Reading such a place too early would be undefined behaviour, and not some old bytes. So the type hides the value, and the author promises that the first `osc_num_params` places have been written. The loop directly above keeps that promise.
+The parser has one more kind of `unsafe`, in [`osc_dispatch`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-vte/src/lib.rs#L638-L655). It needs an array of up to 16 slices and does not want to fill it first. `MaybeUninit<T>` is a place for a `T` that may not have a value yet. Reading such a place too early would be undefined behaviour, and not some old bytes. So the type hides the value, and the author promises that the first `osc_num_params` places have been written. The loop directly above keeps that promise.
 
 ## From commands to meaning
 
@@ -420,21 +422,24 @@ Damage may report too much, and never too little. [Chapter 14](14-renderer.md) h
 
 ## The border: the `Screen` trait
 
-The rest of the terminal does not know the types above. It sees the trait [`Screen`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/screen.rs#L16-L111). These are its main methods:
+The rest of the terminal does not know the types above. It sees the trait [`Screen`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/screen.rs#L17-L117). These are its main methods:
 
 | Method | Meaning |
 | --- | --- |
 | `feed`, `feed_to_update_end` | here are bytes from the host |
 | `size`, `cursor`, `cursor_style` | what is there to draw? |
 | `cells(col, row, out)` | fill `out` with finished cells |
+| `bracketed_paste`, `mouse_modes` | what has the program on the host asked for? |
 | `take_damage(mark)` | tell `mark` what changed, then forget it |
 | `take_reply(buf)` | answers for the host |
 
 `take_damage` does not return a list, which would need the heap. It calls a closure for each span, the pattern of [chapter 12b](12b-fonts.md).
 
-The type `Alacritty` implements the trait, and `cells` is where names become colours. Our `Named(Red)` is the colour number 1. Unless the host has redefined it, the theme of the terminal decides: `cd0000`. The order of the steps matters: bold text in one of the first eight colours takes the bright variant, dim takes two thirds, inverse exchanges text and background, and hidden text keeps only its background. The cell that comes out is another type, `vts_core::Cell`. It has 12 bytes and holds final colours.
+The type `Alacritty` implements the trait, and `cells` is where names become colours. Our `Named(Red)` is the colour number 1. Unless the host has redefined it, the theme of the terminal decides: `cd0000`. The order of the steps matters: bold text in one of the first eight colours takes the bright variant, dim takes two thirds, inverse exchanges text and background, and hidden text keeps only its background. The cell that comes out is another type, `vts_core::Cell`. It has 12 bytes and holds final colours. A cell inside a selection comes out in inverse.
 
-Because names are resolved this late, a host can redefine red and all red text on the screen changes with it.
+Because names are resolved this late, a host can redefine red and all red text on the screen changes with it. A full reset (`ESC c`) and a soft reset (`ESC [ ! p`) give the 256 numbered colours their values from the theme back.
+
+The type `Alacritty` also offers what the trait leaves out, for the main loop: selecting text, moving through the history, the text that a host has put into the clipboard, and the window title. A host sets the title with OSC 0 or 2, and it cannot ask for it: the answer would be typed into the program that runs there.
 
 ## Answers
 
@@ -484,7 +489,7 @@ self.terminated |= match (action, intermediates) {
 
 The caller learns how many bytes were used, looks at the clock, and continues or not. Also, the command that repeats a character stops after one screenful.
 
-The grid keeps 1,000 lines of history, which cannot be viewed in this release. A plain line of 128 cells takes about 2.6 KB (["Memory pressure"](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L126) in the project's brief), one full of accents much more. So the main loop looks at the use of the heap after each piece of text. Above three quarters, [`crates/vts-core/src/memory.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/memory.rs) drops the older half of the history.
+The grid keeps 1,000 lines of history, which the user can [look back through](14b-selecting-and-looking-back.md). A plain line of 128 cells takes about 2.6 KB (["Memory pressure"](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L126) in the project's brief), one full of accents much more. So the main loop looks at the use of the heap after each piece of text. Above three quarters, [`crates/vts-core/src/memory.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/memory.rs) drops the older half of the history.
 
 ## Trying it without a board
 
@@ -534,7 +539,9 @@ On a desktop, Alacritty runs the parser in a thread of its own and protects the 
 | [`crates/vts-alacritty/src/grid/resize.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/grid/resize.rs) | A new screen size: long lines are broken anew. |
 | [`crates/vts-alacritty/src/term/color.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/term/color.rs) | The 269 colours that a host can redefine. |
 | [`crates/vts-alacritty/src/event.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/event.rs) | What `Term` can tell its listener: answers, bell, title. |
-| [`crates/vts-alacritty/src/selection.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/selection.rs), [`crates/vts-alacritty/src/vi_mode.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/vi_mode.rs), [`crates/vts-alacritty/src/term/search.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/term/search.rs) | Selecting and moving with the keyboard. They came with the library, and the terminal does not use them. |
+| [`crates/vts-alacritty/src/selection.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/selection.rs), [`crates/vts-alacritty/src/term/search.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/term/search.rs) | What a selection covers, and where a word or a wrapped line begins and ends ([chapter 14b](14b-selecting-and-looking-back.md)). |
+| [`crates/vts-alacritty/src/vi_mode.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/vi_mode.rs) | Moving with the keys of the editor `vi`. It came with the library, and the terminal does not use it. |
+| [`crates/vts-term/src/view.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-term/src/view.rs) | Looking back through the history and selecting with the keyboard ([chapter 14b](14b-selecting-and-looking-back.md)). |
 | [`crates/vts-term/src/reply.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-term/src/reply.rs) | The queue of answers. |
 | [`crates/vts-core/src/sample.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/sample.rs) | Text for the demo and for measurements, made without a host. |
 | [`crates/vts-core/src/selftest.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/selftest.rs) | The list of parts that the terminal shows after it is switched on. |

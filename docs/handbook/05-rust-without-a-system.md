@@ -285,7 +285,7 @@ The last row is honest: the type cannot express everything. The drivers that han
 
 With this layer, the driver of the serial port reads like ordinary code:
 
-[`crates/vts-kernel/src/uart.rs`, lines 40 to 79](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/uart.rs#L40-L79)
+[`crates/vts-kernel/src/uart.rs`, lines 40 to 80](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/uart.rs#L40-L80)
 
 ```rust
 /// Poll `FR` until `mask` bits are clear. Returns false after SPIN_LIMIT
@@ -313,7 +313,7 @@ The *FIFO* in the comment is the queue in the device: first in, first out. `wait
 
 - It is not a tool for sharing a variable with an interrupt handler. For that Rust has the atomic types, which come later in this chapter.
 - It does not join several steps into one. If an interrupt comes between a volatile read and a volatile write, a change made by the handler is lost. (An atomic `load` followed by an atomic `store` has the same gap. Only a single operation such as `fetch_add` closes it, or masking the interrupts.)
-- It binds the compiler, not the hardware. The chip may let accesses to *different* devices arrive in another order. A *memory barrier* prevents this: [`cpu::dmb()`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs#L5-L15), used where the program changes from one device to another. [Chapter 7](07-memory-and-caches.md) explains barriers.
+- It binds the compiler, not the hardware. The chip may let accesses to *different* devices arrive in another order. A *memory barrier* prevents this: [`cpu::dmb()`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs#L5-L15), used where the program changes from one device to another; the functions of a device put one at their start and end. [Chapter 7](07-memory-and-caches.md#where-the-barriers-stand) explains barriers.
 
 ## Rust note: unsafe
 
@@ -387,15 +387,13 @@ The kernel uses statics in three ways, and the next three sections show one each
 
 The kernel counts the interrupts that it has served. The counter is a `static SERVED: AtomicU32`. An *atomic* is a number that can be changed through a shared reference, and whose operations are never seen half done.
 
-[`crates/vts-kernel/src/irq.rs`, lines 80 to 94](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/irq.rs#L80-L94)
+[`crates/vts-kernel/src/irq.rs`, lines 90 to 103](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/irq.rs#L90-L103)
 
 ```rust
 /// Called from vectors.s in IRQ mode, IRQs masked.
 #[unsafe(no_mangle)]
 extern "C" fn irq_handler() {
-    // Accesses to another peripheral may have been in flight when the
-    // interrupt came (BCM2835 ARM Peripherals 1.3).
-    cpu::dmb();
+    // ...
     for _ in 0..MAX_PER_IRQ {
         let Some(irq) = pending() else {
             break;

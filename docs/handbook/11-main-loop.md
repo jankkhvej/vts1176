@@ -2,7 +2,7 @@
 
 Everything that the terminal does is done by one loop on one processor core. This chapter shows how the loop divides its time, so that a key press is noticed while the host sends text as fast as it can. It also shows how the loop knows when it has failed to do so. Without these rules one long file on the screen would be enough to make the keyboard dead.
 
-**You need:** [chapter 1](01-one-key-press.md) (the loop at a glance), [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) (ownership, closures, `Option`), [chapter 8](08-interrupts-and-time.md) (the timer and safe sleeping), [chapter 9](09-faults-and-watchdog.md) (watchdog and reset note). **Code:** [`vts-kernel/src/mainloop.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs), [`vts-kernel/src/input.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/input.rs), [`vts-board/src/phases.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/phases.rs), [`vts-core/src/memory.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/memory.rs).
+**You need:** [chapter 1](01-one-key-press.md) (the loop at a glance), [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) (ownership, closures, `Option`), [chapter 8](08-interrupts-and-time.md) (the timer and safe sleeping), [chapter 9](09-faults-and-watchdog.md) (watchdog and reset note). **Code:** [`vts-kernel/src/mainloop.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs), [`vts-kernel/src/input.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/input.rs), [`vts-board/src/phases.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/phases.rs), [`vts-board/src/pace.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/pace.rs), [`vts-core/src/memory.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/memory.rs).
 
 ## The question
 
@@ -26,7 +26,7 @@ A frame lasts 16 ms. Suppose that the host sends endless text, and that a pictur
 | --- | --- | --- |
 | 0.0 | keyboard | one key is taken, 0.2 ms |
 | 0.2 | render | draws until 8.0, then the budget is over; the picture is not finished |
-| 8.0 | parser | looks at one flag, "picture not finished", and does nothing |
+| 8.0 | parser | sees the flag "picture not finished" and parses nothing |
 | 8.0 | network | encrypts and sends the key, takes packets, until 10.0 |
 | 10.0 | timers, sleep | nothing is due; USB and network are served as events come |
 | 16.0 | keyboard | the next key, if there is one |
@@ -43,7 +43,7 @@ Two things are remarkable. The key was read within 16 ms although everything was
 | Method | Budget | What it does |
 | --- | --- | --- |
 | `begin` | | reads the clock, resets the watchdog |
-| `keyboard` | 1.5 ms, measured only | lets USB do what is due, turns at most 16 key events into bytes |
+| `keyboard` | 1.5 ms, measured only | lets USB do what is due, takes at most 16 key events and 16 mouse events, pastes |
 | `switch_screen` | | switches the display off after a long time without use, and on again |
 | `render` | 8 ms, or 13 ms | draws what has changed |
 | `parser` | 5 ms | feeds host output to the terminal engine |
@@ -59,13 +59,17 @@ If you add the budgets, you get more than 16. They are upper limits for bad case
 
 ### It begins with the watchdog
 
-[`crates/vts-kernel/src/mainloop.rs`, lines 602 to 610](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L602-L610)
+[`crates/vts-kernel/src/mainloop.rs`, lines 625 to 637](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L625-L637)
 
 ```rust
     /// A frame begins.
     fn begin(&mut self) -> u64 {
         let start = timer::now();
         watchdog::kick();
+        self.win
+            .gap
+            .record((start - self.began) as u32, FRAME_US as u32);
+        self.began = start;
         if let Some(turn) = self.key_test.as_mut().and_then(|t| t.frame(start)) {
             self.demo.part = if turn.fast { Part::Scroll } else { Part::Lines };
         }
@@ -73,7 +77,7 @@ If you add the budgets, you get more than 16. They are upper limits for bad case
     }
 ```
 
-`begin` returns the time, and the other phases use it as "the time of this frame". `watchdog::kick` sets a countdown in the hardware back to 2 seconds. If the loop does not come round within that time, the board restarts ([chapter 9](09-faults-and-watchdog.md)). It matters *where* the call is. In a timer interrupt it would be useless, because interrupts still come when the loop is stuck. (The rest of the function belongs to a test that this chapter does not need.)
+`begin` returns the time, and the other phases use it as "the time of this frame". `watchdog::kick` sets a countdown in the hardware back to 2 seconds. If the loop does not come round within that time, the board restarts ([chapter 9](09-faults-and-watchdog.md)). It matters *where* the call is. In a timer interrupt it would be useless, because interrupts still come when the loop is stuck. The next three lines note how long ago the frame before this one began, and remember when this one did; we come back to that number below. (The rest of the function belongs to a test that this chapter does not need.)
 
 You will see `note::set(Reason::Running(Phase::Parser))` at the start of phases. It is one line of a diary in memory that survives a restart. If a phase hangs, the next start can say which one it was.
 
@@ -152,7 +156,7 @@ Now to the empty phase in the example. Look at the beginning of the parser phase
         }
 ```
 
-`self.drawing.done` is false while a picture is unfinished. Then no byte is parsed.
+`self.drawing.done` is false while a picture is unfinished. Then no byte is parsed. (What follows in the function still runs in such a frame, for example the answers to the host's questions.)
 
 The first reason is the picture. If the text moved on in the middle of a drawing, the upper half of the screen would show an older moment than the lower half.
 
@@ -170,11 +174,12 @@ This is *back-pressure*: a slow receiver slows the sender, and nothing in betwee
 
 The time that the parser does not use goes to the renderer. This is the decision at the start of `render`:
 
-[`crates/vts-kernel/src/mainloop.rs`, lines 704 to 712](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L704-L712)
+[`crates/vts-kernel/src/mainloop.rs`, lines 824 to 839](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L824-L839)
 
 ```rust
         // While a state is unfinished the parser waits, so its time goes to the renderer.
         let budget = if self.drawing.done {
+            // ...
             self.drawing.next = start + RENDER_PERIOD_US;
             picture.renderer.set_flash(self.bell.is_on(start));
             RENDER_BUDGET_US
@@ -184,33 +189,42 @@ The time that the parser does not use goes to the renderer. This is the decision
         let deadline = start + u64::from(budget);
 ```
 
-For an unfinished picture the budget is 8 + 5 = 13 ms. The renderer asks `timer::now() < deadline` after each row in which it had something to draw. [Chapter 14](14-renderer.md) explains how it stops and goes on.
+The lines left out apply what the mouse did while the last picture was being drawn, so that one picture does not mix two states ([chapter 14b](14b-selecting-and-looking-back.md), [chapter 17b](17b-mouse.md)). For an unfinished picture the budget is 8 + 5 = 13 ms. The renderer asks `timer::now() < deadline` after each row in which it had something to draw. [Chapter 14](14-renderer.md) explains how it stops and goes on.
 
 The line `self.drawing.next = start + RENDER_PERIOD_US` sets the earliest time for the next picture, 33.3 ms later. The panel shows 30 pictures a second, so more would be wasted. In this time the parser may have worked twice or more, and many lines of text melt into one picture. That is why fast output looks like jumps and not like a film.
 
 ## Keys go past the queue
 
-The keyboard phase does its work in three steps: let USB do what is due, turn key events into bytes, give the bytes to whoever is meant.
+The keyboard phase lets USB do what is due, turns key events into bytes, deals with the mouse, and gives the bytes to whoever is meant. The last step is this:
 
-[`crates/vts-kernel/src/mainloop.rs`, lines 625 to 637](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L625-L637)
+[`crates/vts-kernel/src/mainloop.rs`, lines 717 to 739](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L717-L739)
 
 ```rust
-        let pressed = self
-            .input
-            .keys(modes, in_menu, &mut self.idle, &mut self.serial, &mut |b| {
-                self.typed.push(b.as_bytes());
-            });
         if in_menu {
             self.typed.give(|key| self.setup.typed(key));
-            if pressed.setup {
-                // It closes the menu as well.
-                self.setup.typed(b"\x1b");
-            }
+        // ...
         } else if self.session {
-            self.typed.give(|key| self.input.send_to_host(key));
+            if !self.input.is_session_open() {
+                self.view.drop_question();
+            }
+            self.typed
+                .give(|key| match self.view.typed(key, &mut self.screen) {
+                    Key::Host => {
+                        self.pending.forget_scroll();
+                        self.input.send_to_host(key);
+                    }
+                    Key::Taken => {}
+                    Key::Copied(text) => self.clipboard = text,
+                    Key::Paste(text) => {
+                        self.input
+                            .paste_copied(&text, self.screen.bracketed_paste());
+                    }
+                });
 ```
 
-`self.typed` is a small buffer between two steps, 256 bytes and 32 keys. If the menu is open, the keys go there. Otherwise they go to the session. (The demo has no session and shows them on the screen.) No key can go to both, as there is one place where the decision is made.
+`self.typed` is a small buffer between two steps, 256 bytes and 32 keys; [`Input::keys`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/input.rs#L431-L439) has filled it. If the menu is open, the keys go there. Otherwise, with a session, each key is first shown to the *view*, the part that lets you look back and copy. It answers whether the key is for the host, was used up, copied text, or agreed to a paste ([chapter 14b](14b-selecting-and-looking-back.md)). (The demo has no session and shows the keys on the screen.) No key can go to two places, as there is one place where the decision is made.
+
+After the keys the same phase handles the copy key, the paste key and the clipboard. The mouse's events go to the host as reports, or select and scroll on the terminal's side ([chapter 17b](17b-mouse.md)). A key that is held down repeats, and its repeats for the host are skipped while earlier bytes still wait to be sent.
 
 A key is not one byte. The arrow up is `ESC [ A`. If a buffer is nearly full and takes only two of the three bytes, the host sees nonsense. So `Typed` remembers where each key ends, and takes a key whole or not at all:
 
@@ -268,7 +282,7 @@ The names in `TimerId` are four: `Status`, `Log`, `DemoPart` and `Heartbeat`. `H
 
 ## The end of the frame: late, or time to spare
 
-[`crates/vts-kernel/src/mainloop.rs`, lines 1139 to 1148](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L1139-L1148)
+[`crates/vts-kernel/src/mainloop.rs`, lines 1283 to 1289](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L1283-L1289)
 
 ```rust
     fn sleep(&mut self, start: u64) {
@@ -276,16 +290,26 @@ The names in `TimerId` are four: `Status`, `Log`, `DemoPart` and `Heartbeat`. `H
             .frame
             .record((timer::now() - start) as u32, FRAME_US as u32);
         // Late: start the next frame now rather than catch up.
-        self.next_frame = (self.next_frame + FRAME_US).max(timer::now());
-        let wake = self
-            .timers
-            .next_deadline()
-            .map_or(self.next_frame, |t| t.min(self.next_frame));
+        let next = next_frame(start, timer::now(), FRAME_US);
+        let wake = self.timers.next_deadline().map_or(next, |t| t.min(next));
 ```
 
-The most important line has a single `max`. Normally `next_frame + FRAME_US` is in the future, and so the frames keep a steady rhythm of 16 ms, however long each one worked. If a frame was late, that moment has passed, and the next frame starts at once, from *now*.
+`start` is the time at which this frame began. When the next one is due is decided by a small function that needs no hardware, so its tests run on the development computer:
 
-Without `max`, a frame that lost one second would leave behind about 60 appointments in the past. The loop would run 60 frames without a pause to work them off. Between those frames there would be no time for the inner loop below, in which USB and network are served, and perhaps the next ones would be late, too. The terminal forgets lost frames.
+[`crates/vts-board/src/pace.rs`, lines 9 to 12](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/pace.rs#L9-L12)
+
+```rust
+pub const fn next_frame(began: u64, now: u64, period: u64) -> u64 {
+    let next = began + period;
+    if next > now { next } else { now }
+}
+```
+
+The next frame is due 16 ms after this one *began*, however long its work took. If the work took longer than that, the moment has passed, and the next frame starts at once, at *now*. Lost time is not caught up.
+
+`wake` is this time, or that of the next timer if that is earlier. A timer that is due thus starts a frame early, and the 16 ms are then counted from that early start. A worked example, with times in milliseconds: frames begin at 0 and 16. A timer is due at 21, so a frame begins at 21. The one after it is due at 37, then 53. If the frame at 53 works for 40 ms, the next begins at 93, and the one after that at 109.
+
+The obvious other design keeps a plan and moves it on by 16 ms each time (not in the project). In the example, the plan says 32 after the frame at 16. The timer starts a frame at 21, and the plan moves on to 48, as if the frame planned for 32 had been that one. So nothing would happen between 21 and 48, for 27 ms. And after a frame that lost a whole second, about 60 moments of the plan would lie in the past, to be worked off without a pause.
 
 Then comes the inner loop:
 
@@ -314,13 +338,12 @@ Then comes the inner loop:
 
 "Sleep" is not only sleep. Whenever a USB transfer ends, the processor wakes, serves USB and the network, and sleeps again. A packet therefore does not wait for the next frame. If a file is being saved, the loop does not sleep at all, but works on it in pieces of about 100 µs. (The clock is asked between two steps, so a long step can go beyond that.) The card gives no interrupt here, so there would be nothing to wake up for.
 
-A timer that is due also ends the sleep, and the next frame then begins early. The rhythm is not moved by that: `next_frame` still goes on by 16 ms. The frame after an early one can therefore be up to almost 32 ms away.
 
 The diagram shows the decisions between two frames.
 
 ```mermaid
 flowchart TD
-  a["Record the time<br/>of this frame"] --> b["wake = the next<br/>frame or timer,<br/>the earlier one"]
+  a["Record the work<br/>time of this frame"] --> b["wake = start + 16 ms<br/>(or now, if later),<br/>or the next timer<br/>if earlier"]
   b --> c{"Is it wake already?"}
   c -->|yes| z["Next frame"]
   c -->|no| d["Poll USB,<br/>then the network"]
@@ -347,6 +370,8 @@ A budget that nobody checks is a wish. Each phase therefore records how long it 
     }
 ```
 
+The frame as a whole is measured in two ways: the time its work took, and the time from its start to the start of the next frame, with 16 ms as the budget for both.
+
 `SLACK_US` is 1,000. A phase looks at the clock *between* two pieces of work, so it always ends a little after its budget. Only when it is more than 1 ms late does it count as an *overrun*. `saturating_add` stops at the highest number and does not begin again at zero.
 
 `take_window` hands out the numbers of the last second and starts afresh, but overruns are counted from the start of the board. A single overrun on Monday is still visible on Friday.
@@ -354,10 +379,10 @@ A budget that nobody checks is a wish. Each phase therefore records how long it 
 Every 5 seconds the loop writes one long line to the serial log. The beginning of it, from a run in QEMU, whose times are not those of the board:
 
 ```text
-main loop: render avg 377 max 565 us (3 runs, 0 overruns), full redraw 5146 us, 3 states/s, ...
+main loop: render avg 1665 max 1670 us (2 runs, 0 overruns), full redraw 4734 us, 2 states/s, ...
 ```
 
-Even that line needs care. The serial line is slow. The comment in the code says that a line takes about 40 ms, longer than two frames. So the text goes into a buffer of 1,024 bytes, and each frame passes on only as much as the hardware takes at once. A piece of text that does not fit is dropped as a whole and counted. A log must not disturb what it reports about.
+Even that line needs care. The serial line is slow. The whole line has more than 500 characters, which take about 50 ms at 115,200 baud, longer than three frames. So the text goes into a buffer of 1,024 bytes, and each frame passes on only as much as the hardware takes at once. A piece of text that does not fit is dropped as a whole and counted. A log must not disturb what it reports about.
 
 ## Queues and what they throw away
 
@@ -366,7 +391,8 @@ Everything between two parts of the program has a fixed size. For each queue som
 | Queue | Size | When it is full |
 | --- | --- | --- |
 | Key events from USB | [128](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L98) | keyboards are asked only while there is room; an event that finds none is dropped and counted |
-| Events handled in a frame | [16](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/input.rs#L39-L40) | the rest waits for the next frame |
+| Key events handled in a frame | [16](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/input.rs#L39-L40) | the rest waits for the next frame |
+| Mouse events from USB | [16](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L100-L102), and 16 handled in a frame | movement is added to the last event; only clicks need places |
 | `Typed`, bytes of one frame | 256 bytes, 32 keys | the key is dropped whole |
 | Text from the host | the buffers of SSH and TCP | the host has to wait; nothing is lost |
 | Keys on their way to the host | 1,024 bytes in the session | the key is dropped whole and counted |
@@ -399,7 +425,7 @@ Why half, and not only as many lines as necessary? Lines have different costs, a
 
 ## One struct owns it all
 
-All that lasts from one frame to the next is in one struct, [`MainLoop`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L472-L516). The diagram shows its parts, reduced to the important ones.
+All that lasts from one frame to the next is in one struct, [`MainLoop`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L484-L535). The diagram shows its parts, reduced to the important ones.
 
 ```mermaid
 flowchart LR
@@ -409,6 +435,7 @@ flowchart LR
   main --> input["input: USB, keyboard,<br/>network, SSH session"]
   main --> files["files: SD card, if any"]
   main --> setup["setup: menu"]
+  main --> view["view, clipboard:<br/>looking back<br/>and copying"]
   main --> drawing["drawing: is the<br/>picture finished?"]
   main --> timers["timers"]
   main --> stats["win and last:<br/>timings"]
@@ -492,7 +519,8 @@ An operating system interrupts programs, so a busy one cannot stop the others. I
 
 | Module | What it does |
 | --- | --- |
-| [`vts-kernel/src/input.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/input.rs) | Holds USB, keyboard, network and random numbers together, as they hang on the same bus. `serve_files` passes jobs for the card to and fro ([chapter 19](19-async-without-a-runtime.md)). |
+| [`vts-kernel/src/input.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/input.rs) | Holds USB, keyboard, mouse, network and random numbers together. `serve_files` passes jobs for the card to and fro ([chapter 19](19-async-without-a-runtime.md)). |
+| [`vts-board/src/pace.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/pace.rs) | When the next frame begins. |
 | [`vts-kernel/src/text.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/text.rs) | `Line`, a text buffer of fixed size for messages, and text for the boot screen. |
 | [`vts-kernel/src/led.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/led.rs) | The light that blinks while the loop runs. |
 | [`vts-kernel/src/once.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/once.rs) | Gives a static buffer to its only user, once ([chapter 5](05-rust-without-a-system.md)). |
@@ -507,7 +535,7 @@ An operating system interrupts programs, so a busy one cannot stop the others. I
 - One loop, frames of 16 ms, a fixed order, the keyboard first.
 - Heavy phases stop at a deadline. They look at the clock between pieces of work.
 - While a picture is unfinished, the parser rests. This keeps pictures whole and slows the host.
-- Missed frames and timers are forgotten, not caught up.
+- A frame is due 16 ms after the one before it began. Missed frames and timers are forgotten, not caught up.
 - Every queue has a size and a rule for the case that it is full.
 - One struct owns the state, and each phase borrows it for the length of one call.
 
