@@ -197,48 +197,57 @@ assertion `left == right` failed: the burst
 ...
 ```
 
-**9. A false answer from DNS.** Run `git restore .` first. The number in each question protects against strangers who guess an answer. In [`crates/vts-xarxa/src/dns.rs`, line 387](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/dns.rs#L383-L390), take the check of this number away:
+**9. A false answer from DNS.** Run `git restore .` first. An answer holds records, and each record says which name it is about. The terminal may use only the addresses of the name that it asked for. In [`crates/vts-xarxa/src/dns.rs`, line 441](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/dns.rs#L437-L442), let a record about any name count:
 
 ```diff
--                    if p.transaction_id() != pq.txid || pq.asked != Some(remote.addr) {
-+                    if pq.asked != Some(remote.addr) {
+                             Ok(false) => {
+                                 trace!("answer name mismatch: {:?}", r);
+-                                continue;
+                             }
 ```
 
 ```sh
 cargo test --locked -p vts-xarxa
 ```
 
-All tests pass. In v0.1.2, none of them would notice. So write the missing one: change [`a_dns_answer_must_fit_the_question`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/tests/spoofing.rs#L231-L255), so that the answer can carry a wrong number.
+All tests pass: none of them would notice. So write the missing one. Append to `crates/vts-xarxa/tests/spoofing.rs` a test in which the answer fits the question in everything, but its one record is about another name:
 
-```diff
--    let answer = |n: &mut Host, question: &[u8]| {
-+    let answer = |n: &mut Host, question: &[u8], wrong: u8| {
-         // "No such name".
-         let mut b = query[..2].to_vec();
-+        b[1] ^= wrong;
-...
--    assert_eq!(answer(&mut n, &[]), Err(GetQueryResultError::Pending));
--    assert_eq!(answer(&mut n, &other), Err(GetQueryResultError::Pending));
--    assert_eq!(answer(&mut n, &query[12..]), Err(GetQueryResultError::Failed));
-+    assert_eq!(answer(&mut n, &[], 0), Err(GetQueryResultError::Pending));
-+    assert_eq!(answer(&mut n, &other, 0), Err(GetQueryResultError::Pending));
-+    assert_eq!(answer(&mut n, &query[12..], 1), Err(GetQueryResultError::Pending));
-+    assert_eq!(answer(&mut n, &query[12..], 0), Err(GetQueryResultError::Failed));
+```rust
+// not in the project
+#[test]
+fn an_address_of_another_name_is_not_taken() {
+    let mut n = host(false);
+    know_peer(&mut n, 1);
+    let q = n.d.start_query(&mut n.s, "host.example", DnsType::A).unwrap();
+    n.poll(2);
+    let (port, query) = udp_out(&take(&mut n), 53).pop().unwrap();
+    // The number and the question as they were asked, and one record.
+    let mut b = query[..2].to_vec();
+    b.extend([0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0]);
+    b.extend(&query[12..]);
+    // The record is about "x.example": type A, class IN, 60 s, an address.
+    b.extend(b"\x01x\x07example\0");
+    b.extend([0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 203, 0, 113, 5]);
+    let udp = udp(&H4, &US4, 53, port, &b);
+    give(&mut n, eth(MAC, PEER_MAC, 0x800, &ip4(H4, US4, 17, &udp)));
+    n.poll(3);
+    assert_eq!(n.d.get_query_result(q), Err(GetQueryResultError::Failed));
+}
 ```
 
 ```sh
-cargo test --locked -p vts-xarxa --test spoofing dns
+cargo test --locked -p vts-xarxa --test spoofing another
 ```
 
 ```text
 ...
 assertion `left == right` failed
-  left: Err(Failed)
- right: Err(Pending)
+  left: Ok([V4(203.0.113.5)])
+ right: Err(Failed)
 ...
 ```
 
-Put the check back with `git restore crates/vts-xarxa/src`, and the new test passes.
+Without the check, the terminal would take the address of another name for the one that it asked about, and connect to it. Put the check back with `git restore crates/vts-xarxa/src`, and the new test passes.
 
 ## What to notice
 

@@ -23,9 +23,9 @@ scripts/build-kernel.sh
 
 ```text
 ...
-stack: 16904 bytes: _RNvNtCs7iMjL7eyukE_10vts_kernel6engine5check
-stack: 25216 bytes: _RNvNtCs7iMjL7eyukE_10vts_kernel7fbbench3run
-stack: the largest frame is 25216 bytes, the guard 16384
+stack: 17040 bytes: _RNvNtCscmJRmrQJWfQ_10vts_kernel6engine5check
+stack: 25280 bytes: _RNvNtCscmJRmrQJWfQ_10vts_kernel7fbbench3run
+stack: the largest frame is 25280 bytes, the guard 16384
 ```
 
 The script ends with an error, and makes no new `kernel.img`. An old one is still there.
@@ -54,7 +54,7 @@ called `Result::unwrap()` on an `Err` value: Overlap(0, 1)
 ...
 ```
 
-**3. The wrong interrupt number.** The timer rings at interrupt 3. Tell the kernel that it is 2, in [`crates/vts-kernel/src/timer.rs`, line 27](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/timer.rs#L26-L27):
+**3. The wrong interrupt number.** The timer rings at interrupt 3. Tell the kernel that it is 2, in [`crates/vts-kernel/src/timer.rs`, line 32](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/timer.rs#L26-L32):
 
 ```diff
 -pub(crate) const IRQ: Irq = Irq::Gpu(3);
@@ -160,7 +160,7 @@ assertion `left == right` failed
 ## If it fails
 
 - **Step 1 builds without a message about the stack:** you used `cargo kernel`. The check is in the script.
-- **The names of functions in step 1 are different:** the part `Cs7iMjL7eyukE` is a hash, and may differ.
+- **The names of functions in step 1 are different:** the part `CscmJRmrQJWfQ` is a hash, and may differ.
 - **Step 3 shows `1 wake-up interrupt(s)`:** the old kernel ran. Build again.
 
 ## Clean up

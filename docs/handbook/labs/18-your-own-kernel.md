@@ -70,7 +70,7 @@ fault test index: expect a panic: index out of bounds
 ...
 *** panic while running a fault test
     index out of bounds: the len is 3 but the index is 3
-heap: 0 of 251658240 bytes in use, peak 3665495, 0 refused
+heap: 0 of 251658240 bytes in use, peak 3665511, 0 refused
 stopped.
 ```
 

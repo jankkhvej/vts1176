@@ -342,7 +342,7 @@ The diagram shows the decisions between two frames.
 
 ```mermaid
 flowchart TD
-  a["Record the work<br/>time of this frame"] --> b["wake = start + 16 ms<br/>(or now, if later),<br/>or the next timer<br/>if earlier"]
+  a["Record the<br/>work time of<br/>this frame"] --> b["wake =<br/>start + 16 ms,<br/>or now if later,<br/>or the next<br/>timer if earlier"]
   b --> c{"Is it wake already?"}
   c -->|yes| z["Next frame"]
   c -->|no| d["Poll USB,<br/>then the network"]

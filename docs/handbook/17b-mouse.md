@@ -529,4 +529,4 @@ A general HID driver reads the descriptors of all kinds of devices, with places 
 
 </details>
 
-Next: [the SD card and its files](18-sd-and-fat.md), chapter 18.
+Next: [the SD card and its files](18-sd-and-fat.md).
