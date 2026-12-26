@@ -145,7 +145,7 @@ flowchart TB
   f -->|"nothing about this host"| q["show the fingerprint, ask"]
   f -->|"card cannot be read"| m{"seen since the<br/>terminal was started?"}
   m -->|"the same key"| ok
-  m -->|"another key"| no
+  m -->|"other key"| no
   m -->|"no"| q
   q -->|"N"| e["end"]
   q -->|"Y"| r["read the file<br/>again, then<br/>save the key"]
