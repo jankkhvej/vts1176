@@ -51,6 +51,7 @@ pub(crate) fn kick() {
 
 /// Arm even if the watchdog is off (the hang test).
 pub(crate) fn arm() {
+    cpu::dmb();
     write(
         PM.plus(wdog::WDOG),
         wdog::wdog(TIMEOUT.load(Ordering::Relaxed)),
@@ -93,15 +94,21 @@ impl Registers {
 /// Read the three registers (reads only: safe whether or not the
 /// watchdog was started).
 pub(crate) fn registers() -> Registers {
-    Registers {
+    cpu::dmb();
+    let registers = Registers {
         rstc: read(PM.plus(wdog::RSTC)),
         rsts: read(PM.plus(wdog::RSTS)),
         wdog: read(PM.plus(wdog::WDOG)),
-    }
+    };
+    cpu::dmb();
+    registers
 }
 
 /// The reset status register, raw, for the boot log: what its bits mean
 /// after a watchdog reset is still to be learned on the board.
 pub(crate) fn reset_status() -> u32 {
-    read(PM.plus(wdog::RSTS))
+    cpu::dmb();
+    let status = read(PM.plus(wdog::RSTS));
+    cpu::dmb();
+    status
 }

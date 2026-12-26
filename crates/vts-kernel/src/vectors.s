@@ -51,6 +51,11 @@ fiq_entry:              fatal 7, 4
 // function may change (AAPCS: r0-r3, r12, lr; VFP d0-d7 and FPSCR), calls
 // irq_handler, restores, and returns to the interrupted instruction with
 // its CPSR (SPSR_irq). 6 + 16 + 2 words keep sp 8-byte aligned.
+//
+// It does not clear the exclusive monitor (clrex). So a variable that the
+// main code changes with ldrex and strex (fetch_add, swap) must not be
+// changed by a handler with a plain store: a strex that was interrupted
+// would not notice (ARM1176JZF-S TRM, 8.2). No variable is used like that.
 irq_entry:
     sub     lr, lr, #4
     push    {r0-r3, r12, lr}

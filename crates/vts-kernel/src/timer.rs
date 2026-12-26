@@ -53,6 +53,7 @@ const CHECK_US: u64 = 20_000;
 /// masked on the CPU that a match 1 ms ahead reaches the interrupt
 /// controller (bounded poll). On failure `delay_ms` busy-waits instead.
 pub(crate) fn init() -> Result<(), WakeupError> {
+    cpu::dmb();
     write(CS, MATCH_3);
     irq::enable(IRQ);
     let start = now();
@@ -68,6 +69,7 @@ pub(crate) fn init() -> Result<(), WakeupError> {
     }
     let matched = read(CS) & MATCH_3 != 0;
     write(CS, MATCH_3);
+    cpu::dmb();
     Err(if matched {
         WakeupError::NotRouted
     } else {
@@ -76,7 +78,17 @@ pub(crate) fn init() -> Result<(), WakeupError> {
 }
 
 /// Microseconds since boot, 64 bits (does not wrap).
+///
+/// The time is asked for in the middle of work with other devices, so the barriers between them
+/// and the timer are in here (BCM2835 ARM Peripherals, 1.3).
 pub(crate) fn now() -> u64 {
+    cpu::dmb();
+    let now = counter();
+    cpu::dmb();
+    now
+}
+
+fn counter() -> u64 {
     // The high word is read before and after the low word; if it changed,
     // the low word wrapped in between and the pair is read again. Two
     // carries within three reads are impossible (the low word wraps every
@@ -91,9 +103,12 @@ pub(crate) fn now() -> u64 {
 }
 
 /// Microseconds since some point; wraps every 71 minutes. For short
-/// measurements.
+/// measurements. With barriers, as [`now`].
 pub(crate) fn now_us() -> u32 {
-    read(CLO)
+    cpu::dmb();
+    let now = read(CLO);
+    cpu::dmb();
+    now
 }
 
 /// Called by the IRQ handler: acknowledge the match.
@@ -150,8 +165,9 @@ pub(crate) fn sleep_unless(deadline: u64, ready: impl FnOnce() -> bool) {
         // The interrupt will not be taken: acknowledge the match here so
         // it does not stay pending.
         write(CS, MATCH_3);
-        cpu::dmb();
-    } else {
+    }
+    cpu::dmb();
+    if !was_masked {
         cpu::enable_irq();
     }
 }
