@@ -231,7 +231,7 @@ The crate `vts-setup` has no screen, no card and no network. This diagram shows 
 flowchart LR
   keys["Bytes of a key"] --> menu["Menu"]
   outcome["Outcome<br/>of a job"] --> menu
-  menu --> text["Text with<br/>escape sequences"]
+  menu --> text["Text with<br/>escape<br/>sequences"]
   menu --> job["A job for<br/>the card"]
   menu --> settings["Settings<br/>to be used"]
   menu --> other["A new SSH key,<br/>a host key<br/>to forget,<br/>text to type<br/>into the session,<br/>a restart"]
@@ -326,9 +326,9 @@ And `Card`, which follows the SD card at the same time:
 ```mermaid
 stateDiagram-v2
   [*] --> Look
+  Look --> Fetch: save
   Look --> Idle: file read
   Idle --> Fetch: save
-  Look --> Fetch: save
   Fetch --> Idle: nothing changed
   Fetch --> Save: read again, changes put in
   Save --> Idle: saved, or an error

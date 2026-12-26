@@ -115,7 +115,7 @@ flowchart TD
   usb --> core
   setup --> core
   session --> core
-  files ---> core
+  files ----> core
 ```
 
 The arrows that are *missing* tell you more than those that are there:

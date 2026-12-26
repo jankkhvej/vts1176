@@ -41,7 +41,7 @@ This diagram shows the way of a request.
 
 ```mermaid
 flowchart TD
-    A["Request: 1,024 bytes"] --> B["Add header,<br/>round up:<br/>1,040 bytes"]
+    A["Request:<br/>1,024 bytes"] --> B["Add header,<br/>round up:<br/>1,040 bytes"]
     B --> C["Compute the<br/>first list where<br/>every block is<br/>large enough"]
     C --> D{"Bits: is a list<br/>from here on<br/>not empty?"}
     D -->|"no"| N["Refuse:<br/>null pointer"]

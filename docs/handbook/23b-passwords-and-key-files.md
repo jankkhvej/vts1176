@@ -88,7 +88,7 @@ flowchart TB
   end
   subgraph locked["Encrypted"]
     direction LR
-    d["the same random<br/>number, twice"] --> e["public key,<br/>secret key"]
+    d["the same<br/>random number,<br/>twice"] --> e["public key,<br/>secret key"]
     e --> f["comment, then<br/>1, 2, 3..."]
   end
   open --> locked --> g["tag"]

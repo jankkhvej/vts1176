@@ -43,7 +43,7 @@ A frame can only be sent if several questions have been answered. The diagram sh
 ```mermaid
 flowchart TD
   a["Who am I?<br/>(DHCP or IPv6<br/>autoconfiguration)"] --> b["Where is the<br/>name server?<br/>(comes with<br/>the address)"]
-  b --> c["Which IP address<br/>has the host?<br/>(DNS)"]
+  b --> c["Which IP<br/>address has<br/>the host?<br/>(DNS)"]
   c --> d["Which adapter<br/>is next on<br/>the way?<br/>(ARP or<br/>neighbour<br/>discovery)"]
   d --> e["TCP connection<br/>(chapter 20b)"]
 ```

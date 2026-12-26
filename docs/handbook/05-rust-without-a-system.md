@@ -39,9 +39,9 @@ The diagram shows where: in one small layer.
 
 ```mermaid
 flowchart TD
-    app["Main loop<br/>and drivers:<br/>mostly safe code"] --> uart["uart.rs,<br/>timer.rs:<br/>safe code, names<br/>the registers"]
-    uart --> mmio["mmio.rs:<br/>safe functions,<br/>two unsafe blocks"]
-    mmio --> dev["Device registers:<br/>0x2000_0000<br/>to 0x20ff_ffff"]
+    app["Main loop<br/>and drivers:<br/>mostly<br/>safe code"] --> uart["uart.rs,<br/>timer.rs:<br/>safe code,<br/>names the<br/>registers"]
+    uart --> mmio["mmio.rs:<br/>safe functions,<br/>two unsafe<br/>blocks"]
+    mmio --> dev["Registers of<br/>the devices:<br/>0x2000_0000<br/>to 0x20ff_ffff"]
     app --> logic["vts-board,<br/>vts-usb, vts-sd:<br/>no unsafe code<br/>possible"]
 ```
 

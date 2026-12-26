@@ -140,8 +140,8 @@ And this is what the session makes of it:
 ```mermaid
 flowchart TB
   k["host key,<br/>signature<br/>is right"] --> f{"What does the<br/>file say?"}
-  f -->|"this key"| ok["go on, no question"]
-  f -->|"another key,<br/>or revoked"| no["blocked, with the<br/>line number"]
+  f -->|"this key"| ok["go on,<br/>no question"]
+  f -->|"another key, or revoked"| no["blocked,<br/>with the<br/>line number"]
   f -->|"nothing about this host"| q["show the fingerprint, ask"]
   f -->|"card cannot be read"| m{"seen since the<br/>terminal was started?"}
   m -->|"the same key"| ok

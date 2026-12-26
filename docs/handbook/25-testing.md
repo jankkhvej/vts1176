@@ -22,7 +22,7 @@ The diagram has the cheapest level at the top. An error that is found further up
 
 ```mermaid
 flowchart TD
-  a["Compiler, lints:<br/>every build"] --> b["Tests of the<br/>crates on the<br/>Mac, with<br/>simulated devices"]
+  a["Compiler, lints:<br/>every build"] --> b["Tests of the<br/>crates on the<br/>Mac, with<br/>simulated<br/>devices"]
   b --> c["Random input<br/>and damage:<br/>thousands<br/>of cases"]
   c --> d["Miri:<br/>memory rules of<br/>the unsafe forks"]
   d --> e["The real kernel<br/>in QEMU, an<br/>emulated<br/>Raspberry Pi"]
