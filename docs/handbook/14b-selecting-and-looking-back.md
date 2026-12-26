@@ -106,12 +106,12 @@ The diagram shows the pile from above, as the renderer meets it.
 
 ```mermaid
 flowchart TB
-    renderer["Renderer"] -->|"cells, take_damage, cursor"| bar["Layered: LayoutBar, last row"]
-    bar --> pointer["Layered: Pointer, one cell"]
-    pointer --> which{"Is the setup menu open?"}
-    which -->|no| view["Layered: View, the notice"]
-    which -->|yes| menu["Screen of the menu"]
-    view --> engine["Alacritty: grid, offset, selection"]
+    renderer["Renderer"] -->|"cells, take_damage, cursor"| bar["Layered:<br/>LayoutBar,<br/>the last row"]
+    bar --> pointer["Layered:<br/>Pointer, one cell"]
+    pointer --> which{"Is the setup<br/>menu open?"}
+    which -->|no| view["Layered:<br/>View, the notice"]
+    which -->|yes| menu["Screen of<br/>the menu"]
+    view --> engine["Alacritty:<br/>grid, offset,<br/>selection"]
 ```
 
 The names of the layouts are topmost, so they are readable over the menu, too. They are the subject of [chapter 17](17-keyboard.md), the pointer that of [chapter 17b](17b-mouse.md). The third user is `View`, the main character of this chapter. Its layer is the notice, a line of up to 80 cells at the right end of the first row, and in copy mode also the place of the cursor. The older text itself is not a layer: it comes from the grid. If the cursor is in the first row in copy mode or during a question, the notice moves to the last row.

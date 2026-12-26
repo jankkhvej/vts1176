@@ -20,11 +20,11 @@ The way has five stations:
 
 ```mermaid
 flowchart TB
-  m["Report of the mouse<br/>a few bytes"] -->|"MouseReport::read"| e["Mouse event:<br/>buttons, steps,<br/>notches of the wheel"]
-  e -->|"queue, once in a frame"| p["Pointer:<br/>pixels, then a cell"]
+  m["Report of<br/>the mouse,<br/>a few bytes"] -->|"MouseReport::read"| e["Mouse event:<br/>buttons, steps,<br/>wheel"]
+  e -->|"queue, once in a frame"| p["Pointer:<br/>pixels,<br/>then a cell"]
   p -->|"cell and buttons"| r["Reporter:<br/>whose is it?"]
-  r -->|"the program's"| h["Bytes for the host"]
-  r -->|"the terminal's"| s["Selecting, pasting,<br/>looking back"]
+  r -->|"the program's"| h["Bytes for<br/>the host"]
+  r -->|"the terminal's"| s["Selecting,<br/>pasting,<br/>looking back"]
 ```
 
 The mouse event is the common language of the first half:
