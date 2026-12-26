@@ -528,6 +528,14 @@ Board test of release 0.1.2 (25 Dec 2026): the kernel of the release, without te
 - *With the script.* All 32 checks passed. Large writes ran at 843 KB/s, small ones at 617 KB/s, and 22 full pages in 256 colours were drawn per second. The answer to a cursor position request took 15.8 ms (median), a full redraw 18.6 ms. 120 pings each to the IPv4 and the IPv6 address, 8 a second together, were all answered. One slice of the parser took 14.7 ms, in the random output; the run before had one over its budget there, too. Which sequence it is was not looked for.
 - *From nothing.* The menu opened by itself in the automatic mode (1366x768), and the change to 1536x2048 worked. After a login with the password an SSH key with a passphrase was made in the menu, which typed the command for it into the session. The next logins used the key, also after a power-off, when only the passphrase was asked for; unlocking took 4 s. No USB errors, damaged frames or dropped log lines.
 
+Board test of release 0.2.0 (26 Dec 2026): the kernel of the release, without test code, with the same script as an update of the card. All 36 checks passed.
+
+- *Speed.* The answer to a cursor position request took 15.7 ms (median) and 18.4 ms at most. Large writes ran at 834 KB/s, small ones at 608 KB/s, and 28 full pages in 256 colours were drawn per second.
+- *Frames.* They started at most 16.0 ms apart in the middle one of 70 reports, 27 ms in the worst.
+- *tmux.* With a fast pane as wide as the screen, 12 to 13 states a second were shown and text was on the display after 107 ms at most.
+- *With hands.* The keyboard was unplugged and plugged in again, and settings were saved from the menu.
+- *Not tried on the board with this kernel:* a mouse, which worked with earlier kernels on the same day, and the image for a new card, which started from nothing in QEMU.
+
 ## MVP scope and later milestones
 
 The MVP is done when a cold boot lands in an SSH session on a host from `terminal.toml`, typed on a USB keyboard and shown on the iPad panel.
