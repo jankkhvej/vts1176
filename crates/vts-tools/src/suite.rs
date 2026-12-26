@@ -102,7 +102,7 @@ pub fn for_release() -> Vec<Case> {
 
 /// All tests, the longest first.
 pub fn all() -> Vec<Case> {
-    let cases: [(&str, &str, Run); 47] = [
+    let cases: [(&str, &str, Run); 48] = [
         (
             "whole-board-test",
             "whole board test (vts.run=all)",
@@ -238,6 +238,11 @@ pub fn all() -> Vec<Case> {
             boots::normal,
         ),
         ("one-page", "one page (vts.pages=1)", boots::one_page),
+        (
+            "frame-starts",
+            "frames that begin in time",
+            boots::frame_starts,
+        ),
         (
             "self-test",
             "self-test with nothing connected",
@@ -411,9 +416,9 @@ mod tests {
         let mut names: Vec<_> = all().iter().map(|case| case.name).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 59);
+        assert_eq!(names.len(), 60);
         assert!(NEED_TESTS.iter().all(|name| names.contains(name)));
-        assert_eq!(for_release().len(), 34);
+        assert_eq!(for_release().len(), 35);
     }
 
     #[test]

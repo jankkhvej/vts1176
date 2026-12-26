@@ -1,4 +1,5 @@
-//! The main loop (brief, Event loop and robustness): a frame every 16 ms,
+//! The main loop (brief, Event loop and robustness): a frame every 16 ms
+//! (`vts_board::pace`), or earlier when a timer is due,
 //! phases in a fixed order, each with a time budget measured on the 1 MHz
 //! system timer, the watchdog kicked once per frame, and `wfi` until the
 //! next frame or timer.
@@ -31,6 +32,7 @@ use alloc::string::String;
 use core::fmt::Write;
 use core::sync::atomic::Ordering;
 
+use vts_board::pace::next_frame;
 use vts_board::phases::PhaseStats;
 use vts_board::resetnote::{Phase, Reason};
 use vts_board::timerq::TimerQueue;
@@ -170,6 +172,8 @@ struct Window {
     files: PhaseStats,
     /// Loop work per frame, without the sleep.
     frame: PhaseStats,
+    /// From the start of one frame to that of the next.
+    gap: PhaseStats,
     bytes: usize,
     /// Screen states drawn to the end.
     complete: u32,
@@ -197,6 +201,7 @@ impl Window {
             network: self.network.take_window(),
             files: self.files.take_window(),
             frame: self.frame.take_window(),
+            gap: self.gap.take_window(),
             bytes: core::mem::take(&mut self.bytes),
             complete: core::mem::take(&mut self.complete),
             waits: core::mem::take(&mut self.waits),
@@ -520,7 +525,8 @@ struct MainLoop<'a> {
 
     timers: TimerQueue<TimerId, 4>,
     timer_overflows: u32,
-    next_frame: u64,
+    /// When the current frame began.
+    began: u64,
     serial: SerialLine,
     win: Window,
     last: Window,
@@ -607,7 +613,7 @@ impl<'a> MainLoop<'a> {
             ram_watch: from.ram_watch,
             timers,
             timer_overflows: 0,
-            next_frame: start,
+            began: start,
             serial: SerialLine::new(),
             win: Window::default(),
             last: Window::default(),
@@ -620,6 +626,10 @@ impl<'a> MainLoop<'a> {
     fn begin(&mut self) -> u64 {
         let start = timer::now();
         watchdog::kick();
+        self.win
+            .gap
+            .record((start - self.began) as u32, FRAME_US as u32);
+        self.began = start;
         if let Some(turn) = self.key_test.as_mut().and_then(|t| t.frame(start)) {
             self.demo.part = if turn.fast { Part::Scroll } else { Part::Lines };
         }
@@ -1275,11 +1285,8 @@ impl<'a> MainLoop<'a> {
             .frame
             .record((timer::now() - start) as u32, FRAME_US as u32);
         // Late: start the next frame now rather than catch up.
-        self.next_frame = (self.next_frame + FRAME_US).max(timer::now());
-        let wake = self
-            .timers
-            .next_deadline()
-            .map_or(self.next_frame, |t| t.min(self.next_frame));
+        let next = next_frame(start, timer::now(), FRAME_US);
+        let wake = self.timers.next_deadline().map_or(next, |t| t.min(next));
         while timer::now() < wake {
             note::set(Reason::Running(Phase::Usb));
             self.input.poll_usb();
@@ -1371,7 +1378,7 @@ impl<'a> MainLoop<'a> {
         let log_drops = self.serial.dropped;
         let _ = write!(
             self.serial,
-            "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames), updates held in {} frames, {} shown unfinished, {} cut; frame work avg {} max {} us ({} overruns); usb and keys avg {} max {} us ({} overruns), {} keyboard(s), {} mice, {} usb interrupts; network avg {} max {} us ({} overruns); text on the display after avg {} max {} us; heap {} KB, {} lines trimmed, {} flashes, {} timer overflows, {log_drops} log drops, {} answers dropped\r\n",
+            "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames), updates held in {} frames, {} shown unfinished, {} cut; frame work avg {} max {} us ({} overruns), starts at most {} us apart ({} late); usb and keys avg {} max {} us ({} overruns), {} keyboard(s), {} mice, {} usb interrupts; network avg {} max {} us ({} overruns); text on the display after avg {} max {} us; heap {} KB, {} lines trimmed, {} flashes, {} timer overflows, {log_drops} log drops, {} answers dropped\r\n",
             r.average_us(),
             r.max_us,
             r.runs,
@@ -1391,6 +1398,8 @@ impl<'a> MainLoop<'a> {
             f.average_us(),
             f.max_us,
             f.overruns,
+            w.gap.max_us,
+            w.gap.overruns,
             w.input.average_us(),
             w.input.max_us,
             w.input.overruns,

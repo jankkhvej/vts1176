@@ -81,6 +81,20 @@ pub(super) fn one_page(t: &mut Test<'_>) -> Result<()> {
     check(&text, &["main loop: one page, drawn in sight", IN_TIME])
 }
 
+/// A frame begins 16 ms after the one before, or earlier when a timer is due, but never later.
+/// The clock does not follow this computer's while the kernel sleeps, or waking up late here
+/// would count as well.
+pub(super) fn frame_starts(t: &mut Test<'_>) -> Result<()> {
+    let boot = Boot::new("vts.run=demo vts.mode=hello", "nothing")
+        .seconds(30)
+        .with(&["-icount", "shift=0,sleep=off"])
+        .wait(REPORT)
+        .on(REPORT, "quit");
+    let text = t.boot(&boot)?;
+    let in_time = &format!(r"{IN_TIME}.*, starts at most 160\d\d us apart \(0 late\);");
+    check(&text, &[in_time, in_time])
+}
+
 pub(super) fn display_test(t: &mut Test<'_>) -> Result<()> {
     let text = t.boot(&Boot::new("vts.run=display-test vts.mode=hello", "step 1:").seconds(30))?;
     check(&text, &["Last reset: power-on", "step 1:"])
