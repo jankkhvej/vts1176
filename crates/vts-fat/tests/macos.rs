@@ -237,25 +237,6 @@ fn checked_by_macos(megabytes: u64) {
     println!("{megabytes} MB, {writes} writes");
 
     // macOS reads the files.
-    let hdiutil = |args: &[&str]| {
-        let done = Command::new("hdiutil").args(args).output().unwrap();
-        assert!(done.status.success(), "{done:?}");
-        String::from_utf8(done.stdout).unwrap()
-    };
-    let text = hdiutil(&[
-        "attach",
-        "-readonly",
-        "-nobrowse",
-        "-imagekey",
-        "diskimage-class=CRawDiskImage",
-        image.to_str().unwrap(),
-    ]);
-    // Lines of device, kind and the place where it is mounted.
-    let disk = text.split_whitespace().next().unwrap().to_string();
-    let mounted = text
-        .lines()
-        .find_map(|l| Some(Path::new(&l[l.find("/Volumes/")?..])))
-        .expect("not mounted");
     let mut want = std::collections::BTreeMap::new();
     want.insert("kernel.img".to_string(), Some(content(300_000)));
     for (path, bytes) in steps {
@@ -266,11 +247,8 @@ fn checked_by_macos(megabytes: u64) {
         }
         want.insert(path, bytes);
     }
-    let got: Vec<_> = want
-        .keys()
-        .map(|path| fs::read(mounted.join(path)).ok())
-        .collect();
-    hdiutil(&["detach", &disk]);
+    let names: Vec<&str> = want.keys().map(String::as_str).collect();
+    let got = vts_tools::card::read(&image, &names).unwrap();
     for ((path, want), got) in want.iter().zip(got) {
         assert!(got == *want, "{path}");
     }
