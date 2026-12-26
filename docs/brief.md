@@ -412,6 +412,7 @@ The project is published under MIT OR Apache-2.0 (the Rust norm, decided 18 Dec 
 
 Decided 24 Dec 2026 (`make release`): a release is an image of an SD card and `kernel.img` alone, to update a card and keep its settings and keys.
 
+- `CHANGELOG.md` lists what changed in each version, in the format of [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow Semantic Versioning (decided 26 Dec 2026). The texts of the releases on GitHub are made from it. The rules are in `CLAUDE.md`.
 - No installer: it would have to write raw disks as root. Raspberry Pi Imager and `dd` do that.
 - The image has a partition table and one FAT32 partition with the firmware, `kernel.img`, `config.txt`, the example of `terminal.toml` and the licence texts. No `terminal.toml`, so the setup menu opens at the first start, and no keys or seed file.
 - The tool (`vts_tools::release`) writes FAT32 itself, with fixed times and serial numbers, so the same input gives the same image. The tools of macOS put the time into it. `SHA256SUMS` has the sum of the unpacked image too, because the packed one depends on the version of `xz`.
