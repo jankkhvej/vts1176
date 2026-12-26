@@ -102,7 +102,7 @@ pub fn for_release() -> Vec<Case> {
 
 /// All tests, the longest first.
 pub fn all() -> Vec<Case> {
-    let cases: [(&str, &str, Run); 45] = [
+    let cases: [(&str, &str, Run); 46] = [
         (
             "whole-board-test",
             "whole board test (vts.run=all)",
@@ -203,6 +203,7 @@ pub fn all() -> Vec<Case> {
             "scrolled text copied with the keyboard",
             ssh::copy_mode,
         ),
+        ("held-key", "a held key repeats at the host", ssh::held_key),
         (
             "usb-network",
             "USB network adapter and keyboard",
@@ -405,9 +406,9 @@ mod tests {
         let mut names: Vec<_> = all().iter().map(|case| case.name).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 57);
+        assert_eq!(names.len(), 58);
         assert!(NEED_TESTS.iter().all(|name| names.contains(name)));
-        assert_eq!(for_release().len(), 32);
+        assert_eq!(for_release().len(), 33);
     }
 
     #[test]

@@ -438,6 +438,12 @@ impl Session {
         }
     }
 
+    /// Whether a repeat of a held key may go to [`typed`](Self::typed). Not while bytes wait
+    /// there: repeats would fill the room for fresh keys, and run on the host before a Ctrl+C.
+    pub fn takes_repeats(&self) -> bool {
+        self.typed.is_empty()
+    }
+
     /// Bytes from the keyboard, or the terminal's answers to the host: one key
     /// or one answer at a time, which is taken whole or not at all.
     pub fn typed(&mut self, bytes: &[u8]) {

@@ -1224,6 +1224,25 @@ fn answers_leave_room_for_keys() {
     assert!(user.session.room_for_answers() >= taken);
 }
 
+/// A key is held for minutes while the host takes nothing. Its repeats do not pile up, so the
+/// Ctrl+C after it has room and comes right after the first press.
+#[test]
+fn a_held_key_while_the_host_takes_nothing() {
+    let mut user = at_the_shell();
+    assert!(user.session.takes_repeats());
+    user.session.typed(b"a");
+    for _ in 0..30 * 300 {
+        if user.session.takes_repeats() {
+            user.session.typed(b"a");
+        }
+    }
+    user.session.typed(b"\x03");
+    assert_eq!(user.session.dropped(), 0);
+    user.run();
+    assert_eq!(user.server.typed, b"a\x03");
+    assert!(user.session.takes_repeats());
+}
+
 /// Every row of it is marked, also where a long line goes on, and the question that is
 /// open comes again.
 #[test]
