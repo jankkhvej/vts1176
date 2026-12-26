@@ -635,6 +635,33 @@ fn colours_that_the_host_has_set_are_told() {
     }
 }
 
+/// As in xterm, both resets bring back the 256 colours, but not the default ones.
+#[test]
+fn a_reset_brings_back_the_palette() {
+    let grey = vts_core::Rgb {
+        r: 0x44,
+        g: 0x44,
+        b: 0x44,
+    };
+    for reset in ["\x1bc", "\x1b[!p"] {
+        let mut s = Alacritty::new(4, 1, (8, 16));
+        for index in ["1", "200", "255"] {
+            let text = format!("\x1b[H\x1b[38;5;{index}mx");
+            s.feed(text.as_bytes());
+            let before = s.cell(0, 0).fg;
+            s.feed(format!("\x1b]4;{index};#444444\x07\x1b]11;#444444\x07").as_bytes());
+            assert_eq!(s.cell(0, 0).fg, grey, "{index}");
+            // The soft reset leaves the text, so the renderer has to draw it again.
+            damage(&mut s);
+            s.feed(reset.as_bytes());
+            assert!(damage(&mut s).contains(&Damage::All), "{reset:?}");
+            s.feed(text.as_bytes());
+            assert_eq!(s.cell(0, 0).fg, before, "{index} {reset:?}");
+            assert_eq!(s.background(), grey, "{reset:?}");
+        }
+    }
+}
+
 /// Synchronized updates (mode 2026): nothing waits for the end but the picture.
 #[test]
 fn a_synchronized_update_is_open_until_its_end() {
