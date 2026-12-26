@@ -425,3 +425,66 @@ mod script_tests {
         assert_eq!(rows[3], text);
     }
 }
+
+#[cfg(test)]
+mod pictures {
+    use super::*;
+    use vts_core::mouseselect::{Pending, Place, Unit};
+
+    /// How many of 60 pictures are complete, while the mouse goes up and down a full screen with
+    /// each frame, and a frame has time for 5 of 12 rows.
+    fn complete(waits: bool) -> usize {
+        const SIZE: (u16, u16) = (40, 12);
+        let fonts = Fonts {
+            normal: crate::pack(crate::FONT_8X16.0, false).unwrap(),
+            bold: None,
+        };
+        let (w, h) = crate::framebuffer_size(&fonts.normal, SIZE.0, SIZE.1, Rotation::R0);
+        let mut canvas = Canvas::new(w, h);
+        let mut shadow = vec![Cell::default(); usize::from(SIZE.0) * usize::from(SIZE.1)];
+        let mut glyphs = vec![Glyph::EMPTY; GLYPH_SLOTS];
+        let mut renderer = Renderer::new(
+            fonts,
+            Rotation::R0,
+            (w as u32, h as u32),
+            SIZE.0,
+            SIZE.1,
+            &mut shadow,
+            &mut glyphs,
+        )
+        .unwrap();
+        let mut screen = Alacritty::new(SIZE.0, SIZE.1, (8, 16));
+        screen.feed("text ".repeat(95).as_bytes());
+        renderer.render(&mut screen, &mut canvas, 0);
+        let place = |row| Place {
+            at: (0, row),
+            right: false,
+        };
+        screen.select(Unit::Cells, place(0));
+        let (mut pending, mut done, mut count) = (Pending::default(), true, 0);
+        for frame in 0..60 {
+            let to = place(if frame % 2 == 0 { 11 } else { 0 });
+            if let Some(to) = pending.to(to, waits && !done) {
+                screen.select_to(to);
+            }
+            if done && let Some(to) = pending.take() {
+                screen.select_to(to);
+            }
+            let mut rows = 0;
+            done = renderer
+                .render_until(&mut screen, &mut canvas, 0, &mut || {
+                    rows += 1;
+                    rows < 5
+                })
+                .done;
+            count += usize::from(done);
+        }
+        count
+    }
+
+    #[test]
+    fn a_selection_that_changes_all_the_time() {
+        assert!(complete(true) >= 20, "{}", complete(true));
+        assert_eq!(complete(false), 0, "why it has to wait");
+    }
+}
