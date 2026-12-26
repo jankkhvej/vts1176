@@ -26,8 +26,8 @@ use crate::mailbox::MemorySplit;
 use crate::mmio::{PERIPHERAL_BASE, PERIPHERAL_SIZE};
 use crate::once::TakeOnce;
 
-/// Coarse tables available. The kernel's own megabyte needs one; the rest
-/// are spare for odd firmware memory splits.
+/// Coarse tables available: one for each megabyte in which kinds of memory meet. The kernel
+/// needs three (the boot log has the number), and one is spare for odd firmware memory splits.
 const L2_TABLES: usize = 4;
 
 static TABLES: TakeOnce<(L1Table, [L2Table; L2_TABLES])> =

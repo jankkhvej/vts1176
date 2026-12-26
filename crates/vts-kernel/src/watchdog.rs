@@ -104,8 +104,8 @@ pub(crate) fn registers() -> Registers {
     registers
 }
 
-/// The reset status register, raw, for the boot log: what its bits mean
-/// after a watchdog reset is still to be learned on the board.
+/// The reset status register, raw, for the boot log and for `wdog::is_power_on`, which knows
+/// what the board has shown about its bits.
 pub(crate) fn reset_status() -> u32 {
     cpu::dmb();
     let status = read(PM.plus(wdog::RSTS));

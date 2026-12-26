@@ -248,8 +248,9 @@ fn secret_part(bytes: &[u8], public: &[u8; 32]) -> Result<Arc<SigningKey>, Probl
     #[expect(clippy::expect_used, reason = "the size is fixed")]
     let (seed, public_in_secret) = secret.split_first_chunk().expect("64 bytes");
     let key = Arc::new(SigningKey::from_seed(seed));
-    // A signature with a public key that does not belong to the secret one
-    // would give the secret away.
+    // Two signatures of the same text, one with the right public key and one with another,
+    // would give the secret away: both have the same secret number in them, so it can be
+    // computed. So a wrong public key never signs.
     if public_again != public || !equal(public_in_secret, public) || !equal(key.public(), public) {
         return Err(Problem::NotAKey);
     }

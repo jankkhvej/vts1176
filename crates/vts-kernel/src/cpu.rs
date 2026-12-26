@@ -68,10 +68,10 @@ fn lines(start: usize, len: usize) -> impl Iterator<Item = usize> {
 pub(crate) const BURST: usize = 32;
 
 /// Copy `len` bytes from `src` to `dst` with load and store multiples of
-/// 8 words. The write buffer keeps a store multiple as one entry and
-/// writes it out as one burst (ARM1176JZF-S TRM, 7.6), where single
-/// stores go out one at a time; this matters for memory the data cache
-/// does not hold, such as the framebuffer.
+/// 8 words. For memory the data cache does not hold, such as the
+/// framebuffer, a store multiple of 8 words to a 32-byte boundary leaves
+/// the processor as one burst, and as two elsewhere; a single store is a
+/// transfer of its own (ARM1176JZF-S TRM, 8.5.24 and 8.5.31).
 ///
 /// # Safety
 ///

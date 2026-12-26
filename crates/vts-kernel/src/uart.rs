@@ -33,8 +33,8 @@ const BAUD: u32 = 115_200;
 /// Divisor = clock / (16 * baud), as a 16.6 fixed-point number, rounded.
 const DIVISOR_X64: u32 = (UART_CLOCK_HZ * 4 + BAUD / 2) / BAUD;
 
-/// Upper bound on polls of a status flag before giving up. Early boot
-/// logging only: later the console moves to an interrupt-fed ring buffer.
+/// Upper bound on polls of a status flag before giving up. For the boot and for the report of a
+/// crash; the main loop does not wait (`write_ready`).
 const SPIN_LIMIT: u32 = 100_000;
 
 /// Poll `FR` until `mask` bits are clear. Returns false after SPIN_LIMIT

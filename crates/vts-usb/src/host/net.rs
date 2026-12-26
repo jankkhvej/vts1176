@@ -26,7 +26,6 @@ pub const MAX_FRAME: usize = 1514;
 /// Room for the longest frame and the LAN9512's 8 bytes in front of it.
 const TX_BUFFER: usize = 1536;
 const _: () = assert!(TX_BUFFER >= 8 + MAX_FRAME);
-const _: () = assert!(TX_BUFFER >= MAX_FRAME + 8);
 /// An ECM transfer is one frame; whole packets at any speed.
 const ECM_READ: usize = 2048;
 
