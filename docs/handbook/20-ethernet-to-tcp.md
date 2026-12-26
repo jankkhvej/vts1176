@@ -42,10 +42,10 @@ A frame can only be sent if several questions have been answered. The diagram sh
 
 ```mermaid
 flowchart TD
-  a["Who am I?<br/>DHCP or IPv6 autoconfiguration"] --> b["Where is the name server?<br/>comes with the address"]
-  b --> c["Which IP address has the host?<br/>DNS"]
-  c --> d["Which adapter is next on the way?<br/>ARP or neighbour discovery"]
-  d --> e["TCP connection<br/>chapter 20b"]
+  a["Who am I?<br/>(DHCP or IPv6<br/>autoconfiguration)"] --> b["Where is the<br/>name server?<br/>(comes with<br/>the address)"]
+  b --> c["Which IP<br/>address has<br/>the host?<br/>(DNS)"]
+  c --> d["Which adapter<br/>is next on<br/>the way?<br/>(ARP or<br/>neighbour<br/>discovery)"]
+  d --> e["TCP connection<br/>(chapter 20b)"]
 ```
 
 The *network stack* is the code that does all this. On a laptop it is a part of the operating system. Here it is the crate `vts-xarxa`, a cut-down copy of the library [xarxa](https://github.com/embassy-rs/xarxa).

@@ -161,9 +161,9 @@ The second reason is larger. Text that is not parsed stays where it is, and that
 ```mermaid
 flowchart TB
   draw["Picture is<br/>not finished"] --> parse["Parser takes<br/>no text"]
-  parse --> ssh["Buffer of the SSH<br/>session stays full"]
+  parse --> ssh["Buffer of the<br/>SSH session<br/>stays full"]
   ssh --> win["No more bytes<br/>are allowed"]
-  win --> host["The host's program<br/>has to wait"]
+  win --> host["The host's<br/>program has<br/>to wait"]
 ```
 
 This is *back-pressure*: a slow receiver slows the sender, and nothing in between has to grow. SSH and TCP both have a mechanism for it, a *window* that says how many bytes the other side may still send ([chapter 20b](20b-tcp.md#the-window-how-a-slow-reader-slows-a-fast-writer), [chapter 22b](22b-ssh-login-and-shell.md#who-may-send-how-much)). No text is lost, and no queue needs unlimited memory.
@@ -320,13 +320,13 @@ The diagram shows the decisions between two frames.
 
 ```mermaid
 flowchart TD
-  a["Record the time of this frame"] --> b["wake = next frame or<br/>next timer, the earlier one"]
+  a["Record the time<br/>of this frame"] --> b["wake = the next<br/>frame or timer,<br/>the earlier one"]
   b --> c{"Is it wake already?"}
   c -->|yes| z["Next frame"]
   c -->|no| d["Poll USB,<br/>then the network"]
   d --> e{"Is a file job running?"}
-  e -->|yes| f["Card, about 100 µs"] --> c
-  e -->|no| g["Sleep until wake, a USB event<br/>or a time that USB or<br/>the network has set"] --> c
+  e -->|yes| f["Card,<br/>about 100 µs"] --> c
+  e -->|no| g["Sleep until<br/>wake, until a<br/>USB event, or<br/>until a time set<br/>by USB or<br/>the network"] --> c
 ```
 
 ## Is the promise kept?

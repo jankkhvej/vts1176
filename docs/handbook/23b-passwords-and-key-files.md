@@ -82,15 +82,16 @@ The file `id_ed25519` has the format of OpenSSH. So you can also use it with `ss
 ```mermaid
 flowchart TB
   subgraph open["Readable by everyone"]
-    a["name of the format"] --> b["cipher, method, salt, rounds"]
+    direction LR
+    a["name of<br/>the format"] --> b["cipher, method,<br/>salt, rounds"]
     b --> c["public key"]
   end
   subgraph locked["Encrypted"]
-    d["the same random number, twice"] --> e["public key, secret key"]
-    e --> f["comment, then 1, 2, 3..."]
+    direction LR
+    d["the same<br/>random number,<br/>twice"] --> e["public key,<br/>secret key"]
+    e --> f["comment, then<br/>1, 2, 3..."]
   end
-  c --> d
-  f --> g["tag"]
+  open --> locked --> g["tag"]
 ```
 
 If the passphrase is wrong, a wrong key comes out, and the tag does not fit. That is how the terminal knows it. The random number that stands there twice serves the same purpose for ciphers without a tag.

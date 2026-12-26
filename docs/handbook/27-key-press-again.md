@@ -97,7 +97,7 @@ You see the letter.
 
 ## The same story as a timeline
 
-The next diagram shows one possible course, with a host that answers within a few milliseconds. Each box is a frame of 16 ms.
+The next diagram shows one possible course, with a host that answers within a few milliseconds. A frame lasts 16 ms. Most boxes on the line of the main loop name the frame and its phase.
 
 ```mermaid
 sequenceDiagram

@@ -22,11 +22,11 @@ The diagram has the cheapest level at the top. An error that is found further up
 
 ```mermaid
 flowchart TD
-  a["Compiler and lints<br/>every build"] --> b["Tests of the crates on the Mac<br/>with simulated devices"]
-  b --> c["Random input and damage<br/>thousands of cases"]
-  c --> d["Miri<br/>memory rules of the unsafe forks"]
-  d --> e["The real kernel in QEMU<br/>an emulated Raspberry Pi"]
-  e --> f["The board<br/>real chips, real time"]
+  a["Compiler, lints:<br/>every build"] --> b["Tests of the<br/>crates on the<br/>Mac, with<br/>simulated<br/>devices"]
+  b --> c["Random input<br/>and damage:<br/>thousands<br/>of cases"]
+  c --> d["Miri:<br/>memory rules of<br/>the unsafe forks"]
+  d --> e["The real kernel<br/>in QEMU, an<br/>emulated<br/>Raspberry Pi"]
+  e --> f["The board:<br/>real chips,<br/>real time"]
 ```
 
 This table is the heart of the chapter. Read above all the last column.

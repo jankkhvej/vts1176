@@ -281,12 +281,12 @@ flowchart LR
     a1["place A:<br/>5f 3c 91"]
   end
   subgraph after["After the move"]
-    a2["place A: still 5f 3c 91,<br/>nobody may use it"]
-    b2["place B: 5f 3c 91,<br/>the owner"]
+    a2["place A: still<br/>5f 3c 91,<br/>nobody may<br/>use it"]
+    b2["place B:<br/>5f 3c 91,<br/>the owner"]
   end
   subgraph done["After drop"]
-    a3["place A: still 5f 3c 91"]
-    b3["place B: 00 00 00"]
+    a3["place A: still<br/>5f 3c 91"]
+    b3["place B:<br/>00 00 00"]
   end
   before --> after --> done
 ```
