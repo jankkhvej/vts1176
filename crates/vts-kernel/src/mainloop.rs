@@ -40,7 +40,7 @@ use vts_core::idle::Idle;
 use vts_core::keyboard::KeyModes;
 use vts_core::layer::Layer;
 use vts_core::mousereport::MouseModes;
-use vts_core::mouseselect::Action;
+use vts_core::mouseselect::{Action, Pending};
 use vts_core::render::{self, Fonts, GLYPH_SLOTS, Glyph, Renderer, Rotation};
 use vts_core::screen::Screen;
 use vts_core::selftest::SelfTest;
@@ -491,6 +491,8 @@ struct MainLoop<'a> {
     clipboard: String,
     /// Looking back, and copy mode.
     view: View,
+    /// What the mouse has done since the picture was begun.
+    pending: Pending,
     files: Option<Files>,
     setup: Box<Setup>,
     two_pages: bool,
@@ -572,6 +574,7 @@ impl<'a> MainLoop<'a> {
             typed: Typed::new(),
             clipboard: String::new(),
             view: View::default(),
+            pending: Pending::default(),
             files: from.files,
             setup: from.setup,
             two_pages: from.two_pages,
@@ -636,8 +639,15 @@ impl<'a> MainLoop<'a> {
         } else {
             self.screen.key_modes()
         };
-        // Repeats for the host wait for nothing: they are skipped while it takes no data.
-        let repeats = in_menu || self.view.is_copying() || self.input.takes_repeats();
+        // Repeats wait for nothing. Those for the host are skipped while it takes no data, those
+        // that move the view until the picture is complete.
+        let repeats = if in_menu {
+            true
+        } else if self.view.is_open() {
+            self.drawing.done
+        } else {
+            self.input.takes_repeats()
+        };
         let pressed = self.input.keys(
             modes,
             in_menu,
@@ -667,16 +677,29 @@ impl<'a> MainLoop<'a> {
             &mut self.idle,
             &mut self.serial,
             &mut |action| match action {
-                Action::Start(unit, place) => self.screen.select(unit, place),
-                Action::To(place) => self.screen.select_to(place),
+                Action::Start(unit, place) => {
+                    self.pending.take();
+                    self.screen.select(unit, place);
+                }
+                Action::To(place) => {
+                    if let Some(place) = self.pending.to(place, !self.drawing.done) {
+                        self.screen.select_to(place);
+                    }
+                }
                 Action::Copy => {
+                    if let Some(place) = self.pending.take() {
+                        self.screen.select_to(place);
+                    }
                     if let Some(text) = self.screen.selected_text() {
                         self.clipboard = text;
                     }
                 }
                 Action::Paste => paste = true,
                 Action::Scroll(notches) if self.session => {
-                    self.view.wheel(notches, &mut self.screen);
+                    let notches = self.pending.scroll(notches, !self.drawing.done);
+                    if notches != 0 {
+                        self.view.wheel(notches, &mut self.screen);
+                    }
                 }
                 Action::Scroll(_) => {}
             },
@@ -693,7 +716,10 @@ impl<'a> MainLoop<'a> {
             }
             self.typed
                 .give(|key| match self.view.typed(key, &mut self.screen) {
-                    Key::Host => self.input.send_to_host(key),
+                    Key::Host => {
+                        self.pending.forget_scroll();
+                        self.input.send_to_host(key);
+                    }
                     Key::Taken => {}
                     Key::Copied(text) => self.clipboard = text,
                     Key::Paste(text) => {
@@ -703,6 +729,9 @@ impl<'a> MainLoop<'a> {
                 });
             if pressed.copy {
                 self.view.copy(&mut self.screen);
+            }
+            if paste {
+                self.pending.forget_scroll();
             }
             // In copy mode nothing goes to the host.
             if paste
@@ -784,6 +813,13 @@ impl<'a> MainLoop<'a> {
         note::set(Reason::Running(Phase::Render));
         // While a state is unfinished the parser waits, so its time goes to the renderer.
         let budget = if self.drawing.done {
+            if let Some(place) = self.pending.take() {
+                self.screen.select_to(place);
+            }
+            let notches = self.pending.scroll(0, false);
+            if notches != 0 {
+                self.view.wheel(notches, &mut self.screen);
+            }
             self.drawing.next = start + RENDER_PERIOD_US;
             picture.renderer.set_flash(self.bell.is_on(start));
             RENDER_BUDGET_US

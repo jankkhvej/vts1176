@@ -98,6 +98,46 @@ impl Selector {
     }
 }
 
+/// What the mouse does while a picture is being drawn.
+///
+/// A large selection or a view that changed all the time would have the renderer draw the same
+/// rows again and again, and the picture would never be complete. So the last place of the
+/// selection and the notches of the wheel wait for the next one.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Pending {
+    to: Option<Place>,
+    notches: i16,
+}
+
+impl Pending {
+    /// The selection goes to this place. Returned if that can be now; `drawing`: a picture is not
+    /// complete yet.
+    pub fn to(&mut self, place: Place, drawing: bool) -> Option<Place> {
+        self.to = drawing.then_some(place);
+        (!drawing).then_some(place)
+    }
+
+    /// The place that has waited, if any: before the next picture, and before anything else is
+    /// done with the selection.
+    pub fn take(&mut self) -> Option<Place> {
+        self.to.take()
+    }
+
+    /// The wheel was turned. Returned: by how much to scroll now, with what has waited.
+    pub fn scroll(&mut self, notches: i16, drawing: bool) -> i16 {
+        self.notches = self.notches.saturating_add(notches);
+        if drawing {
+            return 0;
+        }
+        core::mem::take(&mut self.notches)
+    }
+
+    /// The view goes back to the end: what the wheel did before must not move it again.
+    pub fn forget_scroll(&mut self) {
+        self.notches = 0;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,5 +213,32 @@ mod tests {
         assert_eq!(act(&mut s, 0, at(3, false), 0), []);
         let start = Action::Start(Unit::Cells, at(1, false));
         assert_eq!(act(&mut s, LEFT, at(1, false), 0), [start]);
+    }
+
+    #[test]
+    fn the_last_place_waits_for_the_picture() {
+        let mut p = Pending::default();
+        assert_eq!(p.to(at(1, false), false), Some(at(1, false)));
+        assert_eq!(p.take(), None);
+        assert_eq!(p.to(at(2, false), true), None);
+        assert_eq!(p.to(at(3, false), true), None);
+        assert_eq!(p.take(), Some(at(3, false)));
+        assert_eq!(p.take(), None);
+        // A newer place that is used at once leaves no older one behind.
+        assert_eq!(p.to(at(4, false), true), None);
+        assert_eq!(p.to(at(5, false), false), Some(at(5, false)));
+        assert_eq!(p.take(), None);
+        // The wheel's notches add up.
+        assert_eq!(p.scroll(2, false), 2);
+        assert_eq!(p.scroll(2, true), 0);
+        assert_eq!(p.scroll(-1, true), 0);
+        assert_eq!(p.scroll(0, false), 1);
+        assert_eq!(p.scroll(0, false), 0);
+        // A key for the host has ended looking back. The selection's place still waits.
+        assert_eq!(p.to(at(6, false), true), None);
+        assert_eq!(p.scroll(3, true), 0);
+        p.forget_scroll();
+        assert_eq!(p.scroll(0, false), 0);
+        assert_eq!(p.take(), Some(at(6, false)));
     }
 }
