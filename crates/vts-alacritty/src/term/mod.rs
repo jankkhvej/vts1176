@@ -2,7 +2,8 @@
 // region margins; DECSCNM (reverse screen) is tracked as a mode; blinking text; scrollback can
 // be dropped to free memory; fixes from upstream master (keyboard mode stack, ED 1); CBT stops
 // when no tab stop is left; DECSTR; DECCOLM only after mode 40; modes 47, 1047 and 1048;
-// three mistakes in the damage. Changes are marked inline (the doc test's crate path too).
+// three mistakes in the damage; RIS and DECSTR reset the palette. Changes are marked inline (the
+// doc test's crate path too).
 //! Exports the `Term` type which is a high-level API for the Grid.
 
 use alloc::borrow::ToOwned;
@@ -1216,6 +1217,18 @@ impl<T> Dimensions for Term<T> {
     }
 }
 
+impl<T: EventListener> Term<T> {
+    /// The 256 indexed colors are the configured ones again. As in xterm, the host's default
+    /// colors (OSC 10, 11 and 12) stay.
+    ///
+    /// Added for VTS1176.
+    fn reset_palette(&mut self) {
+        for index in 0..256 {
+            self.reset_color(index);
+        }
+    }
+}
+
 impl<T: EventListener> Handler for Term<T> {
     /// A character to be displayed.
     #[inline(never)]
@@ -2039,6 +2052,7 @@ impl<T: EventListener> Handler for Term<T> {
         self.vi_mode_cursor = Default::default();
         self.keyboard_mode_stack = Default::default();
         self.inactive_keyboard_mode_stack = Default::default();
+        self.reset_palette();
 
         // Preserve vi mode across resets.
         self.mode &= TermMode::VI;
@@ -2062,6 +2076,7 @@ impl<T: EventListener> Handler for Term<T> {
             TermMode::INSERT | TermMode::ORIGIN | TermMode::APP_CURSOR | TermMode::APP_KEYPAD,
         );
         self.mode.insert(TermMode::SHOW_CURSOR | TermMode::LINE_WRAP);
+        self.reset_palette();
         self.scroll_region = Line(0)..Line(self.screen_lines() as i32);
         self.active_charset = Default::default();
         self.grid.cursor.charsets = Default::default();
