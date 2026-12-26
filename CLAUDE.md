@@ -88,10 +88,15 @@ errors, and held keys may slow only themselves.
 6. Every loop phase has a time budget measured with the 1 MHz system timer
    (order: keyboard, render, parser, network, SD card, USB housekeeping,
    timers + `wfi`; budgets in the brief).
-7. Interrupt storms switch the source to polling until its queue drains
-   (NAPI-style). DWC2 start-of-frame interrupts stay off.
-8. Fixed pools for packet and USB buffers, reserved at boot. The heap holds only
-   scrollback and glyphs, each with a hard cap.
+7. A source that can fire without end is switched to polling until its queue
+   drains (NAPI-style). None can so far, so there is no code for it; check this
+   for each new source. One interrupt serves at most 16 sources, and a source
+   without a handler is switched off and counted. DWC2 start-of-frame
+   interrupts stay off.
+8. Fixed pools for packet and USB buffers, reserved at boot. The heap holds what
+   is allocated once at boot, the terminal engine with its scrollback, and what
+   comes and goes: the SSH connection's buffers, text for the screen, the
+   clipboard and files. Everything in it that can grow has a hard cap.
 9. Autorepeat is generated locally, capped at 30/s, and collapses when the SSH
    send buffer is backed up. Never drop a fresh key press or release.
 10. Failing USB devices get reset with back-off (100 ms, 1 s, 10 s) and
