@@ -4,6 +4,9 @@
 //! and to the host. In copy mode the arrows move a cursor of its own through the screen and the
 //! scrollback, Space begins a selection, Enter copies it and Escape leaves.
 //!
+//! A text with line ends is pasted only after a question, unless the program on the host can tell
+//! what is pasted: a shell would run the lines, and what is with the host cannot be taken back.
+//!
 //! The host goes on meanwhile. What is looked at stays where it is as long as the scrollback has
 //! room for it.
 
@@ -21,6 +24,7 @@ use crate::Alacritty;
 const WHEEL_LINES: i32 = 3;
 /// The longest notice, in cells.
 const NOTICE: usize = 80;
+const LINE_ENDS: [char; 2] = ['\r', '\n'];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Mode {
@@ -42,6 +46,8 @@ pub enum Key {
     Taken,
     /// It has copied this text.
     Copied(String),
+    /// It was the yes to pasting this text.
+    Paste(String),
 }
 
 /// What the terminal shows of its screen and scrollback.
@@ -53,6 +59,9 @@ pub struct View {
     selecting: bool,
     /// The alternate screen was shown when the view was opened.
     alt: bool,
+    /// The text that the user is asked about, and how many lines it has. Kept here, because the
+    /// host can change the clipboard before the answer.
+    question: Option<(String, usize)>,
     notice: Notice,
 }
 
@@ -110,10 +119,26 @@ impl View {
         }
         self.mode = mode;
         self.selecting = false;
+        self.question = None;
     }
 
-    /// Back to the end of the host's text. A selection stays.
+    /// Before a text is pasted, which ends looking back. True: go on. False: the user is asked
+    /// first, because each line end would be an Enter for the program on the host.
+    pub fn may_paste(&mut self, text: &str, screen: &mut Alacritty) -> bool {
+        self.close(screen);
+        let ask = text.contains(LINE_ENDS) && !screen.bracketed_paste();
+        self.question = ask.then(|| (String::from(text), lines(text)));
+        !ask
+    }
+
+    /// The session is over, and the question with it.
+    pub fn drop_question(&mut self) {
+        self.question = None;
+    }
+
+    /// Back to the end of the host's text, without a question. A selection stays.
     pub fn close(&mut self, screen: &mut Alacritty) {
+        self.question = None;
         if self.is_open() {
             screen.release_view();
             (self.mode, self.selecting) = (Mode::Off, false);
@@ -150,6 +175,15 @@ impl View {
 
     /// A key, as the bytes for a host that has set no modes.
     pub fn typed(&mut self, key: &[u8], screen: &mut Alacritty) -> Key {
+        if let Some((text, _)) = self.question.take() {
+            // The key at the place of Y or N on the Ukrainian layout, too.
+            match core::str::from_utf8(key) {
+                Ok("y" | "Y" | "н" | "Н") => return Key::Paste(text),
+                Ok("n" | "N" | "т" | "Т" | "\x1b") => return Key::Taken,
+                // Whoever types on has not meant to paste. Nothing of that is lost.
+                _ => {}
+            }
+        }
         let page = i32::from(screen.size().1.saturating_sub(1).max(1));
         if self.mode != Mode::Copy {
             match key {
@@ -223,9 +257,14 @@ impl View {
         self.cursor.1 = u16::try_from(row).unwrap_or(0);
     }
 
-    /// Bring the notice up to date: how far back this is, and in copy mode what the keys do.
-    /// Before each picture.
-    pub fn update(&mut self, screen: &Alacritty, keys: &str) {
+    /// Bring the notice up to date: how far back this is, and in copy mode what the keys do
+    /// (`keys`), or the question before pasting (`ask`). Before each picture.
+    pub fn update(&mut self, screen: &Alacritty, keys: &str, ask: &str) {
+        if let Some((_, lines)) = &self.question {
+            let below = screen.cursor().is_some_and(|(_, row)| row == 0);
+            self.notice.set(&format!(" {ask} {lines} "), below);
+            return;
+        }
         let position = format!(" {}/{} ", screen.view_lines(), screen.scrollback_lines());
         let text = match self.mode {
             Mode::Off => String::new(),
@@ -244,6 +283,12 @@ impl View {
         let below = self.mode == Mode::Copy && self.cursor.1 == 0;
         self.notice.set(&text, below);
     }
+}
+
+/// How many lines a text has. As it is pasted, CR LF is one line end.
+fn lines(text: &str) -> usize {
+    let ends = text.matches(LINE_ENDS).count() - text.matches("\r\n").count();
+    ends + usize::from(!text.ends_with(LINE_ENDS))
 }
 
 impl Notice {
@@ -510,7 +555,7 @@ mod tests {
 
     /// The first and the last row's right end, the cursor, and the rows that are to be drawn.
     fn drawn(v: &mut View, s: &mut Alacritty) -> ([String; 2], Option<(u16, u16)>, Vec<u16>) {
-        v.update(s, "keys");
+        v.update(s, "keys", "paste?");
         s.take_damage(&mut |_| {});
         let mut rows = Vec::new();
         v.take_damage((50, 6), &mut |d| match d {
@@ -558,9 +603,107 @@ mod tests {
         // Only the position on a narrow screen.
         let mut s = Alacritty::new(8, 6, (8, 16));
         v.copy(&mut s);
-        v.update(&s, "keys and more");
+        v.update(&s, "keys and more", "");
         let over = v.over(&mut s);
         let text: String = (0..8).map(|col| over.cell(col, 5).ch).collect();
         assert_eq!(text, "    0/0 ");
+    }
+
+    #[test]
+    fn lines_of_a_text() {
+        for (text, n) in [
+            ("a", 1),
+            ("a\n", 1),
+            ("a\nb", 2),
+            ("a\r\nb\rc\n\n", 4),
+            ("\n", 1),
+        ] {
+            assert_eq!(lines(text), n, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn asks_before_lines_are_pasted() {
+        let (mut s, mut v) = (engine(20), View::default());
+        // One line does not run by itself.
+        assert!(v.may_paste("ls\tx", &mut s));
+        assert_eq!(v.typed(b"y", &mut s), Key::Host);
+        for text in ["ls\n", "a\rb"] {
+            for yes in ["y", "Y", "н", "Н"] {
+                assert!(!v.may_paste(text, &mut s));
+                assert_eq!(v.typed(yes.as_bytes(), &mut s), Key::Paste(text.into()));
+                assert_eq!(v.typed(yes.as_bytes(), &mut s), Key::Host, "asked once");
+            }
+        }
+        for no in ["n", "N", "т", "Т", "\x1b"] {
+            assert!(!v.may_paste("a\nb", &mut s));
+            assert_eq!(v.typed(no.as_bytes(), &mut s), Key::Taken);
+            assert_eq!(v.typed(b"y", &mut s), Key::Host);
+        }
+        // Other keys are for the host, Enter and Ctrl+C, too, and end the question.
+        for key in [&b"x"[..], b"\r", b"\x03", UP] {
+            assert!(!v.may_paste("a\nb", &mut s));
+            assert_eq!(v.typed(key, &mut s), Key::Host);
+            assert_eq!(v.typed(b"y", &mut s), Key::Host);
+        }
+        // Programs that know what is pasted decide themselves, however long it is.
+        s.feed(b"\x1b[?2004h");
+        assert!(v.may_paste(&"a\n".repeat(30_000), &mut s));
+        assert_eq!(v.typed(b"y", &mut s), Key::Host);
+    }
+
+    #[test]
+    fn what_ends_the_question() {
+        let (mut s, mut v) = (engine(20), View::default());
+        assert!(!v.may_paste("a\nb", &mut s));
+        v.drop_question();
+        assert_eq!(v.typed(b"y", &mut s), Key::Host);
+        assert!(!v.may_paste("a\nb", &mut s));
+        v.close(&mut s);
+        assert_eq!(v.typed(b"y", &mut s), Key::Host);
+        assert!(!v.may_paste("a\nb", &mut s));
+        v.wheel(1, &mut s);
+        assert_eq!(v.typed(b"y", &mut s), Key::Host);
+        assert!(!v.may_paste("a\nb", &mut s));
+        v.copy(&mut s);
+        take(&mut v, &mut s, &[b"y", b"\x1b"]);
+        // Another text takes the place of the first one, one without line ends, too.
+        assert!(!v.may_paste("a\nb", &mut s));
+        assert!(!v.may_paste("c\nd", &mut s));
+        assert_eq!(v.typed(b"y", &mut s), Key::Paste("c\nd".into()));
+        assert!(!v.may_paste("a\nb", &mut s));
+        assert!(v.may_paste("a", &mut s));
+        assert_eq!(v.typed(b"y", &mut s), Key::Host);
+        // Output of the host does not, and looking back ends before it.
+        take(&mut v, &mut s, &[BACK]);
+        assert!(!v.may_paste("a\nb", &mut s));
+        assert!(!v.is_open());
+        s.feed(b"21\r\n\x1b[?1049h");
+        v.follow(&mut s);
+        assert_eq!(v.typed(b"y", &mut s), Key::Paste("a\nb".into()));
+    }
+
+    #[test]
+    fn the_question_on_the_screen() {
+        let (mut s, mut v) = (engine(20), View::default());
+        assert!(!v.may_paste("a\nb\n", &mut s));
+        let asked = ["paste? 2".into(), String::new()];
+        assert_eq!(drawn(&mut v, &mut s), (asked, Some((0, 5)), [0].into()));
+        // Not over the host's cursor.
+        s.feed(b"\x1b[H");
+        let below = [String::new(), "paste? 2".into()];
+        assert_eq!(drawn(&mut v, &mut s), (below, Some((0, 0)), [0, 5].into()));
+        assert_eq!(v.typed(b"n", &mut s), Key::Taken);
+        let none = [String::new(), String::new()];
+        assert_eq!(drawn(&mut v, &mut s), (none, Some((0, 0)), [5].into()));
+    }
+
+    /// With the largest number of lines that OSC 52 can bring.
+    #[test]
+    fn the_question_fits_in_all_languages() {
+        for locale in vts_core::strings::Locale::ALL {
+            let text = format!(" {} 65536 ", locale.strings().ask_paste);
+            assert!(text.chars().count() <= NOTICE, "{text}");
+        }
     }
 }

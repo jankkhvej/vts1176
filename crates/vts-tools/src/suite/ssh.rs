@@ -448,6 +448,27 @@ mv "{out}.new" "{out}"
     must(sshd.result() == want, "the whole text back, then the key")
 }
 
+/// Two lines for a program without mode 2004: after N nothing is pasted, another key goes to the
+/// host in place of the lines, and after Y they are pasted.
+pub(super) fn paste_question(t: &mut Test<'_>) -> Result<()> {
+    let want = "xa\rbk";
+    let script = r#"#!/bin/sh
+stty raw -echo
+printf '\033]52;c;%s\007' "$(printf 'a\nb' | base64)"
+head -c {length} > "{out}.new"
+mv "{out}.new" "{out}"
+"#;
+    let sshd = Sshd::new(&script.replace("{length}", &want.len().to_string()))?;
+    let boot = accept(without_card(&sshd, &sshd.seed, CLOSED))
+        .wait("ssh: session open")
+        .wait(REPORT)
+        .on(REPORT, keys("shift-insert n shift-insert x"))
+        .on(REPORT, keys("shift-insert y k"));
+    let text = t.boot(&boot)?;
+    check(&text, &[r"ssh: session open\n", r"ssh: session closed\n"])?;
+    same("only what was meant", &sshd.result().as_str(), &want)
+}
+
 /// A program that wants to know of clicks, the wheel and movement with a button held.
 pub(super) fn mouse(t: &mut Test<'_>) -> Result<()> {
     let script = r#"#!/bin/sh
