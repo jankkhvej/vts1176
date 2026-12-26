@@ -168,7 +168,7 @@ cargo test --locked -p vts-sd my_bad -- --nocapture
 ...
 ```
 
-The time is that of the simulation. More faults to try are in [`enum Fault`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/tests/sim/mod.rs#L20-L24).
+The time is that of the simulation. More faults to try are in [`enum Fault`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sd/tests/sim/mod.rs#L20-L24).
 
 **10. Poll a job by hand.** A save is an `async` job, and nobody runs it but the caller. Append to `crates/vts-files/tests/files.rs`:
 

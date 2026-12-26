@@ -2,7 +2,7 @@
 
 Between the terminal and the host lie machines that belong to other people. TCP brings the bytes there and back, but everyone on the way can read and change them. SSH turns such a connection into one that is secret and cannot be falsified, and it proves who is at the other end. Without it, everybody in the same network could read your password, or press keys in your shell.
 
-**You need:** [chapter 20b](20b-tcp.md), [chapter 21](21-cryptography.md) (the five tools), [chapter 4](04-rust-to-read.md) (enums, `?`, ownership). **Code:** [`conn.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/conn.rs), [`kex.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/kex.rs), [`encrypt.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/encrypt.rs) and [`packets.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/packets.rs) in `crates/vts-sunset/src`, [`crates/vts-crypto/src/ssh.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/ssh.rs), [`crates/vts-kernel/src/ssh.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/ssh.rs).
+**You need:** [chapter 20b](20b-tcp.md), [chapter 21](21-cryptography.md) (the five tools), [chapter 4](04-rust-to-read.md) (enums, `?`, ownership). **Code:** [`conn.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/conn.rs), [`kex.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/kex.rs), [`encrypt.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/encrypt.rs) and [`packets.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/packets.rs) in `crates/vts-sunset/src`, [`crates/vts-crypto/src/ssh.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/ssh.rs), [`crates/vts-kernel/src/ssh.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/ssh.rs).
 
 ## The question
 
@@ -85,9 +85,9 @@ pub fn output(&self) -> &[u8]                             // bytes for the netwo
 pub fn progress(&mut self) -> Result<Event<'_>>           // do one step
 ```
 
-The type is [`Runner`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/conn.rs#L85-L102). It does not know where the bytes come from. `progress` returns an `Event`, which is news or a question to the caller:
+The type is [`Runner`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/conn.rs#L85-L102). It does not know where the bytes come from. `progress` returns an `Event`, which is news or a question to the caller:
 
-[`crates/vts-sunset/src/conn.rs`, lines 28 to 50](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/conn.rs#L28-L50)
+[`crates/vts-sunset/src/conn.rs`, lines 28 to 50](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/conn.rs#L28-L50)
 
 ```rust
 pub enum Event<'a> {
@@ -119,7 +119,7 @@ pub enum Event<'a> {
 
 What does one gain?
 
-- **Tests without a network.** Client and server stand in the same test as two values, and a loop carries the bytes from one to the other. 150,000 connections with hostile servers were tried in this way, according to the [brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md#L218).
+- **Tests without a network.** Client and server stand in the same test as two values, and a loop carries the bytes from one to the other. 150,000 connections with hostile servers were tried in this way, according to the [brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L219).
 - **Time is in the hands of the caller.** `progress` does at most one slow calculation per call.
 - **The same code** runs in the kernel and in tests on a Mac.
 
@@ -127,7 +127,7 @@ What does one gain?
 
 In the kernel this function connects TCP with SSH. `session` is the layer of the next chapter, which owns the runner:
 
-[`crates/vts-kernel/src/ssh.rs`, lines 368 to 382](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/ssh.rs#L368-L382)
+[`crates/vts-kernel/src/ssh.rs`, lines 368 to 382](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/ssh.rs#L368-L382)
 
 ```rust
 fn carry(&mut self, handle: TcpHandle, net: &mut Net<'_>) -> bool {
@@ -149,7 +149,7 @@ fn carry(&mut self, handle: TcpHandle, net: &mut Net<'_>) -> bool {
 
 Bytes in, one step, bytes out. `recv` gets a closure that looks at the received bytes and says how many it has taken. What is not taken stays with TCP and slows down the sender ([chapter 20b](20b-tcp.md)). `carry` is repeated until nothing moves any more or the time is up.
 
-One line deserves attention: `self.rest |= step == Step::Slow`. The calculations of the key exchange are slow for this processor. According to the [brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md#L171), these times were measured on the board: 11.2 ms for one X25519, 8.6 ms to check a signature, 3.9 ms to make one. A frame lasts about 16 ms. After such a step the field `rest` is set, and until the next frame there is no further one:
+One line deserves attention: `self.rest |= step == Step::Slow`. The calculations of the key exchange are slow for this processor. According to the [brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L172), these times were measured on the board: 11.2 ms for one X25519, 8.6 ms to check a signature, 3.9 ms to make one. A frame lasts about 16 ms. After such a step the field `rest` is set, and until the next frame there is no further one:
 
 ```mermaid
 flowchart TB
@@ -165,11 +165,11 @@ In between keys are read and pictures are drawn. The brief gives about 38 ms in 
 
 ### First words
 
-Each side begins with a line of text. Ours is [`SSH-2.0-VTS1176_0.6.0`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/ident.rs#L5). A server may send other lines first. The code limits them to 16 KB in all, or a server could keep the terminal reading for ever.
+Each side begins with a line of text. Ours is [`SSH-2.0-VTS1176_0.6.0`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/ident.rs#L5). A server may send other lines first. The code limits them to 16 KB in all, or a server could keep the terminal reading for ever.
 
 Then both send KEXINIT with lists of the methods they know. Usually this is where a complicated negotiation starts. Here the lists are short:
 
-[`crates/vts-sunset/src/kex.rs`, lines 20 to 29](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/kex.rs#L20-L29)
+[`crates/vts-sunset/src/kex.rs`, lines 20 to 29](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/kex.rs#L20-L29)
 
 ```rust
 // What we offer; the first is preferred.
@@ -190,7 +190,7 @@ One method for each purpose. (The two names at `KEXS` mean the same method, the 
 
 The exchange has several steps, and between them packets have to arrive. In what state is it? This is the type:
 
-[`crates/vts-sunset/src/kex.rs`, lines 50 to 95](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/kex.rs#L50-L95)
+[`crates/vts-sunset/src/kex.rs`, lines 50 to 95](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/kex.rs#L50-L95)
 
 ```rust
 enum State {
@@ -242,7 +242,7 @@ Each state contains exactly the data that exists at this point. `ours`, with the
 
 `progress` has to move the data out of the old state into the new one. But it has only a `&mut self`, a borrowed value. Rust does not allow a hole in it. Hence this function:
 
-[`crates/vts-sunset/src/kex.rs`, lines 149 to 151](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/kex.rs#L149-L151)
+[`crates/vts-sunset/src/kex.rs`, lines 149 to 151](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/kex.rs#L149-L151)
 
 ```rust
 fn take(&mut self) -> State {
@@ -260,7 +260,7 @@ fn take(&mut self) -> State {
 
 What is left behind here is `State::Taken`, and that is a clever choice. Look at a step in the middle:
 
-[`crates/vts-sunset/src/kex.rs`, lines 187 to 201](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/kex.rs#L187-L201)
+[`crates/vts-sunset/src/kex.rs`, lines 187 to 201](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/kex.rs#L187-L201)
 
 ```rust
 State::Shared { ours, hash, reply } => {
@@ -295,7 +295,7 @@ key 1 = SHA-256( K, H, letter, session id )      letter: C to the host, D to us
 key 2 = SHA-256( K, H, key 1 )
 ```
 
-The rule is in [section 7.2 of RFC 4253](https://www.rfc-editor.org/rfc/rfc4253#section-7.2), the code in [`derive`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/kex.rs#L370-L390). Different directions need different keys. Otherwise packet 5 of both sides would use the same noise, and that must never happen. The *session id* is the H of the first exchange. It stays the same for the whole connection.
+The rule is in [section 7.2 of RFC 4253](https://www.rfc-editor.org/rfc/rfc4253#section-7.2), the code in [`derive`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/kex.rs#L370-L390). Different directions need different keys. Otherwise packet 5 of both sides would use the same noise, and that must never happen. The *session id* is the H of the first exchange. It stays the same for the whole connection.
 
 ## The packet
 
@@ -315,7 +315,7 @@ The tag comes from Poly1305 and covers everything in front of it. The nonce is t
 
 This is how a packet is opened:
 
-[`crates/vts-crypto/src/ssh.rs`, lines 73 to 79](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/ssh.rs#L73-L79)
+[`crates/vts-crypto/src/ssh.rs`, lines 73 to 79](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/ssh.rs#L73-L79)
 
 ```rust
 pub fn open(&self, sequence: u32, packet: &mut [u8], tag: &[u8; TAG]) -> Result<(), BadTag> {
@@ -335,7 +335,7 @@ There is a problem. To check the tag one needs the whole packet. To know where t
 
 Somebody on the way can change these 4 bytes. They cannot read the number, but they can falsify it: a bit that is flipped in the encrypted length is flipped in the decrypted one, too. The result may be 3,870,112,724, for example. Look at what happens with it:
 
-[`crates/vts-sunset/src/encrypt.rs`, lines 80 to 94](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/encrypt.rs#L80-L94)
+[`crates/vts-sunset/src/encrypt.rs`, lines 80 to 94](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/encrypt.rs#L80-L94)
 
 ```rust
 pub fn packet_length(&self, start: &[u8; LENGTH]) -> Result<usize> {
@@ -355,13 +355,13 @@ pub fn packet_length(&self, start: &[u8; LENGTH]) -> Result<usize> {
 }
 ```
 
-`checked_add` gives `None` instead of an overflow. A `usize` has 32 bits on this processor. The number 4,294,967,290 plus 20 would become 14, and a gigantic packet would look tiny. The caller then compares the result with the size of its buffer, [35,000 bytes](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/traffic.rs#L70-L73). Something larger ends the connection.
+`checked_add` gives `None` instead of an overflow. A `usize` has 32 bits on this processor. The number 4,294,967,290 plus 20 would become 14, and a gigantic packet would look tiny. The caller then compares the result with the size of its buffer, [35,000 bytes](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/traffic.rs#L70-L73). Something larger ends the connection.
 
 ### Rust note: a table that writes code
 
 There are 29 kinds of message. Each needs a number, a type, a function to write it and one to read it, and a category that says when it may come. In many programs these are five places, and one is forgotten. Here it is one table:
 
-[`crates/vts-sunset/src/packets.rs`, lines 424 to 440](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/packets.rs#L424-L440)
+[`crates/vts-sunset/src/packets.rs`, lines 424 to 440](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/packets.rs#L424-L440)
 
 ```rust
 messagetypes! {
@@ -387,7 +387,7 @@ messagetypes! {
 
 **Really is** a call of the macro `messagetypes!`. It gets the lines as text and builds Rust code from them before the compiler proper starts. This is its beginning:
 
-[`crates/vts-sunset/src/packets.rs`, lines 363 to 378](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/packets.rs#L363-L378)
+[`crates/vts-sunset/src/packets.rs`, lines 363 to 378](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/packets.rs#L363-L378)
 
 ```rust
 macro_rules! messagetypes {
@@ -423,7 +423,7 @@ And `message_num` becomes a `match` with the arm `Packet::Disconnect(_) => 1`, a
 
 **Without it** a new message could be in the encoder and missing in the decoder. With the table that cannot happen.
 
-**Also used in** [the hash types](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/sha2.rs) of chapter 21, and as `sender!` in [`conn.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/conn.rs#L104-L113). The latter has a different purpose. A *method* that returned the sending part would borrow the whole runner. The macro puts the three borrowed fields directly into the calling code, and the compiler sees that the other fields are still free.
+**Also used in** [the hash types](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/sha2.rs) of chapter 21, and as `sender!` in [`conn.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/conn.rs#L104-L113). The latter has a different purpose. A *method* that returned the sending part would borrow the whole runner. The macro puts the three borrowed fields directly into the calling code, and the compiler sees that the other fields are still free.
 
 `from_bytes`, also made by the macro, returns `Result<Option<Packet>>`. These are three cases: damaged, unknown to us, or a packet.
 
@@ -455,7 +455,7 @@ OpenSSH introduced a countermeasure called *strict key exchange*, which is writt
 
 The first rule is here. `number == 1` is the message DISCONNECT, for a server may give up at any time:
 
-[`crates/vts-sunset/src/conn.rs`, lines 262 to 281](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/conn.rs#L262-L281)
+[`crates/vts-sunset/src/conn.rs`, lines 262 to 281](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/conn.rs#L262-L281)
 
 ```rust
 fn check_packet(&self, category: Category, number: u8) -> Result<()> {
@@ -480,11 +480,11 @@ fn check_packet(&self, category: Category, number: u8) -> Result<()> {
 }
 ```
 
-The second is in [`rekey_send` and `rekey_recv`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/encrypt.rs#L61-L72): `self.seq_encrypt = 0`.
+The second is in [`rekey_send` and `rekey_recv`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/encrypt.rs#L61-L72): `self.seq_encrypt = 0`.
 
 Both sides announce the rules by a name in the list of key exchange methods, `kex-strict-c-v00@openssh.com` for the client. OpenSSH uses them if both sides know them. VTS1176 goes further and requires it:
 
-[`crates/vts-sunset/src/kex.rs`, lines 252 to 260](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/kex.rs#L252-L260)
+[`crates/vts-sunset/src/kex.rs`, lines 252 to 260](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/kex.rs#L252-L260)
 
 ```rust
 if self.sess_id.is_none() {
@@ -504,7 +504,7 @@ The last `if` asks for `recv_seq() != 1`. The KEXINIT that is being handled was 
 
 ## Why it is done this way
 
-**Why a cut-down copy of a library?** `vts-sunset` comes from the project [sunset](https://github.com/mkj/sunset). The original can do much more: servers, other methods, several channels, `async`. All of that would be code in a kernel that nobody uses. Removed were the server and all other algorithms, and the cryptography was replaced by that of chapter 21. The [README](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/README.md) lists the changes, and five bugs of the copied version that are repaired here.
+**Why a cut-down copy of a library?** `vts-sunset` comes from the project [sunset](https://github.com/mkj/sunset). The original can do much more: servers, other methods, several channels, `async`. All of that would be code in a kernel that nobody uses. Removed were the server and all other algorithms, and the cryptography was replaced by that of chapter 21. The [README](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/README.md) lists the changes, and five bugs of the copied version that are repaired here.
 
 **Why no post-quantum method?** Recorded connections could be decrypted one day, if there are large quantum computers. OpenSSH uses a combined method by default for this reason. This terminal does not have one ([chapter 21](21-cryptography.md)).
 

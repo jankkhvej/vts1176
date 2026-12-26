@@ -2,7 +2,7 @@
 
 This chapter is about what lies between a line of Rust that stores a number and the memory chip that keeps it. Three things sit there: a map that says what may be done where, a cache that makes copies, and buffers that change the order. The terminal needs all three: without the map there is no cache, and without the cache everything would be slow. But they also produce faults that look like witchcraft. A value was written, and somebody else does not see it.
 
-**You need:** [chapter 3](03-the-machine.md) (addresses, bits, caches in one paragraph), [chapter 5](05-rust-without-a-system.md) (`unsafe`, `volatile`, `asm!`, atomics) and [chapter 6](06-power-on.md) (linker script). **Code:** [`crates/vts-board/src/mmu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/mmu.rs), [`crates/vts-kernel/src/mmu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mmu.rs), [`crates/vts-kernel/src/cpu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/cpu.rs), [`crates/vts-kernel/src/mailbox.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mailbox.rs), [`crates/vts-kernel/src/once.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/once.rs).
+**You need:** [chapter 3](03-the-machine.md) (addresses, bits, caches in one paragraph), [chapter 5](05-rust-without-a-system.md) (`unsafe`, `volatile`, `asm!`, atomics) and [chapter 6](06-power-on.md) (linker script). **Code:** [`crates/vts-board/src/mmu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/mmu.rs), [`crates/vts-kernel/src/mmu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mmu.rs), [`crates/vts-kernel/src/cpu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs), [`crates/vts-kernel/src/mailbox.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mailbox.rs), [`crates/vts-kernel/src/once.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/once.rs).
 
 ## The question
 
@@ -73,7 +73,7 @@ Would each access to memory now need two more? No. The processor keeps the most 
 
 The kernel lists its regions once, at the start:
 
-[`crates/vts-kernel/src/mmu.rs`, lines 91 to 128](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mmu.rs#L91-L128)
+[`crates/vts-kernel/src/mmu.rs`, lines 91 to 128](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mmu.rs#L91-L128)
 
 ```rust
     add(0, sym!(__text_start), Memory::ReadOnly);
@@ -120,7 +120,7 @@ Only code is executable, and code cannot be written. This rule is often called *
 
 ### Five labels
 
-[`crates/vts-board/src/mmu.rs`, lines 105 to 125](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/mmu.rs#L105-L125)
+[`crates/vts-board/src/mmu.rs`, lines 105 to 125](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/mmu.rs#L105-L125)
 
 ```rust
     const fn attributes(self) -> Attributes {
@@ -155,7 +155,7 @@ What to notice:
 
 One entry is then a matter of shifting bits into place:
 
-[`crates/vts-board/src/mmu.rs`, lines 132 to 143](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/mmu.rs#L132-L143)
+[`crates/vts-board/src/mmu.rs`, lines 132 to 143](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/mmu.rs#L132-L143)
 
 ```rust
 /// A first-level section descriptor (Figure 6-7): 1 MB at `base`.
@@ -178,7 +178,7 @@ pub const fn section(base: u32, memory: Memory) -> u32 {
 
 `build` asks one question for each MiB: nothing, one kind, or a mixture?
 
-[`crates/vts-board/src/mmu.rs`, lines 247 to 259](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/mmu.rs#L247-L259)
+[`crates/vts-board/src/mmu.rs`, lines 247 to 259](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/mmu.rs#L247-L259)
 
 ```rust
 fn megabyte(regions: &[Region], lo: u32) -> Megabyte {
@@ -202,13 +202,13 @@ What to notice:
 - The arm `Some(r) if ...` has a *guard*: it applies only if the region covers the entire MiB. Otherwise the next arm says `Pages`.
 - The addresses become `u64` first. The end of the last MiB is `0x1_0000_0000`, which does not fit into 32 bits.
 
-This code never touches the hardware. It is in the crate `vts-board`, which is tested on a Mac. For the tests there is a second function, [`translate`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/mmu.rs#L278-L317), which walks finished tables the way the processor does. So a test can build a map and ask "where does this address lead, and with which label?" without having an MMU.
+This code never touches the hardware. It is in the crate `vts-board`, which is tested on a Mac. For the tests there is a second function, [`translate`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/mmu.rs#L278-L317), which walks finished tables the way the processor does. So a test can build a map and ask "where does this address lead, and with which label?" without having an MMU.
 
 `build` returns an error for regions that overlap, are empty or do not begin at a page. A wrong map is thus a message in the log, with the MMU left off, and not a mystery.
 
 ### Rust note: a static that is only an address
 
-[`crates/vts-kernel/src/mmu.rs`, lines 53 to 58](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mmu.rs#L53-L58)
+[`crates/vts-kernel/src/mmu.rs`, lines 53 to 58](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mmu.rs#L53-L58)
 
 ```rust
 /// Address of a linker symbol.
@@ -224,13 +224,13 @@ macro_rules! sym {
 - **It looks like** the conversion of a variable's value to a number.
 - **It really is** the conversion of its *address*. The linker script defined `__text_end` as a name for a place. In Rust it is declared as `static __text_end: u8` in an `extern` block, but there is no such byte. `&raw const` takes the address without creating a reference and without reading anything.
 - **Without it**, that is, with `__text_end` read as a value, the program would get the first byte of whatever happens to lie there.
-- **Also used in** [`crates/vts-kernel/src/exceptions.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/exceptions.rs#L23-L31), for the table of exception handlers.
+- **Also used in** [`crates/vts-kernel/src/exceptions.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/exceptions.rs#L23-L31), for the table of exception handlers.
 
 ## Switching it on
 
 Everything so far was numbers in memory. Now the processor has to begin to use them:
 
-[`crates/vts-kernel/src/mmu.rs`, lines 177 to 191](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mmu.rs#L177-L191)
+[`crates/vts-kernel/src/mmu.rs`, lines 177 to 191](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mmu.rs#L177-L191)
 
 ```rust
     unsafe {
@@ -250,11 +250,11 @@ Everything so far was numbers in memory. Now the processor has to begin to use t
             zero = in(reg) 0u32,
 ```
 
-Each `mcr` writes to a control register of the processor. In order: forget what is in both caches, in the branch predictor and in the TLB. Wait until that is done. Say that one table is enough for all addresses, and where it is. Say that labels are to be checked. Then read the control register, set the bits for MMU, caches and branch prediction, clear some old ones, and write it back. The last line throws away instructions that were already fetched under the old rules. The words in braces are placeholders with names. `zero = in(reg) 0u32` puts a 0 into a register of the compiler's choice, and [the lines after it](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mmu.rs#L192-L198) do the same for the others.
+Each `mcr` writes to a control register of the processor. In order: forget what is in both caches, in the branch predictor and in the TLB. Wait until that is done. Say that one table is enough for all addresses, and where it is. Say that labels are to be checked. Then read the control register, set the bits for MMU, caches and branch prediction, clear some old ones, and write it back. The last line throws away instructions that were already fetched under the old rules. The words in braces are placeholders with names. `zero = in(reg) 0u32` puts a 0 into a register of the compiler's choice, and [the lines after it](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mmu.rs#L192-L198) do the same for the others.
 
 There is a moment in it that deserves a pause. The instruction after the switch is fetched through the new map. If the map led somewhere else, the processor would go on at a different place in the middle of the function. With an identity map the next instruction is where it was. The [ARM Architecture Reference Manual](https://documentation-service.arm.com/static/5f8dacc8f86e16515cdb865a) (DDI 0100I, B4.2.3) strongly recommends this for the code that turns the MMU on.
 
-**The promise behind `unsafe`:** the map covers this code, its stack and its data with unchanged addresses. The caller, [`mmu::init`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mmu.rs#L134-L145), keeps it, because it has just built the map from the linker's own addresses. The safe boundary is `init`: whoever calls it cannot do anything wrong. A second call gets an error.
+**The promise behind `unsafe`:** the map covers this code, its stack and its data with unchanged addresses. The caller, [`mmu::init`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mmu.rs#L134-L145), keeps it, because it has just built the map from the linker's own addresses. The safe boundary is `init`: whoever calls it cannot do anything wrong. A second call gets an error.
 
 ### Rust note: `TakeOnce`
 
@@ -284,7 +284,7 @@ The second rule has a condition. When the device begins to write, the cache must
 
 ### Why one is `unsafe` and the other is not
 
-[`crates/vts-kernel/src/cpu.rs`, lines 29 to 40](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/cpu.rs#L29-L40)
+[`crates/vts-kernel/src/cpu.rs`, lines 29 to 40](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs#L29-L40)
 
 ```rust
 /// Write the data cache lines holding `[start, start + len)` back to RAM,
@@ -301,7 +301,7 @@ pub(crate) fn clean_dcache(start: usize, len: usize) {
 }
 ```
 
-[`crates/vts-kernel/src/cpu.rs`, lines 45 to 59](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/cpu.rs#L45-L59)
+[`crates/vts-kernel/src/cpu.rs`, lines 45 to 59](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs#L45-L59)
 
 ```rust
 /// # Safety
@@ -329,7 +329,7 @@ Hence the contract in the comment, which no compiler can check: *whole lines, an
 
 The kernel makes the first half impossible to break by layout. Memory that is shared with a device begins at a multiple of 32 bytes and is a multiple of 32 bytes long. So it has no neighbours in its lines:
 
-[`crates/vts-kernel/src/mailbox.rs`, lines 59 to 68](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mailbox.rs#L59-L68)
+[`crates/vts-kernel/src/mailbox.rs`, lines 59 to 68](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mailbox.rs#L59-L68)
 
 ```rust
 /// The memory the GPU works on, as whole data cache lines, so that their
@@ -361,12 +361,12 @@ A *barrier* is an instruction for such places. There are two kinds:
 
 | Function | Name | Meaning |
 | --- | --- | --- |
-| [`dmb`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/cpu.rs#L11-L15) | data memory barrier | accesses before it come before those after it |
-| [`dsb`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/cpu.rs#L24-L27) | data synchronisation barrier | wait here until everything before it is complete |
+| [`dmb`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs#L11-L15) | data memory barrier | accesses before it come before those after it |
+| [`dsb`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs#L24-L27) | data synchronisation barrier | wait here until everything before it is complete |
 
 Later ARM processors have instructions with these names. This one does it by writing to a control register, so the code contains `mcr p15, 0, {0}, c7, c10, 5` (TRM, 3.2.22). That is why the kernel uses `asm!` even for something so small.
 
-The write buffer is also a friend. If one instruction stores eight registers at once, the buffer keeps it under one address with its size, not as eight separate writes (TRM, 7.6). According to the comment in the code, it leaves as one burst. For the framebuffer, which is not cached, the difference is large. [The project measured](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L101) 253 MB/s with single 32-bit writes on the board and 1,018 MB/s with writes of eight words. [`copy_bursts`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/cpu.rs#L81-L102) does this, and [chapter 14](14-renderer.md) uses it.
+The write buffer is also a friend. If one instruction stores eight registers at once, the buffer keeps it under one address with its size, not as eight separate writes (TRM, 7.6). According to the comment in the code, it leaves as one burst. For the framebuffer, which is not cached, the difference is large. [The project measured](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L101) 253 MB/s with single 32-bit writes on the board and 1,018 MB/s with writes of eight words. [`copy_bursts`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs#L81-L102) does this, and [chapter 14](14-renderer.md) uses it.
 
 ## The mailbox: all of it in one call
 
@@ -389,7 +389,7 @@ The first question of each boot is `memory_split`: how much memory belongs to wh
 | 7 to 11 | `0x00010006`, 8, 0, 0, 0 | the same for the graphics processor |
 | 12 | 0 | end of the questions |
 
-The answer is written **over the question**. In QEMU word 6 is afterwards `0x1c000000` and word 10 is `0x1c000000`: the ARM has the first 448 MiB, the rest begins there. On the project's board it is 192 MiB for the ARM and 64 MiB for the graphics processor ([the project's brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L126)).
+The answer is written **over the question**. In QEMU word 6 is afterwards `0x1c000000` and word 10 is `0x1c000000`: the ARM has the first 448 MiB, the rest begins there. On the project's board it is 192 MiB for the ARM and 64 MiB for the graphics processor ([the project's brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L126)).
 
 ### The journey
 
@@ -414,7 +414,7 @@ sequenceDiagram
 
 And this is the code:
 
-[`crates/vts-kernel/src/mailbox.rs`, lines 90 to 114](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mailbox.rs#L90-L114)
+[`crates/vts-kernel/src/mailbox.rs`, lines 90 to 114](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mailbox.rs#L90-L114)
 
 ```rust
     msg.0[0] = size_of_val(&msg.0) as u32;
@@ -460,7 +460,7 @@ It works until the firmware takes too long. All waiting is limited here to one s
 
 Therefore the message lives in a static that nobody else uses. The flag `PENDING` remembers that an answer is still due. The next call waits a little for it first, so that a late answer is not taken for the answer to a new question:
 
-[`crates/vts-kernel/src/mailbox.rs`, lines 77 to 88](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mailbox.rs#L77-L88)
+[`crates/vts-kernel/src/mailbox.rs`, lines 77 to 88](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mailbox.rs#L77-L88)
 
 ```rust
 pub(crate) fn call<const N: usize>(msg: &mut Message<N>) -> bool {

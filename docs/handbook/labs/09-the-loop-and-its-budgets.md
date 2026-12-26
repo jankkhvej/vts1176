@@ -29,7 +29,7 @@ main loop: render avg 854 max 1773 us (18 runs, 0 overruns), full redraw 4939 us
 
 **3. Match each part with a phase** in the picture of [one frame](../11-main-loop.md#one-frame-from-start-to-end). Then find all counters that should be 0. What would each of them mean if it were not?
 
-**4. Give the renderer an eighth of its budget.** In [`crates/vts-kernel/src/mainloop.rs`, line 63](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L60-L64):
+**4. Give the renderer an eighth of its budget.** In [`crates/vts-kernel/src/mainloop.rs`, line 63](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L66-L70):
 
 ```diff
 -const RENDER_BUDGET_US: u32 = 8_000;

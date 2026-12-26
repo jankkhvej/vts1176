@@ -2,7 +2,7 @@
 
 At the end of all this there is one file, `kernel.img`, and people put it on a card and type their passwords into it. This chapter follows the way from the sources to that file, and asks at each station: how do we know that what comes out is what went in? It is about compilers and checksums, and in the end about trust.
 
-**You need:** [chapter 2](02-code-map.md) (the crates), [chapter 5](05-rust-without-a-system.md) (`no_std`, target, features), [chapter 6](06-power-on.md) (how the firmware loads the kernel). **Code:** [`Makefile`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/Makefile), [`Cargo.toml`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/Cargo.toml), [`.cargo/config.toml`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/.cargo/config.toml), [`deny.toml`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/deny.toml), [`scripts/build-kernel.sh`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/scripts/build-kernel.sh), [`vts-tools/src/vendor.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/vendor.rs), [`vts-tools/src/release.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/release.rs).
+**You need:** [chapter 2](02-code-map.md) (the crates), [chapter 5](05-rust-without-a-system.md) (`no_std`, target, features), [chapter 6](06-power-on.md) (how the firmware loads the kernel). **Code:** [`Makefile`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/Makefile), [`Cargo.toml`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/Cargo.toml), [`.cargo/config.toml`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/.cargo/config.toml), [`deny.toml`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/deny.toml), [`scripts/build-kernel.sh`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/scripts/build-kernel.sh), [`vts-tools/src/vendor.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/vendor.rs), [`vts-tools/src/release.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/release.rs).
 
 ## The question
 
@@ -34,7 +34,7 @@ flowchart TB
 
 `cargo` is Rust's tool for building. A plain `cargo build` makes a program for the computer you are sitting at. For the board there is an alias:
 
-[`.cargo/config.toml`, lines 4 to 13](https://github.com/jankkhvej/vts1176/blob/v0.1.2/.cargo/config.toml#L4-L13)
+[`.cargo/config.toml`, lines 4 to 13](https://github.com/jankkhvej/vts1176/blob/v0.2.0/.cargo/config.toml#L4-L13)
 
 ```toml
 [alias]
@@ -53,13 +53,13 @@ kernel = [
 - `-Zbuild-std=core,alloc`: for common targets, Rust comes with a ready standard library. For this one it does not. So the two parts that work without a system are compiled as well, from source.
 - `--locked`: if the versions in `Cargo.lock` do not fit any more, stop, and do not look for others.
 
-Options with `-Z` exist only in the *nightly* compiler, which is made anew each day. A compiler that changes daily would be a poor foundation. So [`rust-toolchain.toml`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/rust-toolchain.toml) names the version of one particular day. `rustup`, the tool that manages compilers, reads this file and picks that version. A newer one is a change like any other, with a review.
+Options with `-Z` exist only in the *nightly* compiler, which is made anew each day. A compiler that changes daily would be a poor foundation. So [`rust-toolchain.toml`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/rust-toolchain.toml) names the version of one particular day. `rustup`, the tool that manages compilers, reads this file and picks that version. A newer one is a change like any other, with a review.
 
 ### From ELF to a plain file
 
 The compiler delivers an ELF file. It has a table of contents that says which part belongs at which address, and a lot of information for debugging. The firmware of the Raspberry Pi reads none of this. It copies the file to address `0x8000` and jumps there. So everything but the contents has to go:
 
-[`scripts/build-kernel.sh`, lines 20 to 27](https://github.com/jankkhvej/vts1176/blob/v0.1.2/scripts/build-kernel.sh#L20-L27)
+[`scripts/build-kernel.sh`, lines 20 to 27](https://github.com/jankkhvej/vts1176/blob/v0.2.0/scripts/build-kernel.sh#L20-L27)
 
 ```sh
 elf=target/armv6-none-eabihf/release/vts-kernel
@@ -89,13 +89,13 @@ What is the first of these two lines about?
 
 **Really is** the proof for a promise of [chapter 7](07-memory-and-caches.md). Below the stack is a gap in the memory map, the *guard*. A stack that grows too large hits the gap, and the processor reports a fault. But the stack does not grow byte by byte. A function moves the stack pointer once, by all that it needs. If that were 40,000 bytes, and the gap has 32,768, the function would land *behind* the gap, in somebody else's memory, and no fault would occur.
 
-On large systems the compiler inserts code that touches the stack in small steps. For this target it does not. So [`scripts/check-frames.sh`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/scripts/check-frames.sh) reads the finished program, in the form of assembly text, and adds up for each function how far it moves the stack pointer. The largest step must be smaller than the guard.
+On large systems the compiler inserts code that touches the stack in small steps. For this target it does not. So [`scripts/check-frames.sh`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/scripts/check-frames.sh) reads the finished program, in the form of assembly text, and adds up for each function how far it moves the stack pointer. The largest step must be smaller than the guard.
 
 **Without it** one large array in one function would silently defeat the protection.
 
 **Also worth noticing** is this condition in the script:
 
-[`scripts/check-frames.sh`, lines 79 to 80](https://github.com/jankkhvej/vts1176/blob/v0.1.2/scripts/check-frames.sh#L79-L80)
+[`scripts/check-frames.sh`, lines 79 to 80](https://github.com/jankkhvej/vts1176/blob/v0.2.0/scripts/check-frames.sh#L79-L80)
 
 ```sh
     if (count < 100 || largest < 1024)
@@ -106,7 +106,7 @@ If the script finds suspiciously few functions, or no large frame, it assumes th
 
 ### Optimised, and still careful
 
-[`Cargo.toml`, lines 143 to 150](https://github.com/jankkhvej/vts1176/blob/v0.1.2/Cargo.toml#L143-L150)
+[`Cargo.toml`, lines 143 to 150](https://github.com/jankkhvej/vts1176/blob/v0.2.0/Cargo.toml#L143-L150)
 
 ```toml
 [profile.release]
@@ -136,17 +136,17 @@ One line at the top of the Makefile turns warnings into errors. It applies only 
 
 ### Why this is dangerous
 
-When you add a library, its code runs in your program. Less known is that some of it runs *on your computer, during the build*. In Rust these are *build scripts* (`build.rs`) and *procedural macros*. They may do whatever you may do: read files, open connections. [The brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L426) tells of a case from August 2026, in which a hijacked account was used to publish poisoned versions of known crates ([RUSTSEC-2026-0260](https://rustsec.org/advisories/RUSTSEC-2026-0260)). The build script of a dependency that they had added downloaded the harmful program.
+When you add a library, its code runs in your program. Less known is that some of it runs *on your computer, during the build*. In Rust these are *build scripts* (`build.rs`) and *procedural macros*. They may do whatever you may do: read files, open connections. [The brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L428) tells of a case from August 2026, in which a hijacked account was used to publish poisoned versions of known crates ([RUSTSEC-2026-0260](https://rustsec.org/advisories/RUSTSEC-2026-0260)). The build script of a dependency that they had added downloaded the harmful program.
 
 A checksum does not help against this by itself. It says that you got the file which was published. It does not say what is in it.
 
 ### Five answers
 
-**1. Few.** The kernel's own crate names one external crate, for the heap. A few more small ones come with the forks. [`CLAUDE.md`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/CLAUDE.md#L39-L41) puts it as a rule: prefer one that you understand to several, and port small pieces into your own source. The list with version, licence and origin is in [`DEPENDENCIES.md`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/DEPENDENCIES.md). The tree of all crates is in the file `cargo-tree.txt`, so a new one shows as a changed line in the review.
+**1. Few.** The kernel's own crate names one external crate, for the heap. A few more small ones come with the forks. [`CLAUDE.md`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/CLAUDE.md#L39-L41) puts it as a rule: prefer one that you understand to several, and port small pieces into your own source. The list with version, licence and origin is in [`DEPENDENCIES.md`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/DEPENDENCIES.md). The tree of all crates is in the file `cargo-tree.txt`, so a new one shows as a changed line in the review.
 
 **2. In the repository.** `make vendor` copies the source of all external crates into the folder `vendor/`. This part of the configuration makes sure that nothing else is used:
 
-[`.cargo/config.toml`, lines 44 to 52](https://github.com/jankkhvej/vts1176/blob/v0.1.2/.cargo/config.toml#L44-L52)
+[`.cargo/config.toml`, lines 44 to 52](https://github.com/jankkhvej/vts1176/blob/v0.2.0/.cargo/config.toml#L44-L52)
 
 ```toml
 # All crates come from vendor/ (`make vendor`), never from the network.
@@ -162,11 +162,11 @@ offline = true
 
 After that you can pull the network cable and build. If a crate vanished from the internet tomorrow, nothing would change here.
 
-**3. Read.** For each crate that is compiled there is an entry in [`supply-chain/audits.toml`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/supply-chain/audits.toml). It has the version, the date, and how much was read: `full`, `partial` or `none`. The entries are honest. For the crate that opens a window on the Mac, the file says that the build script was read in full, and also "Rust sources not read". That is allowed, as it never gets onto the board. What is linked into `kernel.img` must be `full`, and a program checks this.
+**3. Read.** For each crate that is compiled there is an entry in [`supply-chain/audits.toml`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/supply-chain/audits.toml). It has the version, the date, and how much was read: `full`, `partial` or `none`. The entries are honest. For the crate that opens a window on the Mac, the file says that the build script was read in full, and also "Rust sources not read". That is allowed, as it never gets onto the board. What is linked into `kernel.img` must be `full`, and a program checks this.
 
 **4. No surprises during the build.** `deny.toml` is the configuration of `cargo-deny`, a tool that checks the tree of crates. Build scripts are forbidden unless they are listed:
 
-[`deny.toml`, lines 87 to 95](https://github.com/jankkhvej/vts1176/blob/v0.1.2/deny.toml#L87-L95)
+[`deny.toml`, lines 87 to 95](https://github.com/jankkhvej/vts1176/blob/v0.2.0/deny.toml#L87-L95)
 
 ```toml
 allow-build-scripts = [
@@ -184,7 +184,7 @@ The versions are part of the entry. A new version is a new script and has to be 
 
 **5. Watched.** A library can be good today, and tomorrow somebody finds a hole in it. `make advisories` compares all crates with the public database of [RustSec](https://rustsec.org). This is also done each day on GitHub. The forks need special care here. To `cargo` they are our own crates, so no tool would connect them with a report about the original. This list does:
 
-[`crates/vts-tools/src/advisories.rs`, lines 27 to 34](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/advisories.rs#L27-L34)
+[`crates/vts-tools/src/advisories.rs`, lines 27 to 34](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/advisories.rs#L27-L34)
 
 ```rust
 /// Upstream crate, the release that the fork is based on (`DEPENDENCIES.md`), and the fork.
@@ -207,7 +207,7 @@ If somebody needed such a crate by accident, the build would fail, as there is n
 
 To make a stub, the tool removes lines from the crate's manifest. It does so with a filter that is rather crude, and then proves that the result is right:
 
-[`crates/vts-tools/src/vendor.rs`, lines 480 to 492](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/vendor.rs#L480-L492)
+[`crates/vts-tools/src/vendor.rs`, lines 480 to 492](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/vendor.rs#L480-L492)
 
 ```rust
     // The filter of lines is simple; prove that it did exactly what was meant.
@@ -231,7 +231,7 @@ It reads the original with a real parser, makes the change in the data, and comp
 
 `cargo` checks the files in `vendor/` against a list of checksums, and this list lies in the same folder. Somebody who changes a file could change the list as well. The tool therefore calculates a sum of its own over the names and contents of all files:
 
-[`crates/vts-tools/src/vendor.rs`, lines 413 to 423](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/vendor.rs#L413-L423)
+[`crates/vts-tools/src/vendor.rs`, lines 413 to 423](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/vendor.rs#L413-L423)
 
 ```rust
 /// One sum over names and contents of all files of a vendored package. Cargo compares them only
@@ -251,7 +251,7 @@ The result is compared with the entry in `audits.toml`. So the entry says "*thes
 
 ### Who checks the checker?
 
-The tool that does all this is `vts-tools`. It has no dependencies at all, not even for reading TOML. If it used a crate from `vendor/`, it would have to trust the shelf before it has checked it. [`scripts/without-cargo.sh`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/scripts/without-cargo.sh) can even build it without `cargo`, with two calls of the compiler. That is also how it runs on GitHub.
+The tool that does all this is `vts-tools`. It has no dependencies at all, not even for reading TOML. If it used a crate from `vendor/`, it would have to trust the shelf before it has checked it. [`scripts/without-cargo.sh`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/scripts/without-cargo.sh) can even build it without `cargo`, with two calls of the compiler. That is also how it runs on GitHub.
 
 C code and firmware are not crates. The C code is in `third_party/` with the hash of its origin and a list of checksums. The firmware is not in the repository. The next section shows how it is checked.
 
@@ -263,7 +263,7 @@ C code and firmware are not crates. The C code is in `third_party/` with the has
 2. The files of the **firmware** are compared with four checksums in the source code. A wrong or damaged version stops the release.
 3. The kernel is searched for **paths of this computer**. The compiler likes to write source paths into a program, for its messages. They would say something about the developer, and the same code would give another file on another computer:
 
-[`crates/vts-tools/src/release.rs`, lines 111 to 121](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/release.rs#L111-L121)
+[`crates/vts-tools/src/release.rs`, lines 111 to 121](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/release.rs#L111-L121)
 
 ```rust
 /// A path of this computer would be in the release for good, and make it differ elsewhere.
@@ -317,12 +317,12 @@ Companies often keep copies of foreign packages on servers of their own, and the
 
 | File | What it does |
 | --- | --- |
-| [`vts-tools/src/main.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/main.rs) | The commands: `boot`, `test`, `card`, `release`, `vendor`, `advisories`, `board`, `probe`. |
-| [`vts-tools/src/fat32.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/fat32.rs) | Writes the image of a card with fixed times and numbers. |
-| [`vts-tools/src/value.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/value.rs) | Reads JSON and TOML, as far as the tools need it. |
+| [`vts-tools/src/main.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/main.rs) | The commands: `boot`, `test`, `card`, `release`, `vendor`, `advisories`, `board`, `probe`. |
+| [`vts-tools/src/fat32.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/fat32.rs) | Writes the image of a card with fixed times and numbers. |
+| [`vts-tools/src/value.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/value.rs) | Reads JSON and TOML, as far as the tools need it. |
 | `cargo-tree.txt` | The tree of crates, checked in. |
-| [`clippy.toml`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/clippy.toml) | Lets tests do what the product must not, such as `unwrap`. |
-| [`scripts/coverage.sh`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/scripts/coverage.sh), [`scripts/miri.sh`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/scripts/miri.sh), `scripts/run-qemu.sh` | See [chapter 25](25-testing.md). |
+| [`clippy.toml`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/clippy.toml) | Lets tests do what the product must not, such as `unwrap`. |
+| [`scripts/coverage.sh`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/scripts/coverage.sh), [`scripts/miri.sh`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/scripts/miri.sh), `scripts/run-qemu.sh` | See [chapter 25](25-testing.md). |
 | `boot/config.txt`, `boot/terminal.example.toml` | The settings of the firmware ([chapter 6](06-power-on.md)) and an example of ours ([chapter 24](24-settings-and-menu.md)). |
 
 ## Summary

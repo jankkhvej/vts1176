@@ -2,7 +2,7 @@
 
 Everything that the terminal does is done by one loop on one processor core. This chapter shows how the loop divides its time, so that a key press is noticed while the host sends text as fast as it can. It also shows how the loop knows when it has failed to do so. Without these rules one long file on the screen would be enough to make the keyboard dead.
 
-**You need:** [chapter 1](01-one-key-press.md) (the loop at a glance), [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) (ownership, closures, `Option`), [chapter 8](08-interrupts-and-time.md) (the timer and safe sleeping), [chapter 9](09-faults-and-watchdog.md) (watchdog and reset note). **Code:** [`vts-kernel/src/mainloop.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs), [`vts-kernel/src/input.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/input.rs), [`vts-board/src/phases.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/phases.rs), [`vts-core/src/memory.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/memory.rs).
+**You need:** [chapter 1](01-one-key-press.md) (the loop at a glance), [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) (ownership, closures, `Option`), [chapter 8](08-interrupts-and-time.md) (the timer and safe sleeping), [chapter 9](09-faults-and-watchdog.md) (watchdog and reset note). **Code:** [`vts-kernel/src/mainloop.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs), [`vts-kernel/src/input.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/input.rs), [`vts-board/src/phases.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/phases.rs), [`vts-core/src/memory.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/memory.rs).
 
 ## The question
 
@@ -38,7 +38,7 @@ Two things are remarkable. The key was read within 16 ms although everything was
 
 ## One frame, from start to end
 
-[Chapter 1](01-one-key-press.md) shows the loop itself. This table has the phases in their order, with their budgets from [the constants at the top of the file](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L60-L72).
+[Chapter 1](01-one-key-press.md) shows the loop itself. This table has the phases in their order, with their budgets from [the constants at the top of the file](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L66-L78).
 
 | Method | Budget | What it does |
 | --- | --- | --- |
@@ -89,7 +89,7 @@ while let Some(text) = input.next_text() {
 
 It is correct on a good day. But the loop ends only when no text is left, so the *host* decides how long our keyboard is deaf. The repair is a deadline. This is the real version:
 
-[`crates/vts-kernel/src/mainloop.rs`, lines 846 to 865](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L846-L865)
+[`crates/vts-kernel/src/mainloop.rs`, lines 982 to 1001](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L982-L1001)
 
 ```rust
     fn host_text(&mut self, start: u64, end: u64) {
@@ -122,17 +122,17 @@ What to notice:
 - The closure `|text| { ... }` gets the text as a view into the buffer of the SSH session. Nothing is copied. It returns how many bytes it has used, because a slice may end early (see the next section).
 - `ended` is for programs that mark where their picture is complete ([chapter 14](14-renderer.md)). When such a mark comes and a picture is due, the parser stops there, so that this picture is drawn and not the beginning of the next.
 
-How large should a slice be? The project had 4 KB at first. According to [the brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L111), the phase then took 4.9 ms with a budget of 4, or stopped early because another slice did not fit. With 1 KB and 5 ms it takes 5.0 to 5.2 ms on the board on average, and the longest in the log was 5.5 ms.
+How large should a slice be? The project had 4 KB at first. According to [the brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L111), the phase then took 4.9 ms with a budget of 4, or stopped early because another slice did not fit. With 1 KB and 5 ms it takes 5.0 to 5.2 ms on the board on average, and the longest in the log was 5.5 ms.
 
 ### Bytes are not time
 
-A limit on the number of bytes is not a limit on time. The sequence `ESC [ 65535 b` has 8 bytes and means "repeat the last character 65,535 times". A slice of 1 KB has room for more than a hundred such commands. Two measures help, says [the brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L107). The repetition is limited to one screenful. And [`feed_to_update_end`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-term/src/alacritty.rs#L262-L275) ends the slice after each sequence that can change the whole screen, so that the loop looks at the clock. This is why the number of used bytes comes back. Before that, one slice of such commands (4 KB at that time) kept the phase busy for 0.7 s in QEMU. Afterwards it took 4.1 ms.
+A limit on the number of bytes is not a limit on time. The sequence `ESC [ 65535 b` has 8 bytes and means "repeat the last character 65,535 times". A slice of 1 KB has room for more than a hundred such commands. Two measures help, says [the brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L107). The repetition is limited to one screenful. And [`feed_to_update_end`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-term/src/alacritty.rs#L415-L428) ends the slice after each sequence that can change the whole screen, so that the loop looks at the clock. This is why the number of used bytes comes back. Before that, one slice of such commands (4 KB at that time) kept the phase busy for 0.7 s in QEMU. Afterwards it took 4.1 ms.
 
 ## The brake: the parser waits for the renderer
 
 Now to the empty phase in the example. Look at the beginning of the parser phase, without the parts for the demo and the menu:
 
-[`crates/vts-kernel/src/mainloop.rs`, lines 767 to 787](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L767-L787)
+[`crates/vts-kernel/src/mainloop.rs`, lines 899 to 919](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L899-L919)
 
 ```rust
     fn parser(&mut self) {
@@ -214,7 +214,7 @@ The keyboard phase does its work in three steps: let USB do what is due, turn ke
 
 A key is not one byte. The arrow up is `ESC [ A`. If a buffer is nearly full and takes only two of the three bytes, the host sees nonsense. So `Typed` remembers where each key ends, and takes a key whole or not at all:
 
-[`crates/vts-kernel/src/mainloop.rs`, lines 1331 to 1341](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L1331-L1341)
+[`crates/vts-kernel/src/mainloop.rs`, lines 1476 to 1486](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L1476-L1486)
 
 ```rust
     /// Bytes that do not fit are dropped, a whole key at a time.
@@ -236,7 +236,7 @@ A key is not one byte. The arrow up is `ESC [ A`. If a buffer is nearly full and
 
 A few things have to happen at fixed times. [Chapter 8](08-interrupts-and-time.md) shows the timer queue. The main loop asks it for what is due:
 
-[`crates/vts-kernel/src/mainloop.rs`, lines 1057 to 1088](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L1057-L1088)
+[`crates/vts-kernel/src/mainloop.rs`, lines 1201 to 1232](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L1201-L1232)
 
 ```rust
         let now = timer::now();
@@ -289,7 +289,7 @@ Without `max`, a frame that lost one second would leave behind about 60 appointm
 
 Then comes the inner loop:
 
-[`crates/vts-kernel/src/mainloop.rs`, lines 1149 to 1166](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L1149-L1166)
+[`crates/vts-kernel/src/mainloop.rs`, lines 1290 to 1307](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L1290-L1307)
 
 ```rust
         while timer::now() < wake {
@@ -333,7 +333,7 @@ flowchart TD
 
 A budget that nobody checks is a wish. Each phase therefore records how long it took:
 
-[`crates/vts-board/src/phases.rs`, lines 39 to 47](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/phases.rs#L39-L47)
+[`crates/vts-board/src/phases.rs`, lines 39 to 47](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/phases.rs#L39-L47)
 
 ```rust
     pub fn record(&mut self, took_us: u32, budget_us: u32) {
@@ -365,12 +365,12 @@ Everything between two parts of the program has a fixed size. For each queue som
 
 | Queue | Size | When it is full |
 | --- | --- | --- |
-| Key events from USB | [128](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs#L96) | keyboards are asked only while there is room; an event that finds none is dropped and counted |
-| Events handled in a frame | [16](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/input.rs#L34-L35) | the rest waits for the next frame |
+| Key events from USB | [128](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L98) | keyboards are asked only while there is room; an event that finds none is dropped and counted |
+| Events handled in a frame | [16](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/input.rs#L39-L40) | the rest waits for the next frame |
 | `Typed`, bytes of one frame | 256 bytes, 32 keys | the key is dropped whole |
 | Text from the host | the buffers of SSH and TCP | the host has to wait; nothing is lost |
 | Keys on their way to the host | 1,024 bytes in the session | the key is dropped whole and counted |
-| Answers of the terminal to the host | [768 of these 1,024 bytes](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L48-L55), so that some room is left for keys; 4 KB in the terminal engine | they wait in the engine; what does not fit there is dropped and counted |
+| Answers of the terminal to the host | [768 of these 1,024 bytes](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L50-L57), so that some room is left for keys; 4 KB in the terminal engine | they wait in the engine; what does not fit there is dropped and counted |
 | Serial log | 1,024 bytes | the text is dropped and counted |
 | Timers | 4 places for 4 names | an error, counted |
 | Scrollback | three quarters of the heap | the older half goes |
@@ -379,7 +379,7 @@ Three different policies are in the table. *Wait* is right for text of the host,
 
 The last one is short enough to read. After each slice the loop checks whether the heap is too full, and this function decides:
 
-[`crates/vts-core/src/memory.rs`, lines 29 to 39](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/memory.rs#L29-L39)
+[`crates/vts-core/src/memory.rs`, lines 29 to 39](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/memory.rs#L29-L39)
 
 ```rust
 /// How many of the `lines` of scrollback to drop when `in_use` bytes of
@@ -423,7 +423,7 @@ The state is passed on by names such as `Drawing.done`, and not by callbacks. Wh
 
 `Picture` is not in the struct. When settings were saved in the menu, this line runs:
 
-[`crates/vts-kernel/src/mainloop.rs`, lines 438 to 440](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L438-L440)
+[`crates/vts-kernel/src/mainloop.rs`, lines 450 to 452](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L450-L452)
 
 ```rust
             picture = main.use_settings(&text, picture);
@@ -441,7 +441,7 @@ The state is passed on by names such as `Drawing.done`, and not by callbacks. Wh
 
 ### Rust note: a stack frame that never ends
 
-[`crates/vts-kernel/src/mainloop.rs`, lines 518 to 523](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L518-L523)
+[`crates/vts-kernel/src/mainloop.rs`, lines 537 to 542](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L537-L542)
 
 ```rust
 impl<'a> MainLoop<'a> {
@@ -456,9 +456,9 @@ impl<'a> MainLoop<'a> {
 
 **Really is** about the stack. `run` has the return type `!`, "never returns". Its stack frame therefore stays for ever. When a large value is built and moved, the compiler may build it in one place and copy it to another. In a normal function both places are free again when it returns. In `run`, each such copy would occupy the stack until the power goes off. So the large value is built in a function that *does* return, and it is stored in a `Box`, on the heap.
 
-**Without it** the program works, and the stack is fuller. The brief gives the numbers: when this struct, the input side and the setup menu moved to the heap, the frames of `kernel_main` and the loop [went from 35.9 KB to 16.4 KB](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L83) of the 64 KB stack.
+**Without it** the program works, and the stack is fuller. The brief gives the numbers: when this struct, the input side and the setup menu moved to the heap, the frames of `kernel_main` and the loop [went from 35.9 KB to 16.4 KB](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L83) of the 64 KB stack.
 
-**Also used in** [`load_seed`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L500-L515), for a related reason: a secret is wiped where it was, and no copy of it stays in a frame that never ends.
+**Also used in** [`load_seed`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs#L500-L515), for a related reason: a secret is wiped where it was, and no copy of it stays in a frame that never ends.
 
 ### Rust note: a test that vanishes
 
@@ -492,15 +492,15 @@ An operating system interrupts programs, so a busy one cannot stop the others. I
 
 | Module | What it does |
 | --- | --- |
-| [`vts-kernel/src/input.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/input.rs) | Holds USB, keyboard, network and random numbers together, as they hang on the same bus. `serve_files` passes jobs for the card to and fro ([chapter 19](19-async-without-a-runtime.md)). |
-| [`vts-kernel/src/text.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/text.rs) | `Line`, a text buffer of fixed size for messages, and text for the boot screen. |
-| [`vts-kernel/src/led.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/led.rs) | The light that blinks while the loop runs. |
-| [`vts-kernel/src/once.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/once.rs) | Gives a static buffer to its only user, once ([chapter 5](05-rust-without-a-system.md)). |
-| [`vts-core/src/memory.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/memory.rs) | The limit for the heap and the trimming of the scrollback. |
-| [`vts-core/src/sample.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/sample.rs) | The text of the demo. It takes the place of the host when a test is started without one. |
-| [`vts-kernel/src/tests.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/tests.rs), [`vts-kernel/src/no_tests.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/no_tests.rs) | Start the tests on the board; in a release the second replaces the first. |
-| [`vts-kernel/src/keytest.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/keytest.rs) | Measures whether slow work on a key disturbs scrolling text. |
-| [`vts-kernel/src/demo.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/demo.rs) | A test that shows different framebuffer sizes to be photographed. It runs before the loop, and it does wait. |
+| [`vts-kernel/src/input.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/input.rs) | Holds USB, keyboard, network and random numbers together, as they hang on the same bus. `serve_files` passes jobs for the card to and fro ([chapter 19](19-async-without-a-runtime.md)). |
+| [`vts-kernel/src/text.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/text.rs) | `Line`, a text buffer of fixed size for messages, and text for the boot screen. |
+| [`vts-kernel/src/led.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/led.rs) | The light that blinks while the loop runs. |
+| [`vts-kernel/src/once.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/once.rs) | Gives a static buffer to its only user, once ([chapter 5](05-rust-without-a-system.md)). |
+| [`vts-core/src/memory.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/memory.rs) | The limit for the heap and the trimming of the scrollback. |
+| [`vts-core/src/sample.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/sample.rs) | The text of the demo. It takes the place of the host when a test is started without one. |
+| [`vts-kernel/src/tests.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/tests.rs), [`vts-kernel/src/no_tests.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/no_tests.rs) | Start the tests on the board; in a release the second replaces the first. |
+| [`vts-kernel/src/keytest.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/keytest.rs) | Measures whether slow work on a key disturbs scrolling text. |
+| [`vts-kernel/src/demo.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/demo.rs) | A test that shows different framebuffer sizes to be photographed. It runs before the loop, and it does wait. |
 
 ## Summary
 

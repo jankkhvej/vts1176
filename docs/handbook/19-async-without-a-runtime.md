@@ -2,7 +2,7 @@
 
 Saving a file takes many steps, and the main loop must not wait for any of them. This chapter shows how the project writes the save as an ordinary function from top to bottom. And yet it runs in hundreds of small pieces, between key presses and pictures. If this went wrong, the terminal would freeze for the length of each save, or a save would stop half-way for ever.
 
-**You need:** [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) (ownership, enums, closures, `dyn`), [chapter 11](11-main-loop.md) (the loop), [chapter 18](18-sd-and-fat.md) and [18b](18b-saving-safely.md) (what is saved, and in which order). **Code:** [`vts-files/src/lib.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-files/src/lib.rs), [`vts-kernel/src/files.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/files.rs), [`vts-kernel/src/sd.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/sd.rs).
+**You need:** [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) (ownership, enums, closures, `dyn`), [chapter 11](11-main-loop.md) (the loop), [chapter 18](18-sd-and-fat.md) and [18b](18b-saving-safely.md) (what is saved, and in which order). **Code:** [`vts-files/src/lib.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-files/src/lib.rs), [`vts-kernel/src/files.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/files.rs), [`vts-kernel/src/sd.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/sd.rs).
 
 ## The question
 
@@ -141,7 +141,7 @@ sequenceDiagram
 
 ### Making a job
 
-[`crates/vts-files/src/lib.rs`, lines 184 to 191](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-files/src/lib.rs#L184-L191)
+[`crates/vts-files/src/lib.rs`, lines 184 to 191](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-files/src/lib.rs#L184-L191)
 
 ```rust
     /// Begin with a job. If there is one already, this one comes back.
@@ -158,7 +158,7 @@ sequenceDiagram
 
 There is one place for a job. If it is taken, the new job is *returned* as an error value, and the caller still has it. It is not dropped in silence, and there is no queue that could grow. The type in which the job is stored is this:
 
-[`crates/vts-files/src/lib.rs`, lines 162 to 168](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-files/src/lib.rs#L162-L168)
+[`crates/vts-files/src/lib.rs`, lines 162 to 168](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-files/src/lib.rs#L162-L168)
 
 ```rust
 type Running = Pin<Box<dyn Future<Output = Outcome>>>;
@@ -174,7 +174,7 @@ pub struct Files<R, T> {
 
 ### Polling it
 
-[`crates/vts-files/src/lib.rs`, lines 193 to 201](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-files/src/lib.rs#L193-L201)
+[`crates/vts-files/src/lib.rs`, lines 193 to 201](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-files/src/lib.rs#L193-L201)
 
 ```rust
     /// Go on with the job. The outcome is said once. `now` is in microseconds.
@@ -198,7 +198,7 @@ This is the runtime. All of it.
 
 Each chain of `.await` ends at a future that does not await anything itself. Here it is this one:
 
-[`crates/vts-files/src/lib.rs`, lines 277 to 290](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-files/src/lib.rs#L277-L290)
+[`crates/vts-files/src/lib.rs`, lines 277 to 290](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-files/src/lib.rs#L277-L290)
 
 ```rust
     /// Until the driver is done, one of its polls each time.
@@ -223,7 +223,7 @@ So here two kinds of state machines meet: below, the one written by hand, becaus
 
 ### In the kernel
 
-[`crates/vts-kernel/src/files.rs`, lines 80 to 97](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/files.rs#L80-L97)
+[`crates/vts-kernel/src/files.rs`, lines 80 to 97](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/files.rs#L80-L97)
 
 ```rust
         while self.busy() {
@@ -236,7 +236,7 @@ So here two kinds of state machines meet: below, the one written by hand, becaus
             let now = timer::now();
 ```
 
-(Between the two parts, the next job is started if there is none.) One poll of the future is one small step of the card, so the kernel polls again and again until its time is over: 1 ms in the phase of the card, and 100 µs at a time while the loop would otherwise sleep. The brief gives [numbers from the board](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L367): a save of up to 9 KB took 73 to 80 ms on average with time to spare, and 367 to 416 ms while the host was sending as fast as it could. The longest single step was 294 µs.
+(Between the two parts, the next job is started if there is none.) One poll of the future is one small step of the card, so the kernel polls again and again until its time is over: 1 ms in the phase of the card, and 100 µs at a time while the loop would otherwise sleep. The brief gives [numbers from the board](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L368): a save of up to 9 KB took 73 to 80 ms on average with time to spare, and 367 to 416 ms while the host was sending as fast as it could. The longest single step was 294 µs.
 
 Before the loop, `poll` calls `cpu::dmb()`, a barrier between accesses to different devices ([chapter 7](07-memory-and-caches.md)), and `vts_crypto::quiet()`, because the file may be a secret key ([chapter 21b](21b-secrets-and-randomness.md)).
 
@@ -299,7 +299,7 @@ There are two common ways to get a `Pin`:
 
 The future contains the disk, because it reads and writes. But `Files::poll` needs it, too, to set the time. In Rust, two owners who both change a thing are not allowed. The type `Disk` solves this:
 
-[`crates/vts-files/src/lib.rs`, lines 249 to 262](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-files/src/lib.rs#L249-L262)
+[`crates/vts-files/src/lib.rs`, lines 249 to 262](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-files/src/lib.rs#L249-L262)
 
 ```rust
 struct Shared<R> {
@@ -322,7 +322,7 @@ impl<R> Clone for Disk<R> {
 
 And with this comes a trap. Look at the odd inner braces:
 
-[`crates/vts-files/src/lib.rs`, lines 300 to 306](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-files/src/lib.rs#L300-L306)
+[`crates/vts-files/src/lib.rs`, lines 300 to 306](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-files/src/lib.rs#L300-L306)
 
 ```rust
     async fn read(&mut self, first: u32, buf: &mut [u8]) -> Result<(), Self::Error> {
@@ -347,10 +347,10 @@ The rule is: **never keep a borrow of a `RefCell` across an `.await`.** The same
 
 A future that is polled by a loop must give control back soon, and it must end at some time. Both have to be shown.
 
-1. **Each poll is short.** The innermost future returns after one step of the driver, which copies one block at most. [A test](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-files/tests/files.rs#L278-L299) counts it.
+1. **Each poll is short.** The innermost future returns after one step of the driver, which copies one block at most. [A test](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-files/tests/files.rs#L278-L299) counts it.
 2. **Work without the card is limited, too.** If `vts-fat` finds everything in memory, no future is ever pending, and `.await` goes straight on. That is the danger of the circle in [chapter 18](18-sd-and-fat.md). The remedy is a future that is pending exactly once:
 
-[`crates/vts-fat/src/lib.rs`, lines 487 to 498](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/src/lib.rs#L487-L498)
+[`crates/vts-fat/src/lib.rs`, lines 487 to 498](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/src/lib.rs#L487-L498)
 
 ```rust
 /// Give the caller a turn: not ready the first time it is polled.
@@ -377,7 +377,7 @@ And if the future is *dropped* in the middle? Then no line of it runs any more. 
 
 During the start there is no main loop, and the settings are needed before anything else. So the same file system is used in another way:
 
-[`crates/vts-kernel/src/sd.rs`, lines 149 to 158](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/sd.rs#L149-L158)
+[`crates/vts-kernel/src/sd.rs`, lines 149 to 158](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/sd.rs#L149-L158)
 
 ```rust
 /// Wait for something that reads files. For the boot only.
@@ -394,7 +394,7 @@ fn wait<T>(f: impl Future<Output = T>) -> T {
 
 This is a second runtime, even smaller: ask until it is ready. In between it kicks the watchdog. `pin!` pins the future in the stack frame, as it never leaves this function.
 
-The disk is another one here, too. `BootDisk` waits inside `read` until the block has come, so its `.await` is never pending. [`crates/vts-kernel/src/sd.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/sd.rs#L160-L173) shows the few lines that this takes. The file system notices none of this. It is written once, tested once, and works in a loop that waits and in one that must not.
+The disk is another one here, too. `BootDisk` waits inside `read` until the block has come, so its `.await` is never pending. [`crates/vts-kernel/src/sd.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/sd.rs#L160-L173) shows the few lines that this takes. The file system notices none of this. It is written once, tested once, and works in a loop that waits and in one that must not.
 
 ## Why it is done this way
 
@@ -402,7 +402,7 @@ The disk is another one here, too. `BootDisk` waits inside `read` until the bloc
 
 **Why not a runtime from a library?** For one job at a time there is nothing to schedule. A library would be more code that somebody has to read and trust.
 
-**Why not a second stack?** One could give the save a stack of its own and switch between the two. That needs unsafe code in assembly, and memory for the worst case. The brief [mentions it as not chosen](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L359).
+**Why not a second stack?** One could give the save a stack of its own and switch between the two. That needs unsafe code in assembly, and memory for the worst case. The brief [mentions it as not chosen](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L360).
 
 **Why is the rest of the project not `async`?** USB, network and the menu are state machines whose states mean something: "waiting for the address", "waiting for the passphrase". They react to events from several sides, and one can look at a field and see where they are. A bookmark in a function is a good thing if there is one path, and it cannot be inspected from outside.
 

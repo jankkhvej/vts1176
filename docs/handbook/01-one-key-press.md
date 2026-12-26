@@ -2,7 +2,7 @@
 
 VTS1176 is a terminal: a screen and a keyboard for a computer that is somewhere else. It runs on a Raspberry Pi 1 Model B with no operating system underneath. When you press a key, this program alone is responsible for everything that follows, from the electrical answer of the keyboard to the light on the screen. This chapter follows one key press all the way, so that every later chapter has a place on your map.
 
-**You need:** nothing but experience as a programmer. **Code:** [`crates/vts-kernel/src/mainloop.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs).
+**You need:** nothing but experience as a programmer. **Code:** [`crates/vts-kernel/src/mainloop.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs).
 
 ## The question
 
@@ -58,7 +58,7 @@ The other chapters explain what makes these ten steps possible: how a processor 
 
 One processor core has to do the ten steps, and it also has to answer the network, blink the cursor and notice a pulled cable. There are no threads that could share the work. Instead, one endless loop gives every part a short turn. Here is the loop, complete:
 
-[`crates/vts-kernel/src/mainloop.rs`, lines 429 to 445](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L429-L445)
+[`crates/vts-kernel/src/mainloop.rs`, lines 441 to 457](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L441-L457)
 
 ```rust
     loop {

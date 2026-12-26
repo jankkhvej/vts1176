@@ -2,7 +2,7 @@
 
 The repository is one program cut into 18 crates. This chapter is the map: where things are, which part may know which, and why the borders run where they do. Come back to it whenever you ask "where is the thing that does X?"
 
-**You need:** [chapter 1](01-one-key-press.md). **Code:** [`Cargo.toml`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/Cargo.toml), [`crates/`](https://github.com/jankkhvej/vts1176/tree/v0.1.2/crates).
+**You need:** [chapter 1](01-one-key-press.md). **Code:** [`Cargo.toml`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/Cargo.toml), [`crates/`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates).
 
 ## The question
 
@@ -37,22 +37,22 @@ A *crate* is the unit that the Rust compiler builds: a library or a program. A g
 
 | Crate | What it does | Chapters |
 | --- | --- | --- |
-| [`vts-kernel`](https://github.com/jankkhvej/vts1176/tree/v0.1.2/crates/vts-kernel) | The program itself. Start-up, memory, interrupts, all access to the hardware, and the main loop that connects everything. | [6](06-power-on.md) to [11](11-main-loop.md), and parts of most others |
+| [`vts-kernel`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-kernel) | The program itself. Start-up, memory, interrupts, all access to the hardware, and the main loop that connects everything. | [6](06-power-on.md) to [11](11-main-loop.md), and parts of most others |
 
 ### Our logic, which also runs on a Mac
 
 | Crate | What it does | Chapters |
 | --- | --- | --- |
-| [`vts-board`](https://github.com/jankkhvej/vts1176/tree/v0.1.2/crates/vts-board) | Arithmetic about the hardware without touching it: page tables, meaning of fault codes, timer queue, watchdog values, the description that a display sends of itself. | [7](07-memory-and-caches.md) to [11](11-main-loop.md) |
-| [`vts-core`](https://github.com/jankkhvej/vts1176/tree/v0.1.2/crates/vts-core) | Fonts, renderer, keyboard layouts, settings, texts in three languages, and the traits at the borders. | [12](12-framebuffer.md), [12b](12b-fonts.md), [14](14-renderer.md), [17](17-keyboard.md), [24](24-settings-and-menu.md) |
-| [`vts-term`](https://github.com/jankkhvej/vts1176/tree/v0.1.2/crates/vts-term) | Connects the terminal engine (two of the forks below) with the renderer. | [13](13-escape-sequences-and-grid.md) |
-| [`vts-usb`](https://github.com/jankkhvej/vts1176/tree/v0.1.2/crates/vts-usb) | Everything about USB except the registers: finding devices, hubs, keyboards, the Ethernet chip. | [15](15-usb.md) to [17](17-keyboard.md) |
-| [`vts-sd`](https://github.com/jankkhvej/vts1176/tree/v0.1.2/crates/vts-sd) | The SD card: start-up, reading and writing blocks. | [18](18-sd-and-fat.md) |
-| [`vts-fat`](https://github.com/jankkhvej/vts1176/tree/v0.1.2/crates/vts-fat) | The FAT32 file system on the card, with a way of saving that survives a power cut. | [18](18-sd-and-fat.md), [18b](18b-saving-safely.md) |
-| [`vts-files`](https://github.com/jankkhvej/vts1176/tree/v0.1.2/crates/vts-files) | Reads and saves files in small steps while the main loop goes on. | [19](19-async-without-a-runtime.md) |
-| [`vts-crypto`](https://github.com/jankkhvej/vts1176/tree/v0.1.2/crates/vts-crypto) | A safe Rust surface over the cryptography, which is C code, and the random numbers. | [21](21-cryptography.md), [21b](21b-secrets-and-randomness.md) |
-| [`vts-session`](https://github.com/jankkhvej/vts1176/tree/v0.1.2/crates/vts-session) | An SSH session as a person sees it: questions, messages, known hosts, key files. | [23](23-session.md), [23b](23b-passwords-and-key-files.md) |
-| [`vts-setup`](https://github.com/jankkhvej/vts1176/tree/v0.1.2/crates/vts-setup) | The setup menu. | [24](24-settings-and-menu.md) |
+| [`vts-board`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-board) | Arithmetic about the hardware without touching it: page tables, meaning of fault codes, timer queue, watchdog values, the description that a display sends of itself. | [7](07-memory-and-caches.md) to [11](11-main-loop.md) |
+| [`vts-core`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-core) | Fonts, renderer, keyboard layouts, settings, texts in three languages, and the traits at the borders. | [12](12-framebuffer.md), [12b](12b-fonts.md), [14](14-renderer.md), [17](17-keyboard.md), [24](24-settings-and-menu.md) |
+| [`vts-term`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-term) | Connects the terminal engine (two of the forks below) with the renderer. | [13](13-escape-sequences-and-grid.md) |
+| [`vts-usb`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-usb) | Everything about USB except the registers: finding devices, hubs, keyboards, the Ethernet chip. | [15](15-usb.md) to [17](17-keyboard.md) |
+| [`vts-sd`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-sd) | The SD card: start-up, reading and writing blocks. | [18](18-sd-and-fat.md) |
+| [`vts-fat`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-fat) | The FAT32 file system on the card, with a way of saving that survives a power cut. | [18](18-sd-and-fat.md), [18b](18b-saving-safely.md) |
+| [`vts-files`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-files) | Reads and saves files in small steps while the main loop goes on. | [19](19-async-without-a-runtime.md) |
+| [`vts-crypto`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-crypto) | A safe Rust surface over the cryptography, which is C code, and the random numbers. | [21](21-cryptography.md), [21b](21b-secrets-and-randomness.md) |
+| [`vts-session`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-session) | An SSH session as a person sees it: questions, messages, known hosts, key files. | [23](23-session.md), [23b](23b-passwords-and-key-files.md) |
+| [`vts-setup`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-setup) | The setup menu. | [24](24-settings-and-menu.md) |
 
 ### Forks
 
@@ -60,10 +60,10 @@ A *fork* is a copy of somebody else's code that is changed and kept here. All fo
 
 | Crate | Origin | What it does | Chapters |
 | --- | --- | --- | --- |
-| [`vts-vte`](https://github.com/jankkhvej/vts1176/tree/v0.1.2/crates/vts-vte) | `vte` | Splits the byte stream of the host into text and commands. | [13](13-escape-sequences-and-grid.md) |
-| [`vts-alacritty`](https://github.com/jankkhvej/vts1176/tree/v0.1.2/crates/vts-alacritty) | `alacritty_terminal` | Keeps the grid of cells, the cursor and the scrollback. | [13](13-escape-sequences-and-grid.md) |
-| [`vts-xarxa`](https://github.com/jankkhvej/vts1176/tree/v0.1.2/crates/vts-xarxa) | `xarxa` | The network: Ethernet, IPv4 and IPv6, DHCP, DNS, TCP. | [20](20-ethernet-to-tcp.md), [20b](20b-tcp.md) |
-| [`vts-sunset`](https://github.com/jankkhvej/vts1176/tree/v0.1.2/crates/vts-sunset) | `sunset` | The SSH protocol, client side only. | [22](22-ssh.md), [22b](22b-ssh-login-and-shell.md) |
+| [`vts-vte`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-vte) | `vte` | Splits the byte stream of the host into text and commands. | [13](13-escape-sequences-and-grid.md) |
+| [`vts-alacritty`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-alacritty) | `alacritty_terminal` | Keeps the grid of cells, the cursor and the scrollback. | [13](13-escape-sequences-and-grid.md) |
+| [`vts-xarxa`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-xarxa) | `xarxa` | The network: Ethernet, IPv4 and IPv6, DHCP, DNS, TCP. | [20](20-ethernet-to-tcp.md), [20b](20b-tcp.md) |
+| [`vts-sunset`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-sunset) | `sunset` | The SSH protocol, client side only. | [22](22-ssh.md), [22b](22b-ssh-login-and-shell.md) |
 
 Three of them keep their old library names. In the code you will therefore see `use vte::...`, `use xarxa::...` and `use sunset::...`, although the folders have the prefix `vts-`.
 
@@ -71,9 +71,9 @@ Three of them keep their old library names. In the code you will therefore see `
 
 | Crate | What it does | Chapters |
 | --- | --- | --- |
-| [`vts-desktop`](https://github.com/jankkhvej/vts1176/tree/v0.1.2/crates/vts-desktop) | The terminal in a window on a Mac, with a local shell in place of SSH. | [14](14-renderer.md) |
-| [`vts-tools`](https://github.com/jankkhvej/vts1176/tree/v0.1.2/crates/vts-tools) | Starts the kernel in the emulator QEMU, tests it there, makes SD cards and releases, checks the dependencies. | [25](25-testing.md), [26](26-build-and-release.md) |
-| [`vts-crypto-check`](https://github.com/jankkhvej/vts1176/tree/v0.1.2/crates/vts-crypto-check) | Compares the cryptography with a second implementation. | [21](21-cryptography.md) |
+| [`vts-desktop`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-desktop) | The terminal in a window on a Mac, with a local shell in place of SSH. | [14](14-renderer.md) |
+| [`vts-tools`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-tools) | Starts the kernel in the emulator QEMU, tests it there, makes SD cards and releases, checks the dependencies. | [25](25-testing.md), [26](26-build-and-release.md) |
+| [`vts-crypto-check`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates/vts-crypto-check) | Compares the cryptography with a second implementation. | [21](21-cryptography.md) |
 
 Outside `crates/`, the C code of the cryptography is in `third_party/`, the fonts are in `assets/fonts/`, and `vendor/` has a copy of every external crate, so that a build needs no network.
 
@@ -136,13 +136,13 @@ These are the traits at the borders, and who fulfils them.
 
 | Trait | Defined in | On the board | Elsewhere |
 | --- | --- | --- | --- |
-| [`Display`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/lib.rs#L168) | `vts-core` | `FbDisplay`: writes to the framebuffer | a window or a picture file in `vts-desktop`; arrays in tests |
-| [`Screen`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/screen.rs#L16) | `vts-core` | `Alacritty` in `vts-term`; `Overlay` in `vts-core`, which lays a small box over the grid | the same; small fake grids in tests |
-| [`Controller`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/lib.rs#L153) | `vts-usb` | `Usb`: the registers of the USB controller | `Bus`: simulated devices |
-| [`Regs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/lib.rs#L41) | `vts-sd` | `Emmc`: the registers of the card controller | `Card`: a simulated SD card |
-| [`Blocks`, `BlocksMut`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/src/lib.rs#L61) | `vts-fat` | `Disk` in `vts-files`, `BootDisk` in the kernel | disks in memory, one of which cuts the power |
-| [`Driver`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/driver/mod.rs) | `vts-xarxa` | `Port` in the kernel | a pretend network in tests |
-| [`Keyboard`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/lib.rs#L216), [`Transport`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/lib.rs#L231) | `vts-core` | not used: the kernel calls `vts-usb` and `vts-session` directly | the window's keys and the local shell in `vts-desktop` |
+| [`Display`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/lib.rs#L184) | `vts-core` | `FbDisplay`: writes to the framebuffer | a window or a picture file in `vts-desktop`; arrays in tests |
+| [`Screen`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/screen.rs#L17) | `vts-core` | `Alacritty` in `vts-term`; `Overlay` in `vts-core`, which lays a small box over the grid | the same; small fake grids in tests |
+| [`Controller`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/lib.rs#L153) | `vts-usb` | `Usb`: the registers of the USB controller | `Bus`: simulated devices |
+| [`Regs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sd/src/lib.rs#L41) | `vts-sd` | `Emmc`: the registers of the card controller | `Card`: a simulated SD card |
+| [`Blocks`, `BlocksMut`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/src/lib.rs#L61) | `vts-fat` | `Disk` in `vts-files`, `BootDisk` in the kernel | disks in memory, one of which cuts the power |
+| [`Driver`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/driver/mod.rs) | `vts-xarxa` | `Port` in the kernel | a pretend network in tests |
+| [`Keyboard`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/lib.rs#L232), [`Transport`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/lib.rs#L247) | `vts-core` | not used: the kernel calls `vts-usb` and `vts-session` directly | the window's keys and the local shell in `vts-desktop` |
 
 The last row is worth a second look. A comment in the code speaks of the "SSH channel on the Pi" as one kind of `Transport`. In v0.1.2 nothing on the board implements it. When you explore a code base, search for `impl NAME for` before you believe that an interface is used.
 
@@ -152,7 +152,7 @@ Rust code is checked by the compiler for wrong use of memory. Some things cannot
 
 A crate can give up this possibility for good, with one line at its top:
 
-[`crates/vts-usb/src/lib.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/lib.rs)
+[`crates/vts-usb/src/lib.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/lib.rs)
 
 ```rust
 #![forbid(unsafe_code)]

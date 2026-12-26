@@ -2,7 +2,7 @@
 
 If you have only written programs above an operating system, memory is where your objects live and a device is something behind a library. In this project neither is true. A key press, a pixel and a network packet all begin or end as a number at an address. This chapter explains what stands behind that sentence: bits and masks, addresses, registers, stack and heap, and the three ways in which a processor learns that something has happened. Without it, half the code of the kernel looks like a list of magic numbers.
 
-**You need:** experience as a programmer, and [chapter 1](01-one-key-press.md). No Rust: the examples are tables and pseudocode. **Code:** two small files serve as examples, [`crates/vts-kernel/src/led.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/led.rs) and [`crates/vts-core/src/lib.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/lib.rs).
+**You need:** experience as a programmer, and [chapter 1](01-one-key-press.md). No Rust: the examples are tables and pseudocode. **Code:** two small files serve as examples, [`crates/vts-kernel/src/led.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/led.rs) and [`crates/vts-core/src/lib.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/lib.rs).
 
 ## The question
 
@@ -80,7 +80,7 @@ flowchart LR
 | USB controller | Has a single connection, and the chip LAN9512 is on it. Every other USB device is reached through that chip | See the next row |
 | LAN9512 | A USB hub and an Ethernet adapter in one chip | **Keyboard and network share this one connection** |
 
-The speed, the size of the RAM and the parts outside the main chip are from [the project's brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L24-L39). The timer, the interrupt controller and the GPIO are described in the [datasheet of the main chip](https://datasheets.raspberrypi.com/bcm2835/bcm2835-peripherals.pdf). The [data sheet of the LAN9512](https://ww1.microchip.com/downloads/en/DeviceDoc/00002304A.pdf) describes the hub and the Ethernet adapter in one chip.
+The speed, the size of the RAM and the parts outside the main chip are from [the project's brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L24-L39). The timer, the interrupt controller and the GPIO are described in the [datasheet of the main chip](https://datasheets.raspberrypi.com/bcm2835/bcm2835-peripherals.pdf). The [data sheet of the LAN9512](https://ww1.microchip.com/downloads/en/DeviceDoc/00002304A.pdf) describes the hub and the Ethernet adapter in one chip.
 
 Two things are missing that you may expect. There is no battery-backed clock, so the machine does not know the date when it starts. And no further program is ever loaded: all the code is in `kernel.img`. The card holds only the files for the start, the settings and the keys.
 
@@ -111,7 +111,7 @@ Some sizes are worth knowing by sight. `0x1000` is 4 KiB, `0x10_0000` is 1 MiB, 
 
 ### Bytes that mean something: one cell of the screen
 
-Memory has no types. It holds bytes, and the program decides what they mean. Here is a real example. For each place on the screen the renderer keeps a *cell* of 12 bytes ([`Cell`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/lib.rs#L127-L141); a test checks [`the size`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/lib.rs#L247)). This is the letter `a` in light grey on black, not bold:
+Memory has no types. It holds bytes, and the program decides what they mean. Here is a real example. For each place on the screen the renderer keeps a *cell* of 12 bytes ([`Cell`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/lib.rs#L131-L145); a test checks [`the size`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/lib.rs#L263)). This is the letter `a` in light grey on black, not bold:
 
 | Byte | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -201,7 +201,7 @@ Clearing seems to be without effect here, because the field was already zero. It
 
 You can now read the project's line, although you have not learned any Rust:
 
-[`crates/vts-kernel/src/led.rs`, lines 29 to 30](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/led.rs#L29-L30)
+[`crates/vts-kernel/src/led.rs`, lines 29 to 30](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/led.rs#L29-L30)
 
 ```rust
     let v = read(GPFSEL1) & !(0b111 << FSEL_SHIFT) | 0b001 << FSEL_SHIFT;
@@ -237,7 +237,7 @@ Three consequences run through the whole kernel:
 - **Without it** every change of a GPIO would have to be protected against interruptions.
 - **Also used in** the interrupt controller, which has separate registers to switch sources on and off. (Datasheet, p. 95 and chapter 7.)
 
-This explains the two lines from the beginning. `0x0001_0000` is the mask for bit 16. These two registers have one bit for each GPIO from 0 to 31, so bit 16 stands for GPIO 16. The first address is `GPCLR0`, the second `GPSET0`. Which of them lights the lamp depends on how the lamp is wired. On this board it is on when GPIO 16 is low; the [description of the board in Linux](https://raw.githubusercontent.com/raspberrypi/linux/rpi-6.12.y/arch/arm/boot/dts/broadcom/bcm2835-rpi-b.dts) calls that `GPIO_ACTIVE_LOW`. For blinking it does not matter, and the [`comment in the code`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/led.rs#L5-L9) says so.
+This explains the two lines from the beginning. `0x0001_0000` is the mask for bit 16. These two registers have one bit for each GPIO from 0 to 31, so bit 16 stands for GPIO 16. The first address is `GPCLR0`, the second `GPSET0`. Which of them lights the lamp depends on how the lamp is wired. On this board it is on when GPIO 16 is low; the [description of the board in Linux](https://raw.githubusercontent.com/raspberrypi/linux/rpi-6.12.y/arch/arm/boot/dts/broadcom/bcm2835-rpi-b.dts) calls that `GPIO_ACTIVE_LOW`. For blinking it does not matter, and the [`comment in the code`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/led.rs#L5-L9) says so.
 
 ### Hardware note: the address in the datasheet is not the address in the code
 
@@ -288,13 +288,13 @@ In memory, the pile is one stretch of addresses, and the register `sp` marks its
 Handing out memory is one subtraction, and giving it back is one addition. Nothing could be faster. But there are two limits:
 
 - **A variable on the stack dies with its function.** Its place is used again by the next call. An address of it that somebody has kept now points into a stranger's data.
-- **The stack has a fixed size.** Nobody extends it. A stack that grows too far writes over what lies below. This kernel leaves a gap of 32 KiB below its main stack, and touching the gap stops the program, so that the mistake is noticed. A single function with a tray larger than the gap could step over it, so a check of the finished program refuses such functions ([`link.ld`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/link.ld#L78-L82); [chapter 9](09-faults-and-watchdog.md)).
+- **The stack has a fixed size.** Nobody extends it. A stack that grows too far writes over what lies below. This kernel leaves a gap of 32 KiB below its main stack, and touching the gap stops the program, so that the mistake is noticed. A single function with a tray larger than the gap could step over it, so a check of the finished program refuses such functions ([`link.ld`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/link.ld#L78-L82); [chapter 9](09-faults-and-watchdog.md)).
 
 ### The heap
 
 Some things must live longer than the function that made them, or their size is known only while the program runs. They come from the *heap*, a large region from which pieces of any size can be asked for and given back in any order. Somebody has to keep a list of what is free. That is the *allocator*.
 
-In Python or JavaScript nearly everything is on the heap, and a garbage collector gives back what is no longer used. Here there is no collector. Rust decides while compiling where each piece is given back, as [chapter 4](04-rust-to-read.md) shows. On the board the heap [begins at 16 MiB](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/heap.rs#L170). The ARM core has 192 MiB of the RAM, so 176 MiB are left for the heap ([brief, memory pressure](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L126)). It works only from a certain point of the start on, since the kernel has to build it first ([chapter 10](10-heap.md)).
+In Python or JavaScript nearly everything is on the heap, and a garbage collector gives back what is no longer used. Here there is no collector. Rust decides while compiling where each piece is given back, as [chapter 4](04-rust-to-read.md) shows. On the board the heap [begins at 16 MiB](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/heap.rs#L170). The ARM core has 192 MiB of the RAM, so 176 MiB are left for the heap ([brief, memory pressure](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L126)). It works only from a certain point of the start on, since the kernel has to build it first ([chapter 10](10-heap.md)).
 
 ### And a third kind
 

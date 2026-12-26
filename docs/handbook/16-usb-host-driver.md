@@ -2,7 +2,7 @@
 
 Plug in a keyboard, and a moment later you can type. Pull out the hub on which it sits, plug it into another port, and you can type again. This chapter explains the part that makes this work: it finds devices, gives them addresses, learns what they are, and cleans up when they fail or disappear. Without it there would be neither a keyboard nor a network, because on this board the Ethernet chip is a USB device too.
 
-**You need:** [chapter 15](15-usb.md) for the rules of the bus. [Chapter 15b](15b-usb-controller.md) helps, but it is not needed. **Code:** [`crates/vts-usb/src/host.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs), and for split transactions [`crates/vts-usb/src/dwc2.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/dwc2.rs).
+**You need:** [chapter 15](15-usb.md) for the rules of the bus. [Chapter 15b](15b-usb-controller.md) helps, but it is not needed. **Code:** [`crates/vts-usb/src/host.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs), and for split transactions [`crates/vts-usb/src/dwc2.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/dwc2.rs).
 
 ## The question
 
@@ -73,7 +73,7 @@ The way out is to write down, at every pause, *what comes next*, and to return. 
 
 This is the note:
 
-[`crates/vts-usb/src/host.rs`, lines 395 to 399](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs#L395-L399)
+[`crates/vts-usb/src/host.rs`, lines 442 to 446](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L442-L446)
 
 ```rust
 enum Job {
@@ -85,7 +85,7 @@ enum Job {
 
 `Wait(until, step)` means: at this time, go on with `step`. `Request(step)` means: when the control transfer on its way has ended, go on with `step`. [`Step`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs#L336-L393) is a list of all places at which a conversation can go on. Some of them carry what has to be remembered:
 
-[`crates/vts-usb/src/host.rs`, lines 356 to 374](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs#L356-L374)
+[`crates/vts-usb/src/host.rs`, lines 401 to 419](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L401-L419)
 
 ```rust
     ResetSent,
@@ -157,7 +157,7 @@ What to notice:
 
 `advance` then runs the arm of a large `match`, and that arm writes the next note. Here are three arms in a row:
 
-[`crates/vts-usb/src/host.rs`, lines 981 to 988](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs#L981-L988)
+[`crates/vts-usb/src/host.rs`, lines 1066 to 1073](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L1066-L1073)
 
 ```rust
             Step::DeviceHead => self.device_head(now, len)?,
@@ -213,7 +213,7 @@ On the root port there is no hub to talk to. The driver does the same through th
 
 The blocks are cut out by an iterator:
 
-[`crates/vts-usb/src/host.rs`, lines 1854 to 1866](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs#L1854-L1866)
+[`crates/vts-usb/src/host.rs`, lines 2121 to 2133](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L2121-L2133)
 
 ```rust
 /// The descriptors in a configuration, each at least 2 bytes long; ends at
@@ -267,7 +267,7 @@ The pattern describes the block: anything, then the constant for "interface", th
 
 The arrows in the diagram are control transfers with the stages SETUP, DATA and STATUS. They form a small state machine inside the large one. Its heart is what happens when a part has gone well:
 
-[`crates/vts-usb/src/host.rs`, lines 1799 to 1826](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs#L1799-L1826)
+[`crates/vts-usb/src/host.rs`, lines 2066 to 2093](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L2066-L2093)
 
 ```rust
             Outcome::Done { len, next } => match self.stage {
@@ -298,7 +298,7 @@ And what happens when it has not:
 - **STALL:** the device refuses. For a few requests that is acceptable. Some keyboards do not know the order "report only changes", and work all the same.
 - **One second in all.** This limit includes every repetition.
 
-One detail shows how careful such code has to be. Assume that a device has sent two packets of an answer and then says NAK. "Try again" would go on with the third packet. But the first two were never handed to the program. The rest would be stored at the beginning of the buffer, and every number in it would be wrong. So the driver starts this question from the beginning. This has [not been seen on the board](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L258), but it is handled and tested.
+One detail shows how careful such code has to be. Assume that a device has sent two packets of an answer and then says NAK. "Try again" would go on with the third packet. But the first two were never handed to the program. The rest would be stored at the beginning of the buffer, and every number in it would be wrong. So the driver starts this question from the beginning. This has [not been seen on the board](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L259), but it is handled and tested.
 
 ## Split transactions: how a fast hub talks to a slow keyboard
 
@@ -327,7 +327,7 @@ sequenceDiagram
 
 These short pauses are too short for the main loop, which may be busy with a picture. So the interrupt handler does this part by itself. When the start-split has been accepted, it sets the timer's alarm for 125 µs. The alarm sends the complete-split. The decision what to do next is a function without any hardware:
 
-[`crates/vts-usb/src/dwc2.rs`, lines 368 to 389](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/dwc2.rs#L368-L389)
+[`crates/vts-usb/src/dwc2.rs`, lines 368 to 389](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/dwc2.rs#L368-L389)
 
 ```rust
     if int & COMPLETE != 0 && part != Part::StartSplit {
@@ -365,7 +365,7 @@ What to notice:
 
 **Looks like:** a keyboard's report is fetched with an interrupt transfer, as its descriptor says.
 
-**Really is:** between the host and the hub, the driver [sends it as a control transfer](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/dwc2.rs#L204-L213). For regular transfers, the hub throws the answer away if it is not fetched within a few microframes of 125 µs. For control transfers it keeps the answer until somebody asks. A loop that also draws and encrypts cannot promise to be back within microseconds. The comment in the code names FreeBSD as the source of the idea.
+**Really is:** between the host and the hub, the driver [sends it as a control transfer](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/dwc2.rs#L204-L213). For regular transfers, the hub throws the answer away if it is not fetched within a few microframes of 125 µs. For control transfers it keeps the answer until somebody asks. A loop that also draws and encrypts cannot promise to be back within microseconds. The comment in the code names FreeBSD as the source of the idea.
 
 **Without it:** key reports would get lost whenever the program was busy, and nobody could say why.
 
@@ -381,7 +381,7 @@ A device that does not answer may be broken. It may also lie on your desk, unplu
 
 So the driver asks the witness. When a device that was already in use fails, the driver asks the hub about the port before it counts the failure:
 
-[`crates/vts-usb/src/host.rs`, lines 1069 to 1075](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs#L1069-L1075)
+[`crates/vts-usb/src/host.rs`, lines 1155 to 1161](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L1155-L1161)
 
 ```rust
         let (status, change) = self.status_reply(len)?;
@@ -393,7 +393,7 @@ So the driver asks the witness. When a device that was already in use fails, the
         Ok(())
 ```
 
-If the port still has the device and nothing has changed, the device has failed. Otherwise it was unplugged, and the record of the port is cleared. (A failure while a device is being set up is counted at once. If the device was pulled out, the next look at the port clears the record.) The hub itself can be the one that was pulled out. Therefore a [failed hub is dealt with before the devices on it](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs#L833-L845).
+If the port still has the device and nothing has changed, the device has failed. Otherwise it was unplugged, and the record of the port is cleared. (A failure while a device is being set up is counted at once. If the device was pulled out, the next look at the port clears the record.) The hub itself can be the one that was pulled out. Therefore a [failed hub is dealt with before the devices on it](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L914-L926).
 
 ### Patience with a limit
 
@@ -418,7 +418,7 @@ stateDiagram-v2
   G --> E: pulled out
 ```
 
-There is no field with these names in the code. The states follow from the [record of the port](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs#L254-L262): is there a child, how many failures, when may it be tried, has it been given up?
+There is no field with these names in the code. The states follow from the [record of the port](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L268-L276): is there a child, how many failures, when may it be tried, has it been given up?
 
 Two traps are worth knowing:
 
@@ -427,7 +427,7 @@ Two traps are worth knowing:
 
 ### Clearing the counter
 
-The translator in the hub has little space: the specification asks for at least two places for such transactions, and no more (11.17.4). If the driver gives up halfway, a finished answer may lie there for ever and block a place. So the driver [remembers what it left behind](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host.rs#L304-L334) and tells the hub to clear it, before anything else happens (11.17.5). It does not do so for each error, because a repetition for the same endpoint uses the same place.
+The translator in the hub has little space: the specification asks for at least two places for such transactions, and no more (11.17.4). If the driver gives up halfway, a finished answer may lie there for ever and block a place. So the driver [remembers what it left behind](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host.rs#L349-L379) and tells the hub to clear it, before anything else happens (11.17.5). It does not do so for each error, because a repetition for the same endpoint uses the same place.
 
 ### When a device disappears
 
@@ -448,9 +448,9 @@ A USB device is a small computer that somebody else has programmed. Some have mi
 | form an endless chain of hubs | refuses more than five in a row |
 | never answer | gives up after 1 s |
 
-There are places for 8 devices and 4 keyboards. All lists have a fixed size, so a device cannot use up the memory. A lint in the crate also [warns about every index without a check](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/lib.rs#L17-L21).
+There are places for 8 devices and 4 keyboards. All lists have a fixed size, so a device cannot use up the memory. A lint in the crate also [warns about every index without a check](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/lib.rs#L17-L21).
 
-The tests replace the bus with a simulated one. One of the simulated devices answers at random. It passes [300 sessions in each run](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host/tests/liar.rs), and a well-behaved keyboard on the same hub has to keep working all the while. What cannot be excluded is a device that behaves perfectly and says that it is a keyboard. It can type, like any keyboard.
+The tests replace the bus with a simulated one. One of the simulated devices answers at random. It passes [300 sessions in each run](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host/tests/liar.rs), and a well-behaved keyboard on the same hub has to keep working all the while. What cannot be excluded is a device that behaves perfectly and says that it is a keyboard. It can type, like any keyboard.
 
 [Chapter 25](25-testing.md) explains how a simulated clock lets a minute pass in a moment.
 

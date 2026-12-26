@@ -2,7 +2,7 @@
 
 The terminal does nothing most of the time. It waits for a key, a packet or the next picture. This chapter shows how a processor can wait without running in circles, and how a device can tell it that something has happened. When this works, a key press is noticed although the processor was asleep. When it goes wrong, the terminal either burns its time in a loop or falls asleep and misses the one event it was waiting for.
 
-**You need:** [chapter 3](03-the-machine.md) (registers, polling and interrupts as ideas), [chapter 5](05-rust-without-a-system.md) (atomics on one core, `asm!`), [chapter 7](07-memory-and-caches.md) (barriers). **Code:** [`crates/vts-kernel/src/vectors.s`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/vectors.s), [`crates/vts-kernel/src/irq.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/irq.rs), [`crates/vts-kernel/src/timer.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/timer.rs), [`crates/vts-board/src/intc.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/intc.rs), [`crates/vts-board/src/systimer.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/systimer.rs), [`crates/vts-board/src/timerq.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/timerq.rs).
+**You need:** [chapter 3](03-the-machine.md) (registers, polling and interrupts as ideas), [chapter 5](05-rust-without-a-system.md) (atomics on one core, `asm!`), [chapter 7](07-memory-and-caches.md) (barriers). **Code:** [`crates/vts-kernel/src/vectors.s`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/vectors.s), [`crates/vts-kernel/src/irq.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/irq.rs), [`crates/vts-kernel/src/timer.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/timer.rs), [`crates/vts-board/src/intc.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/intc.rs), [`crates/vts-board/src/systimer.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/systimer.rs), [`crates/vts-board/src/timerq.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/timerq.rs).
 
 ## The question
 
@@ -90,7 +90,7 @@ Dozens of devices share a single line into the processor. In between sits the *i
 
 It does not say who it was. The handler has to look into the registers. The [datasheet of the chip](https://datasheets.raspberrypi.com/bcm2835/bcm2835-peripherals.pdf) (chapter 7) describes three of them. The first holds a summary: a few ARM sources, "something in register 1", "something in register 2", and direct bits for eleven sources that are asked for often.
 
-[`crates/vts-board/src/intc.rs`, lines 79 to 103](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/intc.rs#L79-L103)
+[`crates/vts-board/src/intc.rs`, lines 79 to 103](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/intc.rs#L79-L103)
 
 ```rust
 pub fn next_pending(
@@ -131,11 +131,11 @@ What to notice:
 - **It looks like** a trick to save time.
 - **It really is** also the reason why this function can live in `vts-board` and be tested on a Mac. It does not know where the numbers come from.
 - **Without it** the function would have to read addresses that do not exist on a Mac, or read both registers each time.
-- **Also used in** the random number generator, where the closure takes an `Option` and can read and write ([`crates/vts-board/src/rng.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/rng.rs#L54-L67)), and the memory test ([chapter 10](10-heap.md)).
+- **Also used in** the random number generator, where the closure takes an `Option` and can read and write ([`crates/vts-board/src/rng.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/rng.rs#L54-L67)), and the memory test ([chapter 10](10-heap.md)).
 
 A test uses this in a nice way. It passes a function that panics if it is called:
 
-[`crates/vts-board/src/intc.rs`, lines 122 to 129](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/intc.rs#L122-L129)
+[`crates/vts-board/src/intc.rs`, lines 122 to 129](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/intc.rs#L122-L129)
 
 ```rust
     fn never() -> u32 {
@@ -171,7 +171,7 @@ The kernel uses three sources: 1 and 3 for two channels of the system timer, 9 f
 
 When the processor takes an interrupt, it does four things in hardware. It stores the return address and the old status in registers of the new mode. It changes to IRQ mode and masks further interrupts. Then it jumps to a fixed place in the *vector table*.
 
-[`crates/vts-kernel/src/vectors.s`, lines 12 to 24](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/vectors.s#L12-L24)
+[`crates/vts-kernel/src/vectors.s`, lines 12 to 24](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/vectors.s#L12-L24)
 
 ```asm
     .section .text.vectors, "ax"
@@ -264,7 +264,7 @@ What to notice:
 
 The timer's own handler is two statements long. It acknowledges and counts:
 
-[`crates/vts-kernel/src/timer.rs`, lines 99 to 106](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/timer.rs#L99-L106)
+[`crates/vts-kernel/src/timer.rs`, lines 119 to 126](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/timer.rs#L119-L126)
 
 ```rust
 /// Called by the IRQ handler: acknowledge the match.
@@ -279,7 +279,7 @@ pub(crate) fn on_interrupt() {
 
 `CS` is the timer's status register. Writing a 1 to a bit *clears* it. This is common in hardware. It allows one bit to be cleared without touching the others: write a 1 there and a 0 elsewhere.
 
-This is typical of the whole kernel. **Handlers take note, and the main loop does the work.** They do not allocate memory, do not wait, and do not draw. The USB handler stores the result of a transfer in a static, and the main loop picks it up. [The brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L77) makes it a rule.
+This is typical of the whole kernel. **Handlers take note, and the main loop does the work.** They do not allocate memory, do not wait, and do not draw. The USB handler stores the result of a transfer in a static, and the main loop picks it up. [The brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L77) makes it a rule.
 
 ## Time
 
@@ -296,7 +296,7 @@ The processor can read only 32 bits at once. That holds a trap. Assume the count
 
 The repair is to read the upper half twice:
 
-[`crates/vts-kernel/src/timer.rs`, lines 84 to 91](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/timer.rs#L84-L91)
+[`crates/vts-kernel/src/timer.rs`, lines 101 to 108](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/timer.rs#L101-L108)
 
 ```rust
     loop {
@@ -309,7 +309,7 @@ The repair is to read the upper half twice:
 }
 ```
 
-`combine` returns `None` if the two upper halves differ, and the loop reads again. The error would occur once in 71 minutes, and only if a read falls into the wrong microsecond. No test on the board would find it. The [test on the Mac](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/systimer.rs#L81-L85) does it in one line.
+`combine` returns `None` if the two upper halves differ, and the loop reads again. The error would occur once in 71 minutes, and only if a read falls into the wrong microsecond. No test on the board would find it. The [test on the Mac](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/systimer.rs#L81-L85) does it in one line.
 
 ### An alarm clock
 
@@ -319,7 +319,7 @@ The timer has four *compare registers*. When the lower half of the counter is **
 
 Two functions in `vts-board` guard against that. The first rejects times that are too near, and limits those that are too far:
 
-[`crates/vts-board/src/systimer.rs`, lines 26 to 33](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/systimer.rs#L26-L33)
+[`crates/vts-board/src/systimer.rs`, lines 26 to 33](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/systimer.rs#L26-L33)
 
 ```rust
 /// Decide between sleeping until `deadline` and not sleeping at all.
@@ -332,7 +332,7 @@ pub fn compare(deadline: u64, now: u64) -> Arm {
 }
 ```
 
-The second, [`missed`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/systimer.rs#L38-L40), answers a question *after* the register has been written: has the counter already passed the value? A direct comparison `clo >= value` would fail when the counter wraps from `0xFFFF_FFFF` to 0. [Chapter 4b](04b-rust-for-many-types.md#arithmetic-that-may-not-wrap) shows the function and how it goes round.
+The second, [`missed`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/systimer.rs#L38-L40), answers a question *after* the register has been written: has the counter already passed the value? A direct comparison `clo >= value` would fail when the counter wraps from `0xFFFF_FFFF` to 0. [Chapter 4b](04b-rust-for-many-types.md#arithmetic-that-may-not-wrap) shows the function and how it goes round.
 
 ### Sleep, all together
 
@@ -411,11 +411,11 @@ The main loop has several things to do at fixed times: a status line every secon
 
 The list is `TimerQueue<T, N>`, an array of `N` places, each empty or holding a time and a name. [Chapter 4b](04b-rust-for-many-types.md#one-timer-from-request-to-expiry) reads its code line by line. Nothing is allocated, and nothing can grow. With four entries, a search through all of them is faster than any clever structure would be.
 
-The names are an `enum`, [`TimerId`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L118-L127). This is unlike `setTimeout` in JavaScript: no function is stored, only a name. The main loop asks `pop_expired` and decides in a `match` what to do. So everything still happens at one place, in a known order.
+The names are an `enum`, [`TimerId`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L124-L133). This is unlike `setTimeout` in JavaScript: no function is stored, only a name. The main loop asks `pop_expired` and decides in a `match` what to do. So everything still happens at one place, in a known order.
 
 At the end of each frame the loop sleeps until the next one, at most 16 ms:
 
-[`crates/vts-kernel/src/mainloop.rs`, lines 1149 to 1166](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L1149-L1166)
+[`crates/vts-kernel/src/mainloop.rs`, lines 1290 to 1307](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L1290-L1307)
 
 ```rust
         while timer::now() < wake {
@@ -431,7 +431,7 @@ At the end of each frame the loop sleeps until the next one, at most 16 ms:
     }
 ```
 
-It calls `sleep_unless` in a loop: wake up, see to USB and the network, sleep again. The same clock measures how long each part of the loop took. [`PhaseStats`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/phases.rs#L1-L31) keeps the last, the longest and the average time, and counts how often a budget was exceeded. [Chapter 11](11-main-loop.md) has the whole picture.
+It calls `sleep_unless` in a loop: wake up, see to USB and the network, sleep again. The same clock measures how long each part of the loop took. [`PhaseStats`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/phases.rs#L1-L31) keeps the last, the longest and the average time, and counts how often a budget was exceeded. [Chapter 11](11-main-loop.md) has the whole picture.
 
 ## Why it is done this way
 

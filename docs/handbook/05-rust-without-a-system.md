@@ -2,7 +2,7 @@
 
 The terminal starts with nothing beneath it: no operating system, no `main`, no memory allocator, and devices that are reached through plain addresses. The compiler cannot check what a device does. So there are places in the kernel where a person has to promise something, and the word `unsafe` marks them. When one of these promises is wrong, the person at the terminal sees garbage, a frozen screen or a restart, often far from the mistake. This chapter shows how the project keeps such places few, small and provable.
 
-**You need:** [chapter 3](03-the-machine.md) for registers of devices, memory-mapped addresses and interrupts, and [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) for ownership, borrowing and traits. **Code:** [`vts-kernel/src/mmio.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mmio.rs), [`vts-kernel/src/once.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/once.rs), [`vts-kernel/src/cpu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/cpu.rs), [`vts-kernel/src/uart.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/uart.rs), [`vts-kernel/src/main.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs).
+**You need:** [chapter 3](03-the-machine.md) for registers of devices, memory-mapped addresses and interrupts, and [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) for ownership, borrowing and traits. **Code:** [`vts-kernel/src/mmio.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mmio.rs), [`vts-kernel/src/once.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/once.rs), [`vts-kernel/src/cpu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs), [`vts-kernel/src/uart.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/uart.rs), [`vts-kernel/src/main.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs).
 
 ## The question
 
@@ -49,7 +49,7 @@ flowchart TD
 
 This is the beginning of the kernel:
 
-[`crates/vts-kernel/src/main.rs`, lines 30 to 39](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L30-L39)
+[`crates/vts-kernel/src/main.rs`, lines 30 to 39](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs#L30-L39)
 
 ```rust
 #![no_std]
@@ -74,7 +74,7 @@ Most of the project's crates are `no_std` too. Where their tests need the full l
 
 **`#![no_main]`** says that there is no function `main`. On a desktop, a piece of start-up code from the system calls `main`. Without this attribute the compiler refuses the kernel with the error E0601: there is no `main`. The real entry is a piece of assembly, `_start`, and it calls a function that begins like this:
 
-[`crates/vts-kernel/src/main.rs`, line 112](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L112)
+[`crates/vts-kernel/src/main.rs`, line 112](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs#L112)
 
 ```rust
 extern "C" fn kernel_main(boot_tags: usize) -> ! {
@@ -88,7 +88,7 @@ A *target* is the kind of machine for which the compiler produces code. This one
 
 Rust sorts targets into tiers of support. This is one of Tier 3, and for these there is no finished library to download ([rustc book, armv6-none-eabihf](https://doc.rust-lang.org/nightly/rustc/platform-support/armv6-none-eabi.html)). So `core` and `alloc` are compiled from source together with the kernel:
 
-[`.cargo/config.toml`, lines 4 to 13](https://github.com/jankkhvej/vts1176/blob/v0.1.2/.cargo/config.toml#L4-L13)
+[`.cargo/config.toml`, lines 4 to 13](https://github.com/jankkhvej/vts1176/blob/v0.2.0/.cargo/config.toml#L4-L13)
 
 ```toml
 [alias]
@@ -103,7 +103,7 @@ kernel = [
 ]
 ```
 
-`cargo kernel` is a short name for all this. The flag `-Zbuild-std` works only with a nightly version of the compiler, so the project uses one, fixed to an exact date in [`rust-toolchain.toml`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/rust-toolchain.toml). The last line adds functions such as `memcpy`. The compiler itself calls them when it has to copy large values.
+`cargo kernel` is a short name for all this. The flag `-Zbuild-std` works only with a nightly version of the compiler, so the project uses one, fixed to an exact date in [`rust-toolchain.toml`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/rust-toolchain.toml). The last line adds functions such as `memcpy`. The compiler itself calls them when it has to copy large values.
 
 The overflow checks of [chapter 4b](04b-rust-for-many-types.md#arithmetic-that-may-not-wrap) apply to the library as well, because it is compiled here with the same settings.
 
@@ -208,7 +208,7 @@ pub fn read(address: usize) -> u32 {
 
 This is a light switch with bare wires. It is called safe, and `read(0)` or `read(3)` from anywhere in the program goes to a wrong place. Whoever writes `unsafe` inside a safe function promises for *all* arguments. So the bad arguments have to disappear, and a type does this:
 
-[`crates/vts-kernel/src/mmio.rs`, lines 11 to 28](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mmio.rs#L11-L28)
+[`crates/vts-kernel/src/mmio.rs`, lines 11 to 28](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mmio.rs#L11-L28)
 
 ```rust
 /// A 32-bit register in the peripheral block. There are no others: the address is checked when
@@ -254,7 +254,7 @@ The wrong address is not found on the board, nor in a test. The program does not
 
 ### Version 5: the project's functions
 
-[`crates/vts-kernel/src/mmio.rs`, lines 30 to 42](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mmio.rs#L30-L42)
+[`crates/vts-kernel/src/mmio.rs`, lines 30 to 42](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mmio.rs#L30-L42)
 
 ```rust
 /// Read a register.
@@ -313,7 +313,7 @@ The *FIFO* in the comment is the queue in the device: first in, first out. `wait
 
 - It is not a tool for sharing a variable with an interrupt handler. For that Rust has the atomic types, which come later in this chapter.
 - It does not join several steps into one. If an interrupt comes between a volatile read and a volatile write, a change made by the handler is lost. (An atomic `load` followed by an atomic `store` has the same gap. Only a single operation such as `fetch_add` closes it, or masking the interrupts.)
-- It binds the compiler, not the hardware. The chip may let accesses to *different* devices arrive in another order. A *memory barrier* prevents this: [`cpu::dmb()`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/cpu.rs#L5-L15), used where the program changes from one device to another. [Chapter 7](07-memory-and-caches.md) explains barriers.
+- It binds the compiler, not the hardware. The chip may let accesses to *different* devices arrive in another order. A *memory barrier* prevents this: [`cpu::dmb()`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs#L5-L15), used where the program changes from one device to another. [Chapter 7](07-memory-and-caches.md) explains barriers.
 
 ## Rust note: unsafe
 
@@ -331,7 +331,7 @@ Types, borrowing and lifetimes are checked inside the block as anywhere else.
 
 The word has two directions. `unsafe { ... }` says: *I have kept the rules.* `unsafe fn` says: *you must keep the rules, and they are written here.* This function copies pixels, 32 bytes at a time:
 
-[`crates/vts-kernel/src/cpu.rs`, lines 76 to 85](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/cpu.rs#L76-L85)
+[`crates/vts-kernel/src/cpu.rs`, lines 76 to 85](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs#L76-L85)
 
 ```rust
 /// # Safety
@@ -352,7 +352,7 @@ The section `# Safety` is the contract for the caller. The function cannot check
 
 **Also used in:** the call of C code ([chapter 21](21-cryptography.md)), the heap ([chapter 10](10-heap.md)), the framebuffer ([chapter 12](12-framebuffer.md)).
 
-The project's checks insist on two habits. [One setting](https://github.com/jankkhvej/vts1176/blob/v0.1.2/Cargo.toml#L81) demands an `unsafe` block even inside an `unsafe fn`, so that each dangerous line is marked by itself. [Another](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L33) asks for a block for each single operation, with a comment of its own.
+The project's checks insist on two habits. [One setting](https://github.com/jankkhvej/vts1176/blob/v0.2.0/Cargo.toml#L81) demands an `unsafe` block even inside an `unsafe fn`, so that each dangerous line is marked by itself. [Another](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs#L33) asks for a block for each single operation, with a comment of its own.
 
 ## Data for everyone: statics
 
@@ -451,7 +451,7 @@ help: use `&raw mut` instead to create a raw pointer
 
 (The program was `static mut TICKS: u32 = 0;` with this line in `main`.) Even an unused second `&mut` is undefined behaviour, because the compiler relies on exclusivity. The 2024 edition refuses the line. The project's answer is a type in a file of 42 lines:
 
-[`crates/vts-kernel/src/once.rs`, lines 10 to 26](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/once.rs#L10-L26)
+[`crates/vts-kernel/src/once.rs`, lines 10 to 26](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/once.rs#L10-L26)
 
 ```rust
 pub(crate) struct TakeOnce<T> {
@@ -483,7 +483,7 @@ One thing after another:
 
 The promise is kept by one method:
 
-[`crates/vts-kernel/src/once.rs`, lines 28 to 42](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/once.rs#L28-L42)
+[`crates/vts-kernel/src/once.rs`, lines 28 to 42](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/once.rs#L28-L42)
 
 ```rust
     #[expect(clippy::mut_from_ref, reason = "only the first call gets it")]
@@ -512,7 +512,7 @@ Why does it not use `swap`, which sets the flag and returns the old value in one
 
 A caller has to face the second call, because the type is an `Option`:
 
-[`crates/vts-kernel/src/mainloop.rs`, lines 107 to 115](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L107-L115)
+[`crates/vts-kernel/src/mainloop.rs`, lines 113 to 121](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L113-L121)
 
 ```rust
 static SHADOW: TakeOnce<[Cell; MAX_CELLS]> = TakeOnce::new([ZERO_CELL; MAX_CELLS]);
@@ -532,7 +532,7 @@ A singleton in Python or Go gives everybody the same object. `take` does the opp
 
 This static holds nothing:
 
-[`crates/vts-kernel/src/usb.rs`, lines 96 to 97](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/usb.rs#L96-L97)
+[`crates/vts-kernel/src/usb.rs`, lines 96 to 97](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs#L96-L97)
 
 ```rust
 /// The controller and its buffers, for the one [`Usb`].
@@ -554,7 +554,7 @@ The error is E0382, *borrow of moved value*, as in [chapter 4](04-rust-to-read.m
 
 The graphics processor answers questions through a buffer in RAM. It writes there by itself, behind the back of the program. No `&mut` may exist for such memory while that happens, for `&mut` promises that nobody else writes.
 
-[`crates/vts-kernel/src/mailbox.rs`, lines 63 to 68](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mailbox.rs#L63-L68)
+[`crates/vts-kernel/src/mailbox.rs`, lines 63 to 68](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mailbox.rs#L63-L68)
 
 ```rust
 #[repr(C, align(32))]
@@ -567,7 +567,7 @@ static mut SHARED: Shared = Shared([0; MAX_WORDS]);
 
 And its use (`const { assert!(...) }` is a check at compile time, see [chapter 5b](05b-rust-at-compile-time.md)):
 
-[`crates/vts-kernel/src/mailbox.rs`, lines 77 to 96](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mailbox.rs#L77-L96)
+[`crates/vts-kernel/src/mailbox.rs`, lines 77 to 96](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mailbox.rs#L77-L96)
 
 ```rust
 pub(crate) fn call<const N: usize>(msg: &mut Message<N>) -> bool {
@@ -589,8 +589,8 @@ pub(crate) fn call<const N: usize>(msg: &mut Message<N>) -> bool {
 
 **Really is:** a contract about the layout. Normally the compiler may put the fields of a struct in any order. A struct with a `u8`, a `u32` and another `u8` takes 8 bytes with the pinned compiler, since it puts the two small fields together. With `repr(C)` the order is the written one, with gaps where a field needs an address divisible by its size, and the same struct takes 12 ([Reference, Type layout](https://doc.rust-lang.org/reference/type-layout.html)).
 
-- `repr(C)`: somebody outside Rust reads this. For example, assembly stores the registers after a fault, and the struct [`Frame`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/exceptions.rs#L52-L61) describes the same bytes.
-- `align(32)`: the address is a multiple of 32. The size is then a multiple of 32 as well. A cache line has 32 bytes, so nothing else shares a line with this buffer. `align(16384)` in [`crates/vts-board/src/mmu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/mmu.rs#L25-L32) is what the processor demands of a page table.
+- `repr(C)`: somebody outside Rust reads this. For example, assembly stores the registers after a fault, and the struct [`Frame`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/exceptions.rs#L52-L61) describes the same bytes.
+- `align(32)`: the address is a multiple of 32. The size is then a multiple of 32 as well. A cache line has 32 bytes, so nothing else shares a line with this buffer. `align(16384)` in [`crates/vts-board/src/mmu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/mmu.rs#L25-L32) is what the processor demands of a page table.
 - `repr(u32)` on an enum fixes the type of its number.
 
 **Without it:** the program compiles and works, until the compiler chooses another order.
@@ -601,7 +601,7 @@ pub(crate) fn call<const N: usize>(msg: &mut Message<N>) -> bool {
 
 Some things have no address. The switch that masks interrupts is a part of the processor, and only a special instruction reaches it. `asm!` puts instructions into a Rust function:
 
-[`crates/vts-kernel/src/cpu.rs`, lines 175 to 199](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/cpu.rs#L175-L199)
+[`crates/vts-kernel/src/cpu.rs`, lines 175 to 199](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs#L175-L199)
 
 ```rust
 /// Unmask IRQ on the CPU.
@@ -648,7 +648,7 @@ The other direction is an `unsafe extern "C" { ... }` block. It declares what ex
 
 When a check fails, `core` calls a function that the program has to supply:
 
-[`crates/vts-kernel/src/main.rs`, lines 705 to 728](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L705-L728)
+[`crates/vts-kernel/src/main.rs`, lines 705 to 728](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs#L705-L728)
 
 ```rust
 #[panic_handler]
@@ -683,7 +683,7 @@ The project makes use of this. A guard value marks the time in which secret keys
 
 The same fact has a second side. The kernel's main function never returns either, so the variables that live until its end are never dropped. A secret that has to be wiped must live in a function that ends. This is the reason for a small function of its own:
 
-[`crates/vts-kernel/src/main.rs`, lines 500 to 509](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L500-L509)
+[`crates/vts-kernel/src/main.rs`, lines 500 to 509](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs#L500-L509)
 
 ```rust
 /// Give the random generator the seed file. In a function of its own, because `main`
@@ -708,7 +708,7 @@ A second hook is `#[global_allocator]`. It marks the static that `Vec` and `Box`
 
 **Why not a lock?** On a machine with several cores, `TakeOnce` and the counters would be a mutex. With one core a lock has nobody to wait for. If an interrupt handler waited for a lock that the interrupted code holds, it would wait for ever. So the kernel hands things out once, or masks interrupts for a few instructions.
 
-**What is rare:** `static mut`. The kernel has eight. Four are buffers for devices, three belong to tests, and one holds the log of the start ([`console.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/console.rs#L54-L60)), which only the main code uses.
+**What is rare:** `static mut`. The kernel has eight. Four are buffers for devices, three belong to tests, and one holds the log of the start ([`console.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/console.rs#L54-L60)), which only the main code uses.
 
 ## Common misreadings
 

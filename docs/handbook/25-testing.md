@@ -2,7 +2,7 @@
 
 The program runs on a board that few readers have, with a screen, a keyboard, a card and a network that no script can touch. And yet most of it can be tested on an ordinary Mac. This chapter shows how, and it is equally interested in the other question: what does a green test *not* tell you? Whoever does not know this will one day look for a fault in the wrong place.
 
-**You need:** [chapter 2](02-code-map.md) (the seams between crates), [chapter 9](09-faults-and-watchdog.md) (faults and their reports), [chapter 18b](18b-saving-safely.md) (the order of writes). **Code:** [`Makefile`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/Makefile), [`vts-tools/src/suite.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/suite.rs), [`vts-tools/src/qemu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/qemu.rs), and the `tests` folders of the crates.
+**You need:** [chapter 2](02-code-map.md) (the seams between crates), [chapter 9](09-faults-and-watchdog.md) (faults and their reports), [chapter 18b](18b-saving-safely.md) (the order of writes). **Code:** [`Makefile`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/Makefile), [`vts-tools/src/suite.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/suite.rs), [`vts-tools/src/qemu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/qemu.rs), and the `tests` folders of the crates.
 
 ## The question
 
@@ -44,9 +44,9 @@ This table is the heart of the chapter. Read above all the last column.
 
 You have seen its messages in many chapters. Two things are added by the project.
 
-The first is a long list of *lints*, checks for code that is allowed but suspicious, in [`Cargo.toml`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/Cargo.toml#L61-L132). While you work they are warnings. In `make quick` they are errors. An exception has to be written down with its reason:
+The first is a long list of *lints*, checks for code that is allowed but suspicious, in [`Cargo.toml`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/Cargo.toml#L61-L132). While you work they are warnings. In `make quick` they are errors. An exception has to be written down with its reason:
 
-[`crates/vts-kernel/src/mainloop.rs`, lines 417 to 418](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L417-L418)
+[`crates/vts-kernel/src/mainloop.rs`, lines 429 to 430](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L429-L430)
 
 ```rust
     #[expect(clippy::expect_used, reason = "main calls this once")]
@@ -63,7 +63,7 @@ The second is `const { assert!(...) }`, a check that is calculated during the bu
 
 A simulation is only as useful as its faults. The simulated card has a list of them. This is its beginning:
 
-[`crates/vts-sd/tests/sim/mod.rs`, lines 20 to 37](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/tests/sim/mod.rs#L20-L37)
+[`crates/vts-sd/tests/sim/mod.rs`, lines 20 to 37](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sd/tests/sim/mod.rs#L20-L37)
 
 ```rust
 /// What goes wrong, and when.
@@ -94,7 +94,7 @@ What does such a test ask? Not only "does the right error come?" but also "does 
 
 The simulated controller checks something more. The trait `Regs` has a function that waits, and its comment says "at most 6 µs". The simulation takes it at its word:
 
-[`crates/vts-sd/tests/sim/mod.rs`, lines 429 to 431](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/tests/sim/mod.rs#L429-L431)
+[`crates/vts-sd/tests/sim/mod.rs`, lines 429 to 431](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sd/tests/sim/mod.rs#L429-L431)
 
 ```rust
     fn wait_us(&mut self, us: u32) {
@@ -104,7 +104,7 @@ The simulated controller checks something more. The trait `Regs` has a function 
 
 And the test for files on the card counts the work in each poll, so that no step can secretly become a large one:
 
-[`crates/vts-files/tests/files.rs`, lines 284 to 299](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-files/tests/files.rs#L284-L299)
+[`crates/vts-files/tests/files.rs`, lines 284 to 299](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-files/tests/files.rs#L284-L299)
 
 ```rust
     loop {
@@ -131,7 +131,7 @@ Rules like "nothing may wait" are written in the project's documents. Here they 
 
 The contents of a key file must not stay in memory after use. How do you test that something is *not* there?
 
-[`crates/vts-files/tests/files.rs`, lines 49 to 63](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-files/tests/files.rs#L49-L63)
+[`crates/vts-files/tests/files.rs`, lines 49 to 63](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-files/tests/files.rs#L49-L63)
 
 ```rust
     unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
@@ -173,7 +173,7 @@ When the number of cases is small enough to try them all, this is better than ch
 
 For damaged volumes there are too many cases. Here the test throws dice: it changes a few bytes on a good volume and then tries to save.
 
-[`crates/vts-fat/tests/write.rs`, lines 770 to 800](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/tests/write.rs#L770-L800)
+[`crates/vts-fat/tests/write.rs`, lines 770 to 800](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/tests/write.rs#L770-L800)
 
 ```rust
     for scenario in 0..count {
@@ -216,7 +216,7 @@ It tries 1,000 scenarios. `VTS_SCENARIOS=100000` in front of the command makes i
 
 Safe Rust cannot misuse memory. Unsafe Rust can, and then a test may pass by luck. [*Miri*](https://github.com/rust-lang/miri) is an interpreter that belongs to the Rust project. It runs a program and checks each step against the rules for unsafe code. Is this memory still allocated? Has it been given a value? Is the address aligned? Where a processor would carry on in silence, Miri reports an error.
 
-It is slow (one random session of the terminal takes about ten seconds, says the script), and it can run neither C nor access to hardware. So [`scripts/miri.sh`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/scripts/miri.sh) uses it where it counts: for the forks with unsafe code, and for the terminal that is built on two of them. Crates with `#![forbid(unsafe_code)]` do not need it. The brief says that it found one mistake, in a helper of the tests.
+It is slow (one random session of the terminal takes about ten seconds, says the script), and it can run neither C nor access to hardware. So [`scripts/miri.sh`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/scripts/miri.sh) uses it where it counts: for the forks with unsafe code, and for the terminal that is built on two of them. Crates with `#![forbid(unsafe_code)]` do not need it. The brief says that it found one mistake, in a helper of the tests.
 
 ## Level 5: the real kernel in an emulator
 
@@ -228,7 +228,7 @@ What runs is the complete kernel, the same file that can be put on a card for th
 
 On the board, the firmware loads the kernel and passes it the command line. In QEMU nobody does. So the tool plays the firmware:
 
-[`crates/vts-tools/src/qemu.rs`, lines 62 to 70](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/qemu.rs#L62-L70)
+[`crates/vts-tools/src/qemu.rs`, lines 62 to 70](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/qemu.rs#L62-L70)
 
 ```rust
     let mut command = Command::new(PROGRAM);
@@ -248,7 +248,7 @@ QEMU's machine starts at address 0. There the tool puts a single instruction, `0
 
 A test starts the machine, listens to the serial line and compares what comes with a list of patterns. This is a deliberate fault with the report that is expected:
 
-[`crates/vts-tools/src/suite/faults.rs`, lines 19 to 25](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/suite/faults.rs#L19-L25)
+[`crates/vts-tools/src/suite/faults.rs`, lines 19 to 25](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/suite/faults.rs#L19-L25)
 
 ```rust
     (
@@ -266,7 +266,7 @@ Steps can be added: "when this text appears, press a key". The key press goes to
 
 ### Tests that end in the middle
 
-[`crates/vts-tools/src/suite/cards.rs`, lines 342 to 345](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/suite/cards.rs#L342-L345)
+[`crates/vts-tools/src/suite/cards.rs`, lines 342 to 345](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/suite/cards.rs#L342-L345)
 
 ```rust
     for found in [nothing, some] {
@@ -279,7 +279,7 @@ The boot in this loop ends as soon as the text "at save" appears, in other words
 
 ### Searching the memory
 
-After the test of a login, the tool has QEMU copy the *entire* memory of the machine to a file. In it, it searches for the passphrase and the key, in pieces of eight bytes ([`crates/vts-tools/src/suite.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/suite.rs#L320-L356)). None may be there. First it searches for something that must be there, because a test that looks into an empty file would always be content.
+After the test of a login, the tool has QEMU copy the *entire* memory of the machine to a file. In it, it searches for the passphrase and the key, in pieces of eight bytes ([`crates/vts-tools/src/suite.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/suite.rs#L358-L394)). None may be there. First it searches for something that must be there, because a test that looks into an empty file would always be content.
 
 ### What time is it in the emulator?
 
@@ -308,12 +308,12 @@ This is also the reason why a test with work on the SD card may fail on a comput
 ### What QEMU does not have
 
 - The network chip of the board, the LAN9512. The tests use another USB network adapter, which QEMU offers. So the code for the real chip is tested only with a simulation of our own, and on the board.
-- The watchdog's time. QEMU resets the machine as soon as the watchdog is armed, says a comment in [`crates/vts-tools/src/qemu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/qemu.rs#L7-L8), so all tests switch it off.
+- The watchdog's time. QEMU resets the machine as soon as the watchdog is armed, says a comment in [`crates/vts-tools/src/qemu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/qemu.rs#L7-L8), so all tests switch it off.
 - The board's caches. The kernel's log shows that the emulated processor even reports other sizes, 64 KiB and 4 KiB in place of 16 KiB each. Do not take a run in QEMU as evidence that a barrier or a cache operation is right. [Chapter 7](07-memory-and-caches.md) shows why they matter on the board.
 
 ## Level 6: the board
 
-The project's brief has the reports: which board, which card, what was measured, what remained open. Even here, much runs by itself. [`vts-tools board`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/board.rs#L1-L20) offers itself as an SSH host. The terminal logs in, and a program examines it *through the session*: it writes text, asks for the position of the cursor, and measures how long the answer takes. The serial log supplies the budgets and overruns.
+The project's brief has the reports: which board, which card, what was measured, what remained open. Even here, much runs by itself. [`vts-tools board`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/board.rs#L1-L20) offers itself as an SSH host. The terminal logs in, and a program examines it *through the session*: it writes text, asks for the position of the cursor, and measures how long the answer takes. The serial log supplies the budgets and overruns.
 
 Some things need a person: pulling a cable, looking at the picture, pressing a key.
 
@@ -359,13 +359,13 @@ Large projects can test on many real devices at once. Many use *fuzzers*, tools 
 
 | Module | What it does |
 | --- | --- |
-| `suite/boots.rs`, `suite/usb.rs`, `suite/ssh.rs`, `suite/setup.rs`, `suite/cards.rs`, `suite/faults.rs` | The test cases of [`vts-tools/src/suite.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/suite.rs), by subject. |
-| [`vts-tools/src/lan.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/lan.rs) | The small network behind the emulated adapter. |
-| [`vts-tools/src/sshd.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/sshd.rs) | Starts the OpenSSH server with temporary keys. |
-| [`vts-tools/src/probe.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/probe.rs) | The program that examines the terminal through a session. |
-| [`vts-tools/src/pattern.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/pattern.rs) | A small language for the patterns in expected texts. |
-| [`vts-tools/src/card.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/card.rs) | Makes images of cards with the tools of macOS, and reads them with the same tools. |
-| [`vts-tools/src/temp.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/temp.rs), [`vts-tools/src/command.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/command.rs) | Temporary folders and calls of other programs. |
+| `suite/boots.rs`, `suite/usb.rs`, `suite/ssh.rs`, `suite/setup.rs`, `suite/cards.rs`, `suite/faults.rs` | The test cases of [`vts-tools/src/suite.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/suite.rs), by subject. |
+| [`vts-tools/src/lan.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/lan.rs) | The small network behind the emulated adapter. |
+| [`vts-tools/src/sshd.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/sshd.rs) | Starts the OpenSSH server with temporary keys. |
+| [`vts-tools/src/probe.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/probe.rs) | The program that examines the terminal through a session. |
+| [`vts-tools/src/pattern.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/pattern.rs) | A small language for the patterns in expected texts. |
+| [`vts-tools/src/card.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/card.rs) | Makes images of cards with the tools of macOS, and reads them with the same tools. |
+| [`vts-tools/src/temp.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/temp.rs), [`vts-tools/src/command.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/command.rs) | Temporary folders and calls of other programs. |
 
 ## Summary
 

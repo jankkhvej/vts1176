@@ -54,7 +54,7 @@ $B/llvm-objdump -d --start-address=0x8000 --stop-address=0x8010 $E
     800c: e59fd070     	ldr	sp, [pc, #0x70]         @ 0x8084 <_start+0x84>
 ```
 
-Compare with [`start.s`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/start.s#L10-L38).
+Compare with [`start.s`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/start.s#L10-L38).
 
 **5. Find the exception vectors.**
 

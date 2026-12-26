@@ -2,7 +2,7 @@
 
 A terminal draws characters, and a framebuffer knows only coloured dots. This chapter covers what lies between them: where the shapes of the letters come from, how they get into the kernel, and how one of them is found. The boot log depends on it as much as the session does. Without the fonts built into the kernel, a machine whose SD card has failed could not even say so.
 
-**You need:** [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) (lifetimes, closures), [chapter 12](12-framebuffer.md) (pixels and spans). **Code:** [`crates/vts-core/src/font.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/font.rs), [`crates/vts-kernel/build.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/build.rs), [`crates/vts-kernel/src/text.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/text.rs).
+**You need:** [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) (lifetimes, closures), [chapter 12](12-framebuffer.md) (pixels and spans). **Code:** [`crates/vts-core/src/font.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/font.rs), [`crates/vts-kernel/build.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/build.rs), [`crates/vts-kernel/src/text.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/text.rs).
 
 ## The question
 
@@ -53,7 +53,7 @@ flowchart TB
 
 ## Where the glyphs come from
 
-The font is Terminus, in the version 4.49.1. The files are in the folder [`assets/fonts/terminus`](https://github.com/jankkhvej/vts1176/tree/v0.1.2/assets/fonts/terminus), in two sizes (8 by 16 and 16 by 32 pixels), each normal and bold. Every file has 1,356 glyphs: Latin, Polish, Cyrillic, Greek, lines and boxes.
+The font is Terminus, in the version 4.49.1. The files are in the folder [`assets/fonts/terminus`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/assets/fonts/terminus), in two sizes (8 by 16 and 16 by 32 pixels), each normal and bold. Every file has 1,356 glyphs: Latin, Polish, Cyrillic, Greek, lines and boxes.
 
 They are text files in a format of Adobe called *BDF*, "Glyph Bitmap Distribution Format". This is the entry of the letter A:
 
@@ -108,7 +108,7 @@ The small font has 1,356 glyphs with 16 bytes each: 12 + 1,356 * (4 + 16) = 27,1
 
 ### Rust note: a file inside the program
 
-[`crates/vts-kernel/src/text.rs`, lines 9 to 12](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/text.rs#L9-L12)
+[`crates/vts-kernel/src/text.rs`, lines 9 to 12](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/text.rs#L9-L12)
 
 ```rust
 static FONT_8X16: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/font_8x16.bin"));
@@ -131,7 +131,7 @@ The type of these four is `&'static [u8]`: a reference to bytes that are there f
 
 `PackedFont` is a view of those bytes. It copies nothing:
 
-[`crates/vts-core/src/font.rs`, lines 127 to 134](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/font.rs#L127-L134)
+[`crates/vts-core/src/font.rs`, lines 135 to 142](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/font.rs#L135-L142)
 
 ```rust
 #[derive(Clone, Copy)]
@@ -148,7 +148,7 @@ pub struct PackedFont<'a> {
 
 The only constructor, `new`, checks the four letters, the sizes, and that the length is exactly what header and count require. All multiplications there are checked, because a wrong count could otherwise overflow and look right. After that, looking up can be brief. The result has the lifetime `'a` and not that of `&self`: a glyph belongs to the data and may outlive the view.
 
-[`crates/vts-core/src/font.rs`, lines 181 to 204](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/font.rs#L181-L204)
+[`crates/vts-core/src/font.rs`, lines 189 to 212](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/font.rs#L189-L212)
 
 ```rust
 pub fn glyph(&self, ch: char) -> Option<&'a [u8]> {
@@ -185,7 +185,7 @@ If a character is not in the font, `glyph_or_replacement` tries U+FFFD, the offi
 
 The reader of BDF files has this signature:
 
-[`crates/vts-core/src/font.rs`, line 34](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/font.rs#L34)
+[`crates/vts-core/src/font.rs`, line 42](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/font.rs#L42)
 
 ```rust
 pub fn read_bdf(src: &str, mut on_glyph: impl FnMut(u32, &[u32])) -> Result<(u32, u32), BdfError> {
@@ -203,7 +203,7 @@ pub fn read_bdf(src: &str, mut on_glyph: impl FnMut(u32, &[u32])) -> Result<(u32
 
 The boot log, the crash report and the display tests draw their text one pixel at a time:
 
-[`crates/vts-kernel/src/text.rs`, lines 154 to 168](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/text.rs#L154-L168)
+[`crates/vts-kernel/src/text.rs`, lines 154 to 168](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/text.rs#L154-L168)
 
 ```rust
     let row_bytes = self.font.bytes_per_row();
@@ -225,7 +225,7 @@ The boot log, the crash report and the display tests draw their text one pixel a
 
 For each row of the glyph and each pixel in the row, the expression `row[gx / 8] & (0x80 >> (gx % 8))` picks one bit: `gx / 8` finds the byte, and `0x80 >> ...` moves a single one to the place of the pixel, with the leftmost pixel in the highest bit.
 
-This is good code for its purpose. It is short, it can enlarge the glyphs with `scale`, and it can be trusted when everything else has failed. For a terminal it is too slow. On the board, a test page of large text took about 95 ms this way, according to the project's brief (["Memory pressure"](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md#L126)). The panel of the project shows a new picture every 33 ms, so that page took almost three of them.
+This is good code for its purpose. It is short, it can enlarge the glyphs with `scale`, and it can be trusted when everything else has failed. For a terminal it is too slow. On the board, a test page of large text took about 95 ms this way, according to the project's brief (["Memory pressure"](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L126)). The panel of the project shows a new picture every 33 ms, so that page took almost three of them.
 
 What is wrong with it? A page that is completely full has 128 * 48 = 6,144 characters of 16 * 32 = 512 pixels: more than three million pixels. For each of them the program checks the bounds twice, turns the coordinates if the panel is mounted sideways, multiplies, picks a bit, compares it, and makes a store of its own. The remedy is to do each of these things once for many pixels, as the function `write_span` of [chapter 12](12-framebuffer.md) does. [Chapter 14](14-renderer.md) builds on it.
 

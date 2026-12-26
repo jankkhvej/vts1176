@@ -94,13 +94,13 @@ Sometimes no document exists, and a driver with an open licence is the only desc
 
 | Source | Licence | What the project took from it |
 | --- | --- | --- |
-| [FreeBSD, `bcm2835_wdog.c`](https://github.com/freebsd/freebsd-src/blob/main/sys/arm/broadcom/bcm2835/bcm2835_wdog.c) | BSD | Watchdog: password, fields ([`wdog.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/wdog.rs#L34-L59)) |
-| [FreeBSD, `bcm2835_rng.c`](https://github.com/freebsd/freebsd-src/blob/main/sys/arm/broadcom/bcm2835/bcm2835_rng.c) | BSD | Generator of random numbers ([`rng.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/rng.rs#L36-L67)) |
-| FreeBSD, `dwc_otgreg.h` and [`dwc_otg.c`](https://github.com/freebsd/freebsd-src/blob/main/sys/dev/usb/controller/dwc_otg.c) | BSD | USB controller: registers from the first, split transactions from the second ([`dwc2.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/dwc2.rs#L28-L38) names the parts) |
+| [FreeBSD, `bcm2835_wdog.c`](https://github.com/freebsd/freebsd-src/blob/main/sys/arm/broadcom/bcm2835/bcm2835_wdog.c) | BSD | Watchdog: password, fields ([`wdog.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/wdog.rs#L34-L59)) |
+| [FreeBSD, `bcm2835_rng.c`](https://github.com/freebsd/freebsd-src/blob/main/sys/arm/broadcom/bcm2835/bcm2835_rng.c) | BSD | Generator of random numbers ([`rng.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/rng.rs#L36-L67)) |
+| FreeBSD, `dwc_otgreg.h` and [`dwc_otg.c`](https://github.com/freebsd/freebsd-src/blob/main/sys/dev/usb/controller/dwc_otg.c) | BSD | USB controller: registers from the first, split transactions from the second ([`dwc2.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/dwc2.rs#L28-L38) names the parts) |
 | FreeBSD, `if_smsc.c`, and the drivers for SD cards | BSD | Only read, for the order of steps and for what the manuals leave out |
 | Plan 9, `usbdwc.c` | MIT | Only read, for the set-up of the USB controller and its direct memory access |
 
-The full list of third-party code, with the exact revisions, is in [DEPENDENCIES.md](https://github.com/jankkhvej/vts1176/blob/v0.1.2/DEPENDENCIES.md).
+The full list of third-party code, with the exact revisions, is in [DEPENDENCIES.md](https://github.com/jankkhvej/vts1176/blob/v0.2.0/DEPENDENCIES.md).
 
 ## What is not documented in public
 
@@ -111,13 +111,13 @@ The full list of third-party code, with the exact revisions, is in [DEPENDENCIES
 | Most registers of the USB controller | The datasheet refers to a manual of Synopsys that is not public. FreeBSD and the Cyclone V manual replace it |
 | The timer runs at 1 MHz | The project's own statement. The datasheet does not give the rate |
 | Interrupts 1, 3 and 9 | The datasheet's table (p. 113) leaves these entries empty, and says that empty entries should not be enabled, because that interferes with the GPU. The kernel [`tests number 3 at the start`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/timer.rs#L50-L76) |
-| Alarms 0 and 2 belong to the graphics processor | FreeBSD's practice, named in [`timer.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/timer.rs#L1-L5) |
-| Bit 12 of the reset status means "switched on" | [`Seen on the board`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/wdog.rs#L88-L90) on 24 December 2026. Five days earlier the bit was set after restarts too |
-| Power bits of the card controller | The datasheet calls them reserved. FreeBSD sets them ([`regs.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/regs.rs#L40-L45)) |
-| Bus address for the mailbox | The wiki asks for a physical address on this channel. The kernel sends the [`bus address`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mailbox.rs#L31-L44), and this works on the board |
+| Alarms 0 and 2 belong to the graphics processor | FreeBSD's practice, named in [`timer.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/timer.rs#L1-L5) |
+| Bit 12 of the reset status means "switched on" | [`Seen on the board`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/wdog.rs#L88-L90) on 24 December 2026. Five days earlier the bit was set after restarts too |
+| Power bits of the card controller | The datasheet calls them reserved. FreeBSD sets them ([`regs.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sd/src/regs.rs#L40-L45)) |
+| Bus address for the mailbox | The wiki asks for a physical address on this channel. The kernel sends the [`bus address`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mailbox.rs#L31-L44), and this works on the board |
 | Lamp on GPIO 16, on when the wire is low | Raspberry Pi's Linux, [description of the Model B](https://raw.githubusercontent.com/raspberrypi/linux/rpi-6.12.y/arch/arm/boot/dts/broadcom/bcm2835-rpi-b.dts) (`led_act`) |
 | Pin 16 of the connector belongs to GPIO 23 | [Raspberry Pi GPIO Pinout](https://pinout.xyz/pinout/pin16_gpio23) |
-| 700 MHz, caches of 16 KB | The project's [brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L24-L39) |
+| 700 MHz, caches of 16 KB | The project's [brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L24-L39) |
 | The format of the start parameters (ATAGs), the partition table, RGB565 | No primary document was found for this handbook |
 
 Not public either are the HDMI specification and the manual of the card controller's maker. This handbook therefore says nothing about the signals on the HDMI cable.

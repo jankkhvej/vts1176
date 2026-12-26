@@ -2,7 +2,7 @@
 
 A host sends a terminal one stream of bytes. Letters, colours and cursor movements all travel in it. This chapter follows that stream until it has become a table of characters with colours. No pixel is drawn here. If this part is wrong, `vim` leaves rubbish on the screen, and a hostile file could stop the machine.
 
-**You need:** [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) (`match`, slices, traits, `Option`) and [chapter 10](10-heap.md) (the heap). **Code:** [`crates/vts-vte/src/lib.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-vte/src/lib.rs), [`crates/vts-vte/src/ansi.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-vte/src/ansi.rs), [`crates/vts-alacritty/src/term/mod.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-alacritty/src/term/mod.rs), [`crates/vts-term/src/alacritty.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-term/src/alacritty.rs).
+**You need:** [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) (`match`, slices, traits, `Option`) and [chapter 10](10-heap.md) (the heap). **Code:** [`crates/vts-vte/src/lib.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-vte/src/lib.rs), [`crates/vts-vte/src/ansi.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-vte/src/ansi.rs), [`crates/vts-alacritty/src/term/mod.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/term/mod.rs), [`crates/vts-term/src/alacritty.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-term/src/alacritty.rs).
 
 ## The question
 
@@ -69,7 +69,7 @@ stateDiagram-v2
 
 In the code a state is a `match` over the byte. This is the state directly after `ESC [`:
 
-[`crates/vts-vte/src/lib.rs`, lines 191 to 217](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-vte/src/lib.rs#L191-L217)
+[`crates/vts-vte/src/lib.rs`, lines 205 to 231](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-vte/src/lib.rs#L205-L231)
 
 ```rust
 fn advance_csi_entry<P: Perform>(&mut self, performer: &mut P, byte: u8) {
@@ -109,7 +109,7 @@ Now cut the stream after the third byte. The parser is in `CsiParam` with the nu
 
 What if a host sends `ESC [ 99999999999 m`? The number is collected in a `u16`, which ends at 65,535:
 
-[`crates/vts-vte/src/lib.rs`, lines 512 to 520](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-vte/src/lib.rs#L512-L520)
+[`crates/vts-vte/src/lib.rs`, lines 526 to 534](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-vte/src/lib.rs#L526-L534)
 
 ```rust
 fn action_paramnext(&mut self, byte: u8) {
@@ -129,7 +129,7 @@ fn action_paramnext(&mut self, byte: u8) {
 
 Most bytes are ordinary text, and a state machine that touches each of them is slow. In the state `Ground` the parser takes a short cut:
 
-[`crates/vts-vte/src/lib.rs`, lines 605 to 617](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-vte/src/lib.rs#L605-L617)
+[`crates/vts-vte/src/lib.rs`, lines 665 to 677](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-vte/src/lib.rs#L665-L677)
 
 ```rust
 let num_bytes = bytes.len();
@@ -153,7 +153,7 @@ The check is necessary because the text is in *UTF-8*, where a character has 1 t
 
 One line in this function is `unsafe`:
 
-[`crates/vts-vte/src/lib.rs`, lines 632 to 635](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-vte/src/lib.rs#L632-L635)
+[`crates/vts-vte/src/lib.rs`, lines 692 to 695](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-vte/src/lib.rs#L692-L695)
 
 ```rust
 let valid_bytes = err.valid_up_to();
@@ -176,7 +176,7 @@ Both layers are generic, so the compiler makes one version with direct calls for
 
 This function translates the numbers of the command `m`:
 
-[`crates/vts-vte/src/ansi.rs`, lines 1911 to 1937](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-vte/src/ansi.rs#L1911-L1937)
+[`crates/vts-vte/src/ansi.rs`, lines 1911 to 1937](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-vte/src/ansi.rs#L1911-L1937)
 
 ```rust
 while let Some(param) = params.next() {
@@ -209,7 +209,7 @@ The result is `Attr::Foreground(Color::Named(Red))`: still a name and not a colo
 
 The terminal's type is `Term`. Its cursor holds a position and a complete cell, the `template`. For `ESC [ 31 m` only `template.fg` changes. No cell on the screen does. When the A arrives, the pen is copied into the grid. (The middle of the function, about wide characters, is left out.)
 
-[`crates/vts-alacritty/src/term/mod.rs`, lines 1108 to 1144](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-alacritty/src/term/mod.rs#L1108-L1144)
+[`crates/vts-alacritty/src/term/mod.rs`, lines 1143 to 1179](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/term/mod.rs#L1143-L1179)
 
 ```rust
 fn write_at_cursor(&mut self, c: char) {
@@ -233,7 +233,7 @@ fn write_at_cursor(&mut self, c: char) {
 
 After a character the cursor moves one column to the right. What about the last column? If it went to the next line at once, a text that fills the last line exactly would scroll the screen for nothing. So the cursor stays, and a flag is set:
 
-[`crates/vts-alacritty/src/term/mod.rs`, lines 1259 to 1263](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-alacritty/src/term/mod.rs#L1259-L1263)
+[`crates/vts-alacritty/src/term/mod.rs`, lines 1309 to 1313](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/term/mod.rs#L1309-L1313)
 
 ```rust
 if self.grid.cursor.point.column + 1 < columns {
@@ -296,7 +296,7 @@ classDiagram
 
 A position has two numbers, and they are often exchanged by mistake. Here they are separate types:
 
-[`crates/vts-alacritty/src/index.rs`, lines 134 to 137](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-alacritty/src/index.rs#L134-L137)
+[`crates/vts-alacritty/src/index.rs`, lines 134 to 137](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/index.rs#L134-L137)
 
 ```rust
 /// Newtype to avoid passing values incorrectly.
@@ -321,7 +321,7 @@ When the text goes up by one line, 47 rows with 128 cells each have to be somewh
 
 No text has moved. One number has changed, and the oldest line was cleared to become the new bottom line. All else is arithmetic at each access:
 
-[`crates/vts-alacritty/src/grid/storage.rs`, lines 261 to 269](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-alacritty/src/grid/storage.rs#L261-L269)
+[`crates/vts-alacritty/src/grid/storage.rs`, lines 261 to 269](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/grid/storage.rs#L261-L269)
 
 ```rust
 debug_assert!(positive < self.len);
@@ -343,7 +343,7 @@ If a program keeps a status line at the bottom, that line must not move along. A
 
 **Really is** a call of a function that a type can define itself, through the traits `Index` and `IndexMut`:
 
-[`crates/vts-alacritty/src/grid/row.rs`, lines 190 to 196](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-alacritty/src/grid/row.rs#L190-L196)
+[`crates/vts-alacritty/src/grid/row.rs`, lines 190 to 196](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/grid/row.rs#L190-L196)
 
 ```rust
 impl<T> IndexMut<Column> for Row<T> {
@@ -371,7 +371,7 @@ Some cells need more: a combining accent, a coloured underline, a link. Most do 
 
 When the pen with a link is copied into 40 cells, all 40 share one `CellExtra`. What if one of them then gets an accent? The answer is in `push_zerowidth`:
 
-[`crates/vts-alacritty/src/term/cell.rs`, lines 179 to 185](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-alacritty/src/term/cell.rs#L179-L185)
+[`crates/vts-alacritty/src/term/cell.rs`, lines 179 to 185](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/term/cell.rs#L179-L185)
 
 ```rust
 pub fn push_zerowidth(&mut self, character: char) {
@@ -397,7 +397,7 @@ A Chinese character takes two cells: the first has the flag `WIDE_CHAR`, the sec
 
 To draw all 6,144 cells after each letter would be a waste. The terminal therefore notes the *damage*: for each line, the first and the last column that may have changed.
 
-[`crates/vts-alacritty/src/term/mod.rs`, lines 169 to 183](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-alacritty/src/term/mod.rs#L169-L183)
+[`crates/vts-alacritty/src/term/mod.rs`, lines 172 to 186](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/term/mod.rs#L172-L186)
 
 ```rust
 #[inline]
@@ -442,7 +442,7 @@ Some sequences are questions. After `ESC [ 6 n` the host expects the position of
 
 `Term` knows nothing of the network. It calls a listener, and that puts the answer into a queue:
 
-[`crates/vts-term/src/alacritty.rs`, lines 44 to 49](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-term/src/alacritty.rs#L44-L49)
+[`crates/vts-term/src/alacritty.rs`, lines 56 to 61](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-term/src/alacritty.rs#L56-L61)
 
 ```rust
 struct Listener(Rc<RefCell<Shared>>);
@@ -469,7 +469,7 @@ The queue holds 4,096 bytes. An answer that does not fit is dropped whole, as ha
 
 `ESC [ J` clears the screen from the cursor to the end, with three bytes. Text of 1,024 bytes can contain more than 300 of them. The main loop of [chapter 11](11-main-loop.md) reads the clock only between two pieces of text, so such a piece could take far longer than planned. The parser therefore stops early after a command that may be a lot of work:
 
-[`crates/vts-vte/src/ansi.rs`, lines 1604 to 1611](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-vte/src/ansi.rs#L1604-L1611)
+[`crates/vts-vte/src/ansi.rs`, lines 1604 to 1611](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-vte/src/ansi.rs#L1604-L1611)
 
 ```rust
 // Added for VTS1176: for `advance_to_sync`. These can change the whole screen, and the
@@ -484,7 +484,7 @@ self.terminated |= match (action, intermediates) {
 
 The caller learns how many bytes were used, looks at the clock, and continues or not. Also, the command that repeats a character stops after one screenful.
 
-The grid keeps 1,000 lines of history, which cannot be viewed in this release. A plain line of 128 cells takes about 2.6 KB (["Memory pressure"](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md#L126) in the project's brief), one full of accents much more. So the main loop looks at the use of the heap after each piece of text. Above three quarters, [`crates/vts-core/src/memory.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/memory.rs) drops the older half of the history.
+The grid keeps 1,000 lines of history, which cannot be viewed in this release. A plain line of 128 cells takes about 2.6 KB (["Memory pressure"](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L126) in the project's brief), one full of accents much more. So the main loop looks at the use of the heap after each piece of text. Above three quarters, [`crates/vts-core/src/memory.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/memory.rs) drops the older half of the history.
 
 ## Trying it without a board
 
@@ -504,13 +504,13 @@ cargo run -p vts-desktop -- --script red.vts --out out --cols 20 --rows 4 --font
 
 and leaves the picture `out/red.png` and the text file `out/red.txt`, with `ABC` and `-- cursor 3,0`. [Chapter 14](14-renderer.md) shows what else a `snap` checks.
 
-The harshest test is [`crates/vts-term/tests/random_input.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-term/tests/random_input.rs). It invents sessions out of text, broken commands and absurd numbers, and feeds each whole and in random pieces. Both screens must be equal in the end.
+The harshest test is [`crates/vts-term/tests/random_input.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-term/tests/random_input.rs). It invents sessions out of text, broken commands and absurd numbers, and feeds each whole and in random pieces. Both screens must be equal in the end.
 
 ## Why it is done this way
 
 **Why a library, and why a copy of it?** Terminals have decades of special cases, and Alacritty, a widely used terminal, has solved them. The project keeps modified copies of its parser and grid that need only `core` and `alloc`. Threads, processes and the search with regular expressions are gone.
 
-**What did the project change besides?** It bounded what a host can make the terminal do, closed the gaps in the damage, and corrected some commands. Each place is marked "for VTS1176" in the code, and [`DEPENDENCIES.md`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/DEPENDENCIES.md) has the origin.
+**What did the project change besides?** It bounded what a host can make the terminal do, closed the gaps in the damage, and corrected some commands. Each place is marked "for VTS1176" in the code, and [`DEPENDENCIES.md`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/DEPENDENCIES.md) has the origin.
 
 **What is absent.** The engine never waits, never reads the clock and never draws.
 
@@ -530,16 +530,16 @@ On a desktop, Alacritty runs the parser in a thread of its own and protects the 
 
 | Module | What it does |
 | --- | --- |
-| [`crates/vts-vte/src/params.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-vte/src/params.rs) | The numbers of a command and their parts, in fixed arrays. |
-| [`crates/vts-alacritty/src/grid/resize.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-alacritty/src/grid/resize.rs) | A new screen size: long lines are broken anew. |
-| [`crates/vts-alacritty/src/term/color.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-alacritty/src/term/color.rs) | The 269 colours that a host can redefine. |
-| [`crates/vts-alacritty/src/event.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-alacritty/src/event.rs) | What `Term` can tell its listener: answers, bell, title. |
-| [`crates/vts-alacritty/src/selection.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-alacritty/src/selection.rs), [`crates/vts-alacritty/src/vi_mode.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-alacritty/src/vi_mode.rs), [`crates/vts-alacritty/src/term/search.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-alacritty/src/term/search.rs) | Selecting and moving with the keyboard. They came with the library, and the terminal does not use them. |
-| [`crates/vts-term/src/reply.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-term/src/reply.rs) | The queue of answers. |
-| [`crates/vts-core/src/sample.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/sample.rs) | Text for the demo and for measurements, made without a host. |
-| [`crates/vts-core/src/selftest.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/selftest.rs) | The list of parts that the terminal shows after it is switched on. |
-| [`crates/vts-kernel/src/engine.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/engine.rs) | A check at start-up: memory for each line and speed of the parser on the board. |
-| [`crates/vts-desktop/src/main.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-desktop/src/main.rs) and its neighbours | The program for the Mac: window, script, pictures, and the *PTY*, through which a program believes that it talks to a terminal. |
+| [`crates/vts-vte/src/params.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-vte/src/params.rs) | The numbers of a command and their parts, in fixed arrays. |
+| [`crates/vts-alacritty/src/grid/resize.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/grid/resize.rs) | A new screen size: long lines are broken anew. |
+| [`crates/vts-alacritty/src/term/color.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/term/color.rs) | The 269 colours that a host can redefine. |
+| [`crates/vts-alacritty/src/event.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/event.rs) | What `Term` can tell its listener: answers, bell, title. |
+| [`crates/vts-alacritty/src/selection.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/selection.rs), [`crates/vts-alacritty/src/vi_mode.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/vi_mode.rs), [`crates/vts-alacritty/src/term/search.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-alacritty/src/term/search.rs) | Selecting and moving with the keyboard. They came with the library, and the terminal does not use them. |
+| [`crates/vts-term/src/reply.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-term/src/reply.rs) | The queue of answers. |
+| [`crates/vts-core/src/sample.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/sample.rs) | Text for the demo and for measurements, made without a host. |
+| [`crates/vts-core/src/selftest.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/selftest.rs) | The list of parts that the terminal shows after it is switched on. |
+| [`crates/vts-kernel/src/engine.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/engine.rs) | A check at start-up: memory for each line and speed of the parser on the board. |
+| [`crates/vts-desktop/src/main.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-desktop/src/main.rs) and its neighbours | The program for the Mac: window, script, pictures, and the *PTY*, through which a program believes that it talks to a terminal. |
 
 ## Summary
 

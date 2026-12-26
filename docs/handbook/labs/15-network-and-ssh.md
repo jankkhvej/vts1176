@@ -101,9 +101,9 @@ ok   known-hosts           36.2 s  host key kept on the SD card, with sshd
 ...
 ```
 
-The third part begins with a new server that has another key. The [test](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/suite/ssh.rs#L175-L225) then presses the keys that make the menu forget the old one.
+The third part begins with a new server that has another key. The [test](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/suite/ssh.rs#L175-L225) then presses the keys that make the menu forget the old one.
 
-**5. Print without end, and press Ctrl+C.** In [`crates/vts-tools/src/suite/ssh.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-tools/src/suite/ssh.rs#L398-L416), change what the host does in the test `much_work`, and which key is pressed:
+**5. Print without end, and press Ctrl+C.** In [`crates/vts-tools/src/suite/ssh.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-tools/src/suite/ssh.rs#L412-L430), change what the host does in the test `much_work`, and which key is pressed:
 
 ```diff
      let script = r#"#!/bin/sh
@@ -142,7 +142,7 @@ ok   much-work             15.4 s  output that is much work
   ssh: session closed
 ```
 
-**6. Forge one byte.** The test [`bad_key_exchange_replies`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/tests/session.rs#L214-L243) damages the host's answer in the key exchange. Add a line for the very first byte, which says what kind of packet it is, and write down the error that you expect:
+**6. Forge one byte.** The test [`bad_key_exchange_replies`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/tests/session.rs#L214-L243) damages the host's answer in the key exchange. Add a line for the very first byte, which says what kind of packet it is, and write down the error that you expect:
 
 ```diff
      assert_eq!(change(|p| p[Q_S] ^= 1), Err(Error::BadSig));
@@ -177,7 +177,7 @@ test hostile_servers ... FAILED
 
 It fails, because one server is not enough to reach everything that the test wants to have seen. Read the line `Seen`: server 1234 was let in, and the client survived it. Without the two variables, 1,500 servers play, and the test passes.
 
-**8. A flood of pings.** Anybody on the network can ask the terminal for answers, so there is a limit for each kind. In [`crates/vts-xarxa/src/limit.rs`, line 70](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/limit.rs#L68-L78), let all kinds share the first one:
+**8. A flood of pings.** Anybody on the network can ask the terminal for answers, so there is a limit for each kind. In [`crates/vts-xarxa/src/limit.rs`, line 70](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/limit.rs#L68-L78), let all kinds share the first one:
 
 ```diff
 -        let b = &mut self.buckets[answer as usize];
@@ -196,7 +196,7 @@ assertion `left == right` failed: the burst
 ...
 ```
 
-**9. A false answer from DNS.** Run `git restore .` first. The number in each question protects against strangers who guess an answer. In [`crates/vts-xarxa/src/dns.rs`, line 387](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/dns.rs#L383-L390), take the check of this number away:
+**9. A false answer from DNS.** Run `git restore .` first. The number in each question protects against strangers who guess an answer. In [`crates/vts-xarxa/src/dns.rs`, line 387](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/dns.rs#L383-L390), take the check of this number away:
 
 ```diff
 -                    if p.transaction_id() != pq.txid || pq.asked != Some(remote.addr) {

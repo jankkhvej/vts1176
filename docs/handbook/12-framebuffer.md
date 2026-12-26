@@ -2,7 +2,7 @@
 
 This chapter is about the last few centimetres of the journey: how a number written to memory becomes a coloured dot. Everything the person at the terminal sees passes through the code described here, including the boot log and the report of a crash. If the *framebuffer* is set up wrongly, the machine may work perfectly and the panel still shows a slanted smear, or nothing.
 
-**You need:** [chapter 3](03-the-machine.md) (addresses, bits, caches), [chapter 5](05-rust-without-a-system.md) (`unsafe`, `volatile`, `asm!`) and [chapter 7](07-memory-and-caches.md) (memory types, barriers, the mailbox). **Code:** [`crates/vts-kernel/src/fb.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/fb.rs), [`crates/vts-kernel/src/display.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/display.rs), [`crates/vts-kernel/src/cpu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/cpu.rs).
+**You need:** [chapter 3](03-the-machine.md) (addresses, bits, caches), [chapter 5](05-rust-without-a-system.md) (`unsafe`, `volatile`, `asm!`) and [chapter 7](07-memory-and-caches.md) (memory types, barriers, the mailbox). **Code:** [`crates/vts-kernel/src/fb.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/fb.rs), [`crates/vts-kernel/src/display.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/display.rs), [`crates/vts-kernel/src/cpu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs).
 
 ## The question
 
@@ -65,7 +65,7 @@ It asks through the *mailbox* of [chapter 7](07-memory-and-caches.md): it puts a
 
 Setting up the buffer needs five of them, and they go in one message:
 
-[`crates/vts-kernel/src/fb.rs`, lines 75 to 89](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/fb.rs#L75-L89)
+[`crates/vts-kernel/src/fb.rs`, lines 75 to 89](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/fb.rs#L75-L89)
 
 ```rust
 let ((width, height), (vw, vh)) = (phys, virt);
@@ -96,7 +96,7 @@ What to notice:
 
 The firmware may answer with other values than those asked for. The documentation says so, and it does happen: in one test of the project in December 2026, the firmware limited the width to twice that of the display. So the kernel reads the answer and checks it before anybody may draw:
 
-[`crates/vts-kernel/src/fb.rs`, lines 90 to 109](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/fb.rs#L90-L109)
+[`crates/vts-kernel/src/fb.rs`, lines 90 to 109](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/fb.rs#L90-L109)
 
 ```rust
     let m = &msg.0;
@@ -137,7 +137,7 @@ If the firmware reports no display size at all, the kernel takes 1024 by 768 (`F
 
 Look at the type that this function returns:
 
-[`crates/vts-kernel/src/fb.rs`, lines 30 to 38](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/fb.rs#L30-L38)
+[`crates/vts-kernel/src/fb.rs`, lines 30 to 38](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/fb.rs#L30-L38)
 
 ```rust
 /// Memory of the GPU that is on the display, or a part of it. The functions that draw rely on
@@ -163,7 +163,7 @@ pub(crate) struct Framebuffer {
 
 The most direct function sets one pixel:
 
-[`crates/vts-kernel/src/fb.rs`, lines 221 to 232](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/fb.rs#L221-L232)
+[`crates/vts-kernel/src/fb.rs`, lines 221 to 232](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/fb.rs#L221-L232)
 
 ```rust
 /// Set one pixel; out-of-range positions are ignored.
@@ -190,7 +190,7 @@ The boot log, the crash report and the display tests draw their text this way, o
 
 The fast way does not live in the kernel. It lives in a crate that knows nothing of the Raspberry Pi, and it is separated from the hardware by this *trait*:
 
-[`crates/vts-core/src/lib.rs`, lines 165 to 183](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/lib.rs#L165-L183)
+[`crates/vts-core/src/lib.rs`, lines 181 to 199](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/lib.rs#L181-L199)
 
 ```rust
 /// Output device: a framebuffer, addressed in its own (physical)
@@ -240,7 +240,7 @@ Outside its tests, the project has five types that implement the trait: the fram
 
 This is the whole of `write_span` on the Pi:
 
-[`crates/vts-kernel/src/display.rs`, lines 72 to 91](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/display.rs#L72-L91)
+[`crates/vts-kernel/src/display.rs`, lines 72 to 91](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/display.rs#L72-L91)
 
 ```rust
 fn write_span(&mut self, x: u32, y: u32, pixels: &[u16]) {
@@ -279,7 +279,7 @@ First it clips: a span that starts outside is dropped, and one that is too long 
 
 The copying itself is one more function further on, and it is short:
 
-[`crates/vts-kernel/src/cpu.rs`, lines 81 to 102](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/cpu.rs#L81-L102)
+[`crates/vts-kernel/src/cpu.rs`, lines 81 to 102](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs#L81-L102)
 
 ```rust
 pub(crate) unsafe fn copy_bursts(dst: *mut u8, src: *const u8, len: usize) {
@@ -339,7 +339,7 @@ Would it help to make the framebuffer cached? The project considered it and meas
 
 Stores that wait in the write buffer are not in memory yet. So the trait has `present`, and on the Pi it is one line:
 
-[`crates/vts-kernel/src/display.rs`, lines 93 to 96](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/display.rs#L93-L96)
+[`crates/vts-kernel/src/display.rs`, lines 93 to 96](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/display.rs#L93-L96)
 
 ```rust
 fn present(&mut self) {
@@ -378,12 +378,12 @@ On a desktop computer, programs do not see the framebuffer. They draw into buffe
 
 | Module | What it does |
 | --- | --- |
-| [`crates/vts-kernel/src/surface.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/surface.rs) | A view of the framebuffer that turns coordinates by 0, 90, 180 or 270 degrees, one pixel at a time. The boot log, the crash report and the tests draw through it. |
-| [`crates/vts-kernel/src/edid.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/edid.rs) | Asks the firmware for the *EDID*, blocks of 128 bytes in which a display describes itself. |
-| [`crates/vts-board/src/edid.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/edid.rs) | Takes an EDID apart: maker, name, and up to 40 modes. The data come from outside, so every index is checked, and a test damages an EDID at random many times over. |
-| [`crates/vts-kernel/src/demo.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/demo.rs) | The display test (`vts.run=display-test`): five screens in four rotations, with patterns for sharpness and the list of modes from the EDID. |
-| [`crates/vts-kernel/src/pan.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/pan.rs) | An experiment (`vts.run=pan-test`) that moves the visible part of a wide framebuffer. It led to the two pages of chapter 14. |
-| [`crates/vts-kernel/src/fbbench.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/fbbench.rs) | The measurements (`vts.run=fb-bench`) behind the table of store rates, and complete redraws into memory, into nothing and into the framebuffer. |
+| [`crates/vts-kernel/src/surface.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/surface.rs) | A view of the framebuffer that turns coordinates by 0, 90, 180 or 270 degrees, one pixel at a time. The boot log, the crash report and the tests draw through it. |
+| [`crates/vts-kernel/src/edid.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/edid.rs) | Asks the firmware for the *EDID*, blocks of 128 bytes in which a display describes itself. |
+| [`crates/vts-board/src/edid.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/edid.rs) | Takes an EDID apart: maker, name, and up to 40 modes. The data come from outside, so every index is checked, and a test damages an EDID at random many times over. |
+| [`crates/vts-kernel/src/demo.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/demo.rs) | The display test (`vts.run=display-test`): five screens in four rotations, with patterns for sharpness and the list of modes from the EDID. |
+| [`crates/vts-kernel/src/pan.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/pan.rs) | An experiment (`vts.run=pan-test`) that moves the visible part of a wide framebuffer. It led to the two pages of chapter 14. |
+| [`crates/vts-kernel/src/fbbench.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/fbbench.rs) | The measurements (`vts.run=fb-bench`) behind the table of store rates, and complete redraws into memory, into nothing and into the framebuffer. |
 
 ## Summary
 

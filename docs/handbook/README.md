@@ -138,7 +138,7 @@ For the labs, use the version that they name: v0.1.2.
 
 - **Listings are copied from v0.1.2.** Code that is not from the project says so. A line `// ...` marks an omission.
 - **Statements about the code** were checked against the code, and statements about hardware and protocols against the documents that are linked. Where no public document exists, the text says so.
-- **Measured times** come from the project's [brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md), unless the text says otherwise. They were taken on one board or in the emulator, and the text says which. The emulator's times say little about the board.
+- **Measured times** come from the project's [brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md), unless the text says otherwise. They were taken on one board or in the emulator, and the text says which. The emulator's times say little about the board.
 - **Labs** show output from real runs. Your times and some addresses will differ.
 
 If you find a mistake, please open an [issue](https://github.com/jankkhvej/vts1176/issues).

@@ -2,7 +2,7 @@
 
 SSH needs every byte, once, and in the right order. If a single one were missing, the decryption would fail and the session would end. The network promises none of this. TCP closes the gap, and it also slows the host down when the terminal cannot keep up. This chapter shows how that works, and how the terminal defends itself against strangers who send packets that nobody asked for.
 
-**You need:** [chapter 20](20-ethernet-to-tcp.md). **Code:** [`crates/vts-xarxa/src/tcp`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/tcp/mod.rs), [`crates/vts-xarxa/src/limit.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/limit.rs), [`crates/vts-kernel/src/ssh.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/ssh.rs).
+**You need:** [chapter 20](20-ethernet-to-tcp.md). **Code:** [`crates/vts-xarxa/src/tcp`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/tcp/mod.rs), [`crates/vts-xarxa/src/limit.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/limit.rs), [`crates/vts-kernel/src/ssh.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/ssh.rs).
 
 ## The question
 
@@ -50,7 +50,7 @@ Why not start at 0? Because then everybody would know the numbers. A real start 
 
 The kernel's SSH code asks for a connection like this:
 
-[`crates/vts-kernel/src/ssh.rs`, lines 349 to 365](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/ssh.rs#L349-L365)
+[`crates/vts-kernel/src/ssh.rs`, lines 349 to 365](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/ssh.rs#L349-L365)
 
 ```rust
 fn connect(&mut self, address: IpAddr, net: &mut Net<'_>) -> bool {
@@ -77,13 +77,13 @@ fn connect(&mut self, address: IpAddr, net: &mut Net<'_>) -> bool {
 - *Nagle's algorithm* collects small pieces before it sends them. That saves packets for a file and annoys somebody who types, so it is switched off.
 - The port `0` means: choose one. It is random, from 1024 to 65535.
 
-A TCP connection has eleven states in the standard. The fork has only ten. [`State`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/tcp/mod.rs#L157) has no `Listen`, the state of a server that waits for callers. So nobody can connect *to* the terminal. This is not a setting: the code for it does not exist.
+A TCP connection has eleven states in the standard. The fork has only ten. [`State`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/tcp/mod.rs#L157) has no `Listen`, the state of a server that waits for callers. So nobody can connect *to* the terminal. This is not a setting: the code for it does not exist.
 
 ## The window: how a slow reader slows a fast writer
 
 Type `cat` with a huge file on the host. The host can send 100 megabits in a second. The terminal can process less. What happens to the rest?
 
-[`crates/vts-xarxa/src/tcp/mod.rs`, lines 663 to 675](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/tcp/mod.rs#L663-L675)
+[`crates/vts-xarxa/src/tcp/mod.rs`, lines 663 to 675](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/tcp/mod.rs#L663-L675)
 
 ```rust
 fn recv_window(&self) -> usize {
@@ -121,13 +121,13 @@ If the renderer has not finished, the parser waits. Then the text buffer fills u
 
 A large window is good for speed, as the host can send more before it has to wait for an answer. The project had 64 KiB. Then `btop`, a program that redraws a whole screen twice a second, sometimes showed updates that were cut, about three in a minute.
 
-The project's brief tells what a recording of the network showed (["SSH session"](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md#L221), measured on the board on 24 December 2026). The Ethernet chip has 20 KB of memory for frames that wait for USB. `btop` sends 21 KB in one burst. In 10 of 349 bursts the last two packets did not fit and were lost. The host noticed only after about 240 ms and sent them again. For a quarter of a second half an update stood on the screen.
+The project's brief tells what a recording of the network showed (["SSH session"](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L222), measured on the board on 24 December 2026). The Ethernet chip has 20 KB of memory for frames that wait for USB. `btop` sends 21 KB in one burst. In 10 of 349 bursts the last two packets did not fit and were lost. The host noticed only after about 240 ms and sent them again. For a quarter of a second half an update stood on the screen.
 
 With 16 KiB the host cannot have more than that on its way, so a burst always fits. In more than three minutes all 432 bursts arrived whole, and fast output still ran at 1,008 KB/s. The *smaller* window was the better one.
 
 Two numbers now depend on each other: the window in one crate and the size of the chip's memory in another. Somebody might change one of them in two years. So there is this line:
 
-[`crates/vts-kernel/src/ssh.rs`, line 42](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/ssh.rs#L42)
+[`crates/vts-kernel/src/ssh.rs`, line 42](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/ssh.rs#L42)
 
 ```rust
 const _: () = assert!(RECEIVE + RECEIVE / 1000 * 90 <= RX_FIFO);
@@ -141,7 +141,7 @@ When should a segment be sent again? Too early means useless traffic, too late m
 
 There is a quicker sign. If later segments arrive and one in the middle is missing, the other side repeats its last ACK. Three such repeats mean "something is missing here". The stack then sends the missing part without waiting for the limit.
 
-How much may be on its way at once also depends on the network in between, about which nobody tells us anything. The *congestion control* finds out: it sends more and more until something is lost, and then goes back. The method used here is called CUBIC. The library calculated it with floating-point numbers. The floating-point unit of this processor needs help from software for some very small numbers, and the kernel has no such software. So the fork [calculates with whole numbers](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/tcp/congestion/cubic.rs).
+How much may be on its way at once also depends on the network in between, about which nobody tells us anything. The *congestion control* finds out: it sends more and more until something is lost, and then goes back. The method used here is called CUBIC. The library calculated it with floating-point numbers. The floating-point unit of this processor needs help from software for some very small numbers, and the kernel has no such software. So the fork [calculates with whole numbers](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/tcp/congestion/cubic.rs).
 
 For a dead line there are two settings, which you saw as constants in `connect`. After 10 s of silence the stack asks whether the host is still there. When nothing has come from the host for 20 s in all, it gives the connection up. That is how a pulled cable becomes a message on the screen.
 
@@ -153,7 +153,7 @@ A packet with the mark RST, *reset*, ends a connection at once. A host sends it 
 
 They must know both addresses and both ports, and the port of the terminal is random. The old rule of TCP then asked for a sequence number *somewhere inside the window*. With a window of 16,384 and 4.3 billion numbers, 262,144 attempts for each port are enough to hit it once. The fork applies the newer rule: the number must be exactly the next one ([RFC 5961, section 3.2](https://www.rfc-editor.org/rfc/rfc5961.txt)).
 
-[`crates/vts-xarxa/src/tcp/mod.rs`, lines 1379 to 1385](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/tcp/mod.rs#L1379-L1385)
+[`crates/vts-xarxa/src/tcp/mod.rs`, lines 1379 to 1385](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/tcp/mod.rs#L1379-L1385)
 
 ```rust
 // Modified for VTS1176: upstream lets any RST inside the window close
@@ -175,13 +175,13 @@ What if a real host has restarted and guesses its number slightly wrong? Then th
 | ICMP "host not reachable" | end the connection | it must quote a sequence number that is under way, and it only ends a connection that is not open yet |
 | ICMP "packet too big" | make us send tiny packets | the same, and there is a lower limit for the size |
 
-*ICMP* is the protocol for messages about the network itself. The last row belongs to *path MTU discovery*. A router somewhere on the way may take only smaller packets, and says so. The stack [then uses the smaller size](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/tcp/path_mtu.rs#L28-L67) for this connection, and tries the larger one again after 10 minutes. Some routers drop large packets and say nothing. The project does not search for that case.
+*ICMP* is the protocol for messages about the network itself. The last row belongs to *path MTU discovery*. A router somewhere on the way may take only smaller packets, and says so. The stack [then uses the smaller size](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/tcp/path_mtu.rs#L28-L67) for this connection, and tries the larger one again after 10 minutes. Some routers drop large packets and say nothing. The project does not search for that case.
 
 ### Floods
 
 A stranger can send thousands of pings in a second. If the terminal answers all of them, it has no time for anything else, and it can be used to flood a third computer whose address was forged as the sender. So answers are rationed:
 
-[`crates/vts-xarxa/src/limit.rs`, lines 10 to 22](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/limit.rs#L10-L22)
+[`crates/vts-xarxa/src/limit.rs`, lines 10 to 22](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/limit.rs#L10-L22)
 
 ```rust
 /// The kinds of answers. Each has its own limit, so that a flood of one kind does not
@@ -199,7 +199,7 @@ pub(crate) enum Answer {
 }
 ```
 
-[`crates/vts-xarxa/src/limit.rs`, lines 68 to 77](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/limit.rs#L68-L77)
+[`crates/vts-xarxa/src/limit.rs`, lines 68 to 77](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/limit.rs#L68-L77)
 
 ```rust
 /// Whether one more answer of this kind may go out. If so, it counts.
@@ -216,7 +216,7 @@ pub(crate) fn take(&mut self, answer: Answer) -> bool {
 
 This is a *token bucket*. Ten tokens are in it at first. Each answer costs one. Every 100 ms a new one is added, up to ten. So a burst of 10 is possible, and then 10 answers in a second.
 
-`answer as usize` turns the variant into its number, 0 to 3, and this selects one of four buckets. Why four? A flood of pings may use up the bucket for pings. If ARP had to take its tokens from the same bucket, the router could not find the terminal any more, and the ping flood would have cut it off. A [test](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/tests/limits.rs) sends 200 questions of each kind in a second and counts the answers.
+`answer as usize` turns the variant into its number, 0 to 3, and this selects one of four buckets. Why four? A flood of pings may use up the bucket for pings. If ARP had to take its tokens from the same bucket, the router could not find the terminal any more, and the ping flood would have cut it off. A [test](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/tests/limits.rs) sends 200 questions of each kind in a second and counts the answers.
 
 The unanswered packets still cost time, namely one copy and one look at the headers. For this there is the budget of the network phase. Beyond it, the frames stay in the chip, and are lost there.
 
@@ -243,8 +243,8 @@ One danger remains with every design. Someone on the way can always *stop* the t
 ## How it is tested
 
 - The unit tests of the original library were kept, with new ones for the changes. There are 689 inside the crate, and all of them passed on a Mac on 25 December 2026.
-- [`tests/spoofing.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/tests/spoofing.rs) sends packets with a false sender: resets, SYNs, DHCP and DNS answers.
-- [`tests/broken_packets.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/tests/broken_packets.rs) sends damaged and hostile packets to the whole stack.
+- [`tests/spoofing.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/tests/spoofing.rs) sends packets with a false sender: resets, SYNs, DHCP and DNS answers.
+- [`tests/broken_packets.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/tests/broken_packets.rs) sends damaged and hostile packets to the whole stack.
 - In QEMU, the test `usb-network` starts the whole kernel with a simulated adapter and a small network of the project's own ([chapter 25](25-testing.md)).
 
 ## Why it is done this way
@@ -271,18 +271,18 @@ A server can have many thousands of connections and windows of several megabytes
 
 | Module | What it does |
 | --- | --- |
-| [`wire`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/wire/mod.rs) | One file for each format: Ethernet, ARP, IP, ICMP, TCP, UDP, DHCP, DNS. The types are views of the bytes: they check the length once and then read and write single fields. |
-| [`route.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/route.rs) | Decides whether a destination is on this network or behind a router. |
-| [`multicast.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/multicast.rs) | Tells the network which groups the terminal belongs to. IPv6 needs groups for neighbour discovery. |
-| [`udp.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/udp.rs) | Single packets with a port, used by DNS. |
-| [`iface`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/iface/mod.rs) | An adapter with its addresses and routes, and the parts for DHCP, IPv6 addresses and duplicate detection. |
-| [`tcp/ring_buffer.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/tcp/ring_buffer.rs) | A buffer whose end is joined to its start, so that nothing has to be moved when bytes are taken out. |
-| [`storage/assembler.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/storage/assembler.rs) | Remembers which parts of the stream have arrived out of order, at most 4 gaps. |
-| [`storage/slab.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/storage/slab.rs) | A table for connections, adapters and lookups. The handle is the number of the place, and free places are used again. It grows when it is full. The number in its type is ignored in this fork. |
-| [`config.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/config.rs) | All limits as constants: 16 addresses, 8 neighbours, 10 answers in a second, and so on. A comment says for each whether it is a real limit. |
-| [`time.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/time.rs) | Times on a circle, and the `Clock` that collects the next deadline during a poll. |
+| [`wire`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/wire/mod.rs) | One file for each format: Ethernet, ARP, IP, ICMP, TCP, UDP, DHCP, DNS. The types are views of the bytes: they check the length once and then read and write single fields. |
+| [`route.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/route.rs) | Decides whether a destination is on this network or behind a router. |
+| [`multicast.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/multicast.rs) | Tells the network which groups the terminal belongs to. IPv6 needs groups for neighbour discovery. |
+| [`udp.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/udp.rs) | Single packets with a port, used by DNS. |
+| [`iface`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/iface/mod.rs) | An adapter with its addresses and routes, and the parts for DHCP, IPv6 addresses and duplicate detection. |
+| [`tcp/ring_buffer.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/tcp/ring_buffer.rs) | A buffer whose end is joined to its start, so that nothing has to be moved when bytes are taken out. |
+| [`storage/assembler.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/storage/assembler.rs) | Remembers which parts of the stream have arrived out of order, at most 4 gaps. |
+| [`storage/slab.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/storage/slab.rs) | A table for connections, adapters and lookups. The handle is the number of the place, and free places are used again. It grows when it is full. The number in its type is ignored in this fork. |
+| [`config.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/config.rs) | All limits as constants: 16 addresses, 8 neighbours, 10 answers in a second, and so on. A comment says for each whether it is a real limit. |
+| [`time.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/time.rs) | Times on a circle, and the `Clock` that collects the next deadline during a poll. |
 
-In the kernel, [the rest of `net.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/net.rs#L398-L599) applies the settings for the network and writes addresses and counters to the log.
+In the kernel, [the rest of `net.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/net.rs#L398-L599) applies the settings for the network and writes addresses and counters to the log.
 
 ## Summary
 

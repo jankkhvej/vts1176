@@ -2,7 +2,7 @@
 
 A terminal that connects to the wrong host, or shows its text turned by 90 degrees, has to be put right by somebody who may have nothing but this terminal. So there is a file that can be edited on any computer, and a menu that edits the same file on the terminal. This chapter shows how both live together: mistakes in the file never stop the terminal, and the menu never destroys what a person wrote into the file.
 
-**You need:** [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) (lifetimes, enums, traits), [chapter 18b](18b-saving-safely.md) and [chapter 19](19-async-without-a-runtime.md) (saving as a job). **Code:** [`vts-core/src/settings.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/settings.rs), [`vts-core/src/strings.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/strings.rs), [`vts-setup/src/menu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-setup/src/menu.rs), [`vts-setup/src/item.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-setup/src/item.rs), [`vts-kernel/src/setup.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/setup.rs).
+**You need:** [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) (lifetimes, enums, traits), [chapter 18b](18b-saving-safely.md) and [chapter 19](19-async-without-a-runtime.md) (saving as a job). **Code:** [`vts-core/src/settings.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/settings.rs), [`vts-core/src/strings.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/strings.rs), [`vts-setup/src/menu.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-setup/src/menu.rs), [`vts-setup/src/item.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-setup/src/item.rs), [`vts-kernel/src/setup.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/setup.rs).
 
 ## The question
 
@@ -46,7 +46,7 @@ And this is what it gives back: the host `host.example`, port 22, no user, Engli
 
 `parse` takes the bytes of the file and returns two things, never an error:
 
-[`crates/vts-core/src/settings.rs`, lines 278 to 288](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/settings.rs#L278-L288)
+[`crates/vts-core/src/settings.rs`, lines 278 to 288](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/settings.rs#L278-L288)
 
 ```rust
 /// Read the contents of the file.
@@ -66,7 +66,7 @@ The caller cannot forget the problems by accident, as they are part of the resul
 
 Then the text is read line by line. The interesting part is what happens with a key and a value:
 
-[`crates/vts-core/src/settings.rs`, lines 321 to 342](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/settings.rs#L321-L342)
+[`crates/vts-core/src/settings.rs`, lines 321 to 342](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/settings.rs#L321-L342)
 
 ```rust
         let Some(section) = section else { continue };
@@ -100,9 +100,9 @@ What to notice:
 - A line with a *wrong value* is put on the list, too. That is why, for a host name that is present and wrong, there is no additional remark that it is missing. One mistake, one remark.
 - Nothing is allocated. `seen` is an array with room for more settings than exist, and the remarks go into one of eight places. Any further ones are only counted.
 
-What a value means is decided in one large `match`, [`Settings::set`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/settings.rs#L441-L488), with one arm for each setting. The arms use this small function, or its sister `put_some` for settings that may be absent:
+What a value means is decided in one large `match`, [`Settings::set`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/settings.rs#L441-L488), with one arm for each setting. The arms use this small function, or its sister `put_some` for settings that may be absent:
 
-[`crates/vts-core/src/settings.rs`, lines 490 to 497](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/settings.rs#L490-L497)
+[`crates/vts-core/src/settings.rs`, lines 490 to 497](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/settings.rs#L490-L497)
 
 ```rust
 /// False if there is no value.
@@ -129,7 +129,7 @@ The value comes as an `Option`: `None` if it makes no sense for this setting. Th
 
 ### What the file may say
 
-The format is a small part of [TOML](https://toml.io/en/v1.0.0): sections, and one `key = value` in a line. Strings have no escapes. The list of settings is short enough for a table. [The example file](https://github.com/jankkhvej/vts1176/blob/v0.1.2/boot/terminal.example.toml) in the repository has all of them with explanations, and a test makes sure that it stays right.
+The format is a small part of [TOML](https://toml.io/en/v1.0.0): sections, and one `key = value` in a line. Strings have no escapes. The list of settings is short enough for a table. [The example file](https://github.com/jankkhvej/vts1176/blob/v0.2.0/boot/terminal.example.toml) in the repository has all of them with explanations, and a test makes sure that it stays right.
 
 | Section | Settings |
 | --- | --- |
@@ -139,13 +139,13 @@ The format is a small part of [TOML](https://toml.io/en/v1.0.0): sections, and o
 | `[colors]` | `foreground`, `background`, `color0` to `color15` |
 | `[network]` | `address`, `router`, `dns`, `ipv6` |
 
-A second source can overrule some of them: words such as `vts.rotate=90` in the file `cmdline.txt`, which the firmware hands to the kernel. They are for tests, and win over the file, also after a change in the menu ([`crates/vts-kernel/src/setup.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/setup.rs#L21-L41)).
+A second source can overrule some of them: words such as `vts.rotate=90` in the file `cmdline.txt`, which the firmware hands to the kernel. They are for tests, and win over the file, also after a change in the menu ([`crates/vts-kernel/src/setup.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/setup.rs#L21-L41)).
 
 ## Texts in three languages
 
 The terminal speaks English, Ukrainian and Polish. In many programs, texts are looked up by a name: `text("no_host")`. If the Polish file has no such entry, a user in Poland will be the first to notice. Here the texts are the fields of a struct:
 
-[`crates/vts-core/src/strings.rs`, lines 59 to 65](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/strings.rs#L59-L65)
+[`crates/vts-core/src/strings.rs`, lines 59 to 65](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/strings.rs#L59-L65)
 
 ```rust
 /// All texts in one language.
@@ -159,7 +159,7 @@ pub struct Strings {
 
 There is one constant of this type for each language, `EN`, `UK` and `PL`. The example shows the beginning of the Ukrainian one:
 
-[`crates/vts-core/src/strings.rs`, lines 437 to 441](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/strings.rs#L437-L441)
+[`crates/vts-core/src/strings.rs`, lines 447 to 451](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/strings.rs#L447-L451)
 
 ```rust
 const UK: Strings = Strings {
@@ -191,7 +191,7 @@ There are four *locales* for three languages: `en_US` and `en_GB` share one tabl
 
 Back to the second decision, "the text is the truth". Suppose the port in our example is corrected in the menu. The menu needs to know *where* in the text the value is. `find` answers with one of three places:
 
-[`crates/vts-core/src/settings.rs`, lines 363 to 379](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/settings.rs#L363-L379)
+[`crates/vts-core/src/settings.rs`, lines 363 to 379](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/settings.rs#L363-L379)
 
 ```rust
 /// Where a setting is in the text of a file, to change it there.
@@ -219,7 +219,7 @@ For the port of the example, it returns the bytes 36 to 41. That is the text `70
 port = 22   # high
 ```
 
-The comment is still there. So is every empty line, every setting that this version does not know, and every mistake that nobody asked to be corrected. For a setting that is not in the file, a new line goes at the end of its section. If there is no such section, that is added as well. [`crates/vts-setup/src/edit.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-setup/src/edit.rs#L9-L41) has both.
+The comment is still there. So is every empty line, every setting that this version does not know, and every mistake that nobody asked to be corrected. For a setting that is not in the file, a new line goes at the end of its section. If there is no such section, that is added as well. [`crates/vts-setup/src/edit.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-setup/src/edit.rs#L9-L41) has both.
 
 `find` has to agree with `parse` about which line counts, for example if a setting is there twice. The comment says "as `parse` does", and tests cover the cases with a setting that is there several times.
 
@@ -243,7 +243,7 @@ The keys come in as the bytes that a host would get. So the menu can run in *any
 
 The outputs are not callbacks. The main loop asks once in a frame: is there text, is there a job, are there settings? Each is handed out once:
 
-[`crates/vts-setup/src/menu.rs`, lines 226 to 230](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-setup/src/menu.rs#L226-L230)
+[`crates/vts-setup/src/menu.rs`, lines 240 to 244](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-setup/src/menu.rs#L240-L244)
 
 ```rust
     /// The text of the settings, if the terminal is to work with other ones from now on.
@@ -259,7 +259,7 @@ The outputs are not callbacks. The main loop asks once in a frame: is there text
 
 The menu does two things at the same time. It talks to a person, and it waits for a card. So it has two state fields. The first is about the person:
 
-[`crates/vts-setup/src/menu.rs`, lines 144 to 156](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-setup/src/menu.rs#L144-L156)
+[`crates/vts-setup/src/menu.rs`, lines 147 to 159](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-setup/src/menu.rs#L147-L159)
 
 ```rust
 enum Mode {
@@ -279,7 +279,7 @@ enum Mode {
 
 The second is about the card:
 
-[`crates/vts-setup/src/menu.rs`, lines 123 to 142](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-setup/src/menu.rs#L123-L142)
+[`crates/vts-setup/src/menu.rs`, lines 126 to 145](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-setup/src/menu.rs#L126-L145)
 
 ```rust
 /// What the menu does with the card.
@@ -334,13 +334,13 @@ stateDiagram-v2
   Save --> Idle: saved, or an error
 ```
 
-While something is being saved, keys are ignored: "What is being saved must not change", says the comment in [`typed`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-setup/src/menu.rs#L279-L284).
+While something is being saved, keys are ignored: "What is being saved must not change", says the comment in [`typed`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-setup/src/menu.rs#L293-L298).
 
 ### The file is read twice
 
 Look at the state `Fetch`. The menu read the file when it opened. Before saving it reads it *again*. In between, somebody may have taken out the card, edited the file on a computer, and put it back. The changes from the menu are therefore not a new file. They are a list of changes, and they are applied to whatever is there now:
 
-[`crates/vts-setup/src/menu.rs`, lines 521 to 540](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-setup/src/menu.rs#L521-L540)
+[`crates/vts-setup/src/menu.rs`, lines 535 to 554](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-setup/src/menu.rs#L535-L554)
 
 ```rust
         match card {
@@ -373,7 +373,7 @@ And if saving fails, because there is no card? The person has set the right host
 
 A dialog often has its own checks: the port is a number up to 65,535, the address has four parts. Then there are two sets of rules, and one day they differ. The menu asks the one that counts:
 
-[`crates/vts-setup/src/menu.rs`, lines 793 to 802](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-setup/src/menu.rs#L793-L802)
+[`crates/vts-setup/src/menu.rs`, lines 807 to 816](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-setup/src/menu.rs#L807-L816)
 
 ```rust
 /// Whether the parser takes this value.
@@ -395,14 +395,14 @@ That is all. If the parser learns something new, the menu knows it as well.
 ### Small things for people
 
 - `Y` also works as `н`, and `N` as `т`. These are the letters on the same keys of a Ukrainian layout. Somebody who is asked "save?" should not have to switch the layout first.
-- If the menu has opened by itself because there was no network, and the network appears, it closes again. But only if nobody has touched a key in it ([`close_untouched`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/setup.rs#L117-L122)).
+- If the menu has opened by itself because there was no network, and the network appears, it closes again. But only if nobody has touched a key in it ([`close_untouched`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/setup.rs#L125-L130)).
 - The setup key is Print Screen, or Ctrl+Shift+F3. The first has no code in xterm, so no program on a host can expect it.
 
 ## Making an SSH key without stopping
 
 The menu can make an SSH key. The passphrase that protects it is run through *bcrypt*, a calculation that is slow on purpose, so that guessing is expensive. For us this is a problem: it needs about 4 seconds, and the loop has 16 milliseconds.
 
-[The states of `NewKey`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-setup/src/new_key.rs#L23-L44) show the solution. In the state `Working` there is a bcrypt that is not finished. In each frame it does [32 of its 8,320 steps](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L56-L58), and after 260 frames it is done. Meanwhile the session behind the menu goes on.
+[The states of `NewKey`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-setup/src/new_key.rs#L23-L44) show the solution. In the state `Working` there is a bcrypt that is not finished. In each frame it does [32 of its 8,320 steps](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L58-L60), and after 260 frames it is done. Meanwhile the session behind the menu goes on.
 
 The other states read like a report: look whether there is a key, ask for the passphrase, ask again, calculate, save the secret file, save the public one, over. If there is a key already, it is shown and never replaced. Passphrases and keys are in types that wipe themselves ([chapter 21b](21b-secrets-and-randomness.md)). The states carry them, so when a state ends, its secret is gone, too.
 
@@ -438,10 +438,10 @@ Large programs often have layers of settings: for the system, for the user, for 
 
 | Module | What it does |
 | --- | --- |
-| [`vts-setup/src/item.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-setup/src/item.rs) | The lines of the menu. It says for each whether it is typed or chosen, which setting belongs to it, and what comes next when you press the arrow key. |
-| [`vts-setup/src/field.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-setup/src/field.rs) | One line of text that is being typed, with cursor and at most 300 characters. |
-| [`vts-setup/src/display.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-setup/src/display.rs) | Finds and changes the display mode in `config.txt`. |
-| [`vts-kernel/src/setup.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/setup.rs) | Connects the menu with the main loop: its screen, its jobs, and the words of the command line. |
+| [`vts-setup/src/item.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-setup/src/item.rs) | The lines of the menu. It says for each whether it is typed or chosen, which setting belongs to it, and what comes next when you press the arrow key. |
+| [`vts-setup/src/field.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-setup/src/field.rs) | One line of text that is being typed, with cursor and at most 300 characters. |
+| [`vts-setup/src/display.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-setup/src/display.rs) | Finds and changes the display mode in `config.txt`. |
+| [`vts-kernel/src/setup.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/setup.rs) | Connects the menu with the main loop: its screen, its jobs, and the words of the command line. |
 
 ## Summary
 

@@ -10,7 +10,7 @@ Before each command, write down what you think will notice: the compiler, a scri
 
 ## Steps
 
-**1. A guard that is too small.** Below the stack is a hole in the memory map. If one function needs more stack at once than the hole is wide, it jumps over it. In [`crates/vts-kernel/link.ld`, line 21](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/link.ld#L19-L24):
+**1. A guard that is too small.** Below the stack is a hole in the memory map. If one function needs more stack at once than the hole is wide, it jumps over it. In [`crates/vts-kernel/link.ld`, line 21](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/link.ld#L19-L24):
 
 ```diff
 -SVC_GUARD_SIZE = 32K;
@@ -73,7 +73,7 @@ timer: 10 ms sleep took 10027 us, 0 wake-up interrupt(s)
 ...
 ```
 
-**4. Rust and C disagree.** A C function takes a length of 32 bits. Tell Rust that it has 64, in [`crates/vts-crypto/src/ffi.rs`, line 47](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/ffi.rs#L47):
+**4. Rust and C disagree.** A C function takes a length of 32 bits. Tell Rust that it has 64, in [`crates/vts-crypto/src/ffi.rs`, line 47](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/ffi.rs#L47):
 
 ```diff
 -    pub(crate) fn Hacl_MAC_Poly1305_mac(out: *mut u8, input: *const u8, len: u32, key: *const u8);
@@ -90,7 +90,7 @@ static assertion failed due to requirement '__builtin_types_compatible_p(void (u
 ...
 ```
 
-**5. Two writes in the wrong order.** When a file is saved, first its name is pointed to the new contents, and then the backup's name to the old ones. Do the second first, in [`crates/vts-fat/src/write.rs`, lines 162 to 180](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/src/write.rs#L162-L180):
+**5. Two writes in the wrong order.** When a file is saved, first its name is pointed to the new contents, and then the backup's name to the old ones. Do the second first, in [`crates/vts-fat/src/write.rs`, lines 162 to 180](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/src/write.rs#L162-L180):
 
 ```diff
          let new = self.store(bytes).await?;
@@ -118,7 +118,7 @@ cluster 3 is used twice
 ...
 ```
 
-**6. A safeguard against an attack.** In [`crates/vts-sunset/src/kex.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/kex.rs#L252-L256), delete the lines 253 to 255. Then the client accepts a host without the protection against the [attack from 2023](../22-ssh.md#counting-and-an-attack-from-2023):
+**6. A safeguard against an attack.** In [`crates/vts-sunset/src/kex.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/kex.rs#L252-L256), delete the lines 253 to 255. Then the client accepts a host without the protection against the [attack from 2023](../22-ssh.md#counting-and-an-attack-from-2023):
 
 ```diff
          if self.sess_id.is_none() {

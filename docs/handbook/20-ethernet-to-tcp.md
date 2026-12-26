@@ -2,7 +2,7 @@
 
 The terminal talks to the world through a network cable. What arrives there are separate lumps of bytes, sent by anybody on the network, in any order, some of them damaged or hostile. This chapter follows such a lump from the Ethernet chip through the program, and shows how the terminal gets an address and finds its host. If this part fails, there is no login. If it is careless, a stranger on the same network can stop the terminal.
 
-**You need:** [chapter 4](04-rust-to-read.md) (ownership, `Drop`), [chapter 5](05-rust-without-a-system.md) (unsafe, statics), [chapter 11](11-main-loop.md) (budgets) and [chapter 16b](16b-ethernet-over-usb.md) (how a frame comes out of the chip). **Code:** [`crates/vts-kernel/src/net.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/net.rs), [`crates/vts-xarxa`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/README.md).
+**You need:** [chapter 4](04-rust-to-read.md) (ownership, `Drop`), [chapter 5](05-rust-without-a-system.md) (unsafe, statics), [chapter 11](11-main-loop.md) (budgets) and [chapter 16b](16b-ethernet-over-usb.md) (how a frame comes out of the chip). **Code:** [`crates/vts-kernel/src/net.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/net.rs), [`crates/vts-xarxa`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/README.md).
 
 ## The question
 
@@ -54,7 +54,7 @@ The *network stack* is the code that does all this. On a laptop it is a part of 
 
 The USB driver has a frame in its buffer. The function `Network::run` in the kernel picks it up:
 
-[`crates/vts-kernel/src/net.rs`, lines 314 to 331](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/net.rs#L314-L331)
+[`crates/vts-kernel/src/net.rs`, lines 314 to 331](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/net.rs#L314-L331)
 
 ```rust
 let mut left = FRAMES;
@@ -85,7 +85,7 @@ What to notice:
 
 Then the stack is asked to work, SSH gets its turn, and one frame goes out:
 
-[`crates/vts-kernel/src/net.rs`, lines 332 to 352](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/net.rs#L332-L352)
+[`crates/vts-kernel/src/net.rs`, lines 332 to 352](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/net.rs#L332-L352)
 
 ```rust
 let now = timer::now();
@@ -126,9 +126,9 @@ if let Some(frame) = q.to_send.front()
 
 ## The border to the stack
 
-The stack knows no USB. It asks for frames through a trait, [`Driver`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/driver/mod.rs#L199-L316), and the kernel's type `Port` answers:
+The stack knows no USB. It asks for frames through a trait, [`Driver`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/driver/mod.rs#L199-L316), and the kernel's type `Port` answers:
 
-[`crates/vts-kernel/src/net.rs`, lines 86 to 100](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/net.rs#L86-L100)
+[`crates/vts-kernel/src/net.rs`, lines 86 to 100](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/net.rs#L86-L100)
 
 ```rust
 fn rx_wanted(&mut self) -> RxWanted {
@@ -152,7 +152,7 @@ fn receive(&mut self) -> Option<DriverBuf> {
 
 The other direction:
 
-[`crates/vts-kernel/src/net.rs`, lines 107 to 119](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/net.rs#L107-L119)
+[`crates/vts-kernel/src/net.rs`, lines 107 to 119](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/net.rs#L107-L119)
 
 ```rust
 fn transmit(&mut self, mut buf: DriverBuf) -> Result<(), DriverBuf> {
@@ -200,7 +200,7 @@ stateDiagram-v2
 
 A buffer is represented by a `DriverBuf`. It is one pointer, and whoever has it owns the packet. There is no counter of users and no lock. When the owner goes away, this runs:
 
-[`crates/vts-xarxa/src/driver/buf.rs`, lines 236 to 244](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/driver/buf.rs#L236-L244)
+[`crates/vts-xarxa/src/driver/buf.rs`, lines 236 to 244](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/driver/buf.rs#L236-L244)
 
 ```rust
 impl Drop for DriverBuf {
@@ -234,7 +234,7 @@ A buffer has free space in front of its content, the *headroom*:
 
 When a packet comes in, each layer reads its header and moves the start of the content behind it. When a packet goes out, it works the other way round:
 
-[`crates/vts-xarxa/src/driver/buf.rs`, lines 173 to 193](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/driver/buf.rs#L173-L193)
+[`crates/vts-xarxa/src/driver/buf.rs`, lines 173 to 193](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/driver/buf.rs#L173-L193)
 
 ```rust
 /// Grow the payload at the front by `n` bytes, taking them from the headroom.
@@ -264,7 +264,7 @@ pub fn pull_front(&mut self, n: usize) {
 
 Follow a ping, the packet that asks "are you there?". The answer is the same packet with another type and with sender and receiver exchanged. So the stack changes it in place:
 
-[`crates/vts-xarxa/src/stack.rs`, lines 1408 to 1436](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/stack.rs#L1408-L1436)
+[`crates/vts-xarxa/src/stack.rs`, lines 1408 to 1436](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/stack.rs#L1408-L1436)
 
 ```rust
     // The reply is the request with the message type changed: ident, seq
@@ -302,7 +302,7 @@ No buffer is allocated, and nothing is copied. An answer to a stranger costs no 
 
 **Looks like** pointers without a type, and functions stored in fields:
 
-[`crates/vts-xarxa/src/buffers.rs`, lines 101 to 107](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/buffers.rs#L101-L107)
+[`crates/vts-xarxa/src/buffers.rs`, lines 101 to 107](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/buffers.rs#L101-L107)
 
 ```rust
 /// A type-erased reference to a [`Pool`], without a vtable.
@@ -316,7 +316,7 @@ struct PoolRef {
 
 **Really is** what the compiler does for `&dyn Pool`, written out. The stack should work with a pool of any size, and the size is a part of the pool's type: `StaticPool<1514, 64>`. If the stack had a type parameter for it, so would every function that touches the stack. Instead the type is *erased*. `NonNull<()>` is an address that is never 0, and `()` says that nothing is known about what is there. The type is remembered in another place:
 
-[`crates/vts-xarxa/src/buffers.rs`, lines 114 to 134](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/buffers.rs#L114-L134)
+[`crates/vts-xarxa/src/buffers.rs`, lines 114 to 134](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/buffers.rs#L114-L134)
 
 ```rust
 impl PoolRef {
@@ -351,7 +351,7 @@ Some packets have to wait. A packet for a new neighbour is parked until the neig
 
 The stack has a rule against it. A packet may wait only if some buffers remain free: one for each adapter that has none to receive into, and one more to send a question. The rule is in one function:
 
-[`crates/vts-xarxa/src/buffers.rs`, lines 232 to 238](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/buffers.rs#L232-L238)
+[`crates/vts-xarxa/src/buffers.rs`, lines 232 to 238](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/buffers.rs#L232-L238)
 
 ```rust
 pub(crate) fn keep(&self, buf: DriverBuf) -> Result<Buf, DriverBuf> {
@@ -377,7 +377,7 @@ It looks at all frames, runs all timers whose time has come, sends what has to b
 
 For each frame the first decision is here:
 
-[`crates/vts-xarxa/src/stack.rs`, lines 1101 to 1126](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/stack.rs#L1101-L1126)
+[`crates/vts-xarxa/src/stack.rs`, lines 1101 to 1126](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/stack.rs#L1101-L1126)
 
 ```rust
 fn process_ethernet(&mut self, iface: IfaceHandle, mut buf: DriverBuf, now: Instant) {
@@ -419,13 +419,13 @@ The functions for IP go on in the same way. This is thrown away without an answe
 | packets from impossible senders, for example a broadcast address | an answer would go to everybody |
 | neighbour messages of IPv6 with a *hop limit* other than 255 | see below |
 
-The last row is a neat trick of the IPv6 standard. Each router on the way lowers the hop limit by 1, and 255 is the highest value. So a packet that arrives with 255 cannot have passed any router. It comes from this very network. The test costs one comparison: [`hop_limit == 0xff`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/stack.rs#L1700).
+The last row is a neat trick of the IPv6 standard. Each router on the way lowers the hop limit by 1, and 255 is the highest value. So a packet that arrives with 255 cannot have passed any router. It comes from this very network. The test costs one comparison: [`hop_limit == 0xff`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/stack.rs#L1700).
 
 ## Who is next on the way
 
 Suppose the terminal has the address 192.0.2.10 and wants to reach 192.0.2.1. For the frame it needs a hardware address. IPv4 asks everybody on the cable with *ARP*, the Address Resolution Protocol: "Who has 192.0.2.1? Tell 192.0.2.10." The owner answers with its hardware address ([RFC 826](https://www.rfc-editor.org/rfc/rfc826.txt)). IPv6 has the same in another form, *neighbour discovery*.
 
-The answer is kept in a table with 8 places, [`State`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/neighbor.rs#L27-L56) for each:
+The answer is kept in a table with 8 places, [`State`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/neighbor.rs#L27-L56) for each:
 
 ```mermaid
 stateDiagram-v2
@@ -462,9 +462,9 @@ sequenceDiagram
   S->>T: ACK: another hour
 ```
 
-The client is [an enum with four states](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/iface/dhcpv4.rs#L145-L155): `Init`, `Discovering`, `Requesting`, `Renewing`. Only the last one contains a lease, that is, an address with an end. If the server does not answer a renewal, the client asks all servers after 7/8 of the time. When the time is over, the address is given up.
+The client is [an enum with four states](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/iface/dhcpv4.rs#L145-L155): `Init`, `Discovering`, `Requesting`, `Renewing`. Only the last one contains a lease, that is, an address with an end. If the server does not answer a renewal, the client asks all servers after 7/8 of the time. When the time is over, the address is given up.
 
-The original library accepted an ACK at any time and from any server. A stranger could have sent one, and the terminal would have taken a new address and a new router in the middle of a session. The fork accepts it [only while it has asked](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/iface/dhcpv4.rs#L510-L522), and only from the server that it has asked. (After 7/8 of the time it asks all servers, and then any of them may answer.) The first DISCOVER is still a question to everybody. A false server that answers faster than the real one wins. Nothing in DHCP can prevent this.
+The original library accepted an ACK at any time and from any server. A stranger could have sent one, and the terminal would have taken a new address and a new router in the middle of a session. The fork accepts it [only while it has asked](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/iface/dhcpv4.rs#L510-L522), and only from the server that it has asked. (After 7/8 of the time it asks all servers, and then any of them may answer.) The first DISCOVER is still a question to everybody. A false server that answers faster than the real one wins. Nothing in DHCP can prevent this.
 
 ### IPv6: an address of one's own making
 
@@ -484,9 +484,9 @@ stateDiagram-v2
 
 A sign that somebody else has the address leads to `Duplicate` from the earlier states, too.
 
-Two details in [`dad.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/iface/dad.rs#L50-L74) show how such code is written with care. Silence only counts while the cable is plugged in, for a dead cable is always silent. And the question contains a random number. If a faulty switch sends our own question back to us, we recognise it, and do not take ourselves for the other owner.
+Two details in [`dad.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/iface/dad.rs#L50-L74) show how such code is written with care. Silence only counts while the cable is plugged in, for a dead cable is always silent. And the question contains a random number. If a faulty switch sends our own question back to us, we recognise it, and do not take ourselves for the other owner.
 
-One more rule is about attacks. A router can also say "this prefix is valid for 0 seconds". If that were believed, one forged packet would take the address away and end the session. The standard has a [two-hour rule](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/iface/slaac.rs#L118-L128): an announcement cannot shorten the remaining time below two hours ([RFC 4862, section 5.5.3](https://www.rfc-editor.org/rfc/rfc4862.txt)).
+One more rule is about attacks. A router can also say "this prefix is valid for 0 seconds". If that were believed, one forged packet would take the address away and end the session. The standard has a [two-hour rule](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/iface/slaac.rs#L118-L128): an announcement cannot shorten the remaining time below two hours ([RFC 4862, section 5.5.3](https://www.rfc-editor.org/rfc/rfc4862.txt)).
 
 ## From a name to an address
 
@@ -503,7 +503,7 @@ The answer is not signed. Suppose somebody can send packets to the terminal but 
 
 With the id alone, 65,536 packets cover every possibility. With both numbers there are about 4 billion combinations ([RFC 5452, section 9.2](https://www.rfc-editor.org/rfc/rfc5452.txt) demands both). The original library kept one port for ever. The fork changes it:
 
-[`crates/vts-xarxa/src/dns.rs`, lines 255 to 263](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/dns.rs#L255-L263)
+[`crates/vts-xarxa/src/dns.rs`, lines 255 to 263](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/dns.rs#L255-L263)
 
 ```rust
 let txid = stack.inner.rand.rand_u16();
@@ -517,15 +517,15 @@ if !self.is_pending() {
 }
 ```
 
-An answer with a wrong id or from another server is [passed over](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/src/dns.rs#L385-L404), and the client goes on waiting for the right one.
+An answer with a wrong id or from another server is [passed over](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/src/dns.rs#L385-L404), and the client goes on waiting for the right one.
 
 Whoever can *read* the question need not guess. Against them only SSH helps. The next chapters show how: the host has to prove who it is, whatever address it was found at.
 
 ### Where the random numbers come from
 
-Ports and ids protect only if nobody can predict them. The library had a small generator of its own. The project found that [two DHCP messages were enough](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/README.md) to compute all later numbers, and DHCP messages go to everybody. So the kernel gives the stack another source:
+Ports and ids protect only if nobody can predict them. The library had a small generator of its own. The project found that [two DHCP messages were enough](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/README.md) to compute all later numbers, and DHCP messages go to everybody. So the kernel gives the stack another source:
 
-[`crates/vts-kernel/src/net.rs`, lines 245 to 264](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/net.rs#L245-L264)
+[`crates/vts-kernel/src/net.rs`, lines 245 to 264](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/net.rs#L245-L264)
 
 ```rust
 fn start(&mut self, random: &mut Random) {
@@ -553,7 +553,7 @@ The first lines have another effect. As long as there are no random numbers, `st
 
 ## Why it is done this way
 
-**Why a fork?** The library does more than is needed, for example fragments, listening for connections, and asynchronous use. It also did less in some places: no duplicate address detection, no limit for answers. The [README](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-xarxa/README.md) lists each change and each repaired mistake.
+**Why a fork?** The library does more than is needed, for example fragments, listening for connections, and asynchronous use. It also did less in some places: no duplicate address detection, no limit for answers. The [README](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-xarxa/README.md) lists each change and each repaired mistake.
 
 **Why a queue of 8 and not of 64?** A longer queue takes buffers away from the rest of the stack, and the Ethernet chip has a memory of its own for bursts.
 

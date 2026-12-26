@@ -2,7 +2,7 @@
 
 The network cable of the board does not end at the processor. It ends at a chip that is itself a USB device, the LAN9512. Every letter that you type and every line that the host sends crosses the USB bus. This chapter shows how the chip is woken up, how several network frames travel in one USB transfer, and what happens when more arrives than anybody can take.
 
-**You need:** [chapter 15](15-usb.md) for bulk and control transfers, [chapter 16](16-usb-host-driver.md) for the job that sets devices up. **Code:** [`crates/vts-usb/src/lan95xx.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/lan95xx.rs), [`crates/vts-usb/src/host/net.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host/net.rs).
+**You need:** [chapter 15](15-usb.md) for bulk and control transfers, [chapter 16](16-usb-host-driver.md) for the job that sets devices up. **Code:** [`crates/vts-usb/src/lan95xx.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/lan95xx.rs), [`crates/vts-usb/src/host/net.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host/net.rs).
 
 ## The question
 
@@ -57,7 +57,7 @@ flowchart LR
 
 The chip needs a sequence of more than 20 register accesses before it works, with waits between them. You could give each a `Step` of its own, as in chapter 16. The project does something else. It writes the sequence down as a list of instructions in a tiny language:
 
-[`crates/vts-usb/src/lan95xx.rs`, lines 201 to 214](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/lan95xx.rs#L201-L214)
+[`crates/vts-usb/src/lan95xx.rs`, lines 201 to 214](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/lan95xx.rs#L201-L214)
 
 ```rust
 #[derive(Clone, Copy)]
@@ -78,7 +78,7 @@ enum Op {
 
 And this is the beginning of a program in this language:
 
-[`crates/vts-usb/src/lan95xx.rs`, lines 255 to 265](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/lan95xx.rs#L255-L265)
+[`crates/vts-usb/src/lan95xx.rs`, lines 255 to 265](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/lan95xx.rs#L255-L265)
 
 ```rust
     [
@@ -108,7 +108,7 @@ What to notice:
 
 **Really is:** only its brain. `Chip` never touches the bus. It says what it wants next, and is told what came of it:
 
-[`crates/vts-usb/src/lan95xx.rs`, lines 186 to 199](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/lan95xx.rs#L186-L199)
+[`crates/vts-usb/src/lan95xx.rs`, lines 186 to 199](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/lan95xx.rs#L186-L199)
 
 ```rust
 /// What to do next.
@@ -133,9 +133,9 @@ The caller asks `advance()`. If the answer is `Read(r)`, it does the control tra
 
 **Also used in:** the SSH client, which never sees a socket ([chapter 22](22-ssh.md)).
 
-The other half is [`run_chip`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host/net.rs#L674-L698). It turns each wish into a job of the host driver:
+The other half is [`run_chip`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host/net.rs#L673-L697). It turns each wish into a job of the host driver:
 
-[`crates/vts-usb/src/host/net.rs`, lines 675 to 686](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host/net.rs#L675-L686)
+[`crates/vts-usb/src/host/net.rs`, lines 674 to 685](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host/net.rs#L674-L685)
 
 ```rust
     fn run_chip(&mut self, now: u64) -> Result<(), Failure> {
@@ -154,13 +154,13 @@ The other half is [`run_chip`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/
 
 ### Has somebody pulled the cable?
 
-Every 500 ms the driver looks at the PHY's status. With a new link it asks for the speed, then switches receiver and transmitter on. There is a small trick in the hardware that helps here. The status bit for the link [stays 0 after a loss until it has been read once](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/lan95xx.rs#L440-L446). So a cable that was out for a tenth of a second between two looks does not go unnoticed.
+Every 500 ms the driver looks at the PHY's status. With a new link it asks for the speed, then switches receiver and transmitter on. There is a small trick in the hardware that helps here. The status bit for the link [stays 0 after a loss until it has been read once](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/lan95xx.rs#L440-L446). So a cable that was out for a tenth of a second between two looks does not go unnoticed.
 
 ## Frames that come in
 
 While there is a link, one bulk read is on its way or waits for its moment:
 
-[`crates/vts-usb/src/host/net.rs`, lines 256 to 270](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host/net.rs#L256-L270)
+[`crates/vts-usb/src/host/net.rs`, lines 255 to 269](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host/net.rs#L255-L269)
 
 ```rust
                 Ended::Done(n) if self.skip => self.skip = n == len,
@@ -179,7 +179,7 @@ The second `if` is the back-pressure in one line: `self.held == 0` says that eve
 
 The frames are cut out of the load by this function:
 
-[`crates/vts-usb/src/lan95xx.rs`, lines 500 to 516](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/lan95xx.rs#L500-L516)
+[`crates/vts-usb/src/lan95xx.rs`, lines 500 to 516](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/lan95xx.rs#L500-L516)
 
 ```rust
     // Each status word is on a 4-byte boundary (5.3.1.1).
@@ -218,11 +218,11 @@ The driver therefore sets `skip`. It throws everything away up to the next short
 
 In this direction the program puts 8 bytes in front of a frame: its length, and a mark that this is the first and last piece of it. For 60 bytes that is `3c 30 00 00 3c 00 00 00`. One frame is on its way at a time. If a transfer breaks off, it goes on after the last packet that got through, so that the frame can still arrive complete. After three errors in a row without any progress, the chip counts as failed.
 
-How does the chip know where a frame ends? By the length. That matters when a frame fills its last USB packet exactly. In other protocols an empty packet has to follow, because only a short packet marks the end. According to the data sheet (5.3.1.2), the part of the chip that receives from USB sees only a stream of bytes, and a later part takes the frames out of it. The driver therefore sends no empty packet, and on the board [frames of this size get through](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md?plain=1#L282).
+How does the chip know where a frame ends? By the length. That matters when a frame fills its last USB packet exactly. In other protocols an empty packet has to follow, because only a short packet marks the end. According to the data sheet (5.3.1.2), the part of the chip that receives from USB sees only a stream of bytes, and a later part takes the frames out of it. The driver therefore sends no empty packet, and on the board [frames of this size get through](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md?plain=1#L283).
 
 ## The border to the next chapter
 
-The USB crate ends at two functions. [`Host::receive`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host/net.rs#L390-L435) returns the next frame, without its checksum, or `None`. [`Host::send`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host/net.rs#L444-L477) takes a frame, or says `false` if it cannot, for example because the last one is still on its way or there is no link. Neither of them knows what is inside a frame. [Chapter 20](20-ethernet-to-tcp.md) begins exactly there.
+The USB crate ends at two functions. [`Host::receive`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host/net.rs#L389-L434) returns the next frame, without its checksum, or `None`. [`Host::send`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host/net.rs#L443-L476) takes a frame, or says `false` if it cannot, for example because the last one is still on its way or there is no link. Neither of them knows what is inside a frame. [Chapter 20](20-ethernet-to-tcp.md) begins exactly there.
 
 ## A second adapter, for the emulator
 
@@ -236,7 +236,7 @@ QEMU imitates this board, but not the Ethernet chip. It offers a USB network ada
 | Which frames get through | the chip selects | the driver asks for all and selects by itself |
 | Link | checked twice a second | taken as always there |
 
-An enum with two variants, [`Adapter`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host/net.rs#L75-L87), holds the difference. Wherever it matters, a `match` asks for both.
+An enum with two variants, [`Adapter`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host/net.rs#L74-L86), holds the difference. Wherever it matters, a `match` asks for both.
 
 ## Why it is done this way
 

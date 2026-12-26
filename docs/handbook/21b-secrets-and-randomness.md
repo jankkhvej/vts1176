@@ -2,7 +2,7 @@
 
 A key is only as good as the randomness from which it was made. And it is only as secret as the memory in which it was left behind. Both problems lie outside the mathematics of the last chapter, and no proof covers them. If this part fails, everything still works. You log in and see your shell, and somebody else can read along.
 
-**You need:** [chapter 21](21-cryptography.md), [chapter 5](05-rust-without-a-system.md) (volatile, panic). **Code:** [`crates/vts-crypto/src/random.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/random.rs), [`crates/vts-crypto/src/lib.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/lib.rs), [`crates/vts-board/src/rng.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/rng.rs), [`crates/vts-session/src/seed_file.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/seed_file.rs).
+**You need:** [chapter 21](21-cryptography.md), [chapter 5](05-rust-without-a-system.md) (volatile, panic). **Code:** [`crates/vts-crypto/src/random.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/random.rs), [`crates/vts-crypto/src/lib.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/lib.rs), [`crates/vts-board/src/rng.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/rng.rs), [`crates/vts-session/src/seed_file.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/seed_file.rs).
 
 ## The question
 
@@ -46,7 +46,7 @@ From key 3 there is no way back to key 2, since that would mean to undo ChaCha20
 
 The hardware generator has three registers that matter: control, status and data. The highest 8 bits of the status say how many words are waiting. The whole driver is this:
 
-[`crates/vts-board/src/rng.rs`, lines 54 to 67](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/rng.rs#L54-L67)
+[`crates/vts-board/src/rng.rs`, lines 54 to 67](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/rng.rs#L54-L67)
 
 ```rust
 /// Start the generator, at its normal speed. Numbers come once it has warmed up. `reg` reads a
@@ -73,7 +73,7 @@ The generator needs some time to warm up. So the kernel starts it early in the b
 
 The numbers come in blocks of 1,024 bytes. Each block is examined:
 
-[`crates/vts-crypto/src/random.rs`, lines 261 to 285](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/random.rs#L261-L285)
+[`crates/vts-crypto/src/random.rs`, lines 261 to 285](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/random.rs#L261-L285)
 
 ```rust
 /// Look for equal words, for bits that do not change, and for the start of the last block.
@@ -113,7 +113,7 @@ Be clear about what this can find. It finds a *broken* generator. A malicious on
 
 ### Mixed
 
-[`crates/vts-crypto/src/random.rs`, lines 248 to 259](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/random.rs#L248-L259)
+[`crates/vts-crypto/src/random.rs`, lines 248 to 259](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/random.rs#L248-L259)
 
 ```rust
 /// key = SHA-512(name, key, source, length, data), the first half.
@@ -138,7 +138,7 @@ The new key is a hash of the old key and the new input. Small things in it have 
 
 And this is how numbers are drawn, the diagram from above in code:
 
-[`crates/vts-crypto/src/random.rs`, lines 236 to 246](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/random.rs#L236-L246)
+[`crates/vts-crypto/src/random.rs`, lines 236 to 246](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/random.rs#L236-L246)
 
 ```rust
 /// Fill `out` from the key, and replace the key.
@@ -215,7 +215,7 @@ fn wipe(bytes: &mut [u8]) {
 
 This is correct Rust, and it may do nothing. If the compiler sees that nobody reads these bytes afterwards, it may leave the writes out. For the visible result of the program they do not matter ([chapter 5](05-rust-without-a-system.md#version-2-a-promise-and-a-loop-that-never-ends) shows the same with a device). The project's function is this:
 
-[`crates/vts-crypto/src/lib.rs`, lines 43 to 50](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/lib.rs#L43-L50)
+[`crates/vts-crypto/src/lib.rs`, lines 43 to 50](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/lib.rs#L43-L50)
 
 ```rust
 /// Overwrite `bytes` with zeros, also when nothing reads them again.
@@ -240,7 +240,7 @@ wipe(&mut key);
 
 On an error the last line is never reached. So the wiping belongs into the value itself:
 
-[`crates/vts-crypto/src/lib.rs`, lines 79 to 114](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/lib.rs#L79-L114)
+[`crates/vts-crypto/src/lib.rs`, lines 79 to 114](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/lib.rs#L79-L114)
 
 ```rust
 /// Bytes that are overwritten when dropped. No `Debug`, `Clone` or `Copy`,
@@ -300,7 +300,7 @@ let mut secret = Box::new(Secret::zero());   // a place on the heap, with zeros
 random.fill(secret.expose_mut());            // the secret is written there directly
 ```
 
-(This is a shortened version of the lines in [`kex.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sunset/src/kex.rs#L175-L180).) If the box is moved afterwards, only the address is copied.
+(This is a shortened version of the lines in [`kex.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sunset/src/kex.rs#L175-L180).) If the box is moved afterwards, only the address is copied.
 
 Second, after work with secrets the stack is wiped as well.
 
@@ -308,7 +308,7 @@ Second, after work with secrets the stack is wiped as well.
 
 When a function returns, its variables remain in the memory below the caller's part of the stack, until the next function overwrites them. That holds for C functions, too, and HACL\* leaves intermediate results there. So this function is called directly afterwards:
 
-[`crates/vts-crypto/src/lib.rs`, lines 138 to 148](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/lib.rs#L138-L148)
+[`crates/vts-crypto/src/lib.rs`, lines 138 to 148](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/lib.rs#L138-L148)
 
 ```rust
 /// Overwrite `WORDS` words of stack below the caller's frame, where the C
@@ -346,7 +346,7 @@ The `unsafe` in the loop has a small promise: `word` is a valid address that nob
 
 For code outside of the crate there is a wrapper:
 
-[`crates/vts-crypto/src/lib.rs`, lines 150 to 166](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/lib.rs#L150-L166)
+[`crates/vts-crypto/src/lib.rs`, lines 150 to 166](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/lib.rs#L150-L166)
 
 ```rust
 /// Stack that [`scrubbed`] overwrites, in words.
@@ -370,7 +370,7 @@ pub fn scrubbed<R>(f: impl FnOnce() -> R) -> R {
 
 `scrubbed` takes a closure, runs it and then overwrites 8 KiB of stack. The inner function `call` is marked `#[inline(never)]`. Otherwise the compiler could build the closure into `scrubbed` itself, and its variables would lie *above* the area that is wiped. `FnOnce` means that the closure is called once and may use up what it has captured.
 
-How does one know that 8 KiB are enough? It was measured. The kernel's test `vts.run=crypto-bench` [paints the stack](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/cryptobench.rs#L54-L84) with a pattern, calls a function, and looks how far down the pattern is gone. Then it searches for the secrets, which it knows because it has chosen them. It also runs a careless function that wipes nothing, and expects to find something. A search that never finds anything proves little until one has seen it succeed.
+How does one know that 8 KiB are enough? It was measured. The kernel's test `vts.run=crypto-bench` [paints the stack](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cryptobench.rs#L54-L84) with a pattern, calls a function, and looks how far down the pattern is gone. Then it searches for the secrets, which it knows because it has chosen them. It also runs a careless function that wipes nothing, and expects to find something. A search that never finds anything proves little until one has seen it succeed.
 
 ### The last trap: things that grow
 
@@ -380,7 +380,7 @@ A `Vec` or `String` that grows moves to a larger place and gives the old one bac
 
 A crash report shows the registers of the processor and the message of the panic. Both can contain a piece of a key. `Drop` does not help, because it does not run. The solution is a guard:
 
-[`crates/vts-crypto/src/lib.rs`, lines 55 to 77](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/lib.rs#L55-L77)
+[`crates/vts-crypto/src/lib.rs`, lines 55 to 77](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/lib.rs#L55-L77)
 
 ```rust
 /// While one of these lives, the CPU's registers may hold secrets and must
@@ -408,11 +408,11 @@ pub fn secrets_in_use() -> bool {
 }
 ```
 
-Every function that handles secrets begins with `let _quiet = quiet();`. That raises a counter. At the end of the function the guard is dropped, and the counter goes down again. The crash report asks `secrets_in_use()`, and in that case leaves out [the registers](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/exceptions.rs#L129-L130) and [the message](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L714-L718).
+Every function that handles secrets begins with `let _quiet = quiet();`. That raises a counter. At the end of the function the guard is dropped, and the counter goes down again. The crash report asks `secrets_in_use()`, and in that case leaves out [the registers](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/exceptions.rs#L129-L130) and [the message](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs#L714-L718).
 
 After a panic no guard is dropped any more. Here this is exactly right: the counter stays up, and the report stays quiet.
 
-Memory keeps its contents during a restart. So each start clears the memory in which the stack and the heap can have been, before it is used again. According to the brief, that takes 171 ms for 175 MB ([line 205](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md#L205)).
+Memory keeps its contents during a restart. So each start clears the memory in which the stack and the heap can have been, before it is used again. According to the brief, that takes 171 ms for 175 MB ([line 206](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L206)).
 
 ## What remains
 
@@ -447,11 +447,11 @@ An operating system collects random events from many devices and gives all progr
 
 | Module | What it does |
 | --- | --- |
-| [`ssh.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/ssh.rs) | Puts ChaCha20 and Poly1305 together as SSH does it ([chapter 22](22-ssh.md#the-packet)). |
-| [`bcrypt.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/bcrypt.rs) | Makes a key from a passphrase, slowly and in small steps ([chapter 23b](23b-passwords-and-key-files.md#the-key-file)). |
-| [`blowfish_pi.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/blowfish_pi.rs) | The start table for `bcrypt`: digits of pi. A test calculates pi anew and compares. |
-| [`selftest.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/selftest.rs) | The chain of all functions for the check at each start. |
-| [`vts-kernel/src/rng.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/rng.rs) | Connects the driver of the generator with the real registers, with a barrier before and after. |
+| [`ssh.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/ssh.rs) | Puts ChaCha20 and Poly1305 together as SSH does it ([chapter 22](22-ssh.md#the-packet)). |
+| [`bcrypt.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/bcrypt.rs) | Makes a key from a passphrase, slowly and in small steps ([chapter 23b](23b-passwords-and-key-files.md#the-key-file)). |
+| [`blowfish_pi.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/blowfish_pi.rs) | The start table for `bcrypt`: digits of pi. A test calculates pi anew and compares. |
+| [`selftest.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/selftest.rs) | The chain of all functions for the check at each start. |
+| [`vts-kernel/src/rng.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/rng.rs) | Connects the driver of the generator with the real registers, with a barrier before and after. |
 
 ## Summary
 

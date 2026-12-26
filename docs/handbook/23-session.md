@@ -2,7 +2,7 @@
 
 Between the SSH client and the person at the keyboard there is one more part. It asks the questions, understands the answers, reads files from the card, and says in plain language what went wrong. It also has a duty that is often overlooked: nobody but the terminal itself may ask a question in the terminal's name. A host that could draw a false "Password:" on the screen would get your password without breaking any cipher.
 
-**You need:** [chapter 22](22-ssh.md), [chapter 22b](22b-ssh-login-and-shell.md), [chapter 19](19-async-without-a-runtime.md) (jobs). **Code:** [`crates/vts-session/src/lib.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs), [`known_hosts.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/known_hosts.rs) next to it, [`crates/vts-kernel/src/input.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/input.rs).
+**You need:** [chapter 22](22-ssh.md), [chapter 22b](22b-ssh-login-and-shell.md), [chapter 19](19-async-without-a-runtime.md) (jobs). **Code:** [`crates/vts-session/src/lib.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs), [`known_hosts.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/known_hosts.rs) next to it, [`crates/vts-kernel/src/input.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/input.rs).
 
 ## The question
 
@@ -40,7 +40,7 @@ flowchart TB
 
 The session knows none of its neighbours. It has functions, and somebody else calls them. This is the sans-IO style of the last chapter, one level higher. Keys come in as bytes, the text for the screen goes out as bytes. If the session needs a file, it cannot open it. It lays a *job* on the table: "read `known_hosts`". The kernel fetches it, has the card do it, and brings the *outcome* a few frames later.
 
-Therefore 51 tests of whole sessions run on a Mac within moments, with a host, a keyboard and a card that do not exist. And in the whole crate `unsafe` is [forbidden](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L21): `#![forbid(unsafe_code)]`.
+Therefore 51 tests of whole sessions run on a Mac within moments, with a host, a keyboard and a card that do not exist. And in the whole crate `unsafe` is [forbidden](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L21): `#![forbid(unsafe_code)]`.
 
 ## Where it is, in four small types
 
@@ -48,10 +48,10 @@ A common way to write such a program is a single list of states: "waits for host
 
 | Type | Question | Values |
 | --- | --- | --- |
-| [`State`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L107-L115) | How far is the connection? | `Connecting`, `Login`, `Shell`, `Ended` |
-| [`Ask`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L82-L88) | What is the user being asked? | `Nothing`, `HostKey`, `Password`, `Passphrase` |
-| [`Check`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L98-L104) | How far is the file of known hosts? | `Read`, `Save` |
-| [`Unlocking`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L91-L94) | Is a key being unlocked? | the locked key and the work so far |
+| [`State`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L111-L119) | How far is the connection? | `Connecting`, `Login`, `Shell`, `Ended` |
+| [`Ask`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L86-L92) | What is the user being asked? | `Nothing`, `HostKey`, `Password`, `Passphrase` |
+| [`Check`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L102-L108) | How far is the file of known hosts? | `Read`, `Save` |
+| [`Unlocking`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L95-L98) | Is a key being unlocked? | the locked key and the work so far |
 
 `Ask` shows once more why Rust's enums are worth so much. `Ask::Password(Password)` *contains* what has been typed. If the question ends, the value ends, and the password is wiped. There is no field `password` in which something could be left over.
 
@@ -67,7 +67,7 @@ The kernel calls `step` again and again in each frame, until nothing moves any m
 
 The fifth point contains a detail that everybody who learns Rust meets sooner or later:
 
-[`crates/vts-session/src/lib.rs`, lines 553 to 562](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L553-L562)
+[`crates/vts-session/src/lib.rs`, lines 596 to 605](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L596-L605)
 
 ```rust
     // Copied, because the event borrows the runner.
@@ -104,7 +104,7 @@ host.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwc
 
 The search returns one of four answers:
 
-[`crates/vts-session/src/known_hosts.rs`, lines 62 to 81](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/known_hosts.rs#L62-L81)
+[`crates/vts-session/src/known_hosts.rs`, lines 62 to 81](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/known_hosts.rs#L62-L81)
 
 ```rust
 /// Look for the host, by the `name` it has in the file, and its key.
@@ -166,7 +166,7 @@ What is not supported: lines in which the host's name is hidden as a hash (they 
 
 Names in the file may be patterns, such as `*.example.org`. The function for it is short, but it avoids a trap:
 
-[`crates/vts-session/src/known_hosts.rs`, lines 131 to 156](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/known_hosts.rs#L131-L156)
+[`crates/vts-session/src/known_hosts.rs`, lines 131 to 156](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/known_hosts.rs#L131-L156)
 
 ```rust
 fn matches(pattern: &[u8], name: &[u8]) -> bool {
@@ -211,7 +211,7 @@ while the terminal is in fact asking for the *password*, which goes to the host.
 
 Two measures prevent that. First, all control characters are removed:
 
-[`crates/vts-session/src/lib.rs`, lines 1074 to 1086](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L1074-L1086)
+[`crates/vts-session/src/lib.rs`, lines 1119 to 1131](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L1119-L1131)
 
 ```rust
 fn clean(text: &str) -> String {
@@ -239,11 +239,11 @@ The host says:
 | Passphrase (empty: log in without the key) for id_ed25519:
 ```
 
-[`marked`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L1088-L1110) puts `| ` in front of each row of the *screen*, not of each line of the text. This is the subtle part. A very long line would be broken by the terminal, and its second half would stand at the beginning of a row without a mark. The host could calculate exactly where. So the function breaks the lines itself, before the terminal would do it. For a character outside ASCII it assumes a width of two columns, the most that is possible.
+[`marked`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L1133-L1155) puts `| ` in front of each row of the *screen*, not of each line of the text. This is the subtle part. A very long line would be broken by the terminal, and its second half would stand at the beginning of a row without a mark. The host could calculate exactly where. So the function breaks the lines itself, before the terminal would do it. For a character outside ASCII it assumes a width of two columns, the most that is possible.
 
 If a question was open, it is shown once more after the banner. So the last words before your answer are the terminal's own.
 
-Some texts are not shown at all. If the connection ends before the host key was accepted, the reason given by the other side is [left out](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L658-L665). At that time it can come from anybody on the way.
+Some texts are not shown at all. If the connection ends before the host key was accepted, the reason given by the other side is [left out](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L702-L709). At that time it can come from anybody on the way.
 
 ### The host that asks for nothing
 
@@ -261,13 +261,13 @@ Once the shell is open, the whole screen belongs to the host. That is the purpos
 
 From now on everything typed goes to the host. The buffer for it holds 1,024 bytes. That is enough for a person, but the terminal itself also "types": a program on the host can ask "where is the cursor?", and the answer goes the same way as the keys. A hostile program could ask a thousand times and never read. Then the buffer would be full of answers, and there would be no room for your Ctrl+C.
 
-Therefore [`room_for_answers`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L425-L432) leaves 256 bytes for keys alone. This helps against answers, not against everything: if the host takes nothing for long enough, the keys themselves fill the buffer. A key that does not fit is dropped completely and counted. Half an arrow key would be worse than none.
+Therefore [`room_for_answers`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L432-L439) leaves 256 bytes for keys alone. This helps against answers, not against everything: if the host takes nothing for long enough, the keys themselves fill the buffer. A key that does not fit is dropped completely and counted. Half an arrow key would be worse than none.
 
 ### Rust note: a trait that the kernel does not use
 
 In `vts-core` there is a description of "something that carries bytes to and from a host":
 
-[`crates/vts-core/src/lib.rs`, lines 229 to 239](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/lib.rs#L229-L239)
+[`crates/vts-core/src/lib.rs`, lines 245 to 255](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/lib.rs#L245-L255)
 
 ```rust
 /// Byte stream to and from the host (SSH channel on the Pi, PTY on the
@@ -285,7 +285,7 @@ pub trait Transport {
 
 **Looks like** the central interface between terminal and SSH.
 
-**Really is** used only by the desktop version. There [`Pty`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-desktop/src/pty.rs#L173-L200) implements it, with a local shell instead of SSH. The kernel calls the functions of `Session` directly. It needs more than reading and writing: jobs for the card, the reason of a failure, the end of a frame. An interface so wide would fit only one implementation.
+**Really is** used only by the desktop version. There [`Pty`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-desktop/src/pty.rs#L173-L200) implements it, with a local shell instead of SSH. The kernel calls the functions of `Session` directly. It needs more than reading and writing: jobs for the card, the reason of a failure, the end of a frame. An interface so wide would fit only one implementation.
 
 **Without it**, the desktop version would work just as well with an ordinary type. The trait documents a contract: "Never waits", "how many were accepted".
 
@@ -296,17 +296,17 @@ pub trait Transport {
 A session ends for many reasons: `exit`, a dead network, a host with a changed key, a hostile packet. All paths lead to one function, [`end`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L963-L982):
 
 1. The last output of the host is still shown.
-2. If the shell was open, the modes of the terminal are reset. Perhaps the connection broke in the middle of an editor, with a hidden cursor, mouse reports and a second screen. The constant [`RESET`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L72-L79) switches all of it back. The text on the screen stays.
+2. If the shell was open, the modes of the terminal are reset. Perhaps the connection broke in the middle of an editor, with a hidden cursor, mouse reports and a second screen. The constant [`RESET`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L76-L83) switches all of it back. The text on the screen stays.
 3. Question, key work and open jobs are dropped. A job that is already with the card cannot be called back. A note makes sure that its outcome is ignored.
 4. A message in the user's language appears, and "Enter: connect again".
 
-When the farewell message has been sent, `self.runner = None` drops the whole SSH client. Its keys are wiped by their `Drop`. According to the [brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md#L239), a pulled network cable led to the message after 16 seconds on the board.
+When the farewell message has been sent, `self.runner = None` drops the whole SSH client. Its keys are wiped by their `Drop`. According to the [brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#L240), a pulled network cable led to the message after 16 seconds on the board.
 
 Enter sets a flag, the kernel's state machine goes back to `Waiting` ([chapter 22b](22b-ssh-login-and-shell.md#the-states-around-it)), and everything starts again, with fresh random numbers.
 
 ## How safe is it?
 
-The project describes its limits openly in [`SECURITY.md`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/SECURITY.md) and in the [security model of the brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md#security-model). As a reader of these chapters you know enough to judge them:
+The project describes its limits openly in [`SECURITY.md`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/SECURITY.md) and in the [security model of the brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md#security-model). As a reader of these chapters you know enough to judge them:
 
 | Limit | What it means |
 | --- | --- |
@@ -321,7 +321,7 @@ The project describes its limits openly in [`SECURITY.md`](https://github.com/ja
 
 **Why does the terminal not offer to replace a changed key?** Because a changed key is exactly what an attack looks like, and the moment in which you want to work is the worst one for such a decision.
 
-**Why are questions answered with Y also in Ukrainian?** The key counts, not the letter. On that layout the key at the place of Y gives `н`, and [`answer`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L484-L494) accepts both.
+**Why are questions answered with Y also in Ukrainian?** The key counts, not the letter. On that layout the key at the place of Y gives `н`, and [`answer`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-session/src/lib.rs#L515-L525) accepts both.
 
 ## Common misreadings
 

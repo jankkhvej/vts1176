@@ -25,13 +25,13 @@ The controller writes these bytes into memory without the processor. When it has
 
 ### 2. From a report to an event
 
-The interrupt has woken the processor. `sleep` is a loop that serves USB and the network until the next frame is due, so it calls [`Usb::poll`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/usb.rs#L464-L497). Once the transfer is over, this function throws away what the cache believes about the buffer, because the controller has written behind its back ([chapter 7](07-memory-and-caches.md)). Only then are the 8 bytes read.
+The interrupt has woken the processor. `sleep` is a loop that serves USB and the network until the next frame is due, so it calls [`Usb::poll`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs#L466-L499). Once the transfer is over, this function throws away what the cache believes about the buffer, because the controller has written behind its back ([chapter 7](07-memory-and-caches.md)). Only then are the 8 bytes read.
 
-[`BootKeyboard::report`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/hid.rs#L32-L68) compares them with the last report. Key 4 was not there before, so it emits an event: `KeyEvent { usage: 4, pressed: true, modifiers: 0 }`. The event goes into a queue with 128 places. There it stays until the next frame begins.
+[`BootKeyboard::report`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/hid.rs#L34-L70) compares them with the last report. Key 4 was not there before, so it emits an event: `KeyEvent { usage: 4, pressed: true, modifiers: 0 }`. The event goes into a queue with 128 places. There it stays until the next frame begins.
 
 ### 3. From an event to a byte
 
-A new frame starts, and its first phase is [`keyboard`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L613-L651). Through [`Input::keys`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/input.rs#L385-L445) it takes the event out of the queue and asks [`KeyEncoder::encode`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/keyboard.rs#L441-L478) for the bytes. Key 4 is no special key, so the active layout decides ([chapter 17](17-keyboard.md)):
+A new frame starts, and its first phase is [`keyboard`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L613-L651). Through [`Input::keys`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/input.rs#L385-L445) it takes the event out of the queue and asks [`KeyEncoder::encode`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/keyboard.rs#L441-L478) for the bytes. Key 4 is no special key, so the active layout decides ([chapter 17](17-keyboard.md)):
 
 | Layout | Character | Bytes |
 | --- | --- | --- |
@@ -42,7 +42,7 @@ We go on with `61`. The byte passes to [`Session::typed`](https://github.com/jan
 
 ### 4. From a byte to a packet
 
-The renderer and the parser have their turn first, and then comes the phase `network`. Inside it, [`carry`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/ssh.rs#L367-L396) lets the session take one step. The session hands the byte to the SSH client ([chapter 22b](22b-ssh-login-and-shell.md)):
+The renderer and the parser have their turn first, and then comes the phase `network`. Inside it, [`carry`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/ssh.rs#L367-L396) lets the session take one step. The session hands the byte to the SSH client ([chapter 22b](22b-ssh-login-and-shell.md)):
 
 [`crates/vts-session/src/lib.rs`, lines 545 to 549](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-session/src/lib.rs#L545-L549)
 
@@ -71,7 +71,7 @@ Now the byte is wrapped, layer by layer. This is the worked example of the chapt
 
 So 98 bytes go to the chip for one letter, with an IPv6 address of the host even 118. What the USB bus itself adds to each packet is not counted here. The padding makes the part after the length field a multiple of 8 bytes, and at least 4 bytes of padding are required. That is why there are 5 here: 1 + 10 + 5 = 16.
 
-[`Port::transmit`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/net.rs#L107-L119) puts the frame into a queue, and `Host::send` passes it to the USB controller. The letter leaves over the same bus on which it arrived.
+[`Port::transmit`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/net.rs#L107-L119) puts the frame into a queue, and `Host::send` passes it to the USB controller. The letter leaves over the same bus on which it arrived.
 
 ## At the host
 
@@ -81,7 +81,7 @@ The host decrypts the packet and gives the byte to its terminal device, on whose
 
 ### 5. From a frame to plain text
 
-The LAN9512 keeps the frame in its own memory until a transfer fetches it. Then the layers come off in reverse order. [`Network::run`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/net.rs#L289-L362) copies the frame into a buffer of the pool, and the stack checks addresses, checksums and sequence numbers ([chapter 20](20-ethernet-to-tcp.md), [20b](20b-tcp.md)). SSH checks the seal *before* it uses what is inside, apart from the length, without which it could not find the seal ([chapter 22](22-ssh.md#the-one-number-that-must-be-believed-too-early)). If a single bit has changed, the connection ends. The byte `61` arrives in the text buffer of the session.
+The LAN9512 keeps the frame in its own memory until a transfer fetches it. Then the layers come off in reverse order. [`Network::run`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/net.rs#L289-L362) copies the frame into a buffer of the pool, and the stack checks addresses, checksums and sequence numbers ([chapter 20](20-ethernet-to-tcp.md), [20b](20b-tcp.md)). SSH checks the seal *before* it uses what is inside, apart from the length, without which it could not find the seal ([chapter 22](22-ssh.md#the-one-number-that-must-be-believed-too-early)). If a single bit has changed, the connection ends. The byte `61` arrives in the text buffer of the session.
 
 This may happen in the network phase or while the loop sleeps. In both cases the byte now waits for the parser.
 
@@ -139,11 +139,11 @@ You could now read the code itself. These entrances have proved useful in writin
 
 | If you want to | begin with |
 | --- | --- |
-| see everything at once | [`mainloop.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs), from `run` downwards |
-| understand the start | [`start.s`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/start.s), then [`main.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs) from `kernel_main` |
-| know why something is as it is | the [project brief](https://github.com/jankkhvej/vts1176/blob/v0.1.2/docs/brief.md), which has reasons and measurements |
+| see everything at once | [`mainloop.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs), from `run` downwards |
+| understand the start | [`start.s`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/start.s), then [`main.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs) from `kernel_main` |
+| know why something is as it is | the [project brief](https://github.com/jankkhvej/vts1176/blob/v0.2.0/docs/brief.md), which has reasons and measurements |
 | see how a part should behave | its tests: they are short stories with an expected end |
-| change something | the last of the [labs](labs/README.md), and then the [rules of the project](https://github.com/jankkhvej/vts1176/blob/v0.1.2/CLAUDE.md) |
+| change something | the last of the [labs](labs/README.md), and then the [rules of the project](https://github.com/jankkhvej/vts1176/blob/v0.2.0/CLAUDE.md) |
 
 ## Summary
 

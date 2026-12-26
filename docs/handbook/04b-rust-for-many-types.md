@@ -2,7 +2,7 @@
 
 The terminal is tested on a Mac and runs on a Raspberry Pi. The same renderer draws into a window and into the memory of the graphics processor. This is possible because Rust code can be written for types that are chosen later. This chapter shows how, then puts everything together in one complete example, and ends with the things around the code: arithmetic, modules and macros.
 
-**You need:** [chapter 4](04-rust-to-read.md). **Code:** [`crates/vts-board`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board), [`crates/vts-core`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core), [`crates/vts-usb`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb).
+**You need:** [chapter 4](04-rust-to-read.md). **Code:** [`crates/vts-board`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board), [`crates/vts-core`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core), [`crates/vts-usb`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb).
 
 ## The question
 
@@ -12,7 +12,7 @@ How can one piece of code serve a real device and a simulated one, without a pri
 
 The queue of the main loop's timers does not care what a timer is called. Its type has *parameters*:
 
-[`crates/vts-board/src/timerq.rs`, lines 9 to 35](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/timerq.rs#L9-L35)
+[`crates/vts-board/src/timerq.rs`, lines 9 to 35](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/timerq.rs#L9-L35)
 
 ```rust
 /// A deadline for a timer id.
@@ -51,7 +51,7 @@ For each `T` and `N` that is really used, the compiler writes a version of its o
 
 A *trait* is a set of functions that a type can provide. It is the counterpart of an interface in Go or TypeScript. The driver of the SD card needs three things from its controller:
 
-[`crates/vts-sd/src/lib.rs`, lines 40 to 48](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-sd/src/lib.rs#L40-L48)
+[`crates/vts-sd/src/lib.rs`, lines 40 to 48](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-sd/src/lib.rs#L40-L48)
 
 ```rust
 /// Access to the controller.
@@ -71,7 +71,7 @@ A type must say that it implements a trait: `impl Regs for MyType { ... }`. That
 
 Many traits come from the standard library. If you implement `Display`, your type can be printed with `{}`. File names on a memory card can contain anything, so this one removes control characters before a name reaches the screen:
 
-[`crates/vts-fat/src/name.rs`, lines 32 to 45](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/src/name.rs#L32-L45)
+[`crates/vts-fat/src/name.rs`, lines 32 to 45](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/src/name.rs#L32-L45)
 
 ```rust
 /// For messages: control characters, which do not belong in a name, become `?`.
@@ -114,7 +114,7 @@ A *closure* is a function without a name that can use the variables around it. T
 
 At start-up the kernel tests samples of the memory. The function that does it gets the two ways to reach the memory as parameters:
 
-[`crates/vts-board/src/ramsample.rs`, lines 42 to 61](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/ramsample.rs#L42-L61)
+[`crates/vts-board/src/ramsample.rs`, lines 42 to 61](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/ramsample.rs#L42-L61)
 
 ```rust
 /// Test the RAM from `start` to `end` (word aligned), which nothing uses. It is left with
@@ -162,7 +162,7 @@ A closure borrows what it uses, by the rules of borrowing. The trait says what a
 self.entries.iter().flatten().map(|e| e.at).min()
 ```
 
-Read it from left to right: go through the entries, skip the empty places, take the deadline of each, give me the smallest. This is [`next_deadline`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/timerq.rs#L64-L66) from the timer queue. It returns an `Option`, because an empty queue has no smallest deadline.
+Read it from left to right: go through the entries, skip the empty places, take the deadline of each, give me the smallest. This is [`next_deadline`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/timerq.rs#L64-L66) from the timer queue. It returns an `Option`, because an empty queue has no smallest deadline.
 
 The steps are lazy. `map` and `filter` do nothing by themselves; the last step, here `min`, pulls the elements through one at a time. No list is built in between, in contrast to `map` on an array in JavaScript. Python's generators work in a similar way.
 
@@ -178,9 +178,9 @@ The steps are lazy. `map` and `filter` do nothing by themselves; the last step, 
 
 ## One timer, from request to expiry
 
-You have now seen each piece of [`vts-board/src/timerq.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/timerq.rs), and can read all of it. The main loop never waits. If something is to happen later, it puts an entry in this queue and goes on ([chapter 11](11-main-loop.md)).
+You have now seen each piece of [`vts-board/src/timerq.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/timerq.rs), and can read all of it. The main loop never waits. If something is to happen later, it puts an entry in this queue and goes on ([chapter 11](11-main-loop.md)).
 
-[`crates/vts-board/src/timerq.rs`, lines 37 to 45](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/timerq.rs#L37-L45)
+[`crates/vts-board/src/timerq.rs`, lines 37 to 45](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/timerq.rs#L37-L45)
 
 ```rust
     /// Fire `id` at time `at`, replacing an earlier deadline of `id`.
@@ -200,11 +200,11 @@ You have now seen each piece of [`vts-board/src/timerq.rs`](https://github.com/j
 2. `ok_or(Full)` turns this into `Ok(index)` or `Err(Full)`.
 3. `?` takes out the index, or returns `Err(Full)` to the caller.
 
-`Ok(())` is success with nothing to say: `()` is the empty tuple. A full queue is not a panic. The caller gets the `Err` and decides: when a timer has expired and is set again, the main loop [counts a failure](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mainloop.rs#L1084-L1086). In a few other places it writes `let _ =`, since its queue has four places for four timers and cannot be full.
+`Ok(())` is success with nothing to say: `()` is the empty tuple. A full queue is not a panic. The caller gets the `Err` and decides: when a timer has expired and is set again, the main loop [counts a failure](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mainloop.rs#L1228-L1230). In a few other places it writes `let _ =`, since its queue has four places for four timers and cannot be full.
 
 Later the main loop asks what is due:
 
-[`crates/vts-board/src/timerq.rs`, lines 68 to 80](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/timerq.rs#L68-L80)
+[`crates/vts-board/src/timerq.rs`, lines 68 to 80](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/timerq.rs#L68-L80)
 
 ```rust
     /// Remove and return the earliest timer whose deadline is at or before
@@ -224,7 +224,7 @@ Later the main loop asks what is due:
 
 The chain numbers the places, drops the empty ones, keeps those that are due, and takes the one with the earliest time. The inner `e.map(|e| (i, e))` works on one `Option`: an entry becomes a pair of index and entry. The `?` at the end leaves with `None` if nothing is due. Then the place is emptied, and the timer's name is returned as the last expression.
 
-Here is a run with four places, taken from the [test in the same file](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/timerq.rs#L110-L125):
+Here is a run with four places, taken from the [test in the same file](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/timerq.rs#L110-L125):
 
 | Call | Places afterwards | Returns |
 | --- | --- | --- |
@@ -243,7 +243,7 @@ Each call searches all places. With a fixed, small number of them this is short 
 
 A `u8` ends at 255. What is 250 + 10? In Go it is 4, silently. Python's numbers grow. Rust checks in debug builds and panics; release builds normally leave the check out and wrap, like Go ([Reference, Overflow](https://doc.rust-lang.org/reference/expressions/operator-expr.html#overflow)).
 
-This project switches the check on in its release builds as well, [in `Cargo.toml`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/Cargo.toml#L148-L150). A length that has silently become small is worse than a restart with a report. So the operators tell you what the author expects:
+This project switches the check on in its release builds as well, [in `Cargo.toml`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/Cargo.toml#L148-L150). A length that has silently become small is worse than a restart with a report. So the operators tell you what the author expects:
 
 | Written as | Says | `5u32` and 7 |
 | --- | --- | --- |
@@ -256,7 +256,7 @@ A panic from this check reads, in a small test program: `attempt to subtract wit
 
 Going round is right for clocks. The low half of the system timer returns to 0 after 71 minutes. Has it passed a certain value? A plain `clo >= value` gives the wrong answer around that moment. This does not:
 
-[`crates/vts-board/src/systimer.rs`, lines 35 to 40](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/systimer.rs#L35-L40)
+[`crates/vts-board/src/systimer.rs`, lines 35 to 40](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/systimer.rs#L35-L40)
 
 ```rust
 /// Whether the low counter word `clo`, read after writing `value`, may
@@ -271,7 +271,7 @@ The difference is taken on the circle, and then read as a number with a sign: up
 
 ## Crates, modules and visibility
 
-- A *crate* is what the compiler builds at once: a library or a program. The project consists of 18, all in the folder [`crates`](https://github.com/jankkhvej/vts1176/tree/v0.1.2/crates). [Chapter 2](02-code-map.md) shows them.
+- A *crate* is what the compiler builds at once: a library or a program. The project consists of 18, all in the folder [`crates`](https://github.com/jankkhvej/vts1176/tree/v0.2.0/crates). [Chapter 2](02-code-map.md) shows them.
 - A *module* is a part of a crate, usually one file. `mod timerq;` in `lib.rs` says: there is a module, in the file `timerq.rs`. A file that no `mod` mentions is not compiled.
 - `use vts_core::KeyEvent;` makes a short name available. It loads and runs nothing, in contrast to `import` in Python. The dash in a crate's name becomes an underscore. `crate::` is the root of the present crate, `super::` the module above.
 - Everything is private to its module unless it says otherwise. `pub` is for all, `pub(crate)` for the same crate only. Fields too: `pub struct Bell` has a private field `flash`, so no other module can put it into a strange state.
@@ -297,7 +297,7 @@ An *attribute*, `#[...]`, says something about the item that follows, and `#![..
 
 `#[expect]` deserves a second look. The compiler and its companion Clippy have hundreds of *lints*, checks for suspicious code. `#[allow]` would silence one for ever. `#[expect]` silences it, and warns when there is nothing left to silence. The project's settings ask for a reason with each. They are worth reading, since they are often small proofs:
 
-[`crates/vts-fat/src/lib.rs`, lines 588 to 595](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-fat/src/lib.rs#L588-L595)
+[`crates/vts-fat/src/lib.rs`, lines 588 to 595](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-fat/src/lib.rs#L588-L595)
 
 ```rust
 /// Numbers are little-endian. The callers' offsets are inside the block.

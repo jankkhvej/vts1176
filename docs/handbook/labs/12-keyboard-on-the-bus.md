@@ -79,7 +79,7 @@ usb: hub 1 port 5 device 2, 0627:0001, full speed: keyboard
 usb: hub 1 port 5 device 2: lights 0x00
 ```
 
-**5. Change a layout.** In [`crates/vts-core/src/layout.rs`, lines 235 to 237](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/layout.rs#L235-L237), change `'ę'` to `'é'`. Run `cargo test --locked -p vts-core`:
+**5. Change a layout.** In [`crates/vts-core/src/layout.rs`, lines 235 to 237](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/layout.rs#L235-L237), change `'ę'` to `'é'`. Run `cargo test --locked -p vts-core`:
 
 ```text
 ...

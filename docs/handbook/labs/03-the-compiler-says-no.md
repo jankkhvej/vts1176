@@ -6,11 +6,11 @@
 
 Before each command, say what you expect. After each step, run `git restore .`.
 
-`cargo kernel` is a shortcut from [`.cargo/config.toml`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/.cargo/config.toml#L5-L13) that builds the kernel without making an image.
+`cargo kernel` is a shortcut from [`.cargo/config.toml`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/.cargo/config.toml#L5-L13) that builds the kernel without making an image.
 
 ## Steps
 
-**1. Give a value away and use it again.** The SD card's driver goes to the main loop at the end of [`kernel_main`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L112-L123). Drop it shortly before:
+**1. Give a value away and use it again.** The SD card's driver goes to the main loop at the end of [`kernel_main`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs#L112-L123). Drop it shortly before:
 
 ```diff
      tests::run(&boot, &mut card);
@@ -36,7 +36,7 @@ error[E0382]: use of moved value: `card`
 ...
 ```
 
-**2. Forget a case.** In [`crates/vts-core/src/render.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/render.rs#L55-L63), delete the line for 270 degrees:
+**2. Forget a case.** In [`crates/vts-core/src/render.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/render.rs#L55-L63), delete the line for 270 degrees:
 
 ```diff
              Rotation::R180 => 180,
@@ -63,7 +63,7 @@ help: ensure that all possible cases are being handled by adding a match arm wit
 ...
 ```
 
-**3. Leave out `unsafe`.** In [`crates/vts-kernel/src/cpu.rs`, line 14](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/cpu.rs#L14), delete the word `unsafe`, and leave the braces. Then `cargo kernel`:
+**3. Leave out `unsafe`.** In [`crates/vts-kernel/src/cpu.rs`, line 14](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/cpu.rs#L14), delete the word `unsafe`, and leave the braces. Then `cargo kernel`:
 
 ```text
 ...
@@ -98,7 +98,7 @@ note: the lint level is defined here
 ...
 ```
 
-**5. Name a register that cannot exist.** In [`crates/vts-kernel/src/timer.rs`, line 17](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/timer.rs#L15-L21):
+**5. Name a register that cannot exist.** In [`crates/vts-kernel/src/timer.rs`, line 17](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/timer.rs#L15-L21):
 
 ```diff
 -const CLO: Reg = BASE.plus(0x04);
@@ -128,7 +128,7 @@ error[E0423]: cannot initialize a tuple struct which contains private fields
 ...
 ```
 
-**6. Break a sum.** In [`crates/vts-kernel/src/ssh.rs`, line 39](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/ssh.rs#L33-L42), let the host send twice as much at once:
+**6. Break a sum.** In [`crates/vts-kernel/src/ssh.rs`, line 39](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/ssh.rs#L33-L42), let the host send twice as much at once:
 
 ```diff
 -const RECEIVE: usize = 16 * 1024;
@@ -143,7 +143,7 @@ error[E0080]: evaluation panicked: assertion failed: RECEIVE + RECEIVE / 1000 * 
 ...
 ```
 
-**7. Hold a borrow for too long.** In [`crates/vts-files/src/lib.rs`, lines 300 to 306](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-files/src/lib.rs#L300-L306), take away a pair of braces that looks useless:
+**7. Hold a borrow for too long.** In [`crates/vts-files/src/lib.rs`, lines 300 to 306](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-files/src/lib.rs#L300-L306), take away a pair of braces that looks useless:
 
 ```diff
      async fn read(&mut self, first: u32, buf: &mut [u8]) -> Result<(), Self::Error> {

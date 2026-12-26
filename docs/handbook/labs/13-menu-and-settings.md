@@ -86,7 +86,7 @@ self-test: Settings Keyboard Adapter
 ...
 ```
 
-**8. Forget a translation.** In [`crates/vts-core/src/strings.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/strings.rs#L597-L603), delete line 602 of the Polish texts:
+**8. Forget a translation.** In [`crates/vts-core/src/strings.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/strings.rs#L610-L616), delete line 602 of the Polish texts:
 
 ```diff
      connecting: "Łączenie z",

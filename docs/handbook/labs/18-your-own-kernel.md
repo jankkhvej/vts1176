@@ -8,7 +8,7 @@ This time, keep your work. You are on a branch of your own.
 
 ## Steps
 
-**1. A new word for the command line.** In [`crates/vts-kernel/src/main.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L110-L116), call a new function right after the command line has been logged:
+**1. A new word for the command line.** In [`crates/vts-kernel/src/main.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs#L110-L116), call a new function right after the command line has been logged:
 
 ```diff
      let boot = start_hardware(boot_tags);
@@ -17,7 +17,7 @@ This time, keep your work. You are on a branch of your own.
      start_watchdog(&boot);
 ```
 
-Add the function itself further down, above [the comment of `log_command_line`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L239-L241):
+Add the function itself further down, above [the comment of `log_command_line`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs#L239-L241):
 
 ```rust
 // not in the project
@@ -29,7 +29,7 @@ fn greet(boot: &Boot) {
 }
 ```
 
-**2. Two new faults.** In [`crates/vts-kernel/src/faulttest.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/faulttest.rs#L171-L172), add two arms to the `match`, before `"svc"`:
+**2. Two new faults.** In [`crates/vts-kernel/src/faulttest.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/faulttest.rs#L171-L172), add two arms to the `match`, before `"svc"`:
 
 ```rust
 // not in the project
@@ -88,7 +88,7 @@ fault test wrap: expect a panic: a sum that wraps around
 stopped.
 ```
 
-**5. Something to see.** In [`crates/vts-core/src/sample.rs`, line 85](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-core/src/sample.rs#L80-L88), change the first line of the sample page. Keep the beginning and the end:
+**5. Something to see.** In [`crates/vts-core/src/sample.rs`, line 85](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/sample.rs#L80-L88), change the first line of the sample page. Keep the beginning and the end:
 
 ```diff
 -    out.put("\x1b[H\x1b[2J\x1b[1mVTS1176\x1b[m main loop demo: no host yet, this page is fed to the terminal engine\r\n\r\n");
@@ -117,7 +117,7 @@ git commit -am "My first kernel"
 - `write!` works without an operating system. It needs only a type that can take text, here `console::Log`.
 - The `\r\n` at the end is necessary. A serial line has no operating system that adds the `\r`.
 - `black_box` hides a value from the compiler. Without it, the compiler might find the mistake itself and refuse to build.
-- The sum in `wrap` is checked although this is an optimised build. The project has switched that on in [`Cargo.toml`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/Cargo.toml#L150).
+- The sum in `wrap` is checked although this is an optimised build. The project has switched that on in [`Cargo.toml`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/Cargo.toml#L150).
 - The message has no line number. The kernel is built without them. [Lab 7](07-faults-on-purpose.md) shows how to find the place from an address.
 
 ## If it fails

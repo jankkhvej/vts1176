@@ -2,7 +2,7 @@
 
 Some mistakes are cheap when the compiler finds them and expensive on the board, where they show as a black screen or a silent device. This project moves as much as it can to the cheap side. Sizes, addresses and tables are calculated and checked while the kernel is compiled, and the tests leave no code behind in a release. For the person at the terminal, whole classes of faults cannot occur, because a kernel with them was never built. This chapter shows the tools for that.
 
-**You need:** [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) for generics and macros, and [chapter 5](05-rust-without-a-system.md) for `Reg` and `repr`. **Code:** [`vts-kernel/src/mailbox.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/mailbox.rs), [`vts-kernel/src/usb.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/usb.rs), [`vts-board/src/intc.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/intc.rs), [`vts-kernel/src/no_tests.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/no_tests.rs), [`vts-crypto/src/sha2.rs`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/sha2.rs).
+**You need:** [chapters 4](04-rust-to-read.md) and [4b](04b-rust-for-many-types.md) for generics and macros, and [chapter 5](05-rust-without-a-system.md) for `Reg` and `repr`. **Code:** [`vts-kernel/src/mailbox.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/mailbox.rs), [`vts-kernel/src/usb.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs), [`vts-board/src/intc.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/intc.rs), [`vts-kernel/src/no_tests.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/no_tests.rs), [`vts-crypto/src/sha2.rs`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/sha2.rs).
 
 ## The question
 
@@ -51,7 +51,7 @@ The project uses this in three forms.
 
 ### A constant that nobody uses
 
-[`crates/vts-kernel/src/ssh.rs`, lines 39 to 42](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/ssh.rs#L39-L42)
+[`crates/vts-kernel/src/ssh.rs`, lines 39 to 42](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/ssh.rs#L39-L42)
 
 ```rust
 const RECEIVE: usize = 16 * 1024;
@@ -66,7 +66,7 @@ If somebody later doubles `RECEIVE` and forgets the adapter, there is no kernel,
 
 ### A block of code as a check
 
-[`crates/vts-kernel/src/usb.rs`, lines 70 to 84](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/usb.rs#L70-L84)
+[`crates/vts-kernel/src/usb.rs`, lines 70 to 84](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/usb.rs#L70-L84)
 
 ```rust
 /// DMA buffers, whole cache lines each.
@@ -88,7 +88,7 @@ const _: () = {
 
 What to notice:
 
-- `Buffer<{ capacity(TX_CHANNEL) }>` calls a function *inside a type*. `capacity` is a [`const fn` in the crate `vts-usb`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-usb/src/host/net.rs#L33-L40) that says how large the buffer of a channel has to be. So the driver logic and the kernel cannot disagree about the size: there is one place that knows it.
+- `Buffer<{ capacity(TX_CHANNEL) }>` calls a function *inside a type*. `capacity` is a [`const fn` in the crate `vts-usb`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-usb/src/host/net.rs#L32-L39) that says how large the buffer of a channel has to be. So the driver logic and the kernel cannot disagree about the size: there is one place that knows it.
 - `Buffer([0; _])` leaves the length to the compiler, which takes it from the type.
 - The last block is a small program with a loop. It checks that each buffer consists of whole cache lines. [Chapter 7](07-memory-and-caches.md) explains what would happen otherwise.
 - The loop is a `while` and not a `for`. A `for` calls the trait `Iterator`, and with the pinned compiler calls in constant evaluation are limited to functions marked `const`. This is why you find old-fashioned loops with `ch += 1` in such places.
@@ -112,7 +112,7 @@ The author of the call gets the message, on their own computer. No caller has to
 
 ### Tables that calculate themselves
 
-[`crates/vts-board/src/intc.rs`, lines 59 to 74](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-board/src/intc.rs#L59-L74)
+[`crates/vts-board/src/intc.rs`, lines 59 to 74](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-board/src/intc.rs#L59-L74)
 
 ```rust
 /// GPU interrupts with a shortcut, as masks over pending register 1
@@ -139,7 +139,7 @@ The interrupt controller has two registers with 32 bits each. Eleven sources are
 
 `#[cfg(...)]` keeps the next item only if a condition holds. The rest is not compiled at all. A *feature* is such a condition, defined by a crate in its `Cargo.toml`. The kernel has one:
 
-[`crates/vts-kernel/Cargo.toml`, lines 15 to 18](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/Cargo.toml#L15-L18)
+[`crates/vts-kernel/Cargo.toml`, lines 15 to 18](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/Cargo.toml#L15-L18)
 
 ```toml
 [features]
@@ -148,9 +148,9 @@ default = ["tests"]
 tests = []
 ```
 
-It is on by default, and the build of a release turns it off with [`--no-default-features`](https://github.com/jankkhvej/vts1176/blob/v0.1.2/scripts/build-kernel.sh#L14-L16). Without care, such a switch spreads: each place that calls a test needs a condition of its own. The project has one place:
+It is on by default, and the build of a release turns it off with [`--no-default-features`](https://github.com/jankkhvej/vts1176/blob/v0.2.0/scripts/build-kernel.sh#L14-L16). Without care, such a switch spreads: each place that calls a test needs a condition of its own. The project has one place:
 
-[`crates/vts-kernel/src/main.rs`, lines 81 to 82](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/main.rs#L81-L82)
+[`crates/vts-kernel/src/main.rs`, lines 81 to 82](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/main.rs#L81-L82)
 
 ```rust
 #[cfg_attr(not(feature = "tests"), path = "no_tests.rs")]
@@ -163,7 +163,7 @@ A wrong word in a condition is a danger, as the code would silently disappear. F
 
 ### Rust note: a type without values
 
-[`crates/vts-kernel/src/no_tests.rs`, lines 53 to 58](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-kernel/src/no_tests.rs#L53-L58)
+[`crates/vts-kernel/src/no_tests.rs`, lines 53 to 58](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-kernel/src/no_tests.rs#L53-L58)
 
 ```rust
 pub(crate) enum KeyTest {}
@@ -183,7 +183,7 @@ impl KeyTest {
 
 [Chapter 4b](04b-rust-for-many-types.md#macros-and-attributes) said that a name with `!` is a macro. With `macro_rules!` a program defines its own. SHA-256 and SHA-512 are two hash functions that differ in the size of their numbers and in the C functions behind them. The project writes both types once:
 
-[`crates/vts-crypto/src/sha2.rs`, lines 5 to 27](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/sha2.rs#L5-L27)
+[`crates/vts-crypto/src/sha2.rs`, lines 5 to 27](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/sha2.rs#L5-L27)
 
 ```rust
 macro_rules! hash {
@@ -213,7 +213,7 @@ macro_rules! hash {
 
 and uses this text twice:
 
-[`crates/vts-crypto/src/sha2.rs`, lines 90 to 100](https://github.com/jankkhvej/vts1176/blob/v0.1.2/crates/vts-crypto/src/sha2.rs#L90-L100)
+[`crates/vts-crypto/src/sha2.rs`, lines 90 to 100](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-crypto/src/sha2.rs#L90-L100)
 
 ```rust
 hash!(
