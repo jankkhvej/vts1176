@@ -1,4 +1,4 @@
-# GNU Unifont 18.0.02, 73 characters
+# GNU Unifont 18.0.02, 74 characters
 
 - `unifont-18.0.02-subset.hex`: symbols that Terminus does not have and that
   terminal programs use. One line for each: code point, colon, 16 rows of 8
