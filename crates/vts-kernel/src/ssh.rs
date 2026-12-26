@@ -41,9 +41,9 @@ const RECEIVE: usize = 16 * 1024;
 /// smaller packets does not send so many at once.
 const _: () = assert!(RECEIVE + RECEIVE / 1000 * 90 <= RX_FIFO);
 const SEND: usize = 16 * 1024;
-/// A host that does not answer for so long is gone. It is asked after half of
-/// it, so a dead link is noticed within about 30 s (brief, Disconnects).
+/// A host from which nothing has come for so long is gone (brief, Disconnects).
 const TIMEOUT: Duration = Duration::from_secs(20);
+/// After so long without a word it is asked whether it is still there.
 const KEEP_ALIVE: Duration = Duration::from_secs(10);
 
 /// The host and how to log in there.

@@ -24,7 +24,7 @@ use crate::mmio::{self, Reg};
 use crate::once::TakeOnce;
 use crate::{cpu, irq, mailbox, timer};
 
-/// USB controller interrupt (BCM2835 ARM Peripherals, 7.5).
+/// USB controller interrupt. The data sheet does not name it (see `timer::IRQ`).
 pub(crate) const IRQ: Irq = Irq::Gpu(9);
 
 const BASE: Reg = Reg::at(dwc2::OFFSET);

@@ -24,6 +24,11 @@ const MATCH_1: u32 = 1 << 1;
 const MATCH_3: u32 = 1 << 3;
 
 /// System timer match 3 is GPU interrupt 3.
+///
+/// The data sheet does not name it. Its table of interrupts (p. 113) has an empty entry here, as
+/// for 1 ([`ALARM_IRQ`]) and 9 (`usb::IRQ`), and says that these should not be enabled, because
+/// that interferes with the GPU. These three belong to devices that the firmware leaves to us,
+/// and nothing of the kind was seen on the board. Do not take another one without a test there.
 pub(crate) const IRQ: Irq = Irq::Gpu(3);
 
 /// System timer match 1. Enabled by its user, usb.rs.
@@ -173,8 +178,8 @@ pub(crate) fn sleep_unless(deadline: u64, ready: impl FnOnce() -> bool) {
 }
 
 /// Wait `ms` milliseconds, sleeping between interrupts (or busy-waiting
-/// if the wake-up interrupt does not work). For the boot-time display
-/// test; the main loop will use timer-queue entries instead.
+/// if the wake-up interrupt does not work). For the boot and the tests; the main loop
+/// has timer-queue entries instead.
 pub(crate) fn delay_ms(ms: u32) {
     let end = now() + u64::from(ms) * 1000;
     while now() < end {
