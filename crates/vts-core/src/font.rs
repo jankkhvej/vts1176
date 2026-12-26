@@ -264,13 +264,21 @@ impl<'a> PackedFont<'a> {
     }
 }
 
+/// Each of the 16 lower bits of `v` moved to twice its place, in four steps
+/// (halves, quarters, ...): a loop over the bits takes much longer.
+const fn spread(v: u32) -> u32 {
+    let v = (v | v << 8) & 0x00ff_00ff;
+    let v = (v | v << 4) & 0x0f0f_0f0f;
+    let v = (v | v << 2) & 0x3333_3333;
+    (v | v << 1) & 0x5555_5555
+}
+
 /// Each pixel of the `width` x `height` glyph in `rows` as 2x2 pixels. If
 /// `smooth`, the steps of slanted lines are filled: a quarter of an empty
 /// pixel is set where the two pixels beside that corner are set, but
 /// neither the one between them nor those on the other side.
 fn double(rows: &Rows, width: u32, height: usize, smooth: bool) -> Rows {
-    // Each bit of `v` (at most 16 of them) moved to twice its place.
-    let spread = |v: u32| (0..width).fold(0u32, |acc, i| acc | (v >> i & 1) << (2 * i));
+    let mask = (1 << width) - 1;
     let mut out = [0; MAX_HEIGHT as usize];
     let mut above = 0;
     for (y, pair) in out
@@ -287,7 +295,7 @@ fn double(rows: &Rows, width: u32, height: usize, smooth: bool) -> Rows {
             let steps = if smooth { near & !far & !row } else { 0 };
             let on_left = steps & left & !right & !(near >> 1);
             let on_right = steps & right & !left & !(near << 1);
-            pair[line] = spread(row | on_left) << 1 | spread(row | on_right);
+            pair[line] = spread((row | on_left) & mask) << 1 | spread((row | on_right) & mask);
         }
         above = row;
     }
@@ -436,6 +444,14 @@ ENDFONT
         let data = one('\u{2502}', [0b0001_0000; 3]);
         let font = PackedFont::new(&data).unwrap().bold();
         assert_eq!(font.rows('\u{2502}').unwrap()[..3], [0b0001_0000; 3]);
+    }
+
+    #[test]
+    fn spread_moves_each_bit() {
+        for v in 0..=0xffff {
+            let slow = (0..16).fold(0, |acc, i| acc | (v >> i & 1) << (2 * i));
+            assert_eq!(spread(v), slow);
+        }
     }
 
     #[test]
