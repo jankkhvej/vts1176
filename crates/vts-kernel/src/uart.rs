@@ -53,6 +53,7 @@ pub(crate) fn init() {
     dmb();
     write(CR, 0);
     wait_clear(FR_BUSY);
+    dmb();
 
     // GPIO 14 and 15 to alternate function 0 (PL011 TXD0/RXD0). The
     // firmware's default pull settings are kept.
@@ -81,19 +82,25 @@ pub(crate) fn write_byte(byte: u8) {
 /// Send as much of `bytes` as the transmit FIFO takes now, without waiting.
 /// Returns how many bytes that was.
 pub(crate) fn write_ready(bytes: &[u8]) -> usize {
-    for (i, &byte) in bytes.iter().enumerate() {
+    dmb();
+    let mut sent = 0;
+    for &byte in bytes {
         if read(FR) & FR_TXFF != 0 {
-            return i;
+            break;
         }
         write(DR, u32::from(byte));
+        sent += 1;
     }
-    bytes.len()
+    dmb();
+    sent
 }
 
 pub(crate) fn write_str(s: &str) {
+    dmb();
     for byte in s.bytes() {
         write_byte(byte);
     }
+    dmb();
 }
 
 /// `core::fmt` sink for the serial console.

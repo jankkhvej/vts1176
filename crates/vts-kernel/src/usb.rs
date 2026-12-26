@@ -106,6 +106,7 @@ fn write(offset: usize, value: u32) {
 
 /// Poll until `done`, at most [`SETUP_US`]. Boot only.
 fn wait(mut done: impl FnMut() -> bool) -> bool {
+    // The barriers between the two devices are in `now`.
     let end = timer::now() + SETUP_US;
     while !done() {
         if timer::now() > end {
@@ -311,7 +312,8 @@ pub(crate) fn on_interrupt() {
                 };
                 LEFT[ch].store(read(reg::hctsiz(ch)), Ordering::Relaxed);
                 RESULT[ch].store(result, Ordering::Relaxed);
-                STATE[ch].store(state::FINISHED, Ordering::Relaxed);
+                // With what was stored before it, for the `Acquire` in `poll`.
+                STATE[ch].store(state::FINISHED, Ordering::Release);
             }
             _ => {}
         }

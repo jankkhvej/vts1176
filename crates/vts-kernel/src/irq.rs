@@ -4,6 +4,10 @@
 //! Handlers only acknowledge the hardware and record what happened (brief,
 //! Robustness rule 3). A source nobody handles is disabled at the
 //! controller and counted, so it cannot storm.
+//!
+//! Each function here has a barrier before its first access to the controller and one after its
+//! last: the caller may come from another device and go on to a third (BCM2835 ARM Peripherals,
+//! 1.3).
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
@@ -48,16 +52,20 @@ pub(crate) fn first_stray() -> Option<Irq> {
 /// The next pending source, without serving it. For polling with IRQs
 /// masked (the boot check in timer.rs).
 pub(crate) fn pending() -> Option<Irq> {
+    cpu::dmb();
     let basic = read(BASE.plus(reg::PENDING_BASIC));
-    intc::next_pending(
+    let irq = intc::next_pending(
         basic,
         || read(BASE.plus(reg::PENDING_1)),
         || read(BASE.plus(reg::PENDING_2)),
-    )
+    );
+    cpu::dmb();
+    irq
 }
 
 /// All sources off, FIQ off. Call before IRQs are unmasked on the CPU.
 pub(crate) fn init() {
+    cpu::dmb();
     write(BASE.plus(reg::FIQ_CONTROL), 0);
     write(BASE.plus(reg::DISABLE_1), u32::MAX);
     write(BASE.plus(reg::DISABLE_2), u32::MAX);
@@ -67,12 +75,14 @@ pub(crate) fn init() {
 
 pub(crate) fn enable(irq: Irq) {
     let (offset, mask) = intc::control(irq, true);
+    cpu::dmb();
     write(BASE.plus(offset), mask);
     cpu::dmb();
 }
 
 pub(crate) fn disable(irq: Irq) {
     let (offset, mask) = intc::control(irq, false);
+    cpu::dmb();
     write(BASE.plus(offset), mask);
     cpu::dmb();
 }
@@ -80,9 +90,8 @@ pub(crate) fn disable(irq: Irq) {
 /// Called from vectors.s in IRQ mode, IRQs masked.
 #[unsafe(no_mangle)]
 extern "C" fn irq_handler() {
-    // Accesses to another peripheral may have been in flight when the
-    // interrupt came (BCM2835 ARM Peripherals 1.3).
-    cpu::dmb();
+    // What was interrupted may have been in the middle of work with another device: the barriers
+    // of `pending` come first, and between one source and the next.
     for _ in 0..MAX_PER_IRQ {
         let Some(irq) = pending() else {
             break;
@@ -110,5 +119,6 @@ extern "C" fn irq_handler() {
             }
         }
     }
+    // From the last source back to that work.
     cpu::dmb();
 }

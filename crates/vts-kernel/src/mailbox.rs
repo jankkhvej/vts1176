@@ -130,12 +130,10 @@ fn wait_status_clear(mask: u32, end: u64) -> bool {
         if read(MBOX_STATUS) & mask == 0 {
             return true;
         }
-        // Barriers between the peripherals (BCM2835 ARM Peripherals, 1.3).
-        dmb();
+        // The barriers between the two devices are in `now`.
         if timer::now() >= end {
             return false;
         }
-        dmb();
     }
 }
 
