@@ -280,9 +280,9 @@ fn own_parts() -> Result<Vec<Part>> {
             vec![header("crates/vts-usb/src/dwc2.rs")?],
         ),
         part(
-            "Terminus Font 4.49.1 (converted; the result is not called by that name)",
+            "GNU Unifont 18.0.02 (its glyphs of one cell, converted)",
             "OFL-1.1",
-            vec![ours("assets/fonts/terminus/OFL.TXT")?],
+            vec![ours("assets/fonts/unifont/OFL-1.1.txt")?],
         ),
         part(
             "Rust core and alloc libraries",

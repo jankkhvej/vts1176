@@ -105,8 +105,8 @@ Debian and Ubuntu servers take it. On other hosts add `AcceptEnv COLORTERM` to
 ## MVP
 
 Done, and released as v0.1.0. Cold boot lands in an SSH session on the host from `terminal.toml`, typed on a
-USB keyboard and shown on the screen: VT100/xterm core with 256 colours, Terminus
-bitmap font, US / UK / Ukrainian / Polish layouts, DHCP, Ed25519 key auth with
+USB keyboard and shown on the screen: VT100/xterm core with 256 colours, a
+bitmap font (GNU Unifont, since 26 Dec 2026), US / UK / Ukrainian / Polish layouts, DHCP, Ed25519 key auth with
 host-key pinning, and a setup menu. Later milestones are in the
 [brief](docs/brief.md#mvp-scope-and-later-milestones).
 
@@ -144,7 +144,7 @@ crates/vts-kernel/   bare-metal kernel.img for the Pi. The hardware: startup, MM
                      random numbers. The main loop, which gives each frame's time to keyboard,
                      screen, network, SSH session, setup menu and files. The boot log, reports
                      of faults and panics, and tests to run on the board or in QEMU
-assets/fonts/        bundled Terminus BDF files with their licence
+assets/fonts/        the built-in font: GNU Unifont with its licence, and our own symbols
 boot/                config.txt for the SD card boot partition, example of terminal.toml
 Makefile             all checks: `make quick`, `make check`, `make release-check`
 scripts/             build and QEMU helpers
@@ -258,7 +258,7 @@ Unless you explicitly state otherwise, any contribution intentionally submitted
 for inclusion in the work by you, as defined in the Apache-2.0 license, shall be
 dual licensed as above, without any additional terms or conditions.
 
-The bundled Terminus font is licensed under the SIL Open Font License 1.1; its
+The bundled part of GNU Unifont is licensed under the SIL Open Font License 1.1; its
 licence file sits next to the font.
 
 `crates/vts-alacritty` is a modified copy of the grid and term modules of

@@ -36,7 +36,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use vts_core::bell::Bell;
-use vts_core::font::{PackedFont, pack_bdf};
+use vts_core::font::{PackedFont, pack_hex};
 use vts_core::keyboard::{Autorepeat, KeyEncoder, KeyModes, Layout, SwitchKey};
 use vts_core::layer::Layer;
 use vts_core::layoutbar::LayoutBar;
@@ -48,15 +48,11 @@ use vts_term::Alacritty;
 use pty::{Pty, Size};
 use window::{Desktop, WindowScale};
 
-/// Terminus BDF sources: (normal, bold).
-const FONT_8X16: (&str, &str) = (
-    include_str!("../../../assets/fonts/terminus/ter-u16n.bdf"),
-    include_str!("../../../assets/fonts/terminus/ter-u16b.bdf"),
-);
-const FONT_16X32: (&str, &str) = (
-    include_str!("../../../assets/fonts/terminus/ter-u32n.bdf"),
-    include_str!("../../../assets/fonts/terminus/ter-u32b.bdf"),
-);
+/// The font of the kernel, see its build.rs.
+const FONT: [&str; 2] = [
+    include_str!("../../../assets/fonts/symbols/symbols.hex"),
+    include_str!("../../../assets/fonts/unifont/unifont-18.0.02-narrow.hex"),
+];
 
 /// Phase 3 budget per frame (terminal parser), as in the brief.
 const PARSER_BUDGET: Duration = Duration::from_millis(4);
@@ -65,7 +61,8 @@ const PARSER_BUDGET: Duration = Duration::from_millis(4);
 const SEND_BUFFER: usize = 4096;
 
 struct Options {
-    font: (&'static str, &'static str),
+    /// 16x32 and not 8x16.
+    large_font: bool,
     cols: u16,
     rows: u16,
     rotation: Rotation,
@@ -79,7 +76,7 @@ struct Options {
 
 fn parse_args() -> Result<Options, String> {
     let mut o = Options {
-        font: FONT_16X32,
+        large_font: true,
         cols: 128,
         rows: 48,
         rotation: Rotation::R0,
@@ -95,9 +92,9 @@ fn parse_args() -> Result<Options, String> {
         let mut value = || args.next().ok_or(format!("{arg} needs a value"));
         match arg.as_str() {
             "--font" => {
-                o.font = match value()?.as_str() {
-                    "8x16" => FONT_8X16,
-                    "16x32" => FONT_16X32,
+                o.large_font = match value()?.as_str() {
+                    "8x16" => false,
+                    "16x32" => true,
                     v => return Err(format!("unknown font {v}; use 8x16 or 16x32")),
                 }
             }
@@ -173,9 +170,16 @@ fn main() -> ExitCode {
     }
 }
 
-fn pack(src: &str) -> Result<PackedFont<'static>, String> {
-    let packed = pack_bdf(src).map_err(|e| format!("font: {e:?}"))?;
-    PackedFont::new(Box::leak(packed.into_boxed_slice())).ok_or("font: bad packed data".into())
+/// The built-in font, 16x32 if `large`, else 8x16.
+fn load_font(large: bool) -> Result<PackedFont<'static>, String> {
+    let packed = pack_hex(&FONT).map_err(|line| format!("font: cannot read the line {line}"))?;
+    let font = PackedFont::new(Box::leak(packed.into_boxed_slice()));
+    let font = if large {
+        font.and_then(PackedFont::doubled)
+    } else {
+        font
+    };
+    font.ok_or("font: bad packed data".into())
 }
 
 /// Physical framebuffer size for a grid of `cols` x `rows` cells, turned
@@ -195,9 +199,10 @@ pub fn framebuffer_size(
 }
 
 fn run(opts: Options) -> Result<(), String> {
+    let normal = load_font(opts.large_font)?;
     let fonts = Fonts {
-        normal: pack(opts.font.0)?,
-        bold: Some(pack(opts.font.1)?),
+        normal,
+        bold: Some(normal.bold()),
     };
     let (cols, rows) = (opts.cols, opts.rows);
     if let (Some(path), Some(out)) = (&opts.script, &opts.out) {

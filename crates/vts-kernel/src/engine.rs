@@ -20,7 +20,7 @@ use vts_term::Alacritty;
 
 use crate::{console, heap, note, timer, watchdog};
 
-/// The panel's grid: Terminus 16x32 on the 2048x1536 logical screen
+/// The panel's grid: 16x32 on the 2048x1536 logical screen
 /// (brief, display plan).
 const COLS: u16 = 128;
 const ROWS: u16 = 48;

@@ -7,31 +7,17 @@ use crate::surface::Surface;
 use vts_core::font::PackedFont;
 
 static FONT_8X16: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/font_8x16.bin"));
-static FONT_16X32: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/font_16x32.bin"));
-static FONT_8X16_BOLD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/font_8x16_bold.bin"));
-static FONT_16X32_BOLD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/font_16x32_bold.bin"));
 
-/// Terminus 8x16, built in.
+/// The built-in font in its own size, 8x16: Unifont and our symbols.
 #[expect(clippy::expect_used, reason = "built in, and the same at every boot")]
 pub(crate) fn small_font() -> PackedFont<'static> {
     PackedFont::new(FONT_8X16).expect("built-in 8x16 font")
 }
 
-/// Terminus 16x32, built in.
+/// The built-in font at twice its size, 16x32.
 #[expect(clippy::expect_used, reason = "built in, and the same at every boot")]
 pub(crate) fn large_font() -> PackedFont<'static> {
-    PackedFont::new(FONT_16X32).expect("built-in 16x32 font")
-}
-
-/// Terminus 8x16 and 16x32 bold, built in, for the terminal.
-#[expect(clippy::expect_used, reason = "built in, and the same at every boot")]
-pub(crate) fn bold_font(large: bool) -> PackedFont<'static> {
-    let data = if large {
-        FONT_16X32_BOLD
-    } else {
-        FONT_8X16_BOLD
-    };
-    PackedFont::new(data).expect("built-in bold font")
+    small_font().doubled().expect("16x32 is a possible size")
 }
 
 /// The font for plain text on a surface: 16x32 on big screens (at least
@@ -146,17 +132,16 @@ impl Painter<'_> {
     }
 
     fn glyph(&self, x0: u32, y0: u32, ch: char, fg: u16, bg: u16) {
-        let Some(bitmap) = self.font.glyph_or_replacement(ch) else {
+        let Some(rows) = self.font.rows_or_replacement(ch) else {
             self.surface
                 .fill_rect(x0, y0, self.cell_width(), self.cell_height(), bg);
             return;
         };
-        let row_bytes = self.font.bytes_per_row();
         let s = self.scale;
-        for gy in 0..self.font.height() {
-            let row = &bitmap[gy as usize * row_bytes..(gy as usize + 1) * row_bytes];
-            for gx in 0..self.font.width() {
-                let on = row[(gx / 8) as usize] & (0x80 >> (gx % 8)) != 0;
+        let width = self.font.width();
+        for (gy, row) in (0..self.font.height()).zip(rows) {
+            for gx in 0..width {
+                let on = row >> (width - 1 - gx) & 1 != 0;
                 let colour = if on { fg } else { bg };
                 for dy in 0..s {
                     for dx in 0..s {
