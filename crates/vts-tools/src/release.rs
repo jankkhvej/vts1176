@@ -285,6 +285,11 @@ fn own_parts() -> Result<Vec<Part>> {
             vec![ours("assets/fonts/terminus/OFL.TXT")?],
         ),
         part(
+            "GNU Unifont 18.0.02 (73 of its characters, converted)",
+            "OFL-1.1",
+            vec![ours("assets/fonts/unifont/OFL-1.1.txt")?],
+        ),
+        part(
             "Rust core and alloc libraries",
             "MIT OR Apache-2.0, tables Unicode-3.0",
             vec![
