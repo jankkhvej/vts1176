@@ -9,6 +9,8 @@ what the terminal understands and sends. Before 1.0.0 all of it can still change
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
 ### Added
 
 - USB mouse with a pointer. Programs on the host can use it (xterm's mouse reports); with Shift
@@ -120,7 +122,8 @@ what the terminal understands and sends. Before 1.0.0 all of it can still change
 - Wired network with IPv4 and IPv6, by DHCP or with a fixed address.
 - A setup menu in English, Ukrainian and Polish, which also makes an SSH key.
 
-[unreleased]: https://github.com/jankkhvej/vts1176/compare/v0.1.2...HEAD
+[unreleased]: https://github.com/jankkhvej/vts1176/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/jankkhvej/vts1176/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/jankkhvej/vts1176/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/jankkhvej/vts1176/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/jankkhvej/vts1176/releases/tag/v0.1.0

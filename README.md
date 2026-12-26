@@ -10,8 +10,8 @@ for the ARM1176JZF-S core inside the BCM2835.
 > **Status:** early, but usable. The
 > [newest release](https://github.com/jankkhvej/vts1176/releases/latest) has a
 > ready image for an SD card. On a real Pi 1 Model B it logs in to one host over SSH, with a
-> password or with an Ed25519 key made in its setup menu. USB keyboards, the Ethernet port
-> with IPv4 and IPv6, and the SD card with the settings and the keys of known hosts work.
+> password or with an Ed25519 key made in its setup menu. USB keyboards and mice, the Ethernet
+> port with IPv4 and IPv6, and the SD card with the settings and the keys of known hosts work.
 > Tested on one board with one display so far. To try it, see [Install](#install); for the
 > plans and the reasons behind them, the [project brief](docs/brief.md).
 
@@ -236,7 +236,8 @@ terminal. If the screen stays black after that, put the SD card into a computer 
 ## Contributing
 
 New to Rust, to hardware or to this code? The [handbook](docs/handbook/README.md) explains the
-whole terminal (release v0.1.2) from the ground up, with labs that need no board.
+whole terminal from the ground up, with labs that need no board. It describes release v0.1.2 and
+lists what is different since then.
 
 The project rules (licensing, supply-chain policy, robustness rules) are in
 [CLAUDE.md](CLAUDE.md). In short: permissive licences only, no GPL code, and

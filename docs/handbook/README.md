@@ -4,7 +4,7 @@ This handbook explains a complete terminal, from the first instruction after pow
 
 You do not need to know Rust. You do not need to have worked with hardware, drivers or C. You should have written programs before, in any language, and be comfortable with functions, loops, types and tests. Everything else is explained here, at the place where it is first needed.
 
-The text describes **release v0.1.2**. Each link to the code leads to exactly that version, so line numbers stay right even when the project moves on.
+The text describes **release v0.1.2**. Each link to the code leads to exactly that version, so line numbers stay right even when the project moves on. [What is different since then](#what-is-different-since-v012) lists the changes that matter for the text.
 
 ## What you will be able to do
 
@@ -108,6 +108,31 @@ The [labs](labs/README.md) run on a Mac and in the emulator QEMU. No board is ne
 - [Rust index](reference/rust-index.md): each distinctive use of Rust, where it is explained and where it is used
 - [Hardware index](reference/hardware-index.md): tricks, memory map, registers
 - [Sources](reference/sources.md): the documents behind the facts, and what is not documented anywhere
+
+## What is different since v0.1.2
+
+The newest release does more than this text describes. The construction is the same: the same crates, one main loop, the same way from a key to the screen. The [README of the project](../../README.md#install) explains how to use what is new, and the [brief](../brief.md) gives the reasons.
+
+New, and not in any chapter:
+
+- a USB mouse with a pointer, and mouse reports to programs on the host;
+- a clipboard that programs on the host can fill, selecting with the mouse, and a copy mode for the keyboard;
+- looking back at text that has scrolled away;
+- the window title of the host in the setup menu.
+
+Different from what a chapter says:
+
+| Chapter | In v0.1.2 | Now |
+| --- | --- | --- |
+| [7](07-memory-and-caches.md), [8](08-interrupts-and-time.md) | some accesses to the interrupt controller, the timer, the watchdog and the serial port have no barrier | each function that uses one of these devices has barriers at its start and end |
+| [11](11-main-loop.md) | the next frame is planned from the time that was planned for this one, so two frames can start almost 32 ms apart | it is planned from the real start of this one, so they start 16 ms apart unless there is too much work |
+| [12b](12b-fonts.md) | the font is Terminus alone | the build adds 98 symbols to it, from GNU Unifont and our own |
+| [14](14-renderer.md) | an update that does not end holds the picture for 150 ms | after about 48 ms it is shown as far as it is |
+| [15b](15b-usb-controller.md) | the interrupt handler stores the end of a transfer with `Relaxed` | with `Release` |
+| [16](16-usb-host-driver.md) | a mouse is configured and left alone | it is used |
+| [17](17-keyboard.md) | a held key repeats even while the host takes nothing | for the host it repeats only when no typed bytes wait |
+
+For the labs, use the version that they name: v0.1.2.
 
 ## What you can rely on
 
