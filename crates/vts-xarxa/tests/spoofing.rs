@@ -235,9 +235,10 @@ fn a_dns_answer_must_fit_the_question() {
     let q = n.d.start_query(&mut n.s, "host.example", DnsType::A).unwrap();
     n.poll(2);
     let (port, query) = udp_out(&take(&mut n), 53).pop().unwrap();
-    let answer = |n: &mut Host, question: &[u8]| {
+    let id = be16(&query, 0);
+    let answer = |n: &mut Host, id: u16, question: &[u8]| {
         // "No such name".
-        let mut b = query[..2].to_vec();
+        let mut b = id.to_be_bytes().to_vec();
         b.extend([0x81, 0x83, 0, 1, 0, 0, 0, 0, 0, 0]);
         b.extend(question);
         give(
@@ -249,9 +250,14 @@ fn a_dns_answer_must_fit_the_question() {
     };
     let mut other = query[12..].to_vec();
     other[1] ^= 1;
-    assert_eq!(answer(&mut n, &[]), Err(GetQueryResultError::Pending));
-    assert_eq!(answer(&mut n, &other), Err(GetQueryResultError::Pending));
-    assert_eq!(answer(&mut n, &query[12..]), Err(GetQueryResultError::Failed));
+    assert_eq!(answer(&mut n, id, &[]), Err(GetQueryResultError::Pending));
+    assert_eq!(answer(&mut n, id, &other), Err(GetQueryResultError::Pending));
+    // Whoever cannot see the question has to guess its number.
+    for bit in 0..16 {
+        let wrong = id ^ 1 << bit;
+        assert_eq!(answer(&mut n, wrong, &query[12..]), Err(GetQueryResultError::Pending));
+    }
+    assert_eq!(answer(&mut n, id, &query[12..]), Err(GetQueryResultError::Failed));
 }
 
 #[test]
