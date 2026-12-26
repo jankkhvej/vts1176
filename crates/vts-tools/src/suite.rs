@@ -31,7 +31,7 @@ pub const PARALLEL: usize = 4;
 const MAIN_LOOP: &str = r"main loop: render avg \d+ max \d+ us \(\d+ runs, \d overruns\)";
 /// With this option the clock counts instructions instead (1,000 are 1 us), so there must be
 /// none. Not for tests with work on the SD card: the loop then asks the controller all the time
-/// instead of sleeping, which takes minutes. Nor for the hang test, which gets no reset.
+/// instead of sleeping, which takes minutes (`cards::sd_write_in_time` counts differently). Nor for the hang test, which gets no reset.
 const COUNTED: [&str; 2] = ["-icount", "shift=0"];
 const IN_TIME: &str = r"main loop: render avg \d+ max \d+ us \(\d+ runs, 0 overruns\)";
 
@@ -70,10 +70,11 @@ pub struct Case {
 
 /// Tests that use tests of the kernel's own (`vts.run`), which a release does not have. Those
 /// with a deliberate fault do so, too.
-const NEED_TESTS: [&str; 14] = [
+const NEED_TESTS: [&str; 15] = [
     "whole-board-test",
     "ram-test",
     "sd-write",
+    "sd-write-in-time",
     "ram-watch",
     "key-test",
     "hang",
@@ -102,7 +103,7 @@ pub fn for_release() -> Vec<Case> {
 
 /// All tests, the longest first.
 pub fn all() -> Vec<Case> {
-    let cases: [(&str, &str, Run); 48] = [
+    let cases: [(&str, &str, Run); 49] = [
         (
             "whole-board-test",
             "whole board test (vts.run=all)",
@@ -139,6 +140,11 @@ pub fn all() -> Vec<Case> {
             "sd-write",
             "SD card, files saved (vts.run=sd-write-test)",
             cards::sd_write,
+        ),
+        (
+            "sd-write-in-time",
+            "SD card, files saved within the time for it",
+            cards::sd_write_in_time,
         ),
         (
             "ram-watch",
@@ -416,7 +422,7 @@ mod tests {
         let mut names: Vec<_> = all().iter().map(|case| case.name).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 60);
+        assert_eq!(names.len(), 61);
         assert!(NEED_TESTS.iter().all(|name| names.contains(name)));
         assert_eq!(for_release().len(), 35);
     }
