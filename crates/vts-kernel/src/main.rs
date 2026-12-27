@@ -212,11 +212,11 @@ fn start_hardware(boot_tags: usize) -> Boot {
 /// Clear the RAM that the heap gets, try it and start the heap.
 fn start_memory(boot: &Boot) {
     // Only this function asks for it.
-    let Some(mut free) = heap::free(boot.ram_end, boot.reserved) else {
+    let Some(free) = heap::free(boot.ram_end, boot.reserved) else {
         return;
     };
     let start = timer::now();
-    let cleared = free.clear();
+    let (free, cleared) = free.clear();
     let _ = write!(
         console::Log,
         "memory: {} MB cleared in {} ms\r\n",
@@ -224,18 +224,20 @@ fn start_memory(boot: &Boot) {
         (timer::now() - start) / 1000
     );
     let start = timer::now();
-    match free.sample() {
-        Ok(n) => {
-            let took = timer::now() - start;
-            let _ = write!(console::Log, "memory: {n} samples fine, {took} us\r\n");
-        }
+    let (free, samples) = match free.sample() {
+        Ok(sampled) => sampled,
         // Nothing can be trusted any more, so there is no terminal either.
         #[expect(clippy::panic, reason = "see above")]
         Err(bad) => panic!(
             "VTS1176 memory error at {:#x}: wrote {:#010x}, read {:#010x}",
             bad.at, bad.wrote, bad.read
         ),
-    }
+    };
+    let took = timer::now() - start;
+    let _ = write!(
+        console::Log,
+        "memory: {samples} samples fine, {took} us\r\n"
+    );
     heap_check(free);
 }
 
@@ -632,7 +634,7 @@ pub fn cpu_summary() -> Line {
 }
 
 /// Give the heap its memory, try it once and log the result.
-fn heap_check(free: heap::Free) {
+fn heap_check(free: heap::Sampled) {
     let has_tree = free.has_tree();
     let Some((start, end)) = free.start() else {
         let _ = write!(console::Log, "heap: none (ARM memory size unknown)\r\n");
