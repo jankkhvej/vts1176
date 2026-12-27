@@ -5,6 +5,11 @@
 //!
 //! The keys are made for each run and stay in cargo's `target` directory.
 
+#![expect(
+    clippy::disallowed_methods,
+    reason = "a seed makes the test repeatable"
+)]
+
 mod common;
 
 use std::io::{ErrorKind, Read, Write};
@@ -111,7 +116,7 @@ fn talk(
             seen.push(format!("{event:?}"));
         }
         match event {
-            Event::HostKey(_) => runner.accept_host_key()?,
+            Event::HostKey(&key) => runner.accept_host_key(&key)?,
             Event::Username => runner.username(&user)?,
             Event::Key => runner.key(Some(key.clone()))?,
             Event::Authenticated => runner.open_session()?,

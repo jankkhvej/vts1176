@@ -120,6 +120,7 @@ impl Runner {
     }
 
     /// For tests: the same seed gives the same connection.
+    #[expect(clippy::disallowed_methods, reason = "this is the one for tests")]
     pub fn from_seed(seed: &[u8; 32]) -> Self {
         Self::with_random(Box::new(Generator::from_seed(seed)))
     }
@@ -377,10 +378,11 @@ impl Runner {
         })
     }
 
-    /// Yes, this is the right server.
-    pub fn accept_host_key(&mut self) -> Result<()> {
+    /// Yes, the server with this key is the right one. It must be the key of
+    /// the [`Event::HostKey`] that waits for its answer.
+    pub fn accept_host_key(&mut self, key: &[u8; 32]) -> Result<()> {
         self.check()?;
-        self.kex.accept_host_key()
+        self.kex.accept_host_key(key)
     }
 
     pub fn username(&mut self, name: &str) -> Result<()> {

@@ -1,5 +1,10 @@
 //! The random generator, with hardware that works and hardware that does not.
 
+#![expect(
+    clippy::disallowed_methods,
+    reason = "a seed makes the test repeatable"
+)]
+
 use vts_crypto::random::{Fault, NotReady, Random};
 
 /// Stands in for hardware that works: splitmix64, upper half.

@@ -97,14 +97,16 @@ struct Unlocking {
     work: Box<Bcrypt<64>>,
 }
 
-/// How far the host's key is with the file of known hosts.
+/// What a job is for. It goes where the job goes, so the two cannot disagree.
 #[derive(Clone, Copy)]
-enum Check {
-    /// The file is being read. After the user has accepted the key this is done once more,
-    /// because the card may be another one by then.
-    Read { accepted: bool },
-    /// The file is being saved with the key in it.
-    Save,
+enum Purpose {
+    /// The file of the user's key is being read.
+    KeyFile,
+    /// The known hosts are read, to look up the host's key. After the user has accepted the
+    /// key this is done once more, because the card may be another one by then.
+    KnownHosts { key: [u8; 32], accepted: bool },
+    /// The known hosts are being saved with the key in them.
+    SaveKnownHosts { key: [u8; 32] },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,8 +162,6 @@ pub struct Session {
     /// The user's key, once it was read from the card and unlocked. It stays until the
     /// terminal is switched off.
     key: Option<Arc<SigningKey>>,
-    /// The card is busy with the file of that key.
-    reading_key: bool,
     unlocking: Option<Unlocking>,
     /// Accepted by the user, but not on the card: asked once per start of the
     /// terminal.
@@ -171,12 +171,10 @@ pub struct Session {
     checked_host: Option<[u8; 32]>,
     /// The host of this connection has proven that it has the right key.
     trusted: bool,
-    /// The host's key while the card is busy with it.
-    check: Option<([u8; 32], Check)>,
-    /// A job that nobody has taken yet.
-    job: Option<Job>,
-    /// A job is under way, and whether its outcome is still of interest.
-    job_taken: Option<bool>,
+    /// A job that nobody has taken yet, and what it is for.
+    queued: Option<(Job, Purpose)>,
+    /// A job is under way. `None` inside: its outcome is of no interest any more.
+    running: Option<Option<Purpose>>,
     state: State,
     runner: Option<Runner>,
     ask: Ask,
@@ -218,14 +216,12 @@ impl Session {
             cols,
             rows,
             key,
-            reading_key: false,
             unlocking: None,
             known_host: None,
             checked_host: None,
             trusted: false,
-            check: None,
-            job: None,
-            job_taken: None,
+            queued: None,
+            running: None,
             state: State::Connecting,
             runner: None,
             ask: Ask::Nothing,
@@ -634,10 +630,8 @@ impl Session {
             }
             Next::Key => {
                 if self.key.is_none() && !self.key_offered {
-                    self.reading_key = true;
-                    self.job = Some(Job::Read {
-                        path: key_file::FILE.into(),
-                    });
+                    let path = key_file::FILE.into();
+                    self.queued = Some((Job::Read { path }, Purpose::KeyFile));
                     return Step::Again;
                 }
                 let key = if self.key_offered {
@@ -727,23 +721,23 @@ impl Session {
     /// Something to do for the SD card. One at a time: the next one comes only after
     /// [`job_done`](Self::job_done).
     pub fn take_job(&mut self) -> Option<Job> {
-        if self.job_taken.is_some() {
+        if self.running.is_some() {
             return None;
         }
-        let job = self.job.take()?;
-        self.job_taken = Some(true);
+        let (job, purpose) = self.queued.take()?;
+        self.running = Some(Some(purpose));
         Some(job)
     }
 
     /// What has come of the job.
     pub fn job_done(&mut self, outcome: Outcome) {
         // The connection for which it was may be over.
-        if self.job_taken.take() != Some(true) {
+        let Some(Some(purpose)) = self.running.take() else {
             return;
-        }
-        match self.check.take() {
-            Some((key, Check::Read { accepted })) => self.known_hosts(key, accepted, outcome),
-            Some((key, Check::Save)) => {
+        };
+        match purpose {
+            Purpose::KnownHosts { key, accepted } => self.known_hosts(key, accepted, outcome),
+            Purpose::SaveKnownHosts { key } => {
                 match outcome {
                     Ok(_) => {
                         self.log.push_str("host key saved\n");
@@ -752,18 +746,16 @@ impl Session {
                     }
                     Err(e) => self.not_saved(key, e.text(self.strings)),
                 }
-                self.accept_host_key();
+                self.accept_host_key(key);
             }
-            None if core::mem::take(&mut self.reading_key) => self.key_file(outcome),
-            None => {}
+            Purpose::KeyFile => self.key_file(outcome),
         }
     }
 
     fn read_known_hosts(&mut self, key: [u8; 32], accepted: bool) {
-        self.check = Some((key, Check::Read { accepted }));
-        self.job = Some(Job::Read {
-            path: known_hosts::FILE.into(),
-        });
+        let path = known_hosts::FILE.into();
+        let purpose = Purpose::KnownHosts { key, accepted };
+        self.queued = Some((Job::Read { path }, purpose));
     }
 
     /// The host's key and what the file says. If there is no such file, or no card, the
@@ -787,7 +779,7 @@ impl Session {
                 self.log.push_str("host key known\n");
                 self.known_host = None;
                 self.checked_host = Some(key);
-                return self.accept_host_key();
+                return self.accept_host_key(key);
             }
             Found::Other(line) => {
                 return self.block(&format!(
@@ -826,19 +818,19 @@ impl Session {
                 if let Some(mut bytes) = file
                     && known_hosts::add(&mut bytes, &name, &key)
                 {
-                    self.check = Some((key, Check::Save));
-                    self.job = Some(Job::Save {
+                    let job = Job::Save {
                         path: file_name.into(),
                         bytes: bytes.into(),
                         keep_old: true,
-                    });
+                    };
+                    self.queued = Some((job, Purpose::SaveKnownHosts { key }));
                     return;
                 }
                 // Said once, not for every connection.
                 if known.is_none() {
                     self.not_saved(key, trouble.unwrap_or(s.card_failed));
                 }
-                self.accept_host_key();
+                self.accept_host_key(key);
             }
         }
     }
@@ -857,12 +849,14 @@ impl Session {
         self.end(text);
     }
 
-    fn accept_host_key(&mut self) {
-        self.trusted = true;
-        if let Some(runner) = &mut self.runner
-            && let Err(e) = runner.accept_host_key()
-        {
-            self.fail(e);
+    fn accept_host_key(&mut self, key: [u8; 32]) {
+        if let Some(runner) = &mut self.runner {
+            match runner.accept_host_key(&key) {
+                Ok(()) => self.trusted = true,
+                Err(e) => {
+                    self.fail(e);
+                }
+            }
         }
     }
 
@@ -1023,9 +1017,10 @@ impl Session {
         self.state = State::Ended;
         self.ask = Ask::Nothing;
         self.unlocking = None;
-        self.reading_key = false;
-        self.job = None;
-        self.job_taken = self.job_taken.map(|_| false);
+        self.queued = None;
+        if let Some(purpose) = &mut self.running {
+            *purpose = None;
+        }
         self.submit = false;
         self.typed.clear();
         self.pasting = None;

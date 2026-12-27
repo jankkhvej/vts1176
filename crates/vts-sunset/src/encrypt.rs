@@ -178,6 +178,11 @@ impl KeyState {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::disallowed_methods,
+        reason = "a seed makes the test repeatable"
+    )]
+
     use super::*;
     use alloc::vec;
     use vts_crypto::Secret;

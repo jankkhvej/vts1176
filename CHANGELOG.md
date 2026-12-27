@@ -32,6 +32,8 @@ what the terminal understands and sends. Before 1.0.0 all of it can still change
 
 - A connection that was lost while it still had something to send is now removed from memory, with
   its keys, without waiting for the next login.
+- As a further safeguard, a host's key can only be accepted by naming it, so an answer about one
+  key cannot count for another. No way to make that happen was known.
 
 ## [0.2.0] - 2026-12-26
 
