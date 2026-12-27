@@ -326,6 +326,8 @@ impl Session {
             return false;
         }
         self.state = State::Connecting;
+        // What the old connection still had to say is of no use now. Its keys are wiped.
+        self.runner = None;
         true
     }
 
@@ -369,6 +371,13 @@ impl Session {
     /// rest, and are wiped.
     fn forget_connection(&mut self) {
         if self.state == State::Ended && self.output().is_empty() {
+            self.runner = None;
+        }
+    }
+
+    /// The socket is gone, so nothing more can be sent.
+    pub fn closed(&mut self) {
+        if self.state == State::Ended {
             self.runner = None;
         }
     }

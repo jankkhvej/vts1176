@@ -281,6 +281,8 @@ impl Network {
         self.off = Some(why);
         if let Some(ssh) = &mut self.ssh {
             ssh.session.trouble(why);
+            // The socket goes with the stack.
+            ssh.session.closed();
         }
     }
 
