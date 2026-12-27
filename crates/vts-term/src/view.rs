@@ -131,6 +131,11 @@ impl View {
         !ask
     }
 
+    /// A question waits for its answer.
+    pub fn is_asking(&self) -> bool {
+        self.question.is_some()
+    }
+
     /// The session is over, and the question with it.
     pub fn drop_question(&mut self) {
         self.question = None;

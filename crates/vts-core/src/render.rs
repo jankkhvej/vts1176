@@ -390,7 +390,8 @@ impl<'a> Renderer<'a> {
     /// Forget what is on the display: the next calls draw every cell and
     /// the margins again (after something else drew over them).
     pub fn invalidate(&mut self) {
-        let pages = 1 + usize::from(self.two_pages);
+        // A window that got stuck may still show the second page.
+        let pages = 1 + usize::from(self.two_pages || self.shown == 1);
         let n = pages * self.page_cells();
         for cell in &mut self.shadow[..n] {
             cell.attrs.0 |= STALE;
@@ -1820,6 +1821,35 @@ mod tests {
         assert_eq!(r.spare_rows(), None);
         assert_eq!(d.picture()[1], 0);
         assert_eq!(d.picture()[7 * 6 * 16 + 13], 0xffffff);
+    }
+
+    #[test]
+    fn a_window_stuck_on_the_second_page_is_drawn_again_in_full() {
+        let normal = font(false);
+        let fonts = Fonts {
+            normal: PackedFont::new(&normal).unwrap(),
+            bold: None,
+        };
+        let mut shadow = vec![Cell::default(); 64];
+        let (size, buffer) = ((16, 48), (16, 96));
+        let mut r =
+            Renderer::new(fonts, Rotation::R0, size, COLS, ROWS, &mut shadow, &mut []).unwrap();
+        let mut d = Windowed::new(size, buffer);
+        assert!(r.use_buffer(buffer, &mut d));
+        let mut g = Grid::new(COLS, ROWS);
+        g.set(0, 0, a(0));
+        // The first move fails, so the second page stays.
+        d.stuck = true;
+        d.now = DELAY;
+        while !r.render_until(&mut g, &mut d, DELAY, &mut || true).done {}
+        let drawn = d.picture();
+        // Something else draws over it, as the setup menu does.
+        for y in 0..buffer.1 {
+            d.write_span(0, y, &[0x0012_3456; 16]);
+        }
+        r.invalidate();
+        while !r.render_until(&mut g, &mut d, DELAY, &mut || true).done {}
+        assert_eq!(d.picture(), drawn);
     }
 
     #[test]

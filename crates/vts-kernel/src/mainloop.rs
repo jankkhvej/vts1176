@@ -724,8 +724,16 @@ impl<'a> MainLoop<'a> {
             if !self.input.is_session_open() {
                 self.view.drop_question();
             }
-            self.typed
-                .give(|key| match self.view.typed(key, &mut self.screen) {
+            self.typed.give(|key| {
+                let modal = |view: &View| view.is_open() || view.is_asking();
+                let before = modal(&self.view);
+                let result = self.view.typed(key, &mut self.screen);
+                // A key that has ended the view or the question was for them alone. Held
+                // longer, it must not repeat at the host.
+                if before && !modal(&self.view) && !matches!(result, Key::Host) {
+                    self.input.stop_repeat();
+                }
+                match result {
                     Key::Host => {
                         self.pending.forget_scroll();
                         self.input.send_to_host(key);
@@ -736,7 +744,8 @@ impl<'a> MainLoop<'a> {
                         self.input
                             .paste_copied(&text, self.screen.bracketed_paste());
                     }
-                });
+                }
+            });
             if pressed.copy {
                 self.view.copy(&mut self.screen);
             }
@@ -1108,6 +1117,8 @@ impl<'a> MainLoop<'a> {
 
     fn open_menu(&mut self, why: &str, picture: &mut Picture) {
         self.view.close(&mut self.screen);
+        // A wheel turn or a selection end that still waits is not for under the menu.
+        self.pending = Pending::default();
         // That of a session that is over says nothing any more.
         let title = if self.input.is_session_open() {
             self.screen.title()
