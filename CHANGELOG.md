@@ -24,6 +24,13 @@ what the terminal understands and sends. Before 1.0.0 all of it can still change
   it opened.
 - If the display refuses to move to its second page, the whole screen is still drawn again after
   the setup menu.
+- The processor sleeps again after the network was turned off because the random number generator
+  had failed.
+
+### Security
+
+- A connection that was lost while it still had something to send is now removed from memory, with
+  its keys, without waiting for the next login.
 
 ## [0.2.0] - 2026-12-26
 

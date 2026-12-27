@@ -223,8 +223,7 @@ impl Network {
             }
             Err(_) => {
                 let _ = write!(console::Log, "network: off, the stack refused it\r\n");
-                self.running = None;
-                self.off = Some(Trouble::NoAnswer);
+                self.turn_off(Trouble::NoAnswer);
             }
         }
     }
@@ -279,8 +278,13 @@ impl Network {
     /// Until the next boot.
     pub(crate) fn turn_off(&mut self, why: Trouble) {
         self.off = Some(why);
+        // A stack that is no longer polled must not leave its deadline behind, or the
+        // main loop would never sleep.
+        self.running = None;
         if let Some(ssh) = &mut self.ssh {
             ssh.session.trouble(why);
+            // The socket goes with the stack.
+            ssh.session.closed();
         }
     }
 

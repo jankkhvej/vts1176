@@ -313,6 +313,7 @@ impl Ssh {
                 }
                 if reconnect || !socket.is_open() {
                     net.stack.remove_tcp_socket(handle);
+                    self.session.closed();
                     self.state = if reconnect {
                         State::Waiting
                     } else {

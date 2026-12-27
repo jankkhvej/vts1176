@@ -1425,3 +1425,30 @@ fn a_connection_is_forgotten_after_its_last_message() {
     user.session.consume_output(len);
     assert!(!user.session.has_connection());
 }
+
+/// A connection that was lost with bytes still to send does not stay in memory.
+#[test]
+fn a_lost_connection_is_forgotten() {
+    let lost = || {
+        let mut user = at_the_shell();
+        user.session.typed(b"x");
+        user.session.step();
+        assert!(!user.session.output().is_empty());
+        user.session.trouble(Trouble::Lost);
+        assert!(user.session.has_connection());
+        user
+    };
+    // With the next connection.
+    let mut user = lost();
+    user.session.reconnect();
+    assert!(user.session.take_reconnect());
+    assert!(!user.session.has_connection());
+    // And when the socket is gone.
+    let mut user = lost();
+    user.session.closed();
+    assert!(!user.session.has_connection());
+    // A session that is not over keeps its connection.
+    let mut user = at_the_shell();
+    user.session.closed();
+    assert!(user.session.has_connection());
+}
