@@ -493,27 +493,34 @@ impl Menu {
     pub fn job_done(&mut self, outcome: Outcome) {
         self.dirty = true;
         let card = core::mem::replace(&mut self.card, Card::Idle);
-        if let Card::Forget(host) = card {
-            return self.forget(host, outcome);
-        }
-        if let Card::Display(_) | Card::SaveDisplay = card {
-            return self.display(card, outcome);
-        }
-        if let Card::Key = card {
-            if let Mode::Key(key) = &mut self.mode {
-                self.new_key = key.job_done(outcome);
+        // Every card is named here, so that a new one cannot fall into another's arm.
+        match (card, outcome) {
+            (Card::Idle | Card::Restart, _) => {}
+            (Card::Forget(host), outcome) => self.forget(host, outcome),
+            (Card::Key, outcome) => {
+                if let Mode::Key(key) = &mut self.mode {
+                    self.new_key = key.job_done(outcome);
+                }
             }
-            return;
-        }
-        // Whether the card has the file as it is in the draft now.
-        let mut there = true;
-        match (&card, outcome) {
-            (Card::Idle, _) => return,
-            (Card::Save(_), Ok(_)) => {
+            (card @ (Card::Display(_) | Card::SaveDisplay), outcome) => {
+                self.display(card, outcome);
+            }
+            (card @ (Card::Look | Card::Fetch), outcome) => self.settings_read(&card, outcome),
+            (Card::Save(text), Ok(_)) => {
                 self.draft.changes.clear();
                 self.draft.kept.clear();
+                self.saved(text);
             }
-            (_, Ok(Done::Read(bytes))) => match core::str::from_utf8(&bytes) {
+            (Card::Save(_), Err(e)) => self.not_saved(e),
+        }
+    }
+
+    /// The settings file has been read, to show it or to save over it.
+    fn settings_read(&mut self, card: &Card, outcome: Outcome) {
+        // Whether the card has the file as it is in the draft now.
+        let mut there = true;
+        match outcome {
+            Ok(Done::Read(bytes)) => match core::str::from_utf8(&bytes) {
                 Ok(text) if text.len() <= MAX_BYTES => self.draft.file = text.into(),
                 _ => {
                     // As without a file. This one stays as a backup.
@@ -523,42 +530,41 @@ impl Menu {
                 }
             },
             // The text in hand is still right: it can be from a card without the file.
-            (_, Err(Error::NO_FILE)) => there = self.draft.file.is_empty(),
-            (Card::Look, Err(e)) => {
+            Err(Error::NO_FILE) => there = self.draft.file.is_empty(),
+            Err(e) if matches!(card, Card::Look) => {
                 if self.message.is_empty() {
                     self.message = format!("{}: {}", settings::FILE, e.text(self.texts()));
                 }
             }
-            (_, Err(e)) => return self.not_saved(e),
-            (_, Ok(Done::Saved)) => {}
+            Err(e) => return self.not_saved(e),
+            Ok(Done::Saved) => {}
         }
-        match card {
-            Card::Fetch => {
-                let text = self.draft.text();
-                if text.len() > MAX_BYTES {
-                    self.message = self.texts().file_too_large.into();
-                } else if there && text == self.draft.file {
-                    self.draft.changes.clear();
-                    self.draft.kept.clear();
-                    self.apply(text);
-                    self.mode = Mode::Closed;
-                } else {
-                    self.message = self.strings().saving.into();
-                    self.job = Some(Job::Save {
-                        path: settings::FILE.into(),
-                        bytes: text.clone().into_bytes().into(),
-                        keep_old: true,
-                    });
-                    self.card = Card::Save(text);
-                }
-            }
-            Card::Save(text) => {
-                self.draft.file = text.clone();
-                self.apply(text);
-                self.mode = Mode::Closed;
-            }
-            _ => {}
+        if !matches!(card, Card::Fetch) {
+            return;
         }
+        let text = self.draft.text();
+        if text.len() > MAX_BYTES {
+            self.message = self.texts().file_too_large.into();
+        } else if there && text == self.draft.file {
+            self.draft.changes.clear();
+            self.draft.kept.clear();
+            self.saved(text);
+        } else {
+            self.message = self.strings().saving.into();
+            self.job = Some(Job::Save {
+                path: settings::FILE.into(),
+                bytes: text.clone().into_bytes().into(),
+                keep_old: true,
+            });
+            self.card = Card::Save(text);
+        }
+    }
+
+    /// The card has this text now: it is used, and the menu closes.
+    fn saved(&mut self, text: String) {
+        self.draft.file.clone_from(&text);
+        self.apply(text);
+        self.mode = Mode::Closed;
     }
 
     /// What the card says while the key of `host` is taken out of its file.
