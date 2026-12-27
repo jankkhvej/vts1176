@@ -279,6 +279,9 @@ impl Network {
     /// Until the next boot.
     pub(crate) fn turn_off(&mut self, why: Trouble) {
         self.off = Some(why);
+        // A stack that is no longer polled must not leave its deadline behind, or the
+        // main loop would never sleep.
+        self.running = None;
         if let Some(ssh) = &mut self.ssh {
             ssh.session.trouble(why);
             // The socket goes with the stack.
