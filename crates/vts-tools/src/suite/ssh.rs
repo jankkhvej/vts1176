@@ -562,6 +562,24 @@ printf '%s\n' "$line" > "{out}"
     same("the line", &sshd.result(), &"143\n".to_string())
 }
 
+/// Enter, held after it has left copy mode, does not repeat at the host.
+pub(super) fn held_enter(t: &mut Test<'_>) -> Result<()> {
+    let script = r#"#!/bin/sh
+stty -echo
+echo ready
+IFS= read -r line
+printf '%s\n' "$line" > "{out}"
+"#;
+    let sshd = Sshd::new(script)?;
+    let boot = accept(without_card(&sshd, &sshd.seed, CLOSED))
+        .wait("ssh: session open")
+        .on(REPORT, keys("ctrl-shift-spc"))
+        .on(REPORT, "sendkey ret 1500\n")
+        .on(REPORT, keys("x ret"));
+    t.boot(&boot)?;
+    same("the line", &sshd.result(), &"x\n".to_string())
+}
+
 /// A key held for 1.5 s repeats at the host: after 0.5 s, 30 times a second at most. QEMU may
 /// be slower.
 pub(super) fn held_key(t: &mut Test<'_>) -> Result<()> {

@@ -283,6 +283,11 @@ impl Input {
             .is_none_or(|ssh| ssh.session.takes_repeats())
     }
 
+    /// The key that is held no longer repeats.
+    pub(crate) fn stop_repeat(&mut self) {
+        self.repeat.stop();
+    }
+
     /// Bytes for the host: one key, or answers of the terminal.
     pub(crate) fn send_to_host(&mut self, bytes: &[u8]) {
         if let Some(ssh) = self.network.ssh() {

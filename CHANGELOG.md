@@ -16,6 +16,8 @@ what the terminal understands and sends. Before 1.0.0 all of it can still change
 
 ### Fixed
 
+- A key that ends copy mode, the look back or the question before a paste, for example Enter, no
+  longer repeats at the host when it is held a little longer.
 - A long text for the clipboard, a reset with much text to look back at, and long runs of empty
   lines no longer keep the terminal busy for longer than their share of a frame.
 
