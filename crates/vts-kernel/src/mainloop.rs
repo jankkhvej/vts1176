@@ -1117,6 +1117,8 @@ impl<'a> MainLoop<'a> {
 
     fn open_menu(&mut self, why: &str, picture: &mut Picture) {
         self.view.close(&mut self.screen);
+        // A wheel turn or a selection end that still waits is not for under the menu.
+        self.pending = Pending::default();
         // That of a session that is over says nothing any more.
         let title = if self.input.is_session_open() {
             self.screen.title()
