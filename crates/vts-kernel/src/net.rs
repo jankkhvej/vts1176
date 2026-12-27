@@ -223,8 +223,7 @@ impl Network {
             }
             Err(_) => {
                 let _ = write!(console::Log, "network: off, the stack refused it\r\n");
-                self.running = None;
-                self.off = Some(Trouble::NoAnswer);
+                self.turn_off(Trouble::NoAnswer);
             }
         }
     }
