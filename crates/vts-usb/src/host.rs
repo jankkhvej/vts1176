@@ -984,13 +984,16 @@ impl Host {
         ctl: &mut impl Controller,
     ) {
         self.job = Job::Idle;
+        // No answer, or a short one: the hub's doing, whatever was asked about.
+        let unanswered = !matches!(result, Ok(n) if n >= 4);
         let late = device(&self.devices, self.current)
             .is_some_and(|d| !d.ready && now >= d.since + ENUMERATION_US);
         let result = if late { Err(Failure::Timeout) } else { result };
         if let Err(why) = self.step(now, step, result, root, ctl) {
             // A hub that does not answer about its port has failed itself,
             // or was pulled out: `next_job` finds out which.
-            if let (At::Hub(hub, _), true) = (self.at, asks_hub(step))
+            let asked = asks_hub(step) || matches!(step, Step::ResetStatus) && unanswered;
+            if let (At::Hub(hub, _), true) = (self.at, asked)
                 && let Some(Some(d)) = self.devices.get_mut(index(hub))
             {
                 d.failed = Some(why);
@@ -1909,8 +1912,12 @@ impl Host {
         }
         let split = c.ep.tt.is_some();
         let blocked = split && self.split.is_some();
-        if now >= c.retry_at && !blocked && c.start(ctl, &self.buffer) && split {
-            self.split = Some(CONTROL_CHANNEL);
+        if now >= c.retry_at && !blocked {
+            if !c.start(ctl, &self.buffer) {
+                c.retry_at = now + RETRY_US;
+            } else if split {
+                self.split = Some(CONTROL_CHANNEL);
+            }
         }
         None
     }
@@ -1993,6 +2000,8 @@ impl Host {
                     if split {
                         self.split = Some(channel);
                     }
+                } else {
+                    k.next = now + RETRY_US;
                 }
             }
         }
