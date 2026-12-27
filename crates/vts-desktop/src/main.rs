@@ -323,6 +323,7 @@ fn run(opts: Options) -> Result<(), String> {
                 break;
             }
         }
+        while parse_start.elapsed() < PARSER_BUDGET && screen.free_dropped() {}
         if pty.exited() {
             break;
         }

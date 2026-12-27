@@ -207,6 +207,38 @@ pub(super) fn crypto_bench(t: &mut Test<'_>) -> Result<()> {
     )
 }
 
+/// The main loop can look at the clock often enough, whatever the host sends. The times are
+/// counted instructions, so they are the same in each run; the board needs about 3.5 times as long.
+pub(super) fn parser_bench(t: &mut Test<'_>) -> Result<()> {
+    let boot = Boot::new("vts.run=parser-bench", "parser-bench: done")
+        .seconds(60)
+        .with(&["-icount", "shift=0,sleep=off"]);
+    let text = t.boot(&boot)?;
+    check(
+        &text,
+        &[
+            r"parser-bench: clipboard: .*, 65535 bytes copied",
+            r"parser-bench: reset: ",
+            r"parser-bench: trim, marks: .*, [1-9]\d* lines left",
+            "parser-bench: done",
+        ],
+    )?;
+    for case in find_all(&text, r"parser-bench: ([\w, ]+): longest step (\d+) us")? {
+        let most = match case.group(1) {
+            // The whole screen at once, and the parser stops behind it.
+            "repeat" => 800,
+            "reset, marks" => 2_000,
+            _ => 320,
+        };
+        let took = case.group(2).parse::<u32>();
+        must(
+            took.is_ok_and(|us| us <= most),
+            &format!("{most} us at most: {}", case.all()),
+        )?;
+    }
+    Ok(())
+}
+
 /// The test for the eye runs through its first two turns. With a line every 50 ms no picture
 /// comes 100 ms or more after the last one. How smooth it is only the board can show.
 pub(super) fn key_test(t: &mut Test<'_>) -> Result<()> {

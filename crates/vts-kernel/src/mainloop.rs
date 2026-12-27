@@ -85,7 +85,7 @@ const OFFLINE_US: u64 = 10_000_000;
 /// Host output is fed in slices of up to this many bytes. The clock is read between them, so
 /// a large slice wastes the end of the parser's budget or goes far beyond it: 4 KB of coloured
 /// text take more than a millisecond.
-const SLICE: usize = 1024;
+pub(crate) const SLICE: usize = 1024;
 /// How long each part of the demo runs.
 const DEMO_PART_US: u64 = 20_000_000;
 /// The demo goes on when no key was pressed for this long.
@@ -914,6 +914,7 @@ impl<'a> MainLoop<'a> {
                 self.host_text(start, end);
             }
             self.demo_lines(start, end);
+            while timer::now() < end && self.screen.free_dropped() {}
         } else {
             self.win.waits += 1;
         }
@@ -1371,24 +1372,37 @@ impl<'a> MainLoop<'a> {
         self.screen.feed(b"\x1b8");
     }
 
-    /// The timings of the last second, for the serial log.
+    /// The timings for the serial log: averages of the last second, but the longest runs since the
+    /// last report.
     fn log(&mut self) {
         let w = &self.last;
         let (r, p, f) = (&w.render, &w.parser, &w.frame);
+        let [render, state, parser, frame, gap, input, network, delay] = [
+            &mut self.win.render,
+            &mut self.win.state,
+            &mut self.win.parser,
+            &mut self.win.frame,
+            &mut self.win.gap,
+            &mut self.win.input,
+            &mut self.win.network,
+            &mut self.win.delay,
+        ]
+        .map(PhaseStats::take_longest);
+        let files = self.win.files.take_longest();
         let log_drops = self.serial.dropped;
         let _ = write!(
             self.serial,
             "main loop: render avg {} max {} us ({} runs, {} overruns), full redraw {} us, {} states/s, each avg {} max {} us; parser avg {} max {} us, {} KB/s ({} overruns, waited in {} frames), updates held in {} frames, {} shown unfinished, {} cut; frame work avg {} max {} us ({} overruns), starts at most {} us apart ({} late); usb and keys avg {} max {} us ({} overruns), {} keyboard(s), {} mice, {} usb interrupts; network avg {} max {} us ({} overruns); text on the display after avg {} max {} us; heap {} KB, {} lines trimmed, {} flashes, {} timer overflows, {log_drops} log drops, {} answers dropped\r\n",
             r.average_us(),
-            r.max_us,
+            render,
             r.runs,
             r.overruns,
             self.drawing.full_us,
             w.complete,
             w.state.average_us(),
-            w.state.max_us,
+            state,
             p.average_us(),
-            p.max_us,
+            parser,
             w.bytes >> 10,
             p.overruns,
             w.waits,
@@ -1396,21 +1410,21 @@ impl<'a> MainLoop<'a> {
             w.unfinished,
             w.cut,
             f.average_us(),
-            f.max_us,
+            frame,
             f.overruns,
-            w.gap.max_us,
+            gap,
             w.gap.overruns,
             w.input.average_us(),
-            w.input.max_us,
+            input,
             w.input.overruns,
             self.input.keyboards(),
             self.input.mice(),
             usb::INTERRUPTS.load(Ordering::Relaxed),
             w.network.average_us(),
-            w.network.max_us,
+            network,
             w.network.overruns,
             w.delay.average_us(),
-            w.delay.max_us,
+            delay,
             in_use() >> 10,
             self.dropped_lines,
             self.bell.flashes,
@@ -1419,7 +1433,7 @@ impl<'a> MainLoop<'a> {
         );
         self.input.log_network(&mut self.serial);
         if self.last.files.runs > 0 {
-            log_files(&mut self.serial, &self.last.files);
+            log_files(&mut self.serial, &self.last.files, files);
         }
     }
 }
@@ -1578,12 +1592,12 @@ fn ms(us: u32) -> (u32, u32) {
     (us / 1000, us % 1000 / 100)
 }
 
-fn log_files(out: &mut SerialLine, files: &PhaseStats) {
+fn log_files(out: &mut SerialLine, files: &PhaseStats, longest_us: u32) {
     let _ = write!(
         out,
         "main loop: sd card avg {} max {} us per frame ({} frames, {} overruns)\r\n",
         files.average_us(),
-        files.max_us,
+        longest_us,
         files.runs,
         files.overruns,
     );

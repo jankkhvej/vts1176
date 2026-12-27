@@ -24,6 +24,9 @@ use crate::reply::Replies;
 /// Lines of scrollback kept by the engine.
 const SCROLLBACK: usize = 1000;
 
+/// Rows freed in one step. With combining marks in each cell a row takes long.
+const FREE_ROWS: usize = 4;
+
 /// The terminal engine: takes the host's bytes and knows what the screen shows.
 pub struct Alacritty {
     term: Term<Listener>,
@@ -607,6 +610,10 @@ impl Screen for Alacritty {
 
     fn scrollback_lines(&self) -> usize {
         self.term.history_lines()
+    }
+
+    fn free_dropped(&mut self) -> bool {
+        self.term.free_dropped(FREE_ROWS)
     }
 
     fn drop_scrollback(&mut self, lines: usize) -> usize {

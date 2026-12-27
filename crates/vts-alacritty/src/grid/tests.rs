@@ -428,7 +428,11 @@ fn drop_oldest_history_keeps_bounded_spares() {
     assert_eq!(grid.history_size(), 100);
     assert_eq!(grid[Line(-100)][Column(0)], 897);
     assert_eq!(grid[Line(3)][Column(0)], 1_000);
-    // Exactly one growth step of spares: neither all of the dropped rows nor none.
+    // The rows go some at a time, down to exactly one growth step of spares.
+    let raw = grid.raw.raw_len();
+    assert!(grid.free_dropped(30));
+    assert_eq!(grid.raw.raw_len(), raw - 30);
+    while grid.free_dropped(30) {}
     let raw = grid.raw.raw_len();
     assert_eq!(raw, grid.raw.len() + storage::GROW_STEP);
 
@@ -452,5 +456,6 @@ fn clear_history_frees_rows() {
     }
     grid.clear_history();
     assert_eq!(grid.history_size(), 0);
+    while grid.free_dropped(100) {}
     assert_eq!(grid.raw.raw_len(), 4 + storage::GROW_STEP);
 }

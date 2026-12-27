@@ -10,7 +10,8 @@
 //! of the main loop, `vts.run=pan-test` the smooth-scroll experiment
 //! (pan.rs), `vts.run=fb-bench` the memory and drawing timings
 //! (fbbench.rs), `vts.run=crypto-bench` a check and timings of the
-//! cryptography (cryptobench.rs), `vts.run=sd-bench` the read speed of the SD
+//! cryptography (cryptobench.rs), `vts.run=parser-bench` the longest steps of the
+//! parser (parserbench.rs), `vts.run=sd-bench` the read speed of the SD
 //! card (sd.rs), `vts.run=sd-write-test` saves a file on it for 20 s, both then
 //! the main loop, `vts.run=key-test` shows whether the work on an SSH key disturbs the
 //! screen (keytest.rs), `vts.run=ram-test` restarts the board over and over to find out
@@ -71,6 +72,8 @@ mod note;
 mod once;
 #[cfg(feature = "tests")]
 mod pan;
+#[cfg(feature = "tests")]
+mod parserbench;
 #[cfg(feature = "tests")]
 mod ramtest;
 mod rng;

@@ -14,6 +14,11 @@ what the terminal understands and sends. Before 1.0.0 all of it can still change
 - The [handbook](docs/handbook/README.md) describes version 0.2.0. New chapters explain the mouse,
   and how to select, copy and look back.
 
+### Fixed
+
+- A long text for the clipboard, a reset with much text to look back at, and long runs of empty
+  lines no longer keep the terminal busy for longer than their share of a frame.
+
 ## [0.2.0] - 2026-12-26
 
 ### Added

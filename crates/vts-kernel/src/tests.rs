@@ -4,7 +4,8 @@
 use core::fmt::Write;
 
 use crate::{
-    Boot, console, cpu, cryptobench, demo, faulttest, fb, fbbench, note, pan, ramtest, sd, timer,
+    Boot, console, cpu, cryptobench, demo, faulttest, fb, fbbench, note, pan, parserbench, ramtest,
+    sd, timer,
 };
 
 pub(crate) use crate::demo::stage_name;
@@ -51,6 +52,7 @@ pub(crate) fn run(boot: &Boot, card: &mut Option<sd::Card>) {
             )
         }
         Some("crypto-bench") => cryptobench::run(),
+        Some("parser-bench") => parserbench::run(),
         Some("sd-bench") => {
             if let Some(card) = card.as_mut().filter(|c| c.info().is_some()) {
                 sd::bench(card);

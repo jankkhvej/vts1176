@@ -2,8 +2,9 @@
 // region margins; DECSCNM (reverse screen) is tracked as a mode; blinking text; scrollback can
 // be dropped to free memory; fixes from upstream master (keyboard mode stack, ED 1); CBT stops
 // when no tab stop is left; DECSTR; DECCOLM only after mode 40; modes 47, 1047 and 1048;
-// three mistakes in the damage; RIS and DECSTR reset the palette. Changes are marked inline (the
-// doc test's crate path too).
+// three mistakes in the damage; RIS and DECSTR reset the palette; the text of an OSC 52
+// is decoded while it comes (clipboard.rs). Changes are marked inline (the doc test's crate path
+// too).
 //! Exports the `Term` type which is a high-level API for the Grid.
 
 use alloc::borrow::ToOwned;
@@ -37,6 +38,7 @@ use crate::vte::ansi::{
 };
 
 pub mod cell;
+mod clipboard;
 pub mod color;
 pub mod search;
 
@@ -343,6 +345,9 @@ pub struct Term<T> {
     /// Information about damaged cells.
     damage: TermDamageState,
 
+    /// Added for VTS1176: the text of an OSC 52 while it comes.
+    copied: clipboard::Incoming,
+
     /// Added for VTS1176: lines scrolled since [`Term::take_scrolled`], up minus down.
     scrolled: i32,
 
@@ -459,6 +464,7 @@ impl<T> Term<T> {
             cursor_style: Default::default(),
             colors: color::Colors::default(),
             title_stack: Default::default(),
+            copied: Default::default(),
             is_focused: Default::default(),
             selection: Default::default(),
             title: Default::default(),
@@ -672,8 +678,14 @@ impl<T> Term<T> {
         self.primary_grid().history_size()
     }
 
-    /// Modified for VTS1176: drop the oldest `count` lines of the primary screen's scrollback
-    /// and free their memory (the scrollback limit stays). Returns the lines dropped.
+    /// Added for VTS1176: free up to `count` rows of lines that are gone. False: there were none.
+    pub fn free_dropped(&mut self, count: usize) -> bool {
+        self.grid.free_dropped(count) || self.inactive_grid.free_dropped(count)
+    }
+
+    /// Modified for VTS1176: drop the oldest `count` lines of the primary screen's scrollback;
+    /// [`Term::free_dropped`] frees their memory (the scrollback limit stays). Returns the lines
+    /// dropped.
     pub fn drop_history(&mut self, count: usize) -> usize {
         let grid = if self.mode.contains(TermMode::ALT_SCREEN) {
             &mut self.inactive_grid
@@ -1902,9 +1914,18 @@ impl<T: EventListener> Handler for Term<T> {
         self.colors[index] = None;
     }
 
+    /// Added for VTS1176: decoded at once, so that the end is not much work.
+    fn clipboard_part(&mut self, base64: &[u8]) {
+        if matches!(self.config.osc52, Osc52::OnlyCopy | Osc52::CopyPaste) {
+            self.copied.part(base64);
+        }
+    }
+
     /// Store data into clipboard.
     #[inline]
     fn clipboard_store(&mut self, clipboard: u8, base64: &[u8]) {
+        // Modified for VTS1176: the beginning of a long text is there already.
+        let copied = mem::take(&mut self.copied);
         if !matches!(self.config.osc52, Osc52::OnlyCopy | Osc52::CopyPaste) {
             debug!("Denied osc52 store");
             return;
@@ -1916,10 +1937,8 @@ impl<T: EventListener> Handler for Term<T> {
             _ => return,
         };
 
-        if let Ok(bytes) = Base64.decode(base64) {
-            if let Ok(text) = String::from_utf8(bytes) {
-                self.event_proxy.send_event(Event::ClipboardStore(clipboard_type, text));
-            }
+        if let Some(text) = copied.end(base64) {
+            self.event_proxy.send_event(Event::ClipboardStore(clipboard_type, text));
         }
     }
 
