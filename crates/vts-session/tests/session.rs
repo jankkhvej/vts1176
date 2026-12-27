@@ -993,6 +993,51 @@ fn a_key_from_the_card_without_a_passphrase() {
     assert_eq!(user.key_reads, 1);
 }
 
+/// The connection ends while the key file is being read, and the answer comes during the
+/// next one.
+#[test]
+fn a_key_file_that_comes_too_late() {
+    let mut user = with_key_file(None);
+    user.late = true;
+    user.run();
+    let finish = |user: &mut User| {
+        let job = user.session.take_job().unwrap();
+        let outcome = user.card(job);
+        user.session.job_done(outcome);
+        user.run();
+    };
+    // The known hosts, once more after the answer, and the new key is saved there.
+    finish(&mut user);
+    user.types("y");
+    finish(&mut user);
+    finish(&mut user);
+    let job = user.session.take_job().unwrap();
+    assert_eq!(
+        job,
+        Job::Read {
+            path: key_file::FILE.into()
+        }
+    );
+    user.types("\u{3}");
+    user.types("\r");
+    assert!(user.session.take_reconnect());
+    let login_key = user.server.login_key;
+    user.server = Server::new();
+    user.server.login_key = login_key;
+    user.connect();
+    user.run();
+    user.screen.clear();
+    let outcome = user.card(job);
+    user.session.job_done(outcome);
+    user.run();
+    assert_eq!(user.screen, "");
+    // The new connection reads both files itself.
+    finish(&mut user);
+    finish(&mut user);
+    assert_eq!(user.screen, "$ ");
+    assert_eq!(user.key_reads, 2);
+}
+
 #[test]
 fn a_key_with_a_passphrase() {
     let mut user = with_key_file(Some("hasło"));
