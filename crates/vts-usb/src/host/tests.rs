@@ -96,6 +96,8 @@ struct Bus {
     tt_cleared: Vec<(u8, u8)>,
     transfers: u32,
     moved: [u32; CHANNELS],
+    /// The controller takes no transfer.
+    refuse: bool,
 }
 
 /// Interfaces of the configurations of a CDC Ethernet adapter: the one we
@@ -645,6 +647,9 @@ impl Controller for Bus {
         out: &[u8],
         in_len: usize,
     ) -> bool {
+        if self.refuse {
+            return false;
+        }
         assert!(self.result[ch].is_none(), "channel {ch} is busy");
         assert!(out.len() <= net::capacity(ch) && in_len <= net::capacity(ch));
         assert!(ep.kind != Kind::Bulk || in_len.is_multiple_of(usize::from(ep.max_packet)));
@@ -1813,4 +1818,20 @@ fn a_hub_that_does_not_answer_during_a_port_reset_is_no_failure_of_the_port() {
     }
     let failed_port = |e: &Event| matches!(e, Event::Failed { at, .. } if *at == port);
     assert!(!w.events.iter().any(failed_port), "{:?}", w.events.len());
+}
+
+/// A channel that does not stop makes the controller refuse every transfer. The
+/// kernel must still sleep in between: `poll_host` checks that.
+#[test]
+fn refused_transfers_are_tried_again_later() {
+    let (mut w, net, k) = board_with_net();
+    w.bus.devs[net].net.bursts.push_back(burst(&[frame(60)]));
+    receive(&mut w, 20);
+    w.bus.refuse = true;
+    assert!(w.host.send(w.now, &frame(60), &mut w.bus));
+    a(&mut w.bus, k);
+    w.run_ms(200);
+    w.bus.refuse = false;
+    w.run_ms(3000);
+    assert_eq!(w.keys, [(4, true), (4, false)]);
 }

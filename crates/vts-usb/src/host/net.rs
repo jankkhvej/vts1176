@@ -197,6 +197,8 @@ impl Net {
         if ctl.start(TX_CHANNEL, &ep, Dir::Out, pid, rest, 0) {
             self.tx.running = true;
             self.tx.deadline = Some(now + SEND_TIMEOUT_US);
+        } else {
+            self.tx.at = now + RETRY_US;
         }
     }
 
@@ -271,6 +273,8 @@ impl Net {
                     Adapter::Lan95xx(_) => Some(now + READ_TIMEOUT_US),
                     Adapter::Ecm(_) => None,
                 };
+            } else {
+                self.rx.at = now + RETRY_US;
             }
         }
         Ok(())

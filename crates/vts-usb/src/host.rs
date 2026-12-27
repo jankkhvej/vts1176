@@ -1912,8 +1912,12 @@ impl Host {
         }
         let split = c.ep.tt.is_some();
         let blocked = split && self.split.is_some();
-        if now >= c.retry_at && !blocked && c.start(ctl, &self.buffer) && split {
-            self.split = Some(CONTROL_CHANNEL);
+        if now >= c.retry_at && !blocked {
+            if !c.start(ctl, &self.buffer) {
+                c.retry_at = now + RETRY_US;
+            } else if split {
+                self.split = Some(CONTROL_CHANNEL);
+            }
         }
         None
     }
@@ -1996,6 +2000,8 @@ impl Host {
                     if split {
                         self.split = Some(channel);
                     }
+                } else {
+                    k.next = now + RETRY_US;
                 }
             }
         }
