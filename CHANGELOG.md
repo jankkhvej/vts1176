@@ -22,6 +22,8 @@ what the terminal understands and sends. Before 1.0.0 all of it can still change
   lines no longer keep the terminal busy for longer than their share of a frame.
 - The view is no longer scrolled back after the setup menu when the wheel was turned just before
   it opened.
+- If the display refuses to move to its second page, the whole screen is still drawn again after
+  the setup menu.
 
 ## [0.2.0] - 2026-12-26
 
