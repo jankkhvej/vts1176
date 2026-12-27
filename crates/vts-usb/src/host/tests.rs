@@ -1795,3 +1795,22 @@ fn two_mice() {
     let buttons: Vec<_> = w.mouse.iter().map(|e| e.buttons).collect();
     assert_eq!(buttons, [1, 3, 2, 0]);
 }
+
+#[test]
+fn a_hub_that_does_not_answer_during_a_port_reset_is_no_failure_of_the_port() {
+    let (mut w, hub, _) = board();
+    let inner = w.bus.plug(What::Hub(4), Speed::Full, Some((hub, 2)));
+    w.bus.plug(What::Disk, Speed::Full, Some((inner, 4)));
+    while !matches!(w.host.job, Job::Wait(_, Step::AskReset))
+        || w.host.at != At::Hub(w.bus.devs[inner].address, 4)
+    {
+        w.poll();
+    }
+    let port = At::Hub(w.bus.devs[inner].address, 4);
+    w.bus.devs[inner].silent = true;
+    while w.failures() == 0 {
+        w.poll();
+    }
+    let failed_port = |e: &Event| matches!(e, Event::Failed { at, .. } if *at == port);
+    assert!(!w.events.iter().any(failed_port), "{:?}", w.events.len());
+}
