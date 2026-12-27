@@ -227,9 +227,9 @@ impl Kex {
         }
     }
 
-    pub fn accept_host_key(&mut self) -> Result<()> {
+    pub fn accept_host_key(&mut self, accepted: &[u8; 32]) -> Result<()> {
         match self.take() {
-            State::AskHostKey { output, host_key } => {
+            State::AskHostKey { output, host_key } if host_key == *accepted => {
                 self.host_key = Some(host_key);
                 self.state = State::Finish { output };
                 Ok(())

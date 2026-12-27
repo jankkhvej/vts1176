@@ -413,7 +413,7 @@ impl Client {
         };
         let more = event != Event::None;
         match event {
-            Event::HostKey(_) if self.accept => self.runner.accept_host_key()?,
+            Event::HostKey(&key) if self.accept => self.runner.accept_host_key(&key)?,
             Event::Username => self.runner.username("user")?,
             Event::Key => {
                 let key = self.key.take();

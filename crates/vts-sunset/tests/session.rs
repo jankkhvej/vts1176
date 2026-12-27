@@ -251,8 +251,11 @@ fn nothing_goes_on_without_an_answer_to_the_host_key() {
     assert_eq!(client.events.last().unwrap(), "HostKey");
     assert_eq!(server.kexes, 0);
     assert!(server.got.is_empty());
-    client.runner.accept_host_key().unwrap();
-    assert!(client.runner.accept_host_key().is_err());
+    let key = client.host_key.unwrap();
+    // A decision about another key does not count.
+    assert!(client.runner.accept_host_key(&[0; 32]).is_err());
+    client.runner.accept_host_key(&key).unwrap();
+    assert!(client.runner.accept_host_key(&key).is_err());
     run(&mut client, &mut server, usize::MAX).unwrap();
     assert_eq!(client.screen, b"$ ");
 }
@@ -589,7 +592,7 @@ fn refused_session_and_shell() {
 #[test]
 fn answers_to_questions_nobody_asked() {
     let mut runner = Runner::from_seed(&[0; 32]);
-    assert!(runner.accept_host_key().is_err());
+    assert!(runner.accept_host_key(&[0; 32]).is_err());
     assert!(runner.username("x").is_err());
     assert!(runner.key(None).is_err());
     assert!(runner.password(Some("x")).is_err());

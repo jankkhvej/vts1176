@@ -752,7 +752,7 @@ impl Session {
                     }
                     Err(e) => self.not_saved(key, e.text(self.strings)),
                 }
-                self.accept_host_key();
+                self.accept_host_key(key);
             }
             None if core::mem::take(&mut self.reading_key) => self.key_file(outcome),
             None => {}
@@ -787,7 +787,7 @@ impl Session {
                 self.log.push_str("host key known\n");
                 self.known_host = None;
                 self.checked_host = Some(key);
-                return self.accept_host_key();
+                return self.accept_host_key(key);
             }
             Found::Other(line) => {
                 return self.block(&format!(
@@ -838,7 +838,7 @@ impl Session {
                 if known.is_none() {
                     self.not_saved(key, trouble.unwrap_or(s.card_failed));
                 }
-                self.accept_host_key();
+                self.accept_host_key(key);
             }
         }
     }
@@ -857,12 +857,14 @@ impl Session {
         self.end(text);
     }
 
-    fn accept_host_key(&mut self) {
-        self.trusted = true;
-        if let Some(runner) = &mut self.runner
-            && let Err(e) = runner.accept_host_key()
-        {
-            self.fail(e);
+    fn accept_host_key(&mut self, key: [u8; 32]) {
+        if let Some(runner) = &mut self.runner {
+            match runner.accept_host_key(&key) {
+                Ok(()) => self.trusted = true,
+                Err(e) => {
+                    self.fail(e);
+                }
+            }
         }
     }
 

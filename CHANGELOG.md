@@ -32,6 +32,7 @@ what the terminal understands and sends. Before 1.0.0 all of it can still change
 
 - A connection that was lost while it still had something to send is now removed from memory, with
   its keys, without waiting for the next login.
+- The answer about a host's key now counts only for the key that it was given for.
 
 ## [0.2.0] - 2026-12-26
 

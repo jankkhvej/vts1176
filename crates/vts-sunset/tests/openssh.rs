@@ -111,7 +111,7 @@ fn talk(
             seen.push(format!("{event:?}"));
         }
         match event {
-            Event::HostKey(_) => runner.accept_host_key()?,
+            Event::HostKey(&key) => runner.accept_host_key(&key)?,
             Event::Username => runner.username(&user)?,
             Event::Key => runner.key(Some(key.clone()))?,
             Event::Authenticated => runner.open_session()?,
