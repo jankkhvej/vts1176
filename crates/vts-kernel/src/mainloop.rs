@@ -1560,7 +1560,6 @@ fn two_page_framebuffer(
         return (fb, false);
     }
     if let Some(f) = fb {
-        console::hide();
         fb::release(f);
     }
     match fb::init_virtual(size, asked) {

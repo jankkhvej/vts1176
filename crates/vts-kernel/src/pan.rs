@@ -77,7 +77,6 @@ fn test(fb: Option<Framebuffer>, (pw, ph): (u32, u32), once: bool) -> Result<(),
     note::set(Reason::Running(Phase::DisplayTest));
     watchdog::set_timeout(WATCHDOG_MS);
     if let Some(f) = fb {
-        console::hide();
         fb::release(f);
     }
     // Logical lines run along physical X (rotation 270).
@@ -332,7 +331,6 @@ fn test(fb: Option<Framebuffer>, (pw, ph): (u32, u32), once: bool) -> Result<(),
                 // Back to the start, in case the firmware keeps the offset
                 // for the next framebuffer.
                 let _ = fb::set_offset(0, 0);
-                console::hide();
                 fb::release(fbuf);
                 return Ok(());
             }
@@ -367,7 +365,6 @@ fn fail(size: (u32, u32), why: &str, once: bool) {
         timer::delay_ms(200);
     }
     if let Some(f) = shown {
-        console::hide();
         fb::release(f);
     }
 }

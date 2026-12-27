@@ -279,8 +279,7 @@ static TARGET_PITCH: AtomicU32 = AtomicU32::new(0);
 static TARGET_ROTATION: AtomicU32 = AtomicU32::new(0);
 
 /// Register the framebuffer that is on the screen now, drawn with
-/// `rotation`. Call again whenever it changes, and [`hide`] before it is
-/// released.
+/// `rotation`. Call again whenever it changes. [`crate::fb::release`] takes it back.
 pub(crate) fn show(fb: &Framebuffer, rotation: Rotation) {
     TARGET_BASE.store(0, Ordering::Relaxed);
     TARGET_WIDTH.store(fb.width(), Ordering::Relaxed);
