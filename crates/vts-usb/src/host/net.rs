@@ -196,7 +196,6 @@ impl Net {
         let rest = self.buffer.get(self.out..self.len).unwrap_or(&[]);
         if ctl.start(TX_CHANNEL, &ep, Dir::Out, pid, rest, 0) {
             self.tx.running = true;
-            self.tx.deadline = Some(now + SEND_TIMEOUT_US);
         } else {
             self.tx.at = now + RETRY_US;
         }
@@ -224,6 +223,9 @@ impl Net {
                     packets
                 }
             };
+            if packets > 0 {
+                self.tx.deadline = Some(now + SEND_TIMEOUT_US);
+            }
             if self.out == self.len {
                 // ECM: a short packet ends the frame, an empty one if need
                 // be. The LAN9512 goes by the length (5.3.1.2).
@@ -236,6 +238,9 @@ impl Net {
             }
         }
         if self.sending && !self.tx.running && now >= self.tx.at {
+            if self.tx.deadline.is_some_and(|d| now >= d) {
+                return Err(Failure::Timeout);
+            }
             self.start_sending(now, ctl);
         }
         Ok(())
@@ -474,6 +479,7 @@ impl Host {
         n.out = 0;
         n.sending = true;
         n.tx.at = now;
+        n.tx.deadline = Some(now + SEND_TIMEOUT_US);
         self.net_stats.sent_bytes = self.net_stats.sent_bytes.wrapping_add(frame.len() as u32);
         n.start_sending(now, ctl);
         true

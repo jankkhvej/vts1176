@@ -79,6 +79,8 @@ struct NetDev {
     /// Break the next transfers in and out after this many packets.
     breaks: [VecDeque<usize>; 2],
     stall: bool,
+    /// NAKs everything that is sent to it.
+    nak_out: bool,
     filter: u8,
     reads: u32,
 }
@@ -561,6 +563,9 @@ impl Dev {
         assert_eq!(Some(pid), n.toggles[side], "data toggle, {dir:?}");
         if n.stall {
             return (0, Outcome::Stall, vec![]);
+        }
+        if n.nak_out && dir == Dir::Out {
+            return (0, Outcome::Nak, vec![]);
         }
         let mut data = match dir {
             Dir::Out => out.to_vec(),
@@ -1834,4 +1839,17 @@ fn refused_transfers_are_tried_again_later() {
     w.bus.refuse = false;
     w.run_ms(3000);
     assert_eq!(w.keys, [(4, true), (4, false)]);
+}
+
+#[test]
+fn an_adapter_that_naks_every_send_is_set_up_again() {
+    let (mut w, net, _) = board_with_net();
+    w.bus.devs[net].net.nak_out = true;
+    assert!(w.host.send(w.now, &frame(60), &mut w.bus));
+    let failures = w.failures();
+    w.run_ms(2000);
+    assert!(w.failures() > failures);
+    w.bus.devs[net].net.nak_out = false;
+    w.run_ms(3000);
+    assert!(w.host.can_send());
 }

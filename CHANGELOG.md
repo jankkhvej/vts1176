@@ -26,6 +26,7 @@ what the terminal understands and sends. Before 1.0.0 all of it can still change
   the setup menu.
 - The processor sleeps again after the network was turned off because the random number generator
   had failed.
+- A network adapter that refuses every frame that is sent to it is set up again after a second.
 
 ### Security
 
