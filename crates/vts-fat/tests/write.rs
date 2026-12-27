@@ -299,6 +299,7 @@ fn removes() {
 /// after each of the writes. `look` gets the files that are there.
 fn cut_everywhere(
     d: &Disk,
+    sound: bool,
     act: impl Fn(&mut Volume<Recorder>) -> Result<(), Error<&'static str>>,
     look: impl Fn(&Files, usize),
 ) -> usize {
@@ -311,7 +312,9 @@ fn cut_everywhere(
         if i != 0 {
             now.blocks.insert(log[i - 1].0, log[i - 1].1);
         }
-        let _ = check(&now);
+        if sound {
+            let _ = check(&now);
+        }
         look(&files(&now), i);
         // Doing it again ends well.
         let mut again = volume(now.clone());
@@ -320,7 +323,9 @@ fn cut_everywhere(
             Err(e) => panic!("{e:?}"),
         }
         let after = &again.disk().disk;
-        let _ = check(after);
+        if sound {
+            let _ = check(after);
+        }
         for (path, bytes) in files(after) {
             if !path.ends_with(".bak") {
                 assert_eq!(done.get(&path), Some(&bytes), "{path}");
@@ -347,6 +352,7 @@ fn a_power_cut_at_every_write() {
             let before = files(d);
             let writes = cut_everywhere(
                 d,
+                true,
                 |v| v.save(NAME, &new, keep_old),
                 |now, i| {
                     for (path, bytes) in &before {
@@ -456,6 +462,7 @@ fn directories_grow() {
             assert_eq!(before.len(), used);
             cut_everywhere(
                 &d,
+                true,
                 |v| v.save(NAME, b"text", true),
                 |now, i| {
                     let others = now.iter().filter(|f| f.0 != NAME);
@@ -868,6 +875,57 @@ fn a_damaged_file_does_not_cost_the_backup() {
     assert_eq!(after[NAME], content(100));
     // Not given back either.
     assert!(main.iter().all(|c| fat(d, 0, *c) != 0));
+}
+
+/// The same with the power going after each write.
+#[test]
+fn a_power_cut_with_a_damaged_file() {
+    let mut d = with_backup();
+    let main = chain(&d, entry_of(&d, NAME).0);
+    d.link(*main.last().unwrap(), 5000);
+    d.link(5000, END);
+    let before = files(&d);
+    let new = content(100);
+    let writes = cut_everywhere(
+        &d,
+        false,
+        |v| v.save(NAME, &new, true),
+        |now, i| {
+            assert!(now[NAME] == before[NAME] || now[NAME] == new, "write {i}");
+            assert!(now[BAK] == before[BAK], "write {i}");
+        },
+    );
+    assert!(writes > 0);
+}
+
+/// The backup's chain is damaged: it gets the old contents, and no power cut costs the file.
+#[test]
+fn a_power_cut_with_a_damaged_backup() {
+    let mut d = with_backup();
+    let backup = chain(&d, entry_of(&d, BAK).0);
+    d.link(*backup.last().unwrap(), 5000);
+    d.link(5000, END);
+    let before = files(&d);
+    let new = content(100);
+    let writes = cut_everywhere(
+        &d,
+        false,
+        |v| v.save(NAME, &new, true),
+        |now, i| {
+            assert!(now[NAME] == before[NAME] || now[NAME] == new, "write {i}");
+            assert!(
+                now[BAK] == before[BAK] || now[BAK] == before[NAME],
+                "write {i}"
+            );
+        },
+    );
+    assert!(writes > 0);
+    // Its clusters are not given back.
+    let mut v = volume(d);
+    v.save(NAME, &new, true).unwrap();
+    let after = &v.disk().disk;
+    assert_eq!(files(after)[BAK], before[NAME]);
+    assert!(backup.iter().all(|c| fat(after, 0, *c) != 0));
 }
 
 /// The entry of the backup points to the directory.
