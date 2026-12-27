@@ -4,3 +4,10 @@ allow-panic-in-tests = true
 allow-print-in-tests = true
 allow-unwrap-in-tests = true
 allow-indexing-slicing-in-tests = true
+
+# A seed makes every key of a connection predictable.
+disallowed-methods = [
+    { path = "vts_crypto::random::Generator::from_seed", reason = "for tests" },
+    # Not reachable under this name from inside its own crate, hence `allow-invalid`.
+    { path = "sunset::Runner::from_seed", reason = "for tests", allow-invalid = true },
+]

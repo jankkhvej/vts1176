@@ -120,6 +120,7 @@ impl Runner {
     }
 
     /// For tests: the same seed gives the same connection.
+    #[expect(clippy::disallowed_methods, reason = "this is the one for tests")]
     pub fn from_seed(seed: &[u8; 32]) -> Self {
         Self::with_random(Box::new(Generator::from_seed(seed)))
     }

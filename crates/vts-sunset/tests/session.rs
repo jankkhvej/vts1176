@@ -1,5 +1,10 @@
 //! Whole connections with the server in `common`.
 
+#![expect(
+    clippy::disallowed_methods,
+    reason = "a seed makes the test repeatable"
+)]
+
 mod common;
 
 use std::sync::Arc;

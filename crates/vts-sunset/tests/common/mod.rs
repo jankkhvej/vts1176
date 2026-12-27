@@ -385,6 +385,10 @@ pub(crate) struct Client {
 }
 
 impl Client {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a seed makes the test repeatable"
+    )]
     pub(crate) fn new() -> Self {
         Client {
             runner: Runner::from_seed(&[3; 32]),

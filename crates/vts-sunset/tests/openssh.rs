@@ -5,6 +5,11 @@
 //!
 //! The keys are made for each run and stay in cargo's `target` directory.
 
+#![expect(
+    clippy::disallowed_methods,
+    reason = "a seed makes the test repeatable"
+)]
+
 mod common;
 
 use std::io::{ErrorKind, Read, Write};
