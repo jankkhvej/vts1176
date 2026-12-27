@@ -107,9 +107,16 @@ pub trait Screen {
         0
     }
 
-    /// Drop the oldest `lines` lines of scrollback now and free their
-    /// memory; the scrollback's line limit stays. Returns how many were
-    /// dropped.
+    /// Free a little of the memory of lines that are gone, however they
+    /// went: no more work than a slice of host output. False: there is
+    /// nothing left to free.
+    fn free_dropped(&mut self) -> bool {
+        false
+    }
+
+    /// Drop the oldest `lines` lines of scrollback now; the scrollback's
+    /// line limit stays. [`Screen::free_dropped`] frees their memory.
+    /// Returns how many were dropped.
     fn drop_scrollback(&mut self, lines: usize) -> usize {
         let _ = lines;
         0

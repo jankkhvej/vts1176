@@ -1,5 +1,6 @@
 // Modified for VTS1176: builds without std (core and alloc only); the buffer grows by
-// GROW_STEP rows at a time and keeps at most GROW_STEP spare rows. Changes are marked inline.
+// GROW_STEP rows at a time; spare rows are freed some at a time, down to GROW_STEP. Changes are
+// marked inline.
 
 use alloc::vec::Vec;
 use core::cmp::{max, min};
@@ -111,17 +112,24 @@ impl<T> Storage<T> {
 
     /// Shrink the number of lines in the buffer.
     ///
-    /// Modified for VTS1176: keeps at most GROW_STEP spare rows and frees the rest (upstream
-    /// keeps up to `MAX_CACHE_SIZE` and then frees them all), so every way the history shrinks
-    /// (a trim, CSI 3 J, a smaller limit, a resize) gives memory back.
+    /// Modified for VTS1176: the rows stay as spare ones until [`Storage::free_spare`] frees them
+    /// (upstream keeps up to `MAX_CACHE_SIZE` and then frees them all). To free a thousand rows
+    /// takes far longer than one step of the main loop may, because each cell can have memory of
+    /// its own.
     #[inline]
     pub fn shrink_lines(&mut self, shrinkage: usize) {
         self.len -= shrinkage;
+    }
 
-        // Free memory.
-        if self.inner.len() > self.len + GROW_STEP {
-            self.truncate_spare(GROW_STEP);
+    /// Added for VTS1176: free up to `count` spare rows, but keep GROW_STEP of them for the next
+    /// lines. False: there are no more than that.
+    pub fn free_spare(&mut self, count: usize) -> bool {
+        let more = self.inner.len().saturating_sub(self.len + GROW_STEP);
+        if more == 0 {
+            return false;
         }
+        self.truncate_spare(GROW_STEP + more.saturating_sub(count));
+        true
     }
 
     /// Truncate the invisible elements from the raw buffer.

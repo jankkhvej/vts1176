@@ -1,6 +1,6 @@
 // Modified for VTS1176: legacy `#` colours longer than 4 digits per component are rejected;
 // the sync-update buffer is allocated on demand; DECSTR and modes 40, 47, 1047 and 1048 are
-// known. Changes are marked inline.
+// known; a long text for the clipboard comes in parts. Changes are marked inline.
 //
 // SPDX-License-Identifier: Apache-2.0
 //
@@ -257,6 +257,9 @@ struct ProcessorState<T: Timeout> {
 
     /// State for synchronized terminal updates.
     sync_state: SyncState<T>,
+
+    /// Added for VTS1176: the handler has parts of the text of an OSC 52 that goes on.
+    clipboard_parts: bool,
 }
 
 #[derive(Debug)]
@@ -449,6 +452,12 @@ impl<T: Timeout> Processor<T> {
 /// Added for VTS1176.
 const SHORT_REPEAT: usize = 32;
 
+/// So many sequences that can change a whole row are no more work than other text. A few bytes
+/// are enough for one: a kilobyte of line feeds clears a thousand rows.
+///
+/// Added for VTS1176.
+const MAX_ROWS: usize = 8;
+
 /// Helper type that implements `crate::Perform`.
 ///
 /// Processor creates a Performer when running advance and passes the Performer
@@ -459,13 +468,23 @@ struct Performer<'a, H: Handler, T: Timeout> {
 
     /// Whether the parser should be prematurely terminated.
     terminated: bool,
+
+    /// Added for VTS1176: sequences so far that can change a whole row.
+    rows: usize,
 }
 
 impl<'a, H: Handler + 'a, T: Timeout> Performer<'a, H, T> {
     /// Create a performer.
     #[inline]
     pub fn new<'b>(state: &'b mut ProcessorState<T>, handler: &'b mut H) -> Performer<'b, H, T> {
-        Performer { state, handler, terminated: Default::default() }
+        Performer { state, handler, terminated: Default::default(), rows: 0 }
+    }
+
+    /// Added for VTS1176: for `advance_to_sync`, before a sequence that can change a whole row.
+    #[inline]
+    fn count_row(&mut self) {
+        self.rows += 1;
+        self.terminated |= self.rows >= MAX_ROWS;
     }
 }
 
@@ -709,6 +728,10 @@ pub trait Handler {
 
     /// Reset an indexed color to original value.
     fn reset_color(&mut self, _: usize) {}
+
+    /// Added for VTS1176: a part of a long text for the clipboard, in base64: whole groups of
+    /// four characters. `clipboard_store` brings the rest.
+    fn clipboard_part(&mut self, _: &[u8]) {}
 
     /// Store data into clipboard.
     fn clipboard_store(&mut self, _: u8, _: &[u8]) {}
@@ -1352,7 +1375,10 @@ where
             C0::HT => self.handler.put_tab(1),
             C0::BS => self.handler.backspace(),
             C0::CR => self.handler.carriage_return(),
-            C0::LF | C0::VT | C0::FF => self.handler.linefeed(),
+            C0::LF | C0::VT | C0::FF => {
+                self.count_row();
+                self.handler.linefeed()
+            },
             C0::BEL => self.handler.bell(),
             C0::SUB => self.handler.substitute(),
             C0::SI => self.handler.set_active_charset(CharsetIndex::G0),
@@ -1377,6 +1403,12 @@ where
     #[inline]
     fn unhook(&mut self) {
         debug!("[unhandled unhook]");
+    }
+
+    /// Added for VTS1176.
+    fn osc_clipboard_part(&mut self, part: &[u8]) {
+        self.state.clipboard_parts = true;
+        self.handler.clipboard_part(part);
     }
 
     #[inline]
@@ -1540,8 +1572,10 @@ where
                 }
 
                 let clipboard = params[1].first().unwrap_or(&b'c');
+                // Modified for VTS1176: a long text comes in parts, and this is its end.
+                let parts = mem::take(&mut self.state.clipboard_parts);
                 match params[2] {
-                    b"?" => self.handler.clipboard_load(*clipboard, terminator),
+                    b"?" if !parts => self.handler.clipboard_load(*clipboard, terminator),
                     base64 => self.handler.clipboard_store(*clipboard, base64),
                 }
             },
@@ -1610,6 +1644,11 @@ where
             _ => false,
         };
 
+        // The same for a row.
+        if matches!((action, intermediates), ('@' | 'K' | 'P' | 'X' | 'b', [])) {
+            self.count_row();
+        }
+
         let mut params_iter = params.iter();
         let handler = &mut self.handler;
 
@@ -1626,7 +1665,7 @@ where
                 if let Some(c) = self.state.preceding_char {
                     // Modified for VTS1176: upstream has no limit.
                     let count = usize::from(next_param_or(1)).min(handler.max_repeat());
-                    self.terminated = count > SHORT_REPEAT;
+                    self.terminated |= count > SHORT_REPEAT;
                     for _ in 0..count {
                         handler.input(c);
                     }
@@ -1871,13 +1910,20 @@ where
 
         match (byte, intermediates) {
             (b'B', intermediates) => configure_charset!(StandardCharset::Ascii, intermediates),
-            (b'D', []) => self.handler.linefeed(),
+            (b'D', []) => {
+                self.count_row();
+                self.handler.linefeed()
+            },
             (b'E', []) => {
+                self.count_row();
                 self.handler.linefeed();
                 self.handler.carriage_return();
             },
             (b'H', []) => self.handler.set_horizontal_tabstop(),
-            (b'M', []) => self.handler.reverse_index(),
+            (b'M', []) => {
+                self.count_row();
+                self.handler.reverse_index()
+            },
             (b'Z', []) => self.handler.identify_terminal(None),
             (b'c', []) => {
                 self.terminated = true;

@@ -153,6 +153,7 @@ pub(crate) fn check() {
     // scrollback goes and its memory comes back.
     let before = in_use();
     let trimmed = memory::enforce(&mut f.screen, before, before - 1);
+    while f.screen.free_dropped() {}
     let after = in_use();
     drop(f);
     let left = in_use() - base;

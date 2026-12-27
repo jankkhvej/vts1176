@@ -70,7 +70,7 @@ pub struct Case {
 
 /// Tests that use tests of the kernel's own (`vts.run`), which a release does not have. Those
 /// with a deliberate fault do so, too.
-const NEED_TESTS: [&str; 15] = [
+const NEED_TESTS: [&str; 16] = [
     "whole-board-test",
     "ram-test",
     "sd-write",
@@ -85,6 +85,7 @@ const NEED_TESTS: [&str; 15] = [
     "sd-card-pulled",
     "fb-bench",
     "crypto-bench",
+    "parser-bench",
     "display-test",
 ];
 
@@ -103,7 +104,7 @@ pub fn for_release() -> Vec<Case> {
 
 /// All tests, the longest first.
 pub fn all() -> Vec<Case> {
-    let cases: [(&str, &str, Run); 49] = [
+    let cases: [(&str, &str, Run); 50] = [
         (
             "whole-board-test",
             "whole board test (vts.run=all)",
@@ -269,6 +270,11 @@ pub fn all() -> Vec<Case> {
             boots::crypto_bench,
         ),
         (
+            "parser-bench",
+            "longest steps of the parser (vts.run=parser-bench)",
+            boots::parser_bench,
+        ),
+        (
             "display-test",
             "display test (vts.run=display-test)",
             boots::display_test,
@@ -422,7 +428,7 @@ mod tests {
         let mut names: Vec<_> = all().iter().map(|case| case.name).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 61);
+        assert_eq!(names.len(), 62);
         assert!(NEED_TESTS.iter().all(|name| names.contains(name)));
         assert_eq!(for_release().len(), 35);
     }

@@ -1,5 +1,5 @@
-// Modified for VTS1176: builds without std (core and alloc only); drop_oldest_history frees
-// the oldest scrollback. Changes are marked inline.
+// Modified for VTS1176: builds without std (core and alloc only); drop_oldest_history drops
+// the oldest scrollback, and free_dropped frees its memory. Changes are marked inline.
 //! A specialized 2D grid implementation optimized for use in a terminal.
 
 use core::cmp::{max, min};
@@ -166,13 +166,16 @@ impl<T: GridCell + Default + PartialEq> Grid<T> {
         self.max_scroll_limit = history_size;
     }
 
-    /// Modified for VTS1176: drop the oldest `count` lines of history now and free their
-    /// memory; the history limit stays. Returns the number of lines dropped.
+    /// Added for VTS1176: free up to `count` rows of lines that are gone. False: there were none.
+    pub fn free_dropped(&mut self, count: usize) -> bool {
+        self.raw.free_spare(count)
+    }
+
+    /// Modified for VTS1176: drop the oldest `count` lines of history now; the history limit
+    /// stays. [`Grid::free_dropped`] frees their memory. Returns the number of lines dropped.
     pub fn drop_oldest_history(&mut self, count: usize) -> usize {
         let count = min(count, self.history_size());
         if count != 0 {
-            // Frees the rows, keeping only as many as one growth step would add, so the next
-            // lines reuse them instead of allocating a new step right after the trim.
             self.raw.shrink_lines(count);
             self.display_offset = min(self.display_offset, self.history_size());
         }

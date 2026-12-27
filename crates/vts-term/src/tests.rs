@@ -458,6 +458,57 @@ fn memory_budget_halves_the_scrollback() {
     assert_eq!(s.scrollback_lines(), 48);
 }
 
+/// The memory of dropped lines goes in steps, and no more lines are dropped until it is gone.
+/// New lines are blank also while the old ones are still there.
+#[test]
+fn dropped_lines_are_freed_in_steps() {
+    let mut s = engine(20, 4);
+    numbered_lines(&mut s, 1000);
+    assert!(!s.free_dropped());
+    let lines = s.scrollback_lines();
+    assert_eq!(
+        vts_core::memory::enforce(&mut s, 101, 100),
+        lines.div_ceil(2)
+    );
+    let lines = s.scrollback_lines();
+    let mut steps = 0;
+    while vts_core::memory::enforce(&mut s, 101, 100) == 0 {
+        assert_eq!(s.scrollback_lines(), lines);
+        steps += 1;
+    }
+    assert!(steps > 50, "{steps}");
+
+    // On the alternate screen, too.
+    s.feed(b"\x1b[?1049h");
+    assert!(s.free_dropped());
+    s.feed(b"\x1b[?1049l\x1bc");
+    assert!(s.free_dropped());
+    s.feed(&b"\n".repeat(300));
+    assert_eq!(s.scrollback_lines(), 297);
+    for line in -297..4 {
+        assert_eq!(grid_line(&s, line), "", "{line}");
+    }
+    while s.free_dropped() {}
+    assert_eq!(grid_line(&s, -297), "");
+}
+
+/// A few bytes that change a whole row each: the main loop looks at the clock after some of them.
+#[test]
+fn feeding_stops_after_some_rows_of_work() {
+    let mut s = engine(20, 4);
+    for piece in [
+        "\n", "\x0b", "\x1bD", "\x1bE", "\x1bM", "\x1b[K", "\x1b[P", "\x1b[@", "\x1b[X", "\x1b[2b",
+    ] {
+        s.feed(b"x");
+        let bytes = piece.repeat(100);
+        let (used, ended) = s.feed_to_update_end(bytes.as_bytes());
+        assert_eq!((used, ended), (8 * piece.len(), false), "{piece:?}");
+    }
+    // Ordinary text goes in one piece.
+    let text = "a word or two\r\n".repeat(7);
+    assert_eq!(s.feed_to_update_end(text.as_bytes()), (text.len(), false));
+}
+
 #[test]
 fn combining_marks_per_cell_are_capped() {
     let mut s = engine(10, 2);
@@ -1087,5 +1138,24 @@ fn the_host_fills_the_clipboard() {
     assert_eq!(s.take_copied().map(|t| t.len()), Some(65_535));
     s.feed(long(22_000).as_bytes());
     assert_eq!(s.take_copied(), None);
+    // A question at the end of a long text, and a mistake in it.
+    for wrong in ["?", "%%%%"] {
+        s.feed(
+            ["\x1b]52;c;", &"YWFh".repeat(1000), wrong, "\x07"]
+                .concat()
+                .as_bytes(),
+        );
+        assert_eq!(s.take_copied(), None, "{wrong}");
+    }
+    // With this name all of the text but the question mark has gone ahead.
+    s.feed(
+        ["\x1b]52;cc;", &"YWFh".repeat(255), "?\x07"]
+            .concat()
+            .as_bytes(),
+    );
+    assert_eq!(s.take_copied(), None);
+    // Nothing of them is left for the next one.
+    s.feed(long(1000).as_bytes());
+    assert_eq!(s.take_copied().map(|t| t.len()), Some(3000));
     assert_eq!(s.cursor(), Some((0, 0)), "nothing of it is text");
 }

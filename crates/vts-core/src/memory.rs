@@ -6,7 +6,10 @@
 //! memory per cell. A line limit alone cannot bound that, so the main loop
 //! also checks the heap's bytes in use after each slice of host output
 //! ([`enforce`]) and, above [`heap_limit`], drops the oldest half of the
-//! scrollback.
+//! scrollback. To free its memory takes long, so that goes in steps
+//! ([`Screen::free_dropped`]): one after each slice while the heap is above
+//! the limit, and more when there is time. New lines use the rows that are
+//! still there first, so the heap hardly grows meanwhile.
 //!
 //! The limit is for the whole heap, not for the scrollback alone: the
 //! heap counts only bytes in use, and the scrollback is the one user that
@@ -38,10 +41,14 @@ pub const fn lines_to_drop(in_use: usize, limit: usize, lines: usize) -> usize {
     }
 }
 
-/// Apply [`lines_to_drop`] to `screen`. Call after each slice of host
+/// Bring the heap nearer to its limit: free memory of lines that are gone
+/// already, and if there is none, apply [`lines_to_drop`] to `screen`. Call after each slice of host
 /// output, with the heap's current bytes in use and [`heap_limit`].
 /// Returns the lines dropped (to count on the status screen).
 pub fn enforce(screen: &mut dyn Screen, in_use: usize, limit: usize) -> usize {
+    if in_use <= limit || screen.free_dropped() {
+        return 0;
+    }
     let n = lines_to_drop(in_use, limit, screen.scrollback_lines());
     if n == 0 { 0 } else { screen.drop_scrollback(n) }
 }

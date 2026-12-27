@@ -116,6 +116,10 @@ impl Screen for Layered<'_> {
         self.screen.scrollback_lines()
     }
 
+    fn free_dropped(&mut self) -> bool {
+        self.screen.free_dropped()
+    }
+
     fn drop_scrollback(&mut self, lines: usize) -> usize {
         self.screen.drop_scrollback(lines)
     }

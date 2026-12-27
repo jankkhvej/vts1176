@@ -10,6 +10,8 @@ pub struct PhaseStats {
     pub last_us: u32,
     /// The longest run since the last [`PhaseStats::take_window`].
     pub max_us: u32,
+    /// The longest run since the last [`PhaseStats::take_longest`].
+    pub longest_us: u32,
     /// Runs and their total time since the last window, for the average.
     pub runs: u32,
     /// The total time of these runs, in microseconds.
@@ -29,6 +31,7 @@ impl PhaseStats {
         PhaseStats {
             last_us: 0,
             max_us: 0,
+            longest_us: 0,
             runs: 0,
             total_us: 0,
             overruns: 0,
@@ -39,6 +42,7 @@ impl PhaseStats {
     pub fn record(&mut self, took_us: u32, budget_us: u32) {
         self.last_us = took_us;
         self.max_us = self.max_us.max(took_us);
+        self.longest_us = self.longest_us.max(took_us);
         self.runs = self.runs.saturating_add(1);
         self.total_us += u64::from(took_us);
         if took_us > budget_us.saturating_add(SLACK_US) {
@@ -53,6 +57,12 @@ impl PhaseStats {
         } else {
             (self.total_us / u64::from(self.runs)) as u32
         }
+    }
+
+    /// The longest run since the last call, over all windows between: the serial log reports one
+    /// window in five, and a long run in another one must not be missing.
+    pub fn take_longest(&mut self) -> u32 {
+        core::mem::take(&mut self.longest_us)
     }
 
     /// The stats so far; the next window starts with no runs and no
@@ -91,5 +101,16 @@ mod tests {
         assert_eq!((w.max_us, w.runs, w.overruns), (20_000, 1, 1));
         assert_eq!((s.max_us, s.runs, s.average_us(), s.overruns), (0, 0, 0, 1));
         assert_eq!(s.last_us, 20_000);
+    }
+
+    #[test]
+    fn longest_run_is_kept_over_windows() {
+        let mut s = PhaseStats::new();
+        s.record(20_000, 8_000);
+        s.take_window();
+        s.record(1_000, 8_000);
+        s.take_window();
+        assert_eq!(s.take_longest(), 20_000);
+        assert_eq!(s.take_longest(), 0);
     }
 }

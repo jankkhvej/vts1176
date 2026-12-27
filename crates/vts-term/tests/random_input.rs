@@ -228,18 +228,27 @@ struct Seen {
     bells: usize,
     selected: usize,
     back: usize,
+    freed: usize,
 }
 
 fn session(seed: u64, seen: &mut Seen) {
     let mut r = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
     let (cols, rows) = size(&mut r);
-    // One takes all input at once, the other in pieces, as the main loop does it.
+    // One takes all input at once, the other in pieces, as the main loop does it. Only the other
+    // frees the memory of lines that are gone, now and then: that must not show.
     let mut whole = Alacritty::new(cols, rows, (8, 16));
     let mut split = Alacritty::new(cols, rows, (8, 16));
     let mut shown = picture(&split);
     split.take_damage(&mut |_| {});
     for _ in 0..r.below(12) + 1 {
         let mut input = vec![];
+        // Too slow in Miri.
+        if !cfg!(miri) && r.one_in(10) {
+            // Enough lines that some must be freed when they go.
+            for n in 0..r.below(400) {
+                input.extend(format!("line {n}\r\n").bytes());
+            }
+        }
         for _ in 0..r.below(25) {
             piece(&mut r, &mut input);
         }
@@ -255,6 +264,9 @@ fn session(seed: u64, seen: &mut Seen) {
                 now = &now[used..];
             }
             rest = later;
+            if r.one_in(4) {
+                seen.freed += usize::from(split.free_dropped());
+            }
             if r.one_in(4) {
                 seen.partial += usize::from(follow(&mut shown, &mut split));
             }
@@ -381,6 +393,7 @@ fn random_sessions() {
         seen.bells,
         seen.selected * 2,
         seen.back,
+        seen.freed,
     ];
     // A few sessions alone say little.
     let few = count < 1000;
