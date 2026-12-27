@@ -569,7 +569,8 @@ impl Session {
         if self.submit
             && let Ask::Password(password) = &self.ask
         {
-            // What cannot be a password (not UTF-8) is not sent.
+            // The line editor keeps whole characters, so this is always UTF-8. An empty
+            // password, from a bare Enter, is sent as typed.
             let text = core::str::from_utf8(password.bytes()).unwrap_or_default();
             match runner.password(Some(text)) {
                 // New keys are being made.
