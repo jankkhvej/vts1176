@@ -177,6 +177,12 @@ pub(crate) struct Free {
     reserved: Option<(usize, usize)>,
 }
 
+/// [`Free`] RAM that holds nothing of an earlier run any more.
+pub(crate) struct Cleared(Free);
+
+/// [`Cleared`] RAM that has been tried: what the heap gets.
+pub(crate) struct Sampled(Free);
+
 static FREE: TakeOnce<()> = TakeOnce::new(());
 
 /// The RAM for the heap; `None` after the first call. `arm_ram_end` comes from the firmware and
@@ -191,29 +197,38 @@ pub(crate) fn free(arm_ram_end: Option<u32>, reserved: Option<(usize, usize)>) -
 
 impl Free {
     /// Overwrite all RAM that the heap of an earlier run can have used: RAM
-    /// survives a reset, and the heap may have held keys. Returns the number of bytes.
-    pub(crate) fn clear(&mut self) -> usize {
-        let Some(end) = self.end else { return 0 };
+    /// survives a reset, and the heap may have held keys. Returns the number of bytes, too.
+    pub(crate) fn clear(self) -> (Cleared, usize) {
+        let Some(end) = self.end else {
+            return (Cleared(self), 0);
+        };
         let mut cleared = 0;
         for (from, to) in around(START, end, PAGE as usize, self.reserved) {
             // SAFETY: whole pages of mapped RAM (see `free`), of which nothing is
             // in use yet: they are above the kernel, its stacks and the note,
-            // and clear of the device tree, and the heap does not have them while `self` exists.
+            // and clear of the device tree, and the heap does not have them before
+            // `Sampled::start`, which needs what this function returns.
             unsafe { cpu::clear_bursts(from as *mut u8, to - from) };
             cleared += to - from;
         }
         // Out of the cache, so that it is gone from the RAM too.
         cpu::clean_whole_dcache();
-        cleared
+        (Cleared(self), cleared)
     }
 
+    fn region(&self) -> Option<(usize, usize)> {
+        heap_region(START, self.end?, PAGE as usize, self.reserved)
+    }
+}
+
+impl Cleared {
     /// Is the RAM in order? A quick look (`vts_board::ramsample`). Returns how many samples were
-    /// taken.
-    pub(crate) fn sample(&mut self) -> Result<usize, Bad> {
-        let Some((start, end)) = self.region() else {
-            return Ok(0);
+    /// taken, too.
+    pub(crate) fn sample(self) -> Result<(Sampled, usize), Bad> {
+        let Some((start, end)) = self.0.region() else {
+            return Ok((Sampled(self.0), 0));
         };
-        ramsample::test(
+        let samples = ramsample::test(
             start,
             end,
             |at, word| {
@@ -223,12 +238,15 @@ impl Free {
             },
             // SAFETY: as above.
             |at| unsafe { read_volatile(at as *const u32) },
-        )
+        )?;
+        Ok((Sampled(self.0), samples))
     }
+}
 
+impl Sampled {
     /// Give it to the heap. Returns the region, if there is any.
     pub(crate) fn start(self) -> Option<(usize, usize)> {
-        let (start, end) = self.region()?;
+        let (start, end) = self.0.region()?;
         let block = core::ptr::slice_from_raw_parts_mut(start as *mut u8, end - start);
         let block = NonNull::new(block)?;
         HEAP.with(|h| {
@@ -244,11 +262,7 @@ impl Free {
 
     /// A device tree is kept out of it.
     pub(crate) fn has_tree(&self) -> bool {
-        self.reserved.is_some()
-    }
-
-    fn region(&self) -> Option<(usize, usize)> {
-        heap_region(START, self.end?, PAGE as usize, self.reserved)
+        self.0.reserved.is_some()
     }
 }
 

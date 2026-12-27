@@ -173,7 +173,6 @@ pub(crate) fn run(
             };
             if let Some(old) = current.take() {
                 if old.size() != (w, h) {
-                    console::hide();
                     fb::release(old);
                 } else {
                     current = Some(old);

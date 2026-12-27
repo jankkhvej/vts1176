@@ -4,6 +4,7 @@
 //! size is independent: the GPU scales the framebuffer to the signal, so a
 //! smaller framebuffer is upscaled.
 
+use crate::console;
 use crate::mailbox::{self, Message};
 use core::ptr::write_volatile;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -161,6 +162,8 @@ fn offset_call(tag: u32, x: u32, y: u32) -> Option<(u32, u32)> {
 
 /// Give the framebuffer back to the firmware (before allocating another).
 pub(crate) fn release(_fb: Framebuffer) {
+    // The firmware frees whatever it has allocated: a fault report must not paint into it.
+    console::hide();
     let mut msg = Message([0, 0, TAG_RELEASE_BUFFER, 0, 0, 0, 0, 0]);
     let _ = mailbox::call(&mut msg);
 }
