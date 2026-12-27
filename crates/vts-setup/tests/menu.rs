@@ -586,6 +586,18 @@ fn a_failed_write_keeps_the_changes_too() {
 }
 
 #[test]
+fn a_save_that_finds_no_file_has_failed() {
+    let mut t = Test::open(FILE);
+    t.go_to(s().font);
+    t.keys(&[RIGHT, ESC, "y"]);
+    t.read(FILE);
+    t.saves();
+    t.done(Err(Error::NO_FILE));
+    assert!(t.sees(Error::NO_FILE.text(Locale::EnUs.strings())));
+    assert!(!t.menu.is_closed());
+}
+
+#[test]
 fn a_card_without_the_file_gets_one() {
     let mut t = Test::waiting(Draft::new(FILE), (80, 24));
     t.menu.take_job();

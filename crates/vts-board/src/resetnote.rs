@@ -41,10 +41,23 @@ impl Reason {
     }
 }
 
-/// What the system was doing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u32)]
-pub enum Phase {
+/// The phases, written once: the enum and the list that a number is looked up in.
+macro_rules! phases {
+    ($($(#[$doc:meta])* $name:ident = $n:literal,)+) => {
+        /// What the system was doing.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[repr(u32)]
+        pub enum Phase {
+            $($(#[$doc])* $name = $n,)+
+        }
+
+        impl Phase {
+            const ALL: &[Phase] = &[$(Phase::$name,)+];
+        }
+    };
+}
+
+phases! {
     /// From the start of the kernel to the main loop.
     Boot = 1,
     /// Tests of the display.
@@ -70,20 +83,7 @@ pub enum Phase {
 impl Phase {
     /// The phase with this number, as it was kept over the restart.
     pub fn from_u32(n: u32) -> Option<Phase> {
-        [
-            Phase::Boot,
-            Phase::DisplayTest,
-            Phase::FaultTest,
-            Phase::EngineCheck,
-            Phase::Render,
-            Phase::Parser,
-            Phase::Timers,
-            Phase::Usb,
-            Phase::Network,
-            Phase::SdCard,
-        ]
-        .into_iter()
-        .find(|p| *p as u32 == n)
+        Phase::ALL.iter().copied().find(|p| *p as u32 == n)
     }
 
     /// Its name for the log.
@@ -265,6 +265,12 @@ mod tests {
             Reason::Panic(Phase::Parser),
             Reason::Running(Phase::Timers),
             Reason::Restart(Phase::Timers),
+            Reason::Running(Phase::Usb),
+            Reason::Panic(Phase::Usb),
+            Reason::Running(Phase::Network),
+            Reason::Panic(Phase::Network),
+            Reason::Running(Phase::SdCard),
+            Reason::Panic(Phase::SdCard),
         ] {
             for progress in progress {
                 assert_eq!(
