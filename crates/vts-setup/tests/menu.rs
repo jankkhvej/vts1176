@@ -152,7 +152,7 @@ fn the_first_look() {
     Rotation                       0°
     Cursor                         block
     Cursor blinks                  yes
-    Screen off after               10 min                                     ↓
+    Programs change cursor         yes                                        ↓
 
 
 
@@ -424,6 +424,7 @@ fn choices_go_round_both_ways() {
         s().rotation,
         s().cursor,
         s().cursor_blink,
+        s().cursor_from_host,
         s().screen_off,
         s().switch,
         s().setup_f3,

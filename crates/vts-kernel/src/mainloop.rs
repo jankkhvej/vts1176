@@ -545,7 +545,7 @@ impl<'a> MainLoop<'a> {
         let mut screen = Alacritty::new(cols, rows, picture.cell_px);
         input.resize_pointer((cols, rows), picture.cell_px);
         screen.set_theme(settings.theme);
-        screen.set_cursor(settings.cursor);
+        screen.set_cursor(settings.cursor, settings.cursor_from_host);
         watchdog::set_timeout(watchdog::TIMEOUT_MS);
 
         led::init();
@@ -1135,7 +1135,8 @@ impl<'a> MainLoop<'a> {
     fn use_settings(&mut self, text: &str, mut picture: Picture) -> Picture {
         let settings = self.setup.words.settings(text.as_bytes());
         self.screen.set_theme(settings.theme);
-        self.screen.set_cursor(settings.cursor);
+        self.screen
+            .set_cursor(settings.cursor, settings.cursor_from_host);
         self.idle.set_minutes(settings.screen_off);
         let host = ssh::Config::new(&self.setup.words, &settings);
         self.input.use_settings(&settings, host, &mut self.serial);

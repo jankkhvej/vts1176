@@ -338,8 +338,8 @@ fn session(seed: u64, seen: &mut Seen) {
                     shape,
                     blinking: r.one_in(2),
                 };
-                whole.set_cursor(cursor);
-                split.set_cursor(cursor);
+                whole.set_cursor(cursor, true);
+                split.set_cursor(cursor, true);
             }
             _ => {}
         }

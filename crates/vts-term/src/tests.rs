@@ -569,16 +569,69 @@ fn another_default_cursor() {
     };
     let mut s = engine(10, 3);
     s.feed(b"1\r\n2\r\n3\r\n4");
-    s.set_cursor(mine);
+    s.set_cursor(mine, true);
     assert_eq!(s.cursor_style(), mine);
     // Nothing else changes.
     assert_eq!((s.scrollback_lines(), s.cell(0, 2).ch), (1, '4'));
     // The host's choice goes first until it gives it up.
     s.feed(b"\x1b[3 q");
-    s.set_cursor(mine);
+    s.set_cursor(mine, true);
     assert_eq!(s.cursor_style().shape, CursorShape::Underline);
     s.feed(b"\x1b[0 q");
     assert_eq!(s.cursor_style(), mine);
+}
+
+#[test]
+fn what_the_host_leaves_alone_stays_the_users() {
+    use vts_core::{CursorShape, CursorStyle};
+    let style = |shape, blinking| CursorStyle { shape, blinking };
+    // What `tput cnorm` and tmux send, and the question about mode 12: neither is about the shape.
+    for seq in [&b"\x1b[?12l\x1b[?25h"[..], b"\x1b[?12h", b"\x1b[?12$p"] {
+        let mut s = engine(10, 3);
+        s.feed(seq);
+        s.set_cursor(style(CursorShape::Bar, true), true);
+        assert_eq!(s.cursor_style().shape, CursorShape::Bar, "{seq:?}");
+    }
+    // A question changes nothing at all.
+    let mut s = engine(10, 3);
+    s.feed(b"\x1b[?12$p");
+    s.set_cursor(style(CursorShape::Underline, false), true);
+    assert_eq!(s.cursor_style(), style(CursorShape::Underline, false));
+    // Mode 12 is about blinking only, until DECSCUSR 0 gives it up.
+    s.feed(b"\x1b[?12h");
+    s.set_cursor(style(CursorShape::Bar, false), true);
+    assert_eq!(s.cursor_style(), style(CursorShape::Bar, true));
+    s.feed(b"\x1b[0 q");
+    assert_eq!(s.cursor_style(), style(CursorShape::Bar, false));
+    // A shape alone (OSC 50) is not about blinking.
+    s.feed(b"\x1b]50;CursorShape=2\x07");
+    s.set_cursor(style(CursorShape::Block, true), true);
+    assert_eq!(s.cursor_style(), style(CursorShape::Underline, true));
+}
+
+#[test]
+fn the_users_cursor_alone_when_the_host_may_not_change_it() {
+    use vts_core::{CursorShape, CursorStyle};
+    let mine = CursorStyle {
+        shape: CursorShape::Bar,
+        blinking: true,
+    };
+    let mut s = engine(10, 3);
+    s.set_cursor(mine, false);
+    for seq in [&b"\x1b[?12l"[..], b"\x1b[2 q", b"\x1b]50;CursorShape=2\x07"] {
+        s.feed(seq);
+        assert_eq!(s.cursor_style(), mine, "{seq:?}");
+    }
+    // The answer is about what is shown.
+    s.feed(b"\x1b[?12$p");
+    assert_eq!(reply(&mut s), b"\x1b[?12;1$y");
+    // Hiding is another matter.
+    s.feed(b"\x1b[?25l");
+    assert_eq!(s.cursor(), None);
+    // What the host has asked for counts again once it may.
+    s.set_cursor(mine, true);
+    assert_eq!(s.cursor_style().shape, CursorShape::Underline);
+    assert!(!s.cursor_style().blinking);
 }
 
 #[test]
