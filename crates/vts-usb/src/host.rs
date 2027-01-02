@@ -439,7 +439,11 @@ enum Step {
     TtCleared(Stuck),
 }
 
+/// What the host does next, one thing at a time. Each step hands the next one back, so that none
+/// can be forgotten: a device left between two steps would never be ready.
+#[must_use = "the chain of steps ends here, if this is not stored"]
 enum Job {
+    /// Nothing: the chain of steps has ended.
     Idle,
     Wait(u64, Step),
     Request(Step),
@@ -687,22 +691,23 @@ impl Host {
         for _ in 0..4 {
             match self.job {
                 Job::Idle => {
-                    if !self.next_job(now, root, ctl) {
+                    let Some(job) = self.next_job(now, root, ctl) else {
                         break;
-                    }
+                    };
+                    self.job = job;
                 }
                 Job::Wait(until, step) => {
                     if now < until {
                         break;
                     }
-                    self.advance(now, step, Ok(0), root, ctl);
+                    self.job = self.advance(now, step, Ok(0), root, ctl);
                 }
                 Job::Request(step) => {
                     let split = self.control.as_ref().is_some_and(|c| c.ep.tt.is_some());
                     let Some(result) = self.run_control(now, ctl) else {
                         break;
                     };
-                    self.advance(now, step, result, root, ctl);
+                    self.job = self.advance(now, step, result, root, ctl);
                     if split {
                         // The next one may be a split transaction, too: keyboards come first.
                         break;
@@ -781,7 +786,7 @@ impl Host {
     fn root_lost(&mut self, now: u64, root: RootPort, ctl: &mut impl Controller) {
         self.stop_job(ctl);
         if root.connected && !root.changed {
-            self.fail(now, At::Root, Failure::PortDisabled, ctl);
+            self.job = self.fail(now, At::Root, Failure::PortDisabled, ctl);
         } else {
             self.remove(At::Root, ctl);
             self.root = Port::default();
@@ -864,7 +869,7 @@ impl Host {
 
     /// Count a failure on a port, drop its device and set the time of the
     /// next try.
-    fn fail(&mut self, now: u64, at: At, why: Failure, ctl: &mut impl Controller) {
+    fn fail(&mut self, now: u64, at: At, why: Failure, ctl: &mut impl Controller) -> Job {
         let worked = self
             .port(at)
             .and_then(|p| p.child)
@@ -872,7 +877,7 @@ impl Host {
             .is_some_and(|d| d.ready && now >= d.since + FORGIVE_US);
         self.remove(at, ctl);
         let Some(p) = self.port(at) else {
-            return;
+            return Job::Idle;
         };
         if worked {
             p.failures = 0;
@@ -894,22 +899,22 @@ impl Host {
         // no neighbours.)
         if let At::Hub(..) = at {
             self.at = at;
-            self.port_feature(
+            return self.port_feature(
                 now,
                 request::CLEAR_FEATURE,
                 port::FEATURE_ENABLE,
                 Step::PortOff,
             );
         }
+        Job::Idle
     }
 
     // Jobs.
 
-    /// Pick the next job. False if nothing is due.
-    fn next_job(&mut self, now: u64, root: RootPort, ctl: &mut impl Controller) -> bool {
+    /// Pick the next job. `None` if nothing is due.
+    fn next_job(&mut self, now: u64, root: RootPort, ctl: &mut impl Controller) -> Option<Job> {
         if let Some(stuck) = self.stuck.iter_mut().find_map(Option::take) {
-            self.clear_tt(now, stuck);
-            return true;
+            return Some(self.clear_tt(now, stuck));
         }
         // The hub of a failed device before the device: it would be asked about its port for ever.
         let hub_failed = |at| match at {
@@ -927,30 +932,27 @@ impl Host {
         if let Some((at, why)) = failed {
             // Pulling a device out looks like a failure at first (a hub
             // answers STALL for it), so ask its port before counting one.
-            if let At::Hub(..) = at {
+            return Some(if let At::Hub(..) = at {
                 self.at = at;
-                self.port_status(now, Step::AskFailed(why));
+                self.port_status(now, Step::AskFailed(why))
             } else {
-                self.fail(now, at, why, ctl);
-            }
-            return true;
+                self.fail(now, at, why, ctl)
+            });
         }
         if let Some(slot) = self.dark() {
-            self.send_lights(now, slot);
-            return true;
+            return Some(self.send_lights(now, slot));
         }
         if root.connected && self.root.may_try(now) {
             self.at = At::Root;
-            self.job = Job::Wait(now + DEBOUNCE_US, Step::RootDebounced);
-            return true;
+            return Some(Job::Wait(now + DEBOUNCE_US, Step::RootDebounced));
         }
         // Looked at while ports are scanned, so `next_deadline` need not
         // know about it: an adapter on the root port has no link to check.
-        if self.check_link(now) {
-            return true;
+        if let Some(job) = self.check_link(now) {
+            return Some(job);
         }
         if now < self.scan_at {
-            return false;
+            return None;
         }
         // The next port of this hub, or the first of the next one.
         let (mut hub, mut number) = self.scan;
@@ -964,17 +966,16 @@ impl Host {
             {
                 self.scan = (hub, number + 1);
                 self.at = At::Hub(address(hub), number);
-                self.port_status(now, Step::Scanned);
-                return true;
+                return Some(self.port_status(now, Step::Scanned));
             }
             (hub, number) = (hub + 1, 1);
         }
         self.scan = (0, 1);
         self.scan_at = now + SCAN_US;
-        false
+        None
     }
 
-    /// One step of the running job is done.
+    /// One step of the running job is done. What comes next.
     fn advance(
         &mut self,
         now: u64,
@@ -982,25 +983,25 @@ impl Host {
         result: Result<usize, Failure>,
         root: RootPort,
         ctl: &mut impl Controller,
-    ) {
-        self.job = Job::Idle;
+    ) -> Job {
         // No answer, or a short one: the hub's doing, whatever was asked about.
         let unanswered = !matches!(result, Ok(n) if n >= 4);
         let late = device(&self.devices, self.current)
             .is_some_and(|d| !d.ready && now >= d.since + ENUMERATION_US);
         let result = if late { Err(Failure::Timeout) } else { result };
-        if let Err(why) = self.step(now, step, result, root, ctl) {
-            // A hub that does not answer about its port has failed itself,
-            // or was pulled out: `next_job` finds out which.
-            let asked = asks_hub(step) || matches!(step, Step::ResetStatus) && unanswered;
-            if let (At::Hub(hub, _), true) = (self.at, asked)
-                && let Some(Some(d)) = self.devices.get_mut(index(hub))
-            {
-                d.failed = Some(why);
-                return;
-            }
-            self.fail(now, self.at, why, ctl);
-        }
+        self.step(now, step, result, root, ctl)
+            .unwrap_or_else(|why| {
+                // A hub that does not answer about its port has failed itself,
+                // or was pulled out: `next_job` finds out which.
+                let asked = asks_hub(step) || matches!(step, Step::ResetStatus) && unanswered;
+                if let (At::Hub(hub, _), true) = (self.at, asked)
+                    && let Some(Some(d)) = self.devices.get_mut(index(hub))
+                {
+                    d.failed = Some(why);
+                    return Job::Idle;
+                }
+                self.fail(now, self.at, why, ctl)
+            })
     }
 
     fn step(
@@ -1010,12 +1011,12 @@ impl Host {
         result: Result<usize, Failure>,
         root: RootPort,
         ctl: &mut impl Controller,
-    ) -> Result<(), Failure> {
+    ) -> Result<Job, Failure> {
         if let Step::LightsSet { slot, lights } = step {
             // Whatever went wrong, typing may still work: if the keyboard
             // is broken or gone, polling it will tell.
             self.lights_set(slot, lights, result.is_ok());
-            return Ok(());
+            return Ok(Job::Idle);
         }
         // Some keyboards and mice refuse the first three; they work anyway. A hub that
         // refuses to clear a buffer is no worse off than before.
@@ -1032,19 +1033,19 @@ impl Host {
             Err(Failure::Stall) if optional => 0,
             r => r?,
         };
-        match step {
+        Ok(match step {
             // The root port.
             Step::RootDebounced => self.root_debounced(now, root, ctl),
             Step::RootResetDone => {
                 ctl.root_reset(false);
-                self.job = Job::Wait(now + ROOT_SETTLE_US, Step::RootSettled);
+                Job::Wait(now + ROOT_SETTLE_US, Step::RootSettled)
             }
             Step::RootSettled => self.root_settled(now, root)?,
 
             // A hub port.
             Step::Scanned => {
                 let (status, change) = self.status_reply(len)?;
-                self.clear_change(now, status, change, change & port::CHANGES, ctl);
+                self.clear_change(now, status, change, change & port::CHANGES, ctl)
             }
             Step::ChangeCleared {
                 status,
@@ -1052,26 +1053,22 @@ impl Host {
                 left,
             } => self.clear_change(now, status, change, left, ctl),
             Step::AskFailed(why) => self.port_asked(now, len, why, ctl)?,
-            Step::PortOff => {}
+            Step::PortOff => Job::Idle,
             Step::PortDebounced => self.port_status(now, Step::PortStill),
             Step::PortStill => self.reset_port(now, len)?,
-            Step::ResetSent => {
-                self.job = Job::Wait(now + PORT_RESET_POLL_US, Step::AskReset);
-            }
+            Step::ResetSent => Job::Wait(now + PORT_RESET_POLL_US, Step::AskReset),
             Step::AskReset => self.port_status(now, Step::ResetStatus),
             Step::ResetStatus => self.reset_status(now, len)?,
             Step::ResetCleared { speed } => {
-                self.job = Job::Wait(now + RESET_RECOVERY_US, Step::Enumerate(speed));
+                Job::Wait(now + RESET_RECOVERY_US, Step::Enumerate(speed))
             }
 
             // Enumeration.
             Step::Enumerate(speed) => self.enumerate(now, speed)?,
             Step::DeviceHead => self.device_head(now, len)?,
-            Step::AddressSet => {
-                self.job = Job::Wait(now + ADDRESS_RECOVERY_US, Step::AskDevice);
-            }
+            Step::AddressSet => Job::Wait(now + ADDRESS_RECOVERY_US, Step::AskDevice),
             Step::AskDevice => {
-                self.get_descriptor(now, descriptor::DEVICE, 18, Step::DeviceDescriptor);
+                self.get_descriptor(now, descriptor::DEVICE, 18, Step::DeviceDescriptor)?
             }
             Step::DeviceDescriptor => self.device_descriptor(now, len)?,
             Step::ConfigHead { index } => self.config_head(now, len, index)?,
@@ -1084,18 +1081,18 @@ impl Host {
                     0,
                     9,
                     Step::HubDescriptor,
-                ),
+                )?,
                 Role::Keyboard | Role::Mouse | Role::KeyboardAndMouse => {
-                    self.set_up_input(now, 0)?;
+                    self.set_up_input(now, 0)?
                 }
                 Role::Network => self.start_net(now)?,
                 Role::Unused => self.ready(now)?,
             },
 
             // Keyboards and mice, one after the other: which reports, and only on a change.
-            Step::MouseDescriptor(slot) => self.mouse_descriptor(now, slot, len),
+            Step::MouseDescriptor(slot) => self.mouse_descriptor(now, slot, len)?,
             Step::ProtocolSet(slot) => {
-                self.input_request(now, slot, request::HID_SET_IDLE, 0, Step::IdleSet(slot));
+                self.input_request(now, slot, request::HID_SET_IDLE, 0, Step::IdleSet(slot))?
             }
             Step::IdleSet(slot) => self.set_up_input(now, slot + 1)?,
 
@@ -1103,7 +1100,7 @@ impl Host {
             Step::EcmInterface => self.set_ecm_filter(now)?,
             Step::EcmFilter => self.ecm_ready(now)?,
             Step::ChipRead | Step::ChipWritten | Step::ChipWaited => {
-                self.chip_step(now, step, len)?;
+                self.chip_step(now, step, len)?
             }
 
             // A hub: switch its ports on.
@@ -1112,39 +1109,41 @@ impl Host {
                 let Role::Hub { ports } = self.device()?.role else {
                     return Err(Failure::BadDescriptor);
                 };
-                self.power_port(now, done + 1, ports);
+                self.power_port(now, done + 1, ports)?
             }
             Step::HubReady => {
                 self.scan_at = now;
-                self.ready(now)?;
+                self.ready(now)?
             }
-            Step::TtCleared(stuck) => self.events.push(Event::TtCleared {
-                hub: stuck.tt.hub,
-                address: stuck.address,
-                endpoint: stuck.endpoint,
-                accepted: result.is_ok(),
-            }),
+            Step::TtCleared(stuck) => {
+                self.events.push(Event::TtCleared {
+                    hub: stuck.tt.hub,
+                    address: stuck.address,
+                    endpoint: stuck.endpoint,
+                    accepted: result.is_ok(),
+                });
+                Job::Idle
+            }
             // Dealt with above.
-            Step::LightsSet { .. } => {}
-        }
-        Ok(())
+            Step::LightsSet { .. } => Job::Idle,
+        })
     }
 
     /// The root port has been still for long enough: reset it, if there is a device.
-    fn root_debounced(&mut self, now: u64, root: RootPort, ctl: &mut impl Controller) {
-        if root.connected {
-            ctl.root_reset(true);
-            self.job = Job::Wait(now + ROOT_RESET_US, Step::RootResetDone);
+    fn root_debounced(&mut self, now: u64, root: RootPort, ctl: &mut impl Controller) -> Job {
+        if !root.connected {
+            return Job::Idle;
         }
+        ctl.root_reset(true);
+        Job::Wait(now + ROOT_RESET_US, Step::RootResetDone)
     }
 
     /// The reset of the root port is over.
-    fn root_settled(&mut self, now: u64, root: RootPort) -> Result<(), Failure> {
+    fn root_settled(&mut self, now: u64, root: RootPort) -> Result<Job, Failure> {
         if !root.enabled {
             return Err(Failure::NotEnabled);
         }
-        self.job = Job::Wait(now, Step::Enumerate(root.speed));
-        Ok(())
+        Ok(Job::Wait(now, Step::Enumerate(root.speed)))
     }
 
     /// The state of a port whose device has failed: if it was pulled out, that is no failure.
@@ -1154,40 +1153,41 @@ impl Host {
         len: usize,
         why: Failure,
         ctl: &mut impl Controller,
-    ) -> Result<(), Failure> {
+    ) -> Result<Job, Failure> {
         let (status, change) = self.status_reply(len)?;
-        if status & port::CONNECTED != 0 && change & port::C_CONNECTION == 0 {
-            self.fail(now, self.at, why, ctl);
-        } else {
-            self.clear_change(now, status, change, change & port::CHANGES, ctl);
-        }
-        Ok(())
+        Ok(
+            if status & port::CONNECTED != 0 && change & port::C_CONNECTION == 0 {
+                self.fail(now, self.at, why, ctl)
+            } else {
+                self.clear_change(now, status, change, change & port::CHANGES, ctl)
+            },
+        )
     }
 
     /// The state of a port that should be still by now. If it is, reset it.
-    fn reset_port(&mut self, now: u64, len: usize) -> Result<(), Failure> {
+    fn reset_port(&mut self, now: u64, len: usize) -> Result<Job, Failure> {
         let (status, change) = self.status_reply(len)?;
         // Still moving: the next scan starts over.
-        if status & port::CONNECTED != 0 && change & port::C_CONNECTION == 0 {
-            self.tries = 0;
-            self.reset_until = now + ENUMERATION_US;
-            self.port_feature(
-                now,
-                request::SET_FEATURE,
-                port::FEATURE_RESET,
-                Step::ResetSent,
-            );
+        if status & port::CONNECTED == 0 || change & port::C_CONNECTION != 0 {
+            return Ok(Job::Idle);
         }
-        Ok(())
+        self.tries = 0;
+        self.reset_until = now + ENUMERATION_US;
+        Ok(self.port_feature(
+            now,
+            request::SET_FEATURE,
+            port::FEATURE_RESET,
+            Step::ResetSent,
+        ))
     }
 
     /// Whether a port's reset is over.
-    fn reset_status(&mut self, now: u64, len: usize) -> Result<(), Failure> {
+    fn reset_status(&mut self, now: u64, len: usize) -> Result<Job, Failure> {
         let (status, change) = self.status_reply(len)?;
         if status & port::CONNECTED == 0 {
-            return Ok(());
+            return Ok(Job::Idle);
         }
-        if change & port::C_RESET != 0 {
+        Ok(if change & port::C_RESET != 0 {
             if status & port::ENABLED == 0 {
                 return Err(Failure::NotEnabled);
             }
@@ -1203,52 +1203,51 @@ impl Host {
                 request::CLEAR_FEATURE,
                 port::FEATURE_CHANGE + lowest_bit(port::C_RESET),
                 Step::ResetCleared { speed },
-            );
+            )
         } else {
             self.tries += 1;
             if self.tries >= PORT_RESET_POLLS || now >= self.reset_until {
                 return Err(Failure::NotEnabled);
             }
-            self.job = Job::Wait(now + PORT_RESET_POLL_US, Step::AskReset);
-        }
-        Ok(())
+            Job::Wait(now + PORT_RESET_POLL_US, Step::AskReset)
+        })
     }
 
     /// A new device answers at address 0 (USB 2.0, 9.1.2).
-    fn enumerate(&mut self, now: u64, speed: Speed) -> Result<(), Failure> {
+    fn enumerate(&mut self, now: u64, speed: Speed) -> Result<Job, Failure> {
         self.new_device(now, speed)?;
-        self.get_descriptor(now, descriptor::DEVICE, 8, Step::DeviceHead);
+        let job = self.get_descriptor(now, descriptor::DEVICE, 8, Step::DeviceHead)?;
         // Not at its own address yet.
         if let Some(c) = &mut self.control {
             c.ep.address = 0;
         }
-        Ok(())
+        Ok(job)
     }
 
     /// The first 8 bytes say how long the packets may be. Give the device its address.
-    fn device_head(&mut self, now: u64, len: usize) -> Result<(), Failure> {
+    fn device_head(&mut self, now: u64, len: usize) -> Result<Job, Failure> {
         let size = u16::from(self.buffer[7]);
         if len < 8 || self.buffer[1] != descriptor::DEVICE || !matches!(size, 8 | 16 | 32 | 64) {
             return Err(Failure::BadDescriptor);
         }
         let value = u16::from(address(self.current));
-        self.send_request(
+        let job = self.send_request(
             now,
             [request::TO_DEVICE, request::SET_ADDRESS],
             value,
             0,
             Step::AddressSet,
-        );
+        )?;
         if let Some(c) = &mut self.control {
             c.ep.address = 0;
             c.ep.max_packet = size;
         }
         self.device()?.max_packet = size;
-        Ok(())
+        Ok(job)
     }
 
     /// Who the device is. Ask for its first configuration.
-    fn device_descriptor(&mut self, now: u64, len: usize) -> Result<(), Failure> {
+    fn device_descriptor(&mut self, now: u64, len: usize) -> Result<Job, Failure> {
         if len < 18 || self.buffer[1] != descriptor::DEVICE {
             return Err(Failure::BadDescriptor);
         }
@@ -1256,30 +1255,27 @@ impl Host {
         let d = self.device()?;
         (d.vendor, d.product) = (vendor, product);
         self.configurations = self.buffer[17].min(MAX_CONFIGURATIONS);
-        self.get_configuration(now, 0, 9, Step::ConfigHead { index: 0 });
-        Ok(())
+        self.get_configuration(now, 0, 9, Step::ConfigHead { index: 0 })
     }
 
     /// How long a configuration is. Ask for all of it.
-    fn config_head(&mut self, now: u64, len: usize, index: u8) -> Result<(), Failure> {
+    fn config_head(&mut self, now: u64, len: usize, index: u8) -> Result<Job, Failure> {
         if len < 9 || self.buffer[1] != descriptor::CONFIGURATION {
             return Err(Failure::BadDescriptor);
         }
         let total = self.word(2).clamp(9, BUFFER_BYTES);
-        self.get_configuration(now, index, total, Step::ConfigDescriptor { index });
-        Ok(())
+        self.get_configuration(now, index, total, Step::ConfigDescriptor { index })
     }
 
     /// Take the configuration, or ask for the next one if we have no use for it.
-    fn config_descriptor(&mut self, now: u64, len: usize, index: u8) -> Result<(), Failure> {
+    fn config_descriptor(&mut self, now: u64, len: usize, index: u8) -> Result<Job, Failure> {
         if len < 9 || self.buffer[1] != descriptor::CONFIGURATION {
             return Err(Failure::BadDescriptor);
         }
         self.read_configuration(now, len)?;
         let next = index + 1;
         if self.device()?.role == Role::Unused && next < self.configurations {
-            self.get_configuration(now, next, 9, Step::ConfigHead { index: next });
-            return Ok(());
+            return self.get_configuration(now, next, 9, Step::ConfigHead { index: next });
         }
         let value = u16::from(self.buffer[5]);
         self.send_request(
@@ -1288,12 +1284,11 @@ impl Host {
             value,
             0,
             Step::ConfigSet,
-        );
-        Ok(())
+        )
     }
 
     /// How many ports a hub has: switch them on.
-    fn hub_descriptor(&mut self, now: u64, len: usize) -> Result<(), Failure> {
+    fn hub_descriptor(&mut self, now: u64, len: usize) -> Result<Job, Failure> {
         if len < 7 || self.buffer[1] != descriptor::HUB {
             return Err(Failure::BadDescriptor);
         }
@@ -1301,8 +1296,7 @@ impl Host {
         // Time until power is good, in 2 ms; at least 20 ms.
         self.tries = self.buffer[5].max(10);
         self.device()?.role = Role::Hub { ports };
-        self.power_port(now, 1, ports);
-        Ok(())
+        self.power_port(now, 1, ports)
     }
 
     /// The device being enumerated.
@@ -1333,10 +1327,10 @@ impl Host {
         change: u16,
         left: u16,
         ctl: &mut impl Controller,
-    ) {
+    ) -> Job {
         if left != 0 {
             let bit = lowest_bit(left);
-            self.port_feature(
+            return self.port_feature(
                 now,
                 request::CLEAR_FEATURE,
                 port::FEATURE_CHANGE + bit,
@@ -1346,7 +1340,6 @@ impl Host {
                     left: left & (left - 1),
                 },
             );
-            return;
         }
         let at = self.at;
         let connected = status & port::CONNECTED != 0;
@@ -1354,14 +1347,14 @@ impl Host {
         if self.port(at).is_some_and(|p| p.child.is_some()) {
             if connected && !replugged {
                 if status & port::ENABLED == 0 {
-                    self.fail(now, at, Failure::PortDisabled, ctl);
+                    return self.fail(now, at, Failure::PortDisabled, ctl);
                 }
-                return;
+                return Job::Idle;
             }
             self.remove(at, ctl);
         }
         let Some(p) = self.port(at) else {
-            return;
+            return Job::Idle;
         };
         if !connected || replugged {
             *p = Port::default();
@@ -1369,8 +1362,9 @@ impl Host {
         // A buffer to clear goes first, as the next device gets the same
         // address; the next scan comes back here.
         if connected && p.may_try(now) && self.stuck.iter().all(Option::is_none) {
-            self.job = Job::Wait(now + DEBOUNCE_US, Step::PortDebounced);
+            return Job::Wait(now + DEBOUNCE_US, Step::PortDebounced);
         }
+        Job::Idle
     }
 
     fn new_device(&mut self, now: u64, speed: Speed) -> Result<(), Failure> {
@@ -1575,11 +1569,10 @@ impl Host {
         Ok(())
     }
 
-    fn power_port(&mut self, now: u64, number: u8, ports: u8) {
+    fn power_port(&mut self, now: u64, number: u8, ports: u8) -> Result<Job, Failure> {
         if number > ports {
             let wait = u64::from(self.tries) * 2 * MS;
-            self.job = Job::Wait(now + wait, Step::HubReady);
-            return;
+            return Ok(Job::Wait(now + wait, Step::HubReady));
         }
         self.send_request(
             now,
@@ -1587,10 +1580,11 @@ impl Host {
             port::FEATURE_POWER,
             u16::from(number),
             Step::PortPowered(number),
-        );
+        )
     }
 
-    fn ready(&mut self, now: u64) -> Result<(), Failure> {
+    /// The device's chain of steps has ended.
+    fn ready(&mut self, now: u64) -> Result<Job, Failure> {
         let address = address(self.current);
         let d = self.device()?;
         d.ready = true;
@@ -1605,12 +1599,12 @@ impl Host {
         };
         self.events.push(event);
         self.remember_adapter();
-        Ok(())
+        Ok(Job::Idle)
     }
 
     // Requests.
 
-    fn get_descriptor(&mut self, now: u64, kind: u8, len: u16, then: Step) {
+    fn get_descriptor(&mut self, now: u64, kind: u8, len: u16, then: Step) -> Result<Job, Failure> {
         self.request(
             now,
             [request::FROM_DEVICE, request::GET_DESCRIPTOR],
@@ -1618,10 +1612,16 @@ impl Host {
             0,
             len,
             then,
-        );
+        )
     }
 
-    fn get_configuration(&mut self, now: u64, index: u8, len: u16, then: Step) {
+    fn get_configuration(
+        &mut self,
+        now: u64,
+        index: u8,
+        len: u16,
+        then: Step,
+    ) -> Result<Job, Failure> {
         self.request(
             now,
             [request::FROM_DEVICE, request::GET_DESCRIPTOR],
@@ -1629,17 +1629,24 @@ impl Host {
             0,
             len,
             then,
-        );
+        )
     }
 
     /// A request without data to the device being enumerated.
-    fn send_request(&mut self, now: u64, what: [u8; 2], value: u16, index: u16, then: Step) {
-        self.request(now, what, value, index, 0, then);
+    fn send_request(
+        &mut self,
+        now: u64,
+        what: [u8; 2],
+        value: u16,
+        index: u16,
+        then: Step,
+    ) -> Result<Job, Failure> {
+        self.request(now, what, value, index, 0, then)
     }
 
     /// Set up the device's next keyboard or mouse, from this slot on. After the last one the
     /// device is ready.
-    fn set_up_input(&mut self, now: u64, from: usize) -> Result<(), Failure> {
+    fn set_up_input(&mut self, now: u64, from: usize) -> Result<Job, Failure> {
         let current = self.current;
         let mut slots = self.inputs.iter().enumerate().skip(from);
         let next = slots.find_map(|(slot, i)| {
@@ -1650,10 +1657,9 @@ impl Host {
             return self.ready(now);
         };
         match input.kind {
-            InputKind::Keyboard { .. } => {
-                self.set_protocol(now, slot, BOOT_PROTOCOL);
+            InputKind::Keyboard { .. } | InputKind::Mouse { descriptor: 0, .. } => {
+                self.set_protocol(now, slot, BOOT_PROTOCOL)
             }
-            InputKind::Mouse { descriptor: 0, .. } => self.set_protocol(now, slot, BOOT_PROTOCOL),
             InputKind::Mouse { descriptor, .. } => {
                 let interface = u16::from(input.interface);
                 self.request(
@@ -1663,14 +1669,13 @@ impl Host {
                     interface,
                     descriptor.min(BUFFER_BYTES),
                     Step::MouseDescriptor(slot),
-                );
+                )
             }
         }
-        Ok(())
     }
 
     /// A mouse's report descriptor, or nothing if it refused to give it.
-    fn mouse_descriptor(&mut self, now: u64, slot: usize, len: usize) {
+    fn mouse_descriptor(&mut self, now: u64, slot: usize, len: usize) -> Result<Job, Failure> {
         let descriptor = self.buffer.get(..len).unwrap_or(&self.buffer);
         let own = MouseReport::from_descriptor(descriptor);
         if let Some(Some(input)) = self.inputs.get_mut(slot)
@@ -1679,26 +1684,33 @@ impl Host {
             *report = own.unwrap_or(MouseReport::BOOT);
         }
         let protocol = own.map_or(BOOT_PROTOCOL, |_| REPORT_PROTOCOL);
-        self.set_protocol(now, slot, protocol);
+        self.set_protocol(now, slot, protocol)
     }
 
-    fn set_protocol(&mut self, now: u64, slot: usize, protocol: u16) {
+    fn set_protocol(&mut self, now: u64, slot: usize, protocol: u16) -> Result<Job, Failure> {
         self.input_request(
             now,
             slot,
             request::HID_SET_PROTOCOL,
             protocol,
             Step::ProtocolSet(slot),
-        );
+        )
     }
 
     /// A HID request without data to the interface of a keyboard or mouse.
-    fn input_request(&mut self, now: u64, slot: usize, what: u8, value: u16, then: Step) {
+    fn input_request(
+        &mut self,
+        now: u64,
+        slot: usize,
+        what: u8,
+        value: u16,
+        then: Step,
+    ) -> Result<Job, Failure> {
         let Some(Some(input)) = self.inputs.get(slot) else {
-            return;
+            return Err(Failure::NoRoom);
         };
         let interface = u16::from(input.interface);
-        self.send_request(now, [request::TO_CLASS, what], value, interface, then);
+        self.send_request(now, [request::TO_CLASS, what], value, interface, then)
     }
 
     /// Something from the mouse in a slot that has its new buttons already: movement adds up as
@@ -1748,13 +1760,13 @@ impl Host {
         })
     }
 
-    fn send_lights(&mut self, now: u64, slot: usize) {
+    fn send_lights(&mut self, now: u64, slot: usize) -> Job {
         let Some(Some(k)) = self.inputs.get(slot) else {
-            return;
+            return Job::Idle;
         };
         let (device, interface, lights) = (k.device, k.interface, self.lights);
         self.current = device;
-        self.request(
+        let job = self.request(
             now,
             [request::TO_CLASS, request::HID_SET_REPORT],
             OUTPUT_REPORT,
@@ -1763,6 +1775,8 @@ impl Host {
             Step::LightsSet { slot, lights },
         );
         self.buffer[0] = lights;
+        // Without its device there are no lights to set.
+        job.unwrap_or(Job::Idle)
     }
 
     fn lights_set(&mut self, slot: usize, lights: u8, accepted: bool) {
@@ -1791,7 +1805,7 @@ impl Host {
     /// Ask the hub to clear a translator buffer. Hubs are used with their
     /// first interface setting, where one translator serves all ports; it
     /// is number 1 (11.23.1 and 11.24.2.3).
-    fn clear_tt(&mut self, now: u64, stuck: Stuck) {
+    fn clear_tt(&mut self, now: u64, stuck: Stuck) -> Job {
         self.at = At::Hub(stuck.tt.hub, stuck.tt.port);
         self.current = index(stuck.tt.hub);
         self.send_request(
@@ -1800,25 +1814,30 @@ impl Host {
             stuck.value(),
             1,
             Step::TtCleared(stuck),
-        );
+        )
+        // A hub that is gone has nothing to clear.
+        .unwrap_or(Job::Idle)
     }
 
     /// GET_STATUS of the job's hub port.
-    fn port_status(&mut self, now: u64, then: Step) {
-        self.hub_request(now, [request::FROM_PORT, request::GET_STATUS], 0, 4, then);
+    fn port_status(&mut self, now: u64, then: Step) -> Job {
+        self.hub_request(now, [request::FROM_PORT, request::GET_STATUS], 0, 4, then)
     }
 
-    fn port_feature(&mut self, now: u64, what: u8, feature: u16, then: Step) {
-        self.hub_request(now, [request::TO_PORT, what], feature, 0, then);
+    fn port_feature(&mut self, now: u64, what: u8, feature: u16, then: Step) -> Job {
+        self.hub_request(now, [request::TO_PORT, what], feature, 0, then)
     }
 
-    fn hub_request(&mut self, now: u64, what: [u8; 2], value: u16, len: u16, then: Step) {
+    /// A request about the job's port. Without its hub there is no such port any more, and
+    /// nothing of it is left to finish.
+    fn hub_request(&mut self, now: u64, what: [u8; 2], value: u16, len: u16, then: Step) -> Job {
         let At::Hub(hub, port) = self.at else {
-            return;
+            return Job::Idle;
         };
         let current = core::mem::replace(&mut self.current, index(hub));
-        self.request(now, what, value, u16::from(port), len, then);
+        let job = self.request(now, what, value, u16::from(port), len, then);
         self.current = current;
+        job.unwrap_or(Job::Idle)
     }
 
     /// Start a control transfer to the current device. `len` bytes come
@@ -1832,9 +1851,9 @@ impl Host {
         index: u16,
         len: u16,
         then: Step,
-    ) {
+    ) -> Result<Job, Failure> {
         let Some(d) = device(&self.devices, self.current) else {
-            return;
+            return Err(Failure::NoRoom);
         };
         let ([v0, v1], [i0, i1], [l0, l1]) =
             (value.to_le_bytes(), index.to_le_bytes(), len.to_le_bytes());
@@ -1864,7 +1883,7 @@ impl Host {
             deadline: now + CONTROL_TIMEOUT_US,
             errors: 0,
         });
-        self.job = Job::Request(then);
+        Ok(Job::Request(then))
     }
 
     fn release(&mut self, channel: usize) {
