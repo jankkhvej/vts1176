@@ -3,9 +3,9 @@
 //! pass; if the loop stalls for the timeout, the board resets (brief,
 //! Robustness rule 11).
 //!
-//! QEMU (raspi1ap, 11.1) resets the machine as soon as the watchdog is
-//! armed instead of after the timeout, so the QEMU scripts boot with
-//! `vts.watchdog=off`.
+//! QEMU (raspi1ap) 11.2.0 imitates the time of the watchdog, so its tests
+//! run with it armed. With `-icount` a stopped CPU was not restarted within
+//! 2 minutes. Version 11.1 restarted as soon as the watchdog was armed.
 
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 

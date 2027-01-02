@@ -385,12 +385,12 @@ read line
 echo "$line" >> "{out}"
 "#;
     let sshd = Sshd::new(script)?;
-    // By the third report all the output has been there for a while.
+    // The last update has no end, so its cut says that all the output has arrived. A busy
+    // computer takes long for it.
     let boot = accept(without_card(&sshd, &sshd.seed, CLOSED))
         .wait("ssh: session open")
-        .wait(REPORT)
-        .wait(REPORT)
-        .on(REPORT, keys("a ret"));
+        .on("shown unfinished, 1 cut", keys("a ret"))
+        .seconds(120);
     let text = t.boot(&boot)?;
     check(&text, &[r"ssh: session open\n", r"ssh: session closed\n"])?;
     let counts = find_all(
@@ -410,7 +410,7 @@ echo "$line" >> "{out}"
 }
 
 /// A few KB from the host that are as much work as megabytes of text. The main loop goes on
-/// between them, or the watchdog would restart the board (QEMU has none that waits).
+/// between them, or the watchdog would restart the board.
 pub(super) fn much_work(t: &mut Test<'_>) -> Result<()> {
     let script = r#"#!/bin/sh
 stty -echo

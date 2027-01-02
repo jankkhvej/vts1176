@@ -56,8 +56,15 @@ fn main() {
     let extra = EXTRA.map(read);
     let extra = extra.each_ref().map(String::as_str);
     for &(src, dst, bold) in FONTS {
-        let packed = vts_core::font::pack_bdf_with(&read(src), &extra, bold)
-            .unwrap_or_else(|e| panic!("{src}: {e:?}"));
+        let bdf = read(src);
+        let packed = vts_core::font::pack_bdf_with(&bdf, &extra, bold).unwrap_or_else(|e| {
+            // The error does not say which file: try the extra ones one by one.
+            let bad = EXTRA.iter().zip(extra).find(|&(_, text)| {
+                vts_core::font::pack_bdf_with(&bdf, &[text], bold).as_ref() == Err(&e)
+            });
+            let file = bad.map_or(src, |(file, _)| file);
+            panic!("{file}: {e:?}")
+        });
         fs::write(out.join(dst), packed).expect("write packed font");
     }
 }

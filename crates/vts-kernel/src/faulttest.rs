@@ -128,7 +128,7 @@ pub(crate) fn run(name: &str) {
                 unsafe { write_volatile(p, LEFT) };
                 cpu::clean_dcache(p as usize, 4);
             }
-            // Arm even when the watchdog is off (QEMU resets at once).
+            // Arm even when the watchdog is off: the test needs the restart.
             watchdog::arm();
             cpu::disable_irq();
             loop {

@@ -107,8 +107,10 @@ pub struct Around {
 }
 
 impl Reporter {
-    /// Pass the reports for an event to `send`, one by one. Releases are always sent; the
-    /// rest only if there is room. Returns the notches of the wheel that are the terminal's.
+    /// Pass the reports for an event to `send`, one by one. A release of what was reported is
+    /// passed on even without room, the rest only if there is room. A report whose cell the
+    /// encoding cannot say is not passed on, a release neither. Returns the notches of the
+    /// wheel that are the terminal's.
     pub fn event(
         &mut self,
         event: &MouseEvent,

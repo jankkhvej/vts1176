@@ -1,5 +1,6 @@
 //! Something of the terminal's own that is drawn over the screen: the mouse pointer, the names
-//! of the layouts, the view of what has scrolled away.
+//! of the layouts, the notice about what has scrolled away and the cursor of copy mode. The old
+//! text itself is no layer: it comes from the grid.
 //!
 //! It is never part of the screen. [`Layered`] gives the renderer the screen's cells with those
 //! of the [`Layer`] in place of the ones below, and when the layer goes, the screen's own cells
