@@ -20,6 +20,9 @@ what the terminal understands and sends. Before 1.0.0 all of it can still change
   its blinking on or off. What a program leaves alone follows your setting.
 - A key that is held in copy mode or while you look back no longer repeats at the host when a
   program there switches to or from the full screen, which closes that view.
+- A mouse button that you press for a program on the host no longer selects or pastes when the
+  press cannot be sent on a slow connection, or when the program switches the mouse off while the
+  button is down.
 
 ## [0.2.1] - 2027-01-02
 
