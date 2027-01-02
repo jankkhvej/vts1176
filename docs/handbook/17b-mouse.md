@@ -478,7 +478,9 @@ The bytes for the host wait in the same buffer of 1,024 as the keys. If the mous
 | press, notch of the wheel, cursor key for it | 20 bytes free | not sent and not made up for |
 | release of a press that was told | nothing | always handed over, and it may use the room for keys |
 
-Movement is given up first because it is the most frequent and the least valuable. A press that found no room was never told, so its release is not told either. The button then counts as the terminal's, as if Shift had been held.
+Movement is given up first because it is the most frequent and the least valuable. A press that found no room was never told, so its release is not told either. In version 0.2.0 the button then counts as the terminal's, as if Shift had been held.
+
+That was a mistake: a left press that was meant for the program could begin a selection over its screen, and a middle press could paste. It was repaired after 0.2.0 ([issue #276](https://github.com/jankkhvej/vts1176/issues/276)). The reporter now keeps such presses apart, in a third byte, `dropped`. They do nothing until the button is let go. The same holds for a button that is down when the program switches the mouse off, which in 0.2.0 went over to the terminal too.
 
 Two more limits: one event sends at most [8 notches](https://github.com/jankkhvej/vts1176/blob/v0.2.0/crates/vts-core/src/mousereport.rs#L69-L77), and more are dropped. If all 1,024 bytes are taken, even a release is lost, and the session counts it with [the dropped keys](17-keyboard.md#to-the-session-or-into-a-full-buffer).
 

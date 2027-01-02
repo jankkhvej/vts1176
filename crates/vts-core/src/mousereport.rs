@@ -81,6 +81,10 @@ const ROOM_FOR_MOVEMENT: usize = 512;
 pub struct Reporter {
     /// Buttons whose press the host was told, and not yet their release.
     told: u8,
+    /// Buttons that are down and were meant for the host, which does not know of them: there
+    /// was no room for the press, or the program has switched the mouse off since. They do
+    /// nothing until they are let go.
+    dropped: u8,
     /// The buttons at the last event.
     down: u8,
     /// The cell at the last event, or the last one that the host was told.
@@ -120,7 +124,9 @@ impl Reporter {
         let ours = around.ours || around.modifiers.shift();
         let pressed = event.buttons & !self.down;
         self.down = event.buttons;
+        self.dropped &= event.buttons;
         if modes.tracking == Tracking::Off {
+            self.dropped |= self.told & event.buttons;
             self.told = 0;
             self.at = at;
             if modes.wheel_keys && !ours {
@@ -181,8 +187,12 @@ impl Reporter {
             if self.told & bit != 0 && event.buttons & bit == 0 {
                 report(code, true, 0);
                 self.told &= !bit;
-            } else if pressed & bit != 0 && !ours && report(code, false, LONGEST) {
-                self.told |= bit;
+            } else if pressed & bit != 0 && !ours {
+                if report(code, false, LONGEST) {
+                    self.told |= bit;
+                } else {
+                    self.dropped |= bit;
+                }
             }
         }
         if ours {
@@ -201,7 +211,7 @@ impl Reporter {
 
     /// Buttons that are down and belong to the terminal.
     pub fn ours(&self) -> u8 {
-        self.down & !self.told
+        self.down & !self.told & !self.dropped
     }
 }
 
@@ -409,7 +419,44 @@ mod tests {
         let off = with(MouseModes::default(), (0, 0));
         assert_eq!(say(&mut r, LEFT, 0, off), "");
         assert_eq!(say(&mut r, LEFT, 1, off), "");
+        // Held on, it does not become the terminal's.
+        assert_eq!(r.ours(), 0);
         assert_eq!(say(&mut r, 0, 0, with(CLICKS, (0, 0))), "");
+    }
+
+    #[test]
+    fn a_press_without_room_is_not_the_terminals() {
+        let full = |at| Around {
+            room: LONGEST - 1,
+            ..with(ALL, at)
+        };
+        let mut r = Reporter::default();
+        for button in [LEFT, MIDDLE] {
+            assert_eq!(say(&mut r, button, 0, full((0, 0))), "");
+            assert_eq!(r.ours(), 0);
+            // Nor later, and the program hears nothing of a button that it was not given.
+            assert_eq!(say(&mut r, button, 0, with(ALL, (1, 0))), "");
+            assert_eq!(
+                say(
+                    &mut r,
+                    button,
+                    0,
+                    held(Modifiers::LEFT_SHIFT, with(ALL, (2, 0)))
+                ),
+                ""
+            );
+            assert_eq!(r.ours(), 0);
+            // Another one is pressed as always.
+            let both = button | RIGHT;
+            assert_eq!(say(&mut r, both, 0, with(CLICKS, (2, 0))), "^[<2;3;1M ");
+            assert_eq!(say(&mut r, button, 0, with(CLICKS, (2, 0))), "^[<2;3;1m ");
+            assert_eq!(say(&mut r, 0, 0, with(CLICKS, (2, 0))), "");
+            // The next press is a new one.
+            let shift = held(Modifiers::LEFT_SHIFT, with(ALL, (2, 0)));
+            assert_eq!(say(&mut r, button, 0, shift), "");
+            assert_eq!(r.ours(), button);
+            assert_eq!(say(&mut r, 0, 0, with(CLICKS, (2, 0))), "");
+        }
     }
 
     #[test]
