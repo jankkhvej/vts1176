@@ -554,6 +554,8 @@ Board test of release 0.2.0 (26 Dec 2026): the kernel of the release, without te
 - *With hands.* The keyboard was unplugged and plugged in again, and settings were saved from the menu.
 - *Not tried on the board with this kernel:* a mouse, which worked with earlier kernels on the same day, and the image for a new card, which started from nothing in QEMU.
 
+Board test of the fixes of 2 Jan 2027 (#315, #312, #276; main at 934bc47, test code included), with the same script and two steps with hands: all 38 checks passed. With `CSI ? 12 l` sent before it, a new cursor shape from the menu showed and stood still; with "Programs change cursor" off it blinked. A key held in copy mode did not repeat at the host when the host went to the alternate screen. The press without room (#276) was not tried on the board: it needs a stalled connection, and is tested on the Mac only.
+
 ## MVP scope and later milestones
 
 The MVP is done when a cold boot lands in an SSH session on a host from `terminal.toml`, typed on a USB keyboard and shown on the iPad panel.
