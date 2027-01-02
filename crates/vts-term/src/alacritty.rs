@@ -133,8 +133,8 @@ fn clamp_size(cols: u16, rows: u16) -> (u16, u16) {
     )
 }
 
-/// `cursor` is the one that DECSCUSR 0 returns to.
-fn config(cursor: CursorStyle) -> Config {
+/// `cursor` is the one that DECSCUSR 0 returns to; without `from_host` it is the only one.
+fn config(cursor: CursorStyle, from_host: bool) -> Config {
     Config {
         scrolling_history: SCROLLBACK,
         // A host can fill the clipboard. It cannot read it, because what is there may come from
@@ -148,6 +148,7 @@ fn config(cursor: CursorStyle) -> Config {
             },
             blinking: cursor.blinking,
         },
+        cursor_from_host: from_host,
         ..Config::default()
     }
 }
@@ -162,7 +163,7 @@ impl Alacritty {
             size: (cols, rows),
             ..Default::default()
         }));
-        let config = config(CursorStyle::default());
+        let config = config(CursorStyle::default(), true);
         let term = Term::new(config, &Size(cols, rows), Listener(Rc::clone(&shared)));
         Alacritty {
             term,
@@ -326,9 +327,10 @@ impl Alacritty {
     }
 
     /// The cursor until the host asks for another one, and what DECSCUSR 0 returns to. The
-    /// default is the VT220's: a blinking block.
-    pub fn set_cursor(&mut self, cursor: CursorStyle) {
-        self.term.set_options(config(cursor));
+    /// default is the VT220's: a blinking block. Without `from_host` the host's wishes about its
+    /// shape and blinking are kept but not shown.
+    pub fn set_cursor(&mut self, cursor: CursorStyle, from_host: bool) {
+        self.term.set_options(config(cursor, from_host));
     }
 
     /// The engine's grid, for tests that look past the `Screen` trait

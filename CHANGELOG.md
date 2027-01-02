@@ -9,6 +9,16 @@ what the terminal understands and sends. Before 1.0.0 all of it can still change
 
 ## [Unreleased]
 
+### Added
+
+- A setting "Programs change cursor" (`cursor_from_host`), on by default. Switched off, the cursor
+  keeps the shape and the blinking that you have chosen; programs can still hide it.
+
+### Fixed
+
+- Changing the cursor in the setup menu works again after a program such as tmux has only switched
+  its blinking on or off. What a program leaves alone follows your setting.
+
 ## [0.2.1] - 2027-01-02
 
 ### Changed

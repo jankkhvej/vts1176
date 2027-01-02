@@ -59,6 +59,8 @@ pub struct Settings<'a> {
     pub rotation: Rotation,
     /// Until the host asks for another one.
     pub cursor: CursorStyle,
+    /// Whether the host may change the cursor's shape and blinking.
+    pub cursor_from_host: bool,
     /// The screen goes off after so many minutes without a key or output; 0: never.
     pub screen_off: u16,
     /// The keyboard layouts.
@@ -166,6 +168,7 @@ impl Default for Settings<'_> {
             font: FontSize::default(),
             rotation: ROTATION,
             cursor: CursorStyle::default(),
+            cursor_from_host: true,
             screen_off: SCREEN_OFF,
             layouts: Layouts::default(),
             switch: SwitchKey::default(),
@@ -455,6 +458,7 @@ impl<'a> Settings<'a> {
             }
             ("terminal", "cursor") => put(&mut self.cursor.shape, value.cursor()),
             ("terminal", "cursor_blink") => put(&mut self.cursor.blinking, value.boolean()),
+            ("terminal", "cursor_from_host") => put(&mut self.cursor_from_host, value.boolean()),
             ("terminal", "screen_off") => {
                 let minutes = value.number().filter(|n| *n <= MAX_SCREEN_OFF);
                 put(
@@ -757,6 +761,7 @@ mod tests {
              rotation = 0\n\
              cursor = \"underline\"\n\
              cursor_blink = false\n\
+             cursor_from_host = false\n\
              screen_off = 1440\n\
              [keyboard]\n\
              switch = \"caps-lock\"\n\
@@ -781,6 +786,7 @@ mod tests {
         assert_eq!(s.rotation, Rotation::R0);
         assert_eq!(s.cursor.shape, CursorShape::Underline);
         assert!(!s.cursor.blinking);
+        assert!(!s.cursor_from_host);
         assert_eq!(s.screen_off, 1440);
         assert_eq!(good("[terminal]\nscreen_off = 0").screen_off, 0);
         let bar = good("[terminal]\ncursor = \"bar\"");
@@ -904,6 +910,7 @@ mod tests {
             ("terminal", "cursor = \"beam\""),
             ("terminal", "cursor = 1"),
             ("terminal", "cursor_blink = \"yes\""),
+            ("terminal", "cursor_from_host = 0"),
             ("terminal", "screen_off = 1441"),
             ("terminal", "screen_off = 65536"),
             ("terminal", "screen_off = \"10\""),

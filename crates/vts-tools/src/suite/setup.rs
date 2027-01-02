@@ -301,7 +301,7 @@ pub(super) fn display(t: &mut Test<'_>) -> Result<()> {
         .seconds(60)
         .with(&["-device", "usb-kbd,port=1", "-drive", &cards::drive(&card)])
         .wait("setup: open by itself")
-        .on(REPORT, keys(&("tab ".repeat(13) + "ret")))
+        .on(REPORT, keys(&("tab ".repeat(14) + "ret")))
         .on(REPORT, keys("tab tab tab ret y"))
         .wait("setup: display mode saved, restart")
         .on("setup: open by itself", "quit");

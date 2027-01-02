@@ -3,7 +3,8 @@
 // be dropped to free memory; fixes from upstream master (keyboard mode stack, ED 1); CBT stops
 // when no tab stop is left; DECSTR; DECCOLM only after mode 40; modes 47, 1047 and 1048;
 // three mistakes in the damage; RIS and DECSTR reset the palette; the text of an OSC 52
-// is decoded while it comes (clipboard.rs). Changes are marked inline (the doc test's crate path
+// is decoded while it comes (clipboard.rs); the cursor's shape and blinking are kept apart.
+// Changes are marked inline (the doc test's crate path
 // too).
 //! Exports the `Term` type which is a high-level API for the Grid.
 
@@ -324,7 +325,10 @@ pub struct Term<T> {
     colors: Colors,
 
     /// Current style of the cursor.
-    cursor_style: Option<CursorStyle>,
+    /// What the host has asked for; where it has not, the configured default counts.
+    /// Modified for VTS1176: shape and blinking apart, so one does not pin the other.
+    cursor_shape: Option<CursorShape>,
+    cursor_blinking: Option<bool>,
 
     /// Proxy for sending events to the event loop.
     event_proxy: T,
@@ -364,6 +368,10 @@ pub struct Config {
     /// Default cursor style to reset the cursor to.
     pub default_cursor_style: CursorStyle,
 
+    /// Whether the host's shape and blinking count; without that only the default is shown.
+    /// Added for VTS1176.
+    pub cursor_from_host: bool,
+
     /// Cursor style for Vi mode.
     pub vi_mode_cursor_style: Option<CursorStyle>,
 
@@ -385,6 +393,7 @@ impl Default for Config {
             scrolling_history: 10000,
             semantic_escape_chars: SEMANTIC_ESCAPE_CHARS.to_owned(),
             default_cursor_style: Default::default(),
+            cursor_from_host: true,
             vi_mode_cursor_style: Default::default(),
             kitty_keyboard: Default::default(),
             osc52: Default::default(),
@@ -461,7 +470,8 @@ impl<T> Term<T> {
             keyboard_mode_stack: Default::default(),
             active_charset: Default::default(),
             vi_mode_cursor: Default::default(),
-            cursor_style: Default::default(),
+            cursor_shape: Default::default(),
+            cursor_blinking: Default::default(),
             colors: color::Colors::default(),
             title_stack: Default::default(),
             copied: Default::default(),
@@ -1097,7 +1107,12 @@ impl<T> Term<T> {
     /// While vi mode is active, this will automatically return the vi mode cursor style.
     #[inline]
     pub fn cursor_style(&self) -> CursorStyle {
-        let cursor_style = self.cursor_style.unwrap_or(self.config.default_cursor_style);
+        let default = self.config.default_cursor_style;
+        let from_host = self.config.cursor_from_host;
+        let cursor_style = CursorStyle {
+            shape: self.cursor_shape.filter(|_| from_host).unwrap_or(default.shape),
+            blinking: self.cursor_blinking.filter(|_| from_host).unwrap_or(default.blinking),
+        };
 
         if self.mode.contains(TermMode::VI) {
             self.config.vi_mode_cursor_style.unwrap_or(cursor_style)
@@ -2060,7 +2075,8 @@ impl<T: EventListener> Handler for Term<T> {
             mem::swap(&mut self.grid, &mut self.inactive_grid);
         }
         self.active_charset = Default::default();
-        self.cursor_style = None;
+        self.cursor_shape = None;
+        self.cursor_blinking = None;
         self.grid.reset();
         self.inactive_grid.reset();
         self.scroll_region = Line(0)..Line(self.screen_lines() as i32);
@@ -2256,8 +2272,7 @@ impl<T: EventListener> Handler for Term<T> {
             },
             NamedPrivateMode::ColumnMode => self.deccolm(),
             NamedPrivateMode::BlinkingCursor => {
-                let style = self.cursor_style.get_or_insert(self.config.default_cursor_style);
-                style.blinking = true;
+                self.cursor_blinking = Some(true);
                 self.event_proxy.send_event(Event::CursorBlinkingChange);
             },
             NamedPrivateMode::SyncUpdate => self.mode.insert(TermMode::SYNC_UPDATE),
@@ -2322,8 +2337,7 @@ impl<T: EventListener> Handler for Term<T> {
             NamedPrivateMode::Origin => self.mode.remove(TermMode::ORIGIN),
             NamedPrivateMode::ColumnMode => self.deccolm(),
             NamedPrivateMode::BlinkingCursor => {
-                let style = self.cursor_style.get_or_insert(self.config.default_cursor_style);
-                style.blinking = false;
+                self.cursor_blinking = Some(false);
                 self.event_proxy.send_event(Event::CursorBlinkingChange);
             },
             NamedPrivateMode::SyncUpdate => self.end_sync_update(),
@@ -2338,10 +2352,7 @@ impl<T: EventListener> Handler for Term<T> {
                 NamedPrivateMode::CursorKeys => self.mode.contains(TermMode::APP_CURSOR).into(),
                 NamedPrivateMode::Origin => self.mode.contains(TermMode::ORIGIN).into(),
                 NamedPrivateMode::LineWrap => self.mode.contains(TermMode::LINE_WRAP).into(),
-                NamedPrivateMode::BlinkingCursor => {
-                    let style = self.cursor_style.get_or_insert(self.config.default_cursor_style);
-                    style.blinking.into()
-                },
+                NamedPrivateMode::BlinkingCursor => self.cursor_style().blinking.into(),
                 NamedPrivateMode::ShowCursor => self.mode.contains(TermMode::SHOW_CURSOR).into(),
                 NamedPrivateMode::ReportMouseClicks => {
                     self.mode.contains(TermMode::MOUSE_REPORT_CLICK).into()
@@ -2502,7 +2513,8 @@ impl<T: EventListener> Handler for Term<T> {
     #[inline]
     fn set_cursor_style(&mut self, style: Option<CursorStyle>) {
         trace!("Setting cursor style {style:?}");
-        self.cursor_style = style;
+        self.cursor_shape = style.map(|style| style.shape);
+        self.cursor_blinking = style.map(|style| style.blinking);
 
         // Notify UI about blinking changes.
         self.event_proxy.send_event(Event::CursorBlinkingChange);
@@ -2512,8 +2524,7 @@ impl<T: EventListener> Handler for Term<T> {
     fn set_cursor_shape(&mut self, shape: CursorShape) {
         trace!("Setting cursor shape {shape:?}");
 
-        let style = self.cursor_style.get_or_insert(self.config.default_cursor_style);
-        style.shape = shape;
+        self.cursor_shape = Some(shape);
     }
 
     #[inline]
