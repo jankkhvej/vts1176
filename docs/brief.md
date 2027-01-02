@@ -556,6 +556,8 @@ Board test of release 0.2.0 (26 Dec 2026): the kernel of the release, without te
 
 Board test of the fixes of 2 Jan 2027 (#315, #312, #276; main at 934bc47, test code included), with the same script and two steps with hands: all 38 checks passed. With `CSI ? 12 l` sent before it, a new cursor shape from the menu showed and stood still; with "Programs change cursor" off it blinked. A key held in copy mode did not repeat at the host when the host went to the alternate screen. The press without room (#276) was not tried on the board: it needs a stalled connection, and is tested on the Mac only.
 
+Board test of the USB changes of 2 Jan 2027 (#301, #302, #305; main at ca7d72c, test code included), with the same script and three steps with hands: all 38 checks passed. The keyboard was pulled out and put back, moved behind a high-speed hub, and that hub was pulled out with it and put back; after each step the next key arrived, through split transactions both times (the board's own hub and the external one). No channel failed to halt and there were no USB errors. A channel that does not halt and a control transfer that runs out of time after a broken split cannot be caused on the board on purpose, so those two are tried on the simulated bus only.
+
 ## MVP scope and later milestones
 
 The MVP is done when a cold boot lands in an SSH session on a host from `terminal.toml`, typed on a USB keyboard and shown on the iPad panel.
