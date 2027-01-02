@@ -183,4 +183,8 @@ pub trait Controller {
 
     /// Give up on a running transfer.
     fn cancel(&mut self, channel: usize);
+
+    /// Whether the channel was told to stop, again and again, and still has not.
+    /// [`start`](Self::start) refuses it as long as that lasts.
+    fn stuck(&self, channel: usize) -> bool;
 }

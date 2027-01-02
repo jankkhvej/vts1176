@@ -23,6 +23,8 @@ what the terminal understands and sends. Before 1.0.0 all of it can still change
 - A mouse button that you press for a program on the host no longer selects or pastes when the
   press cannot be sent on a slow connection, or when the program switches the mouse off while the
   button is down.
+- If the USB controller cannot stop one of its channels, the keyboard, mouse or network adapter
+  on it is now reset instead of staying silent until the next restart.
 
 ## [0.2.1] - 2027-01-02
 
