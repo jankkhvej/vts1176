@@ -18,6 +18,8 @@ what the terminal understands and sends. Before 1.0.0 all of it can still change
 
 - Changing the cursor in the setup menu works again after a program such as tmux has only switched
   its blinking on or off. What a program leaves alone follows your setting.
+- A key that is held in copy mode or while you look back no longer repeats at the host when a
+  program there switches to or from the full screen, which closes that view.
 
 ## [0.2.1] - 2027-01-02
 

@@ -152,10 +152,12 @@ impl View {
 
     /// The host has sent something. If its program has changed to the other screen, there is
     /// nothing left to look at.
-    pub fn follow(&mut self, screen: &mut Alacritty) {
-        if self.is_open() && screen.is_alternate() != self.alt {
+    pub fn follow(&mut self, screen: &mut Alacritty) -> bool {
+        let close = self.is_open() && screen.is_alternate() != self.alt;
+        if close {
             self.close(screen);
         }
+        close
     }
 
     /// The wheel was turned, up if positive.
