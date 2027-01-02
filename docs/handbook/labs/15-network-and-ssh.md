@@ -210,7 +210,7 @@ assertion `left == right` failed: the burst
 cargo test --locked -p vts-xarxa
 ```
 
-All tests pass: none of them would notice. So write the missing one. Append to `crates/vts-xarxa/tests/spoofing.rs` a test in which the answer fits the question in everything, but its one record is about another name:
+All tests pass in version 0.2.0: none of them would notice. A test for this check, `a_dns_record_about_another_name_is_not_taken`, was added after it ([issue #277](https://github.com/jankkhvej/vts1176/issues/277)), so in a newer copy of the project a test fails here already. In both cases, write one of your own. Append to `crates/vts-xarxa/tests/spoofing.rs` a test in which the answer fits the question in everything, but its one record is about another name:
 
 ```rust
 // not in the project
