@@ -580,6 +580,29 @@ printf '%s\n' "$line" > "{out}"
     same("the line", &sshd.result(), &"x\n".to_string())
 }
 
+/// A key held in copy mode does not repeat at the host when the host closes the view, here by
+/// going to the alternate screen.
+pub(super) fn held_key_view_closed(t: &mut Test<'_>) -> Result<()> {
+    let script = r#"#!/bin/sh
+stty -echo
+IFS= read -r go
+sleep 3
+printf '\033[?1049h'
+IFS= read -r line
+printf '%s\n' "$line" > "{out}"
+"#;
+    let sshd = Sshd::new(script)?;
+    // The key goes down before the host switches and is still down when it does.
+    let held = format!("{}sendkey a 8000\n", keys("g ret ctrl-shift-spc"));
+    let boot = accept(without_card(&sshd, &sshd.seed, CLOSED))
+        .wait("ssh: session open")
+        .on(REPORT, held)
+        .wait(REPORT)
+        .on(REPORT, keys("x ret"));
+    t.boot(&boot)?;
+    same("the line", &sshd.result(), &"x\n".to_string())
+}
+
 /// A key held for 1.5 s repeats at the host: after 0.5 s, 30 times a second at most. QEMU may
 /// be slower.
 pub(super) fn held_key(t: &mut Test<'_>) -> Result<()> {

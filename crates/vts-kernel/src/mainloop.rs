@@ -927,7 +927,10 @@ impl<'a> MainLoop<'a> {
         } else {
             self.win.waits += 1;
         }
-        self.view.follow(&mut self.screen);
+        // A key that is held was for the view. It must not go on to repeat at the host.
+        if self.view.follow(&mut self.screen) {
+            self.input.stop_repeat();
+        }
         if let Some(text) = self.screen.take_copied() {
             self.clipboard = text;
         }
