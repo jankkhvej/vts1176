@@ -3,7 +3,10 @@
 #[path = "common/mod.rs"]
 mod common;
 use common::{frames::*, host::*};
-use xarxa::{dns::GetQueryResultError, wire::DnsType};
+use xarxa::{
+    dns::{DnsQueryHandle, GetQueryResultError},
+    wire::DnsType,
+};
 
 const OTHER: [u8; 4] = [192, 168, 69, 66];
 
@@ -289,4 +292,212 @@ fn numbers_come_from_the_given_source() {
     let before = asked.get();
     n.dns("host.example", false);
     assert!(asked.get() >= before + 2, "an id and a port");
+}
+
+/// A lookup of the IPv4 address of `host.example`: its handle, the port and the query.
+fn looking_up() -> (Host, DnsQueryHandle, u16, Vec<u8>) {
+    let mut n = host(false);
+    know_peer(&mut n, 1);
+    let q = n.d.start_query(&mut n.s, "host.example", DnsType::A).unwrap();
+    n.poll(2);
+    let (port, query) = udp_out(&take(&mut n), 53).pop().unwrap();
+    (n, q, port, query)
+}
+
+/// The server sends `b` to the port of the lookup.
+fn from_dns(n: &mut Host, port: u16, b: &[u8]) {
+    let udp = udp(&H4, &US4, 53, port, b);
+    give(n, eth(MAC, PEER_MAC, 0x800, &ip4(H4, US4, 17, &udp)));
+    n.poll(3);
+}
+
+/// "No such name": the number of the query, these flags, and the questions.
+fn no_such_name(query: &[u8], flags: u16, questions: &[&[u8]]) -> Vec<u8> {
+    let mut b = query[..2].to_vec();
+    b.extend(flags.to_be_bytes());
+    b.extend((questions.len() as u16).to_be_bytes());
+    b.extend([0; 6]);
+    b.extend(questions.concat());
+    b
+}
+
+/// The flags of a response to an ordinary query, with the code for "no such name".
+const NO_NAME: u16 = 0x8183;
+
+/// Each of these answers fits the query but for one thing, and the lookup goes on.
+fn not_an_answer(wrong: impl Fn(&[u8]) -> Vec<u8>) {
+    let (mut n, q, port, query) = looking_up();
+    from_dns(&mut n, port, &wrong(&query));
+    assert_eq!(n.d.get_query_result(q), Err(GetQueryResultError::Pending));
+    from_dns(&mut n, port, &no_such_name(&query, NO_NAME, &[&query[12..]]));
+    assert_eq!(n.d.get_query_result(q), Err(GetQueryResultError::Failed));
+}
+
+#[test]
+fn a_dns_answer_of_another_opcode_is_not_taken() {
+    // Opcode 1 in place of 0.
+    not_an_answer(|query| no_such_name(query, NO_NAME | 1 << 11, &[&query[12..]]));
+}
+
+#[test]
+fn a_dns_message_that_is_no_response_is_not_taken() {
+    not_an_answer(|query| no_such_name(query, NO_NAME & !0x8000, &[&query[12..]]));
+}
+
+#[test]
+fn a_dns_answer_to_two_questions_is_not_taken() {
+    not_an_answer(|query| no_such_name(query, NO_NAME, &[&query[12..], &query[12..]]));
+}
+
+#[test]
+fn a_dns_answer_for_another_type_is_not_taken() {
+    not_an_answer(|query| {
+        // The same name, but the IPv6 address: type 28 in place of 1.
+        let mut question = query[12..].to_vec();
+        let at = question.len() - 3;
+        question[at] = 28;
+        no_such_name(query, NO_NAME, &[&question])
+    });
+}
+
+#[test]
+fn a_dns_record_about_another_name_is_not_taken() {
+    // A record with an address, about the name of the question (a pointer to it) or
+    // about "x.example".
+    for (name, taken) in [(&b"\xc0\x0c"[..], true), (b"\x01x\x07example\0", false)] {
+        let (mut n, q, port, query) = looking_up();
+        let mut b = query[..2].to_vec();
+        b.extend([0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0]);
+        b.extend(&query[12..]);
+        b.extend(name);
+        // Type A, class IN, 60 s, four bytes.
+        b.extend([0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 203, 0, 113, 5]);
+        from_dns(&mut n, port, &b);
+        let addresses = n.d.get_query_result(q).map(|a| a.len());
+        assert_eq!(addresses, if taken { Ok(1) } else { Err(GetQueryResultError::Failed) });
+    }
+}
+
+/// Changes one byte of the DHCP message in a frame and repairs the UDP checksum.
+fn forge_dhcp(mut frame: Vec<u8>, at: usize, value: u8) -> Vec<u8> {
+    // Ethernet, IPv4 and UDP headers: 14, 20 and 8 bytes.
+    frame[42 + at] = value;
+    let src: [u8; 4] = frame[26..30].try_into().unwrap();
+    seal(&src, &[255; 4], 17, 6, &mut frame[34..]);
+    frame
+}
+
+/// A client that has asked for the address of an offer: the answer that gives it.
+fn requesting() -> (Host, Vec<u8>) {
+    let mut n = host(true);
+    n.poll(0);
+    let discover = udp_out(&take(&mut n), 67).pop().unwrap().1;
+    give(&mut n, dhcp(&discover, H4, 2, &lease_by(H4)));
+    n.poll(10);
+    (n, dhcp(&discover, H4, 5, &lease_by(H4)))
+}
+
+#[test]
+fn a_dhcp_message_that_is_no_reply_is_not_taken() {
+    let (mut n, ack) = requesting();
+    // The opcode: 1 is a request, as a client sends it.
+    give(&mut n, forge_dhcp(ack.clone(), 0, 1));
+    n.poll(20);
+    assert_eq!(router(&mut n), None);
+    give(&mut n, ack);
+    n.poll(30);
+    assert_eq!(router(&mut n), Some(H4));
+}
+
+#[test]
+fn a_dhcp_reply_for_another_card_is_not_taken() {
+    let (mut n, ack) = requesting();
+    // The last byte of the client's hardware address, at 28 to 33.
+    give(&mut n, forge_dhcp(ack.clone(), 33, MAC[5] ^ 1));
+    n.poll(20);
+    assert_eq!(router(&mut n), None);
+    give(&mut n, ack);
+    n.poll(30);
+    assert_eq!(router(&mut n), Some(H4));
+}
+
+/// The same frame as if a router had passed it on: the hop limit is 254.
+fn routed(mut frame: Vec<u8>) -> Vec<u8> {
+    // The eighth byte of the IPv6 header; no checksum covers it.
+    frame[21] = 254;
+    frame
+}
+
+#[test]
+fn a_router_advertisement_from_another_link_is_not_taken() {
+    let mut n = host(true);
+    n.poll(0);
+    let advert = router_advert(64, &[]);
+    let configured = |n: &mut Host| n.addresses().iter().any(|a| a.contains("2001:db8"));
+    give(&mut n, routed(advert.clone()));
+    n.poll(10);
+    assert!(!configured(&mut n));
+    give(&mut n, advert);
+    n.poll(20);
+    assert!(configured(&mut n));
+}
+
+/// Of these frames, the ICMPv6 messages of this type.
+fn icmp6_out(frames: &[Vec<u8>], kind: u8) -> usize {
+    let icmp = |f: &&Vec<u8>| f[12..14] == [0x86, 0xdd] && f[20] == 58 && f[54] == kind;
+    frames.iter().filter(icmp).count()
+}
+
+#[test]
+fn a_neighbour_solicitation_from_another_link_is_not_answered() {
+    let mut n = host(false);
+    n.poll(0);
+    let i = n.i;
+    let peer = std::net::Ipv6Addr::from(H6);
+    // Who has our address, and the asker's hardware address.
+    let body = [&[135, 0, 0, 0, 0, 0, 0, 0][..], &US6, &[1, 1], &PEER_MAC].concat();
+    let solicitation = icmp6(H6, US6, &body);
+    take(&mut n);
+    give(&mut n, routed(solicitation.clone()));
+    n.poll(10);
+    assert_eq!(icmp6_out(&take(&mut n), 136), 0);
+    assert!(n.s.neighbor_cache().get(i, peer.into()).is_none());
+    give(&mut n, solicitation);
+    n.poll(20);
+    assert_eq!(icmp6_out(&take(&mut n), 136), 1);
+    assert!(n.s.neighbor_cache().get(i, peer.into()).is_some());
+}
+
+#[test]
+fn a_neighbour_advertisement_from_another_link_is_not_taken() {
+    let mut n = host(false);
+    n.poll(0);
+    assert!(n.connect(std::net::Ipv6Addr::from(H6).into(), 22, 0));
+    n.poll(10);
+    assert_eq!(icmp6_out(&take(&mut n), 135), 1);
+    // The answer: solicited and override, and the hardware address.
+    let body = [&[136, 0, 0, 0, 0x60, 0, 0, 0][..], &H6, &[2, 1], &PEER_MAC].concat();
+    let advert = icmp6(H6, US6, &body);
+    let syn = |n: &mut Host| take(n).iter().any(|f| f[12..14] == [0x86, 0xdd] && f[20] == 6);
+    give(&mut n, routed(advert.clone()));
+    n.poll(20);
+    assert!(!syn(&mut n));
+    give(&mut n, advert);
+    n.poll(30);
+    assert!(syn(&mut n));
+}
+
+#[test]
+fn arp_from_another_network_is_not_taken() {
+    let mut n = host(false);
+    n.poll(0);
+    let i = n.i;
+    take(&mut n);
+    for (sender, ours) in [([10, 0, 0, 1], false), (H4, true)] {
+        give(&mut n, arp(1, PEER_MAC, sender, [0; 6], US4));
+        n.poll(10);
+        let replies = take(&mut n).iter().filter(|f| f[12..14] == [8, 6]).count();
+        let known = n.s.neighbor_cache().get(i, std::net::Ipv4Addr::from(sender).into());
+        assert_eq!((replies, known.is_some()), (usize::from(ours), ours), "{sender:?}");
+    }
 }
