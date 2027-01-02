@@ -579,9 +579,9 @@ impl Host {
     }
 
     /// The configuration is set: get the adapter going.
-    pub(super) fn start_net(&mut self, now: u64) -> Result<(), Failure> {
+    pub(super) fn start_net(&mut self, now: u64) -> Result<Job, Failure> {
         match self.net.as_ref().ok_or(Failure::NoRoom)?.adapter {
-            Adapter::Lan95xx(_) => return self.run_chip(now),
+            Adapter::Lan95xx(_) => self.run_chip(now),
             Adapter::Ecm(Ecm { data, setting, .. }) => self.send_request(
                 now,
                 [request::TO_INTERFACE, request::SET_INTERFACE],
@@ -590,36 +590,35 @@ impl Host {
                 Step::EcmInterface,
             ),
         }
-        Ok(())
     }
 
     /// The data interface has its endpoints now.
-    pub(super) fn set_ecm_filter(&mut self, now: u64) -> Result<(), Failure> {
-        if let Some(Net {
+    pub(super) fn set_ecm_filter(&mut self, now: u64) -> Result<Job, Failure> {
+        let Some(Net {
             adapter: Adapter::Ecm(Ecm { control, .. }),
             ..
         }) = self.net
-        {
-            self.send_request(
-                now,
-                [request::TO_CLASS, request::ECM_SET_FILTER],
-                ECM_FILTER,
-                control.into(),
-                Step::EcmFilter,
-            );
-        }
-        Ok(())
+        else {
+            return Err(Failure::NoRoom);
+        };
+        self.send_request(
+            now,
+            [request::TO_CLASS, request::ECM_SET_FILTER],
+            ECM_FILTER,
+            control.into(),
+            Step::EcmFilter,
+        )
     }
 
     /// An ECM adapter is ready. Its link state would come through an
     /// interrupt endpoint, which is not read: the link counts as up.
-    pub(super) fn ecm_ready(&mut self, now: u64) -> Result<(), Failure> {
-        self.ready(now)?;
+    pub(super) fn ecm_ready(&mut self, now: u64) -> Result<Job, Failure> {
+        let job = self.ready(now)?;
         self.set_link(Some(Link {
             mbit: 100,
             full_duplex: true,
         }));
-        Ok(())
+        Ok(job)
     }
 
     fn set_link(&mut self, link: Option<Link>) {
@@ -631,29 +630,25 @@ impl Host {
         }
     }
 
-    /// Start a look at the link if it is time. True if there is a job now.
-    pub(super) fn check_link(&mut self, now: u64) -> bool {
-        let Some(n) = &mut self.net else {
-            return false;
-        };
+    /// Start a look at the link if it is time.
+    pub(super) fn check_link(&mut self, now: u64) -> Option<Job> {
+        let n = self.net.as_mut()?;
         let Adapter::Lan95xx(chip) = &mut n.adapter else {
-            return false;
+            return None;
         };
-        let Some(d) = super::device(&self.devices, n.device) else {
-            return false;
-        };
+        let d = super::device(&self.devices, n.device)?;
         if !d.ready || now < n.check_at {
-            return false;
+            return None;
         }
         chip.check_link();
         n.check_at = now + LINK_US;
         (self.at, self.current) = (d.at, n.device);
         // The first step reads or writes a register; it cannot fail.
-        self.run_chip(now).is_ok()
+        self.run_chip(now).ok()
     }
 
     /// A register was read or written, or a wait is over.
-    pub(super) fn chip_step(&mut self, now: u64, step: Step, len: usize) -> Result<(), Failure> {
+    pub(super) fn chip_step(&mut self, now: u64, step: Step, len: usize) -> Result<Job, Failure> {
         let value = [
             self.buffer[0],
             self.buffer[1],
@@ -681,29 +676,30 @@ impl Host {
     }
 
     /// Do the chip's next step.
-    fn run_chip(&mut self, now: u64) -> Result<(), Failure> {
+    fn run_chip(&mut self, now: u64) -> Result<Job, Failure> {
         let chip = self.chip()?;
         match chip.advance() {
             lan95xx::Next::Read(r) => {
-                self.request(now, lan95xx::READ_REGISTER, 0, r, 4, Step::ChipRead);
+                self.request(now, lan95xx::READ_REGISTER, 0, r, 4, Step::ChipRead)
             }
             lan95xx::Next::Write(r, value) => {
-                self.request(now, lan95xx::WRITE_REGISTER, 0, r, 4, Step::ChipWritten);
+                let job = self.request(now, lan95xx::WRITE_REGISTER, 0, r, 4, Step::ChipWritten);
                 self.buffer[..4].copy_from_slice(&value.to_le_bytes());
+                job
             }
-            lan95xx::Next::Wait(us) => self.job = Job::Wait(now + us, Step::ChipWaited),
-            lan95xx::Next::Failed => return Err(Failure::Timeout),
+            lan95xx::Next::Wait(us) => Ok(Job::Wait(now + us, Step::ChipWaited)),
+            lan95xx::Next::Failed => Err(Failure::Timeout),
             lan95xx::Next::Done => {
                 let (id, link) = (chip.id, chip.link);
                 if self.device()?.ready {
                     self.set_link(link);
+                    Ok(Job::Idle)
                 } else {
                     self.events.push(Event::Chip { id });
-                    self.ready(now)?;
+                    self.ready(now)
                 }
             }
         }
-        Ok(())
     }
 
     /// The role of the device being enumerated, if its configuration (the
