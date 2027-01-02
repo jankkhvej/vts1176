@@ -14,7 +14,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use vts_board::intc::Irq;
 use vts_usb::dwc2::{
-    self, Next, Part, Stopping, gahbcfg, gint, grstctl, gusbcfg, hcfg, hcint, hprt, reg,
+    self, Next, Part, State, Stopping, gahbcfg, gint, grstctl, gusbcfg, hcfg, hcint, hprt, reg,
 };
 use vts_usb::host::CHANNELS;
 use vts_usb::host::net::{RX_CHANNEL, TX_CHANNEL, capacity};
@@ -33,31 +33,13 @@ const ALL_CHANNELS: u32 = (1 << CHANNELS) - 1;
 /// Longest wait for each step of the set-up.
 const SETUP_US: u64 = 100_000;
 
-/// What a channel is doing.
-mod state {
-    pub(super) const IDLE: u32 = 0;
-    pub(super) const RUNNING: u32 = 1;
-    /// `RESULT` and `LEFT` are valid.
-    pub(super) const FINISHED: u32 = 2;
-    /// Told to stop, not halted yet.
-    pub(super) const STOPPING: u32 = 3;
-}
-
-/// Results, as numbers.
-mod code {
-    pub(super) const DONE: u32 = 0;
-    pub(super) const NAK: u32 = 1;
-    pub(super) const STALL: u32 = 2;
-    pub(super) const ERROR: u32 = 3;
-}
-
 // Shared with the interrupt handler. One core, and the handler runs with
 // IRQs masked: plain loads and stores are enough there; the main loop masks
 // IRQs where it reads and writes back.
-static STATE: [AtomicU32; CHANNELS] = [const { AtomicU32::new(state::IDLE) }; CHANNELS];
-/// 0 = whole transfer, 1 = start-split, 2 + n = complete-split n.
+/// A [`State`] as a number, which is `Idle` when it is 0.
+static STATE: [AtomicU32; CHANNELS] = [const { AtomicU32::new(0) }; CHANNELS];
+/// A [`Part`] as a number.
 static PART: [AtomicU32; CHANNELS] = [const { AtomicU32::new(0) }; CHANNELS];
-static RESULT: [AtomicU32; CHANNELS] = [const { AtomicU32::new(0) }; CHANNELS];
 /// HCTSIZ at the end.
 static LEFT: [AtomicU32; CHANNELS] = [const { AtomicU32::new(0) }; CHANNELS];
 /// Channels whose complete-split is due at the next alarm.
@@ -154,6 +136,8 @@ struct Stop {
     told: u64,
     /// It is in the log.
     logged: bool,
+    /// Times it was told again.
+    again: u8,
 }
 
 pub(crate) struct Usb {
@@ -259,20 +243,18 @@ pub(crate) fn init() -> Result<(Usb, Info), InitError> {
     Ok((usb, info))
 }
 
-fn part(n: u32) -> Part {
-    match n {
-        0 => Part::Whole,
-        1 => Part::StartSplit,
-        n => Part::CompleteSplit((n - 2) as u8),
-    }
+fn state(ch: usize) -> State {
+    State::from_bits(STATE[ch].load(Ordering::Relaxed))
+}
+
+fn set_state(ch: usize, state: State) {
+    STATE[ch].store(state.to_bits(), Ordering::Relaxed);
 }
 
 /// Whether a transfer has ended that [`Controller::poll`] was not asked
 /// about yet.
 pub(crate) fn finished() -> bool {
-    STATE
-        .iter()
-        .any(|s| s.load(Ordering::Relaxed) == state::FINISHED)
+    (0..CHANNELS).any(|ch| state(ch).is_finished())
 }
 
 /// Called by the IRQ handler: channels have halted.
@@ -288,13 +270,13 @@ pub(crate) fn on_interrupt() {
         if int & hcint::HALTED == 0 {
             continue;
         }
-        match STATE[ch].load(Ordering::Relaxed) {
-            state::STOPPING => STATE[ch].store(state::IDLE, Ordering::Relaxed),
-            state::RUNNING => {
-                let next = dwc2::after_halt(part(PART[ch].load(Ordering::Relaxed)), int);
-                let result = match next {
+        match state(ch) {
+            State::Stopping => set_state(ch, State::Idle),
+            State::Running => {
+                let part = Part::from_bits(PART[ch].load(Ordering::Relaxed));
+                let result = match dwc2::after_halt(part, int) {
                     Next::CompleteSplit(n) => {
-                        PART[ch].store(2 + u32::from(n), Ordering::Relaxed);
+                        PART[ch].store(Part::CompleteSplit(n).to_bits(), Ordering::Relaxed);
                         let due = SPLITS_DUE.load(Ordering::Relaxed) | 1 << ch;
                         SPLITS_DUE.store(due, Ordering::Relaxed);
                         cpu::dmb();
@@ -302,20 +284,20 @@ pub(crate) fn on_interrupt() {
                         cpu::dmb();
                         continue;
                     }
-                    Next::Done => code::DONE,
-                    Next::Nak => code::NAK,
-                    Next::Stall => code::STALL,
+                    Next::Done => State::Done,
+                    Next::Nak => State::Nak,
+                    Next::Stall => State::Stall,
                     Next::Error => {
                         LAST_ERROR.store(int, Ordering::Relaxed);
-                        code::ERROR
+                        State::Error
                     }
                 };
                 LEFT[ch].store(read(reg::hctsiz(ch)), Ordering::Relaxed);
-                RESULT[ch].store(result, Ordering::Relaxed);
                 // With what was stored before it, for the `Acquire` in `poll`.
-                STATE[ch].store(state::FINISHED, Ordering::Release);
+                STATE[ch].store(result.to_bits(), Ordering::Release);
             }
-            _ => {}
+            // Nothing is expected of it.
+            State::Idle | State::Done | State::Nak | State::Stall | State::Error => {}
         }
     }
 }
@@ -349,17 +331,18 @@ impl Usb {
         let was_masked = cpu::irq_masked();
         cpu::disable_irq();
         // Unless the interrupt came just now.
-        if STATE[ch].load(Ordering::Relaxed) == state::STOPPING {
+        if state(ch) == State::Stopping {
             cpu::dmb();
             let character = read(reg::hcchar(ch));
             let now = timer::now();
             let next = dwc2::stopping(character, now - self.stops[ch].told);
             match next {
                 Stopping::Wait => {}
-                Stopping::Halted => STATE[ch].store(state::IDLE, Ordering::Relaxed),
+                Stopping::Halted => set_state(ch, State::Idle),
                 Stopping::TellAgain => {
                     write(reg::hcchar(ch), character | dwc2::CHANNEL_DISABLE);
                     self.stops[ch].told = now;
+                    self.stops[ch].again = self.stops[ch].again.saturating_add(1);
                 }
             }
             if next != Stopping::Wait && !self.stops[ch].logged {
@@ -406,10 +389,10 @@ impl Controller for Usb {
         out: &[u8],
         in_len: usize,
     ) -> bool {
-        if STATE[ch].load(Ordering::Relaxed) == state::STOPPING {
+        if state(ch) == State::Stopping {
             self.look_after(ch);
         }
-        if STATE[ch].load(Ordering::Relaxed) != state::IDLE {
+        if state(ch) != State::Idle {
             return false;
         }
         let (address, room) = (buffer(ch) as usize, capacity(ch));
@@ -446,8 +429,13 @@ impl Controller for Usb {
             len,
         };
         let splits = dwc2::hcsplt(ep);
-        PART[ch].store(u32::from(splits != 0), Ordering::Relaxed);
-        STATE[ch].store(state::RUNNING, Ordering::Relaxed);
+        let part = if splits == 0 {
+            Part::Whole
+        } else {
+            Part::StartSplit
+        };
+        PART[ch].store(part.to_bits(), Ordering::Relaxed);
+        set_state(ch, State::Running);
 
         cpu::dmb();
         write(reg::hcint(ch), u32::MAX);
@@ -464,16 +452,18 @@ impl Controller for Usb {
     }
 
     fn poll(&mut self, ch: usize) -> Option<Outcome> {
-        if STATE[ch].load(Ordering::Acquire) != state::FINISHED {
+        // `Acquire`: what the handler stored before the result is read below.
+        let result = State::from_bits(STATE[ch].load(Ordering::Acquire));
+        if !result.is_finished() {
             return None;
         }
-        STATE[ch].store(state::IDLE, Ordering::Relaxed);
+        set_state(ch, State::Idle);
         let s = self.started[ch];
         let hctsiz = LEFT[ch].load(Ordering::Relaxed);
         self.moved[ch] =
             dwc2::packets(s.len, s.max_packet).saturating_sub(dwc2::packets_left(hctsiz));
-        Some(match RESULT[ch].load(Ordering::Relaxed) {
-            code::DONE => {
+        Some(match result {
+            State::Done => {
                 let (len, packets) = match s.dir {
                     Dir::Out => (s.len, dwc2::packets(s.len, s.max_packet)),
                     Dir::In => {
@@ -492,9 +482,10 @@ impl Controller for Usb {
                     next: s.pid.after(packets),
                 }
             }
-            code::NAK => Outcome::Nak,
-            code::STALL => Outcome::Stall,
-            _ => Outcome::Error,
+            State::Nak => Outcome::Nak,
+            State::Stall => Outcome::Stall,
+            // The others are not finished.
+            State::Error | State::Idle | State::Running | State::Stopping => Outcome::Error,
         })
     }
 
@@ -511,28 +502,35 @@ impl Controller for Usb {
         unsafe { core::slice::from_raw_parts(buffer(ch), len) }
     }
 
+    fn stuck(&self, ch: usize) -> bool {
+        state(ch) == State::Stopping && self.stops[ch].again >= dwc2::STUCK_AFTER
+    }
+
     fn cancel(&mut self, ch: usize) {
         let was_masked = cpu::irq_masked();
         cpu::disable_irq();
-        if STATE[ch].load(Ordering::Relaxed) == state::RUNNING {
-            let due = SPLITS_DUE.load(Ordering::Relaxed);
-            SPLITS_DUE.store(due & !(1 << ch), Ordering::Relaxed);
-            cpu::dmb();
-            let character = read(reg::hcchar(ch));
-            if character & dwc2::CHANNEL_ENABLE != 0 {
-                // It halts a little later, with an interrupt.
-                STATE[ch].store(state::STOPPING, Ordering::Relaxed);
-                self.stops[ch] = Stop {
-                    told: timer::now(),
-                    logged: false,
-                };
-                write(reg::hcchar(ch), character | dwc2::CHANNEL_DISABLE);
-            } else {
-                STATE[ch].store(state::IDLE, Ordering::Relaxed);
+        match state(ch) {
+            State::Running => {
+                let due = SPLITS_DUE.load(Ordering::Relaxed);
+                SPLITS_DUE.store(due & !(1 << ch), Ordering::Relaxed);
+                cpu::dmb();
+                let character = read(reg::hcchar(ch));
+                if character & dwc2::CHANNEL_ENABLE != 0 {
+                    // It halts a little later, with an interrupt.
+                    set_state(ch, State::Stopping);
+                    self.stops[ch] = Stop {
+                        told: timer::now(),
+                        logged: false,
+                        again: 0,
+                    };
+                    write(reg::hcchar(ch), character | dwc2::CHANNEL_DISABLE);
+                } else {
+                    set_state(ch, State::Idle);
+                }
+                cpu::dmb();
             }
-            cpu::dmb();
-        } else if STATE[ch].load(Ordering::Relaxed) == state::FINISHED {
-            STATE[ch].store(state::IDLE, Ordering::Relaxed);
+            State::Done | State::Nak | State::Stall | State::Error => set_state(ch, State::Idle),
+            State::Idle | State::Stopping => {}
         }
         if !was_masked {
             cpu::enable_irq();

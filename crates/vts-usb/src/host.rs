@@ -151,6 +151,8 @@ pub enum Failure {
     PortDisabled,
     /// Too many devices, keyboards, mice or hubs in a row.
     NoRoom,
+    /// The controller's channel for it does not stop: a reset of the device may end that.
+    Channel,
 }
 
 /// For the log.
@@ -471,6 +473,9 @@ struct Control {
     retry_at: u64,
     deadline: u64,
     errors: u8,
+    /// The buffer that a broken split transaction may have left busy, until a new try
+    /// has used it.
+    unsettled: Option<Stuck>,
 }
 
 /// Standard, hub, HID and ECM requests (USB 2.0, 9.4 and 11.24; HID 1.11,
@@ -1887,6 +1892,7 @@ impl Host {
             retry_at: now,
             deadline: now + CONTROL_TIMEOUT_US,
             errors: 0,
+            unsettled: None,
         });
         Ok(Job::Request(then))
     }
@@ -1913,6 +1919,9 @@ impl Host {
             c.running = false;
             let stuck = Stuck::new(&c.ep, c.packet_dir());
             let ended = c.on_outcome(now, outcome, ctl, &mut self.buffer);
+            if outcome == Outcome::Error {
+                c.unsettled = stuck;
+            }
             if ended == Some(Err(Failure::Error)) {
                 self.stuck[CONTROL_CHANNEL] = stuck;
             }
@@ -1925,6 +1934,8 @@ impl Host {
         let busy = self.split_under_way();
         let c = self.control.as_mut()?;
         if now >= c.deadline {
+            // No new try comes that would use the buffer again.
+            self.stuck[CONTROL_CHANNEL] = c.unsettled;
             self.control = None;
             return Some(Err(Failure::Timeout));
         }
@@ -2008,6 +2019,9 @@ impl Host {
                     k.running = true;
                     k.next = now;
                 } else {
+                    if ctl.stuck(channel) {
+                        device.failed = Some(Failure::Channel);
+                    }
                     k.next = now + RETRY_US;
                 }
             }

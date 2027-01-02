@@ -310,6 +310,81 @@ pub enum Part {
     CompleteSplit(u8),
 }
 
+impl Part {
+    /// For a place that holds numbers only.
+    pub fn to_bits(self) -> u32 {
+        match self {
+            Part::Whole => 0,
+            Part::StartSplit => 1,
+            Part::CompleteSplit(n) => 2 + u32::from(n),
+        }
+    }
+
+    /// The reverse of [`to_bits`](Self::to_bits).
+    pub fn from_bits(bits: u32) -> Part {
+        match bits {
+            0 => Part::Whole,
+            1 => Part::StartSplit,
+            n => Part::CompleteSplit(u8::try_from(n - 2).unwrap_or(u8::MAX)),
+        }
+    }
+}
+
+/// What a channel is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    /// Free.
+    Idle,
+    /// A transfer is on its way.
+    Running,
+    /// Told to stop, not halted yet.
+    Stopping,
+    /// The transfer is complete.
+    Done,
+    /// It ended with nothing to say.
+    Nak,
+    /// The device refused.
+    Stall,
+    /// It failed.
+    Error,
+}
+
+impl State {
+    /// For a place that holds numbers only.
+    pub fn to_bits(self) -> u32 {
+        match self {
+            State::Idle => 0,
+            State::Running => 1,
+            State::Stopping => 2,
+            State::Done => 3,
+            State::Nak => 4,
+            State::Stall => 5,
+            State::Error => 6,
+        }
+    }
+
+    /// The reverse of [`to_bits`](Self::to_bits).
+    pub fn from_bits(bits: u32) -> State {
+        match bits {
+            0 => State::Idle,
+            1 => State::Running,
+            2 => State::Stopping,
+            3 => State::Done,
+            4 => State::Nak,
+            5 => State::Stall,
+            _ => State::Error,
+        }
+    }
+
+    /// Whether a transfer has ended and its result waits to be fetched.
+    pub fn is_finished(self) -> bool {
+        match self {
+            State::Done | State::Nak | State::Stall | State::Error => true,
+            State::Idle | State::Running | State::Stopping => false,
+        }
+    }
+}
+
 /// What to do after a channel halted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Next {
@@ -336,6 +411,10 @@ const MAX_COMPLETE_SPLITS: u8 = 40;
 /// A channel that was told to stop halts within a few (micro)frames. After this time without
 /// its interrupt, look what is wrong.
 pub const HALT_TIME_US: u64 = 10_000;
+
+/// A channel that was told this many times more to stop, [`HALT_TIME_US`] apart, and is still on
+/// counts as stuck.
+pub const STUCK_AFTER: u8 = 10;
 
 /// What to do with a channel that was told to stop and has not reported that it did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -414,6 +493,20 @@ mod tests {
         }
         assert_eq!(stopping(on, HALT_TIME_US), Stopping::TellAgain);
         assert_eq!(stopping(CHANNEL_DISABLE, HALT_TIME_US), Stopping::Halted);
+    }
+
+    #[test]
+    fn numbers_and_back() {
+        use State::{Done, Error, Idle, Nak, Running, Stall, Stopping};
+        for state in [Idle, Running, Stopping, Done, Nak, Stall, Error] {
+            assert_eq!(State::from_bits(state.to_bits()), state);
+            let finished = [Done, Nak, Stall, Error].contains(&state);
+            assert_eq!(state.is_finished(), finished, "{state:?}");
+        }
+        let splits = (0..=u8::MAX).map(Part::CompleteSplit);
+        for part in [Part::Whole, Part::StartSplit].into_iter().chain(splits) {
+            assert_eq!(Part::from_bits(part.to_bits()), part);
+        }
     }
 
     #[test]

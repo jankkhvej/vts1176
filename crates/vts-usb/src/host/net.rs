@@ -278,6 +278,9 @@ impl Net {
                     Adapter::Lan95xx(_) => Some(now + READ_TIMEOUT_US),
                     Adapter::Ecm(_) => None,
                 };
+            } else if ctl.stuck(RX_CHANNEL) {
+                // A send has a deadline of its own; a read that does not start has none.
+                return Err(Failure::Channel);
             } else {
                 self.rx.at = now + RETRY_US;
             }

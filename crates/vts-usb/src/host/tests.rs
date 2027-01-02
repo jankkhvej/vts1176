@@ -54,6 +54,8 @@ struct Dev {
     dead: bool,
     /// Transfers to it never end.
     silent: bool,
+    /// Breaks this many control transactions.
+    control_errors: u32,
     /// What it was told to light up, and whether it takes that.
     lights: Vec<u8>,
     refuses_lights: bool,
@@ -100,6 +102,8 @@ struct Bus {
     moved: [u32; CHANNELS],
     /// The controller takes no transfer.
     refuse: bool,
+    /// A channel that was told to stop and never does.
+    stuck: Option<usize>,
 }
 
 /// Interfaces of the configurations of a CDC Ethernet adapter: the one we
@@ -152,6 +156,7 @@ impl Bus {
             sent: 0,
             dead: false,
             silent: false,
+            control_errors: 0,
             lights: Vec::new(),
             refuses_lights: false,
             naks: 0,
@@ -476,6 +481,13 @@ impl Bus {
             return (done(8), r.to_vec());
         }
         self.moved[CONTROL_CHANNEL] = 0;
+        if self.devs[i].control_errors > 0 {
+            self.devs[i].control_errors -= 1;
+            if ep.tt.is_some() {
+                self.tt_busy.push((ep.address, ep.number));
+            }
+            return (Outcome::Error, vec![]);
+        }
         if pid != Pid::Setup && self.devs[i].naks > 0 {
             self.devs[i].naks -= 1;
             return (Outcome::Nak, vec![]);
@@ -652,7 +664,7 @@ impl Controller for Bus {
         out: &[u8],
         in_len: usize,
     ) -> bool {
-        if self.refuse {
+        if self.refuse || self.stuck == Some(ch) {
             return false;
         }
         assert!(self.result[ch].is_none(), "channel {ch} is busy");
@@ -703,6 +715,10 @@ impl Controller for Bus {
 
     fn data(&self, ch: usize) -> &[u8] {
         &self.data[ch]
+    }
+
+    fn stuck(&self, ch: usize) -> bool {
+        self.stuck == Some(ch)
     }
 
     fn cancel(&mut self, ch: usize) {
@@ -1852,6 +1868,82 @@ fn refused_transfers_are_tried_again_later() {
     w.bus.refuse = false;
     w.run_ms(3000);
     assert_eq!(w.keys, [(4, true), (4, false)]);
+    // Refused for a while is not stuck.
+    assert_eq!(w.failures(), 0);
+}
+
+/// The time for a control transfer ends after a broken transaction and before the new start.
+#[test]
+fn translator_buffer_is_cleared_if_time_ends_before_the_new_try() {
+    let (mut w, _, k) = board();
+    let address = w.bus.devs[k].address;
+    w.bus.devs[k].control_errors = 1;
+    w.host.set_lights(2);
+    while w.bus.devs[k].control_errors > 0 {
+        w.poll();
+    }
+    w.bus.refuse = true;
+    w.run_ms(1010);
+    assert_eq!(w.bus.tt_cleared, []);
+    w.bus.refuse = false;
+    w.run_ms(100);
+    assert_eq!(w.bus.tt_cleared, [(address, 0)]);
+    assert_eq!(w.bus.tt_busy, []);
+    a(&mut w.bus, k);
+    w.run_ms(50);
+    assert_eq!(w.keys, [(4, true), (4, false)]);
+}
+
+fn channel_failures(w: &World) -> usize {
+    let stuck = |e: &&Event| {
+        matches!(
+            e,
+            Event::Failed {
+                why: Failure::Channel,
+                ..
+            }
+        )
+    };
+    w.events.iter().filter(stuck).count()
+}
+
+#[test]
+fn a_keyboard_on_a_channel_that_never_stops_is_reset() {
+    let (mut w, _, k) = board();
+    let resets = w.bus.devs[k].resets;
+    // The first keyboard's.
+    w.bus.stuck = Some(1);
+    w.run_ms(50);
+    assert_eq!(channel_failures(&w), 1);
+    // The reset of its port helps.
+    w.bus.stuck = None;
+    w.run_ms(1000);
+    assert_eq!(w.bus.devs[k].resets, resets + 1);
+    a(&mut w.bus, k);
+    w.run_ms(50);
+    assert_eq!(w.keys, [(4, true), (4, false)]);
+    // If it does not help, the port is given up, as for any failure.
+    w.bus.stuck = Some(1);
+    w.run_ms(60_000);
+    assert_eq!(w.host.keyboards(), 0);
+    assert!(
+        w.events
+            .iter()
+            .any(|e| matches!(e, Event::Failed { given_up: true, .. }))
+    );
+}
+
+#[test]
+fn an_adapter_whose_read_channel_never_stops_is_set_up_again() {
+    let (mut w, net, _) = board_with_net();
+    w.bus.stuck = Some(net::RX_CHANNEL);
+    // A read that is on its way ends first.
+    w.run_ms(20);
+    assert!(channel_failures(&w) > 0);
+    w.bus.stuck = None;
+    w.run_ms(3000);
+    w.bus.devs[net].net.bursts.push_back(burst(&[frame(60)]));
+    assert_eq!(receive(&mut w, 20), [frame(60)]);
 }
 
 #[test]
