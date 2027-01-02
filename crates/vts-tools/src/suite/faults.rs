@@ -127,8 +127,7 @@ fn address(text: &str, pattern: &str) -> Result<Option<u32>> {
     Ok(found.and_then(|f| u32::from_str_radix(f.group(1).trim_start_matches("0x"), 16).ok()))
 }
 
-/// The test arms the watchdog and stops. QEMU resets at once, because it does not model the
-/// time. The next boot must say that the last run was restarted while running a fault test
+/// The test arms the watchdog and stops, and QEMU restarts after its 2 s. The next boot must say that the last run was restarted while running a fault test
 /// (the reset note has survived), and that a value which the test left in the heap's RAM and on
 /// the stack is gone; it holds the boot log for 8 s, skips the test (one per power-on) and goes
 /// on to the main loop.

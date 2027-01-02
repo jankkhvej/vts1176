@@ -26,7 +26,7 @@ pub(super) fn normal(t: &mut Test<'_>) -> Result<()> {
             "Last reset: power-on",
             // 10 to 19 ms, with at least one interrupt.
             r"timer: 10 ms sleep took 1\d{4} us, [1-9]\d* wake-up interrupt",
-            "watchdog: off",
+            "watchdog: on, 2000 ms",
             // Scrollback full, nothing dropped below the heap limit, a trim halves it, and all
             // memory comes back.
             "engine: 128x48, .*, 1000 lines of scrollback",

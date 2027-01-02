@@ -213,7 +213,7 @@ impl Window {
     }
 }
 
-/// The timings on their way to the serial log. A line takes about 40 ms at
+/// The timings on their way to the serial log. A line takes about 50 ms at
 /// 115200 baud, far longer than a frame, so each frame sends only what the
 /// UART's FIFO has room for.
 struct SerialLine {

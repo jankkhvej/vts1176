@@ -410,7 +410,7 @@ echo "$line" >> "{out}"
 }
 
 /// A few KB from the host that are as much work as megabytes of text. The main loop goes on
-/// between them, or the watchdog would restart the board (QEMU has none that waits).
+/// between them, or the watchdog would restart the board.
 pub(super) fn much_work(t: &mut Test<'_>) -> Result<()> {
     let script = r#"#!/bin/sh
 stty -echo

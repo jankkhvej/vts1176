@@ -3,9 +3,6 @@
 //! That machine starts at address 0 with `-bios` and has no firmware to write the command
 //! line. So this loads a branch to 0x8000 at address 0, and an ATAG list with the command
 //! line at 0x100, where the kernel looks when r2 is 0, as on the real board.
-//!
-//! The command line always has `vts.watchdog=off`: QEMU (11.1) resets the machine as soon as
-//! the watchdog is armed instead of after its time.
 
 use std::fs;
 use std::io::{self, ErrorKind, Read, Write};
@@ -19,7 +16,6 @@ use std::time::{Duration, Instant};
 use crate::temp::TempDir;
 use crate::{Failed, Result, at, root};
 
-const ALWAYS: &str = "vts.watchdog=off";
 const PROGRAM: &str = "qemu-system-arm";
 
 /// Where `scripts/build-kernel.sh` puts the kernel.
@@ -55,10 +51,7 @@ fn atags(cmdline: &str) -> Vec<u8> {
 /// QEMU with the kernel and its command line, for which `dir` gets a file.
 fn qemu(image: &Path, cmdline: &str, dir: &TempDir) -> Result<Command> {
     let tags = dir.join("atags.bin");
-    at(
-        &tags,
-        fs::write(&tags, atags(&format!("{cmdline} {ALWAYS}"))),
-    )?;
+    at(&tags, fs::write(&tags, atags(cmdline)))?;
     let mut command = Command::new(PROGRAM);
     command.args(["-M", "raspi1ap", "-bios"]).arg(image);
     // b 0x8000

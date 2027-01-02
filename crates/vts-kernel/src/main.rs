@@ -267,8 +267,7 @@ fn log_command_line(boot: &Boot) {
     let _ = write!(console::Log, " (+{others} firmware words)\r\n");
 }
 
-/// QEMU resets as soon as the watchdog is armed; its scripts pass
-/// vts.watchdog=off.
+/// Arm the watchdog, unless `vts.watchdog=off` asks not to.
 fn start_watchdog(boot: &Boot) {
     if boot.arg("vts.watchdog") == Some("off") {
         let _ = write!(console::Log, "watchdog: off (vts.watchdog=off)\r\n");
