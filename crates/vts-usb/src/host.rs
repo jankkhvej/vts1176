@@ -557,8 +557,6 @@ pub struct Host {
     /// the next round starts.
     scan: (usize, u8),
     scan_at: u64,
-    /// The channel whose split transaction is on its way.
-    split: Option<usize>,
     /// Translator buffers to clear, by the channel that left them.
     stuck: [Option<Stuck>; CHANNELS],
     /// The lights keyboards should show.
@@ -606,7 +604,6 @@ impl Host {
             tries: 0,
             scan: (0, 1),
             scan_at: 0,
-            split: None,
             stuck: [None; CHANNELS],
             lights: 0,
             configurations: 1,
@@ -761,10 +758,22 @@ impl Host {
         self.keys.len + may_come <= KEY_QUEUE
     }
 
+    /// Whether a split transaction is on its way: a control transfer or a poll that goes
+    /// through a translator is running. (A network adapter is never behind one.)
+    fn split_under_way(&self) -> bool {
+        let control = self.control.as_ref();
+        control.is_some_and(|c| c.running && c.ep.tt.is_some())
+            || self
+                .inputs
+                .iter()
+                .flatten()
+                .any(|k| k.running && k.ep.tt.is_some())
+    }
+
     /// Whether no other split transaction is in the way. (When it ends, an
     /// interrupt says so.)
     fn may_start(&self, ep: &Endpoint) -> bool {
-        ep.tt.is_none() || self.split.is_none()
+        ep.tt.is_none() || !self.split_under_way()
     }
 
     // Ports and devices.
@@ -795,7 +804,6 @@ impl Host {
 
     fn stop_job(&mut self, ctl: &mut impl Controller) {
         if self.control.take().is_some_and(|c| c.running) {
-            self.release(CONTROL_CHANNEL);
             ctl.cancel(CONTROL_CHANNEL);
         }
         self.job = Job::Idle;
@@ -832,9 +840,6 @@ impl Host {
                 let channel = slot + 1;
                 if k.running {
                     ctl.cancel(channel);
-                    if self.split == Some(channel) {
-                        self.split = None;
-                    }
                 }
                 if k.running || k.errors > 0 {
                     self.stuck[channel] = Stuck::new(&k.ep, Dir::In);
@@ -1886,12 +1891,6 @@ impl Host {
         Ok(Job::Request(then))
     }
 
-    fn release(&mut self, channel: usize) {
-        if self.split == Some(channel) {
-            self.split = None;
-        }
-    }
-
     /// Move the control transfer on. Its result, once it has ended.
     fn run_control(
         &mut self,
@@ -1909,7 +1908,6 @@ impl Host {
                 ctl.cancel(CONTROL_CHANNEL);
                 self.stuck[CONTROL_CHANNEL] = Stuck::new(&c.ep, c.packet_dir());
                 self.control = None;
-                self.release(CONTROL_CHANNEL);
                 return Some(Err(Failure::Timeout));
             };
             c.running = false;
@@ -1918,25 +1916,21 @@ impl Host {
             if ended == Some(Err(Failure::Error)) {
                 self.stuck[CONTROL_CHANNEL] = stuck;
             }
-            self.release(CONTROL_CHANNEL);
             if ended.is_some() {
                 self.control = None;
                 return ended;
             }
         }
+        // Of another channel: this one is not running.
+        let busy = self.split_under_way();
         let c = self.control.as_mut()?;
         if now >= c.deadline {
             self.control = None;
             return Some(Err(Failure::Timeout));
         }
-        let split = c.ep.tt.is_some();
-        let blocked = split && self.split.is_some();
-        if now >= c.retry_at && !blocked {
-            if !c.start(ctl, &self.buffer) {
-                c.retry_at = now + RETRY_US;
-            } else if split {
-                self.split = Some(CONTROL_CHANNEL);
-            }
+        let blocked = c.ep.tt.is_some() && busy;
+        if now >= c.retry_at && !blocked && !c.start(ctl, &self.buffer) {
+            c.retry_at = now + RETRY_US;
         }
         None
     }
@@ -1947,6 +1941,7 @@ impl Host {
         for slot in 0..MAX_INPUTS {
             let channel = slot + 1;
             let room = self.room_for_report();
+            let busy = self.split_under_way();
             let Some(Some(k)) = self.inputs.get_mut(slot) else {
                 continue;
             };
@@ -1968,9 +1963,6 @@ impl Host {
                     }
                 };
                 k.running = false;
-                if self.split == Some(channel) {
-                    self.split = None;
-                }
                 let mut moved = None;
                 match outcome {
                     Outcome::Done { len, next } => {
@@ -2010,15 +2002,11 @@ impl Host {
                 }
                 continue;
             }
-            let split = k.ep.tt.is_some();
-            if room && now >= k.next && !(split && self.split.is_some()) {
+            if room && now >= k.next && !(k.ep.tt.is_some() && busy) {
                 let len = usize::from(k.ep.max_packet);
                 if ctl.start(channel, &k.ep, Dir::In, k.pid, &[], len) {
                     k.running = true;
                     k.next = now;
-                    if split {
-                        self.split = Some(channel);
-                    }
                 } else {
                     k.next = now + RETRY_US;
                 }

@@ -1212,6 +1212,19 @@ fn keyboards_get_a_turn_between_requests_without_an_answer() {
 }
 
 #[test]
+fn a_request_to_a_high_speed_hub_holds_up_no_keyboard() {
+    let (mut w, hub, k) = board();
+    // It is not split, and with no answer it is on its way for a second.
+    w.bus.devs[hub].silent = true;
+    while !w.host.control.as_ref().is_some_and(|c| c.running) {
+        w.poll();
+    }
+    a(&mut w.bus, k);
+    w.run_ms(50);
+    assert_eq!(w.keys, [(4, true), (4, false)]);
+}
+
+#[test]
 fn translator_buffer_is_cleared_once_an_endpoint_is_given_up() {
     // Answers nothing, or its transfers never end.
     for silent in [false, true] {
